@@ -4,7 +4,16 @@ A voice assistant built in stages. **Stage 6: safety, tests, latency.**
 
 Chat in the terminal with Gemini Flash. Jarvis can tell the time, open Notepad/Calculator/Chrome, and search the web.
 
-## Setup (Windows PowerShell)
+## Quick start (Windows PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once: venv, packages, voice, models, .env
+.\run.ps1                                              # menu: text / voice / wake / tests
+```
+
+See `TESTING.md` for what to check on your PC.
+
+## Manual setup (what setup.ps1 does)
 
 ```powershell
 python -m venv venv
