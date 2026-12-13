@@ -5,6 +5,7 @@ faster-whisper
 sounddevice
 numpy
 pynput
+piper-tts
 # CUDA 12 libraries for GPU Whisper (Windows pip wheels)
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
