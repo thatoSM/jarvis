@@ -119,3 +119,11 @@ Remove-Item Env:JARVIS_LIVE
 ## Reporting a problem
 
 Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).
+
+## StudyStash search (2 min)
+
+1. Add `STUDYSTASH_URL`, `STUDYSTASH_EMAIL` and `STUDYSTASH_PASSWORD` to `.env` (see `.env.example`).
+2. `.\run.ps1 -Mode text -Mute`, then type `Search StudyStash for <a word from one of your notes>`. **Expected:** matching items like `[note] Title: snippet`. If the app was asleep you first see `waking StudyStash…`.
+3. Put a wrong password in `.env` and ask again. **Expected:** "StudyStash unavailable: ... rejected" followed by your local notes.
+
+If it fails: open your StudyStash URL in a browser first to wake it, then retry. Make sure the URL has no trailing path like `/api`.

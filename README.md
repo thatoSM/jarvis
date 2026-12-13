@@ -45,6 +45,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes`
+- `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
 - `jarvis/latency.py` - timing log (`data/latency.log`) + summary
 - `tests/` - memory tests, the 20-command table (`test_commands.py`), latency tests
@@ -97,3 +98,13 @@ Remove-Item Env:JARVIS_LIVE
 
 - Every answered request appends a line to `data/latency.log`: `record` (seconds of speech captured), `transcribe`, `gemini`, `confirm` (time you took to answer yes/no, kept out of the others), `first_speech` (time until Jarvis starts talking) and `to_first_word` (transcribe + gemini + first_speech = how long you wait after you stop talking).
 - `python -m jarvis --latency` prints average, median, p95 and max per step. Typed mode logs only `gemini`.
+
+## StudyStash search (optional)
+Add these to your `.env` (never commit it):
+```
+STUDYSTASH_URL=https://your-app.onrender.com
+STUDYSTASH_EMAIL=you@example.com
+STUDYSTASH_PASSWORD=your-studystash-password
+```
+Jarvis logs in by itself because StudyStash access tokens expire after 15 minutes. You can put an access token in `STUDYSTASH_TOKEN` instead, but it will stop working quickly.
+Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis searches your local notes instead.
