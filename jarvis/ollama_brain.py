@@ -7,26 +7,15 @@ import urllib.error
 import urllib.request
 
 from . import config, memory
+from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
 
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
-SENTENCE_ENDS = ".!?"
 
 
 class OllamaError(RuntimeError):
     pass
-
-
-def pop_sentences(buffer: str):
-    """Split off every finished sentence. Returns (sentences, unfinished rest)."""
-    sentences, start = [], 0
-    for i, ch in enumerate(buffer):
-        # needs a space/newline after the mark, so "3.14" and "e.g." mid-number don't split
-        if ch in SENTENCE_ENDS and i + 1 < len(buffer) and buffer[i + 1].isspace():
-            sentences.append(buffer[start:i + 1].strip())
-            start = i + 1
-    return [s for s in sentences if s], buffer[start:]
 
 
 class OllamaBrain:
@@ -70,27 +59,13 @@ class OllamaBrain:
         return answer
 
     def _one_round(self, messages, on_sentence, timings, start):
-        said, pending, calls = "", "", []
+        streamer, calls = SentenceStreamer(on_sentence, timings, start), []
         for chunk in self._stream(messages):
             message = chunk.get("message", {})
-            piece = message.get("content") or ""
-            if piece:
-                timings.setdefault("first_token", time.perf_counter() - start)
-                said += piece
-                pending += piece
-                done, pending = pop_sentences(pending)
-                for sentence in done:
-                    self._emit(sentence, on_sentence, timings, start)
+            streamer.feed(message.get("content") or "")
             calls += message.get("tool_calls") or []
-        if pending.strip():
-            self._emit(pending.strip(), on_sentence, timings, start)
-        return said.strip(), calls
-
-    @staticmethod
-    def _emit(sentence, on_sentence, timings, start):
-        timings.setdefault("first_sentence", time.perf_counter() - start)
-        if on_sentence:
-            on_sentence(sentence)
+        streamer.flush()
+        return streamer.text.strip(), calls
 
     def _run_tool(self, name, arguments) -> str:
         tool = self.tools.get(name)

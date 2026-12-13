@@ -4,9 +4,19 @@ so the voice loops can feed it text from speech-to-text instead."""
 from google import genai
 from google.genai import types
 
+import time
+
 from . import config, memory
 from .ollama_brain import OllamaBrain
+from .streaming import SentenceStreamer
 from .tools import ALL_TOOLS
+
+
+def _text_of(chunk) -> str:
+    """Text parts only: chunk.text prints a warning on chunks that hold a tool call."""
+    candidates = chunk.candidates or []
+    parts = (candidates[0].content.parts if candidates and candidates[0].content else None) or []
+    return "".join(p.text for p in parts if p.text)
 
 
 class GeminiBrain:
@@ -38,7 +48,15 @@ class GeminiBrain:
         )
 
     def ask(self, text: str, on_sentence=None, timings=None) -> str:
-        return self.chat.send_message(text).text or "(no reply)"  # Gemini isn't streamed: no on_sentence
+        if on_sentence is None:  # typed chat with no voice: no reason to stream
+            return self.chat.send_message(text).text or "(no reply)"
+        # Streamed so the voice can start on the first sentence. Tool calls still run inside
+        # the SDK's automatic function calling (so the @destructive yes/no guard still applies).
+        streamer = SentenceStreamer(on_sentence, timings, time.perf_counter())
+        for chunk in self.chat.send_message_stream(text):
+            streamer.feed(_text_of(chunk))
+        streamer.flush()
+        return streamer.text.strip() or "(no reply)"
 
 
 class Brain:

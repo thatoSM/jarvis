@@ -149,6 +149,14 @@ Remove-Item Env:JARVIS_LIVE
 
 **Expected:** a table with a row for `ollama` and one for `gemini`. Target: `total` under 1 s. If `ollama` is much slower, the first prompt of each run is a warm-up and is not counted; try `OLLAMA_MODEL=llama3.2:3b` in `.env`.
 
+## Streaming speech (2 min)
+
+Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence is ready.
+
+1. `.\run.ps1 -Mode voice`, then ask `Tell me about black holes in four sentences.` **Expected:** he starts speaking before the whole answer has been written, with no gap between sentences.
+2. Ask `Open Notepad` and answer `no`. **Expected:** the yes/no question still comes first and nothing opens.
+3. `.\run.ps1 -Mode latency` **Expected:** extra rows `llm_first_token` and `llm_first_sentence`; `to_first_word` now uses the first sentence, so it is lower than before for long answers.
+
 ## Reporting a problem
 
 Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).
