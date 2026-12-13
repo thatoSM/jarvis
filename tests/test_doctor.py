@@ -1,0 +1,76 @@
+"""The doctor must name every missing piece and give a fix for it (no audio, GPU or models needed)."""
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "doctor.db")
+
+from jarvis import config, doctor
+
+
+def levels(check):
+    return [level for level, _, _ in check()]
+
+
+class DoctorTests(unittest.TestCase):
+    def test_missing_key_is_a_failure_with_a_fix(self):
+        with mock.patch.object(config, "GEMINI_API_KEY", None):
+            (level, what, fix), = doctor._env_key()
+        self.assertEqual(level, "FAIL")
+        self.assertIn("aistudio.google.com", fix)
+
+    def test_key_with_quotes_or_spaces_is_a_failure(self):
+        for bad in ('"abc"', "abc def", " abc"):
+            with mock.patch.object(config, "GEMINI_API_KEY", bad):
+                self.assertEqual(levels(doctor._env_key), ["FAIL"], bad)
+
+    def test_good_key_passes(self):
+        with mock.patch.object(config, "GEMINI_API_KEY", "AIzaSyExample"):
+            self.assertEqual(levels(doctor._env_key), [])
+
+    def test_missing_package_names_the_pip_package(self):
+        with mock.patch.object(doctor, "PACKAGES", [("no_such_module_xyz", "no-such-package")]):
+            (level, what, fix), = doctor._packages()
+        self.assertEqual(level, "FAIL")
+        self.assertIn("no-such-package", what)
+        self.assertIn("pip install -r requirements.txt", fix)
+
+    def test_package_that_raises_oserror_is_reported_not_crashed(self):
+        with mock.patch.object(doctor.importlib, "import_module", side_effect=OSError("PortAudio library not found")):
+            self.assertEqual(set(levels(doctor._packages)), {"FAIL"})
+
+    def test_missing_voice_gives_the_download_command(self):
+        with mock.patch.object(config, "VOICES_DIR", Path(tempfile.mkdtemp())):
+            (level, what, fix), = doctor._voice()
+        self.assertEqual(level, "FAIL")
+        self.assertIn("download_voices", fix)
+
+    def test_present_voice_passes(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / f"{config.PIPER_VOICE}.onnx").write_bytes(b"x")
+        (folder / f"{config.PIPER_VOICE}.onnx.json").write_text("{}")
+        with mock.patch.object(config, "VOICES_DIR", folder):
+            self.assertEqual(levels(doctor._voice), [])
+
+    def test_run_exit_code_follows_failures_only(self):
+        def fail():
+            yield "FAIL", "broken", "fix it"
+
+        def warn():
+            yield "WARN", "slow", "speed it up"
+
+        quiet = {name: lambda: iter(()) for name in
+                 ("_packages", "_voice", "_whisper_model", "_wake_models", "_env_key", "_gpu", "_audio")}
+        with mock.patch.multiple(doctor, _python=fail, **quiet), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(doctor.run(), 1)
+            self.assertIn("Fix: fix it", out.getvalue())
+        with mock.patch.multiple(doctor, _python=warn, **quiet), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(doctor.run(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

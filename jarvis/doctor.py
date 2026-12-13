@@ -1,0 +1,128 @@
+"""Checks that everything Jarvis needs is installed, and says exactly how to fix what is not.
+Run it any time:  python -m jarvis.doctor   (setup.ps1 runs it at the end)
+FAIL = Jarvis can't run that mode. WARN = it still runs, just worse (slower, or no mic)."""
+import importlib
+import os
+import sys
+from pathlib import Path
+
+try:
+    from . import config
+except ImportError as err:  # python-dotenv missing: nothing else can be checked
+    print(f"[FAIL] Jarvis can't even load its settings ({err})\n       Fix: Run:  .\\venv\\Scripts\\python.exe -m pip install -r requirements.txt")
+    sys.exit(1)
+
+# (import name, pip name): everything in requirements.txt that our code imports
+PACKAGES = [
+    ("google.genai", "google-genai"), ("ddgs", "ddgs"), ("dotenv", "python-dotenv"),
+    ("faster_whisper", "faster-whisper"), ("sounddevice", "sounddevice"), ("numpy", "numpy"),
+    ("pynput", "pynput"), ("piper_tts", "piper-tts"), ("openwakeword", "openwakeword"),
+    ("onnxruntime", "onnxruntime"), ("silero_vad_lite", "silero-vad-lite"),
+]
+REINSTALL = r"Run:  .\venv\Scripts\python.exe -m pip install -r requirements.txt   (then .\setup.ps1 again)"
+
+
+def _packages():
+    for module, pip_name in PACKAGES:
+        try:
+            importlib.import_module(module)
+        except Exception as err:  # not only ImportError: a missing DLL or PortAudio raises OSError
+            if module == "piper_tts":  # older piper-tts releases import as "piper"
+                try:
+                    importlib.import_module("piper")
+                    continue
+                except Exception:
+                    pass
+            yield "FAIL", f"Python package {pip_name} is not installed or can't load ({type(err).__name__}: {err})", REINSTALL
+
+
+def _voice():
+    model = config.VOICES_DIR / f"{config.PIPER_VOICE}.onnx"
+    if not (model.exists() and model.with_suffix(".onnx.json").exists()):
+        yield "FAIL", f"Piper voice {config.PIPER_VOICE} is missing in {config.VOICES_DIR}", (
+            f"Run:  .\\venv\\Scripts\\python.exe -m piper_tts.download_voices {config.PIPER_VOICE} --download-dir voices")
+
+
+def _whisper_model():
+    try:
+        from faster_whisper.utils import download_model
+        download_model(config.WHISPER_MODEL, local_files_only=True)  # raises if not cached
+    except ImportError:
+        pass  # already reported as a missing package
+    except Exception:
+        yield "FAIL", f"Whisper model {config.WHISPER_MODEL} is not downloaded", (
+            "Connect to the internet and run .\\setup.ps1 again (the download is ~500MB)")
+
+
+def _wake_models():
+    try:
+        import openwakeword
+    except ImportError:
+        return
+    folder = Path(openwakeword.__file__).parent / "resources" / "models"
+    needed = ["hey_jarvis_v0.1.onnx", "embedding_model.onnx", "melspectrogram.onnx"]
+    missing = [n for n in needed if not (folder / n).exists()]
+    if missing:
+        yield "FAIL", f"Wake word model files missing: {', '.join(missing)}", (
+            "Connect to the internet and run .\\setup.ps1 again (the download is ~5MB)")
+
+
+def _env_key():
+    key = config.GEMINI_API_KEY
+    if not key:
+        yield "FAIL", "GEMINI_API_KEY is empty in .env", (
+            "Get a free key at https://aistudio.google.com/apikey, open .env in Notepad, "
+            "paste it right after GEMINI_API_KEY= (no spaces, no quotes), save")
+    elif key != key.strip(" \"'") or " " in key:
+        yield "FAIL", "GEMINI_API_KEY has a space or quote in it", "Edit .env so the line is exactly GEMINI_API_KEY=yourkey"
+
+
+def _gpu():
+    try:
+        from .stt import _add_nvidia_dll_dirs
+        _add_nvidia_dll_dirs()
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() == 0:
+            raise RuntimeError("no CUDA device")
+    except Exception:
+        yield "WARN", "No usable NVIDIA GPU: Whisper will run on the CPU (slower, still works)", (
+            "Update your NVIDIA driver (https://www.nvidia.com/drivers), then run .\\setup.ps1 again. "
+            "Or set WHISPER_MODEL=base.en in .env to speed up the CPU")
+
+
+def _audio():
+    try:
+        import sounddevice as sd
+        devices = sd.query_devices()
+    except Exception as err:
+        yield "WARN", f"Could not list audio devices ({err})", "Check Windows Settings > System > Sound"
+        return
+    if not any(d["max_input_channels"] > 0 for d in devices):
+        yield "WARN", "No microphone found: --voice and --wake need one (text mode is fine)", (
+            "Plug in a mic, then Windows Settings > System > Sound > Input")
+    if not any(d["max_output_channels"] > 0 for d in devices):
+        yield "WARN", "No speakers found: Jarvis can't talk (use --mute)", "Windows Settings > System > Sound > Output"
+
+
+def _python():
+    if sys.version_info[:2] != (3, 12):
+        yield "WARN", f"Python {sys.version_info.major}.{sys.version_info.minor} is not 3.12 (the tested version)", (
+            "Install Python 3.12 from https://www.python.org/downloads/ and delete the venv folder, then run .\\setup.ps1")
+
+
+def run() -> int:
+    problems = {"FAIL": 0, "WARN": 0}
+    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _gpu, _audio):
+        for level, what, fix in check():
+            problems[level] += 1
+            print(f"[{level}] {what}\n       Fix: {fix}")
+    if problems["FAIL"]:
+        print(f"\n{problems['FAIL']} problem(s) must be fixed before Jarvis can run fully.")
+    else:
+        print("All required checks passed." + (f" ({problems['WARN']} warning(s) above.)" if problems["WARN"] else ""))
+    return 1 if problems["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    os.chdir(config.VOICES_DIR.parent)  # so ".env" etc. are found no matter where it is run from
+    sys.exit(run())
