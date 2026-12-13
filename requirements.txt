@@ -1,3 +1,10 @@
 google-genai
 ddgs
 python-dotenv
+faster-whisper
+sounddevice
+numpy
+pynput
+# CUDA 12 libraries for GPU Whisper (Windows pip wheels)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

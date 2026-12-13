@@ -7,6 +7,7 @@ load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
