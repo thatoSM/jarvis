@@ -51,6 +51,32 @@ def voice_loop(brain, speaker):
         reply(brain, text, speaker)
 
 
+def wake_loop(brain, speaker):
+    from .wake import WakeListener
+    from .stt import Transcriber
+
+    print("Loading wake word + Whisper (first run downloads models)...")
+    listener = WakeListener()
+    stt = Transcriber()
+    print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
+    while True:
+        try:
+            listener.wait_for_wake_word()
+            print("(listening...)")
+            audio = listener.record_request()
+        except KeyboardInterrupt:
+            break
+        if len(audio) == 0:
+            print("(heard nothing)")
+            continue
+        text = stt.transcribe(audio)
+        if not text:
+            print("(heard nothing)")
+            continue
+        print(f"You: {text}")
+        reply(brain, text, speaker)  # blocks until speech ends; mic is closed meanwhile
+
+
 def load_speaker():
     if "--mute" in sys.argv:
         return None
@@ -65,7 +91,9 @@ def load_speaker():
 def main():
     brain = Brain()
     speaker = load_speaker()
-    if "--voice" in sys.argv:
+    if "--wake" in sys.argv:
+        wake_loop(brain, speaker)
+    elif "--voice" in sys.argv:
         voice_loop(brain, speaker)
     else:
         text_loop(brain, speaker)
