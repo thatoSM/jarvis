@@ -18,6 +18,10 @@ PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = alw
 BARGE_VAD = float(os.getenv("BARGE_VAD", "0.8"))  # how sure the voice detector must be (0-1)
 BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "250"))  # you must keep talking this long, so coughs don't count
 BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "2.0"))  # your voice must be this many times louder than his echo
+# Backchannels (--backchannel with --wake): a quiet "mm-hm" while you talk for a long time
+BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # you must have spoken this long
+BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum seconds between two of them
+BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
 VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"  # next to requirements.txt

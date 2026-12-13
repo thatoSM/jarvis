@@ -169,6 +169,17 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 4. Ask something, interrupt, then ask `what were you saying?`. **Expected:** he only knows the part he actually said.
 5. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
 
+## Backchannels (3 min, mic and speakers)
+
+```powershell
+.\run.ps1 -Mode wake -Backchannel
+```
+
+1. Say "hey jarvis", then talk for 10-15 seconds with a short pause or two (describe your day). **Expected:** a quiet "mm-hm" at a pause, at most one per 12 seconds, and none in the first 6 seconds. Your request is still understood in full.
+2. Ask for something that needs a yes/no (`open notepad`) and answer slowly. **Expected:** no "mm-hm" during the answer.
+3. Short question ("what time is it"). **Expected:** no "mm-hm".
+4. `.\run.ps1 -Mode latency` **Expected:** a `backchannels` row (count per request). If the "mm-hm" is too loud or odd, change `BACKCHANNEL_PHRASES` in `.env` and tell me.
+
 ## Reporting a problem
 
 Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).

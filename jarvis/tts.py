@@ -14,6 +14,7 @@ try:
 except ImportError:
     from piper import PiperVoice
 
+BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -40,6 +41,7 @@ class Speaker:
         self._generation = 0  # bumped by interrupt(): sentences and audio from before it are thrown away
         self._played = []  # sentences that started playing = what the user really heard
         self._playing = None  # (int16 audio, sample rate, perf_counter at start) of the sound now playing
+        self._backchannels = {}  # phrase -> (quiet audio, rate)
         self._text_q = queue.Queue()
         self._audio_q = queue.Queue(maxsize=2)  # small buffer so we never synthesize far ahead
         threading.Thread(target=self._synth_worker, daemon=True).start()
@@ -86,6 +88,20 @@ class Speaker:
         # a 100 ms window ending a little ahead of "now": speaker-to-mic delay makes the mic hear slightly old sound
         window = audio[max(0, now - rate // 10):max(1, now + rate // 30)]
         return float(np.sqrt(np.mean((window / 32768.0) ** 2))) if len(window) else 0.0
+
+    def prepare_backchannel(self, text):
+        if text not in self._backchannels:
+            chunks = list(self.voice.synthesize(text))
+            audio = np.concatenate([c.audio_int16_array for c in chunks])
+            self._backchannels[text] = ((audio * BACKCHANNEL_GAIN).astype(np.int16), chunks[0].sample_rate)
+
+    def backchannel(self, text):
+        """Play a short quiet sound while the user is talking (nothing else is playing then).
+        Returns its length in seconds."""
+        self.prepare_backchannel(text)
+        audio, rate = self._backchannels[text]
+        sd.play(audio, rate)  # returns at once; the user keeps talking
+        return len(audio) / rate
 
     def first_speech_seconds(self):
         """Seconds from speak() until the first sound started, or None."""

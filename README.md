@@ -29,6 +29,7 @@ python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
 python -m jarvis --wake --barge-in  # talk over Jarvis and he stops (headphones work best)
+python -m jarvis --wake --backchannel  # quiet "mm-hm" when you talk for a long time (combine with --barge-in)
 python -m jarvis --latency  # print the speed summary (needs no API key)
 python -m jarvis.doctor     # check packages, models, voice and key; prints the fix for each problem
 python -m unittest discover tests   # run all tests offline (no key, no mic)
@@ -42,6 +43,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/brain.py` - picks Gemini or Ollama and falls back to the other; `GeminiBrain` = Gemini function calling
 - `jarvis/ollama_brain.py` - offline brain: local Ollama model, same tools and yes/no guard, streams sentences to the voice
 - `jarvis/bargein.py` - barge-in: mic watched while Jarvis talks, echo of his own voice learned and ignored
+- `jarvis/backchannel.py` - optional quiet "mm-hm" at pauses in long speech
 - `jarvis/streaming.py` - cuts a streaming reply into sentences (shared by Gemini and Ollama)
 - `jarvis/bench.py` - speed test, speech end to first sound, Gemini vs Ollama (`.\run.ps1 -Mode bench`)
 - `jarvis/tool_schema.py` - turns our tool functions into the JSON schema Ollama needs
@@ -88,6 +90,10 @@ If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3
 `.\run.ps1 -Mode wake -BargeIn`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
 
 His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.8), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 2.0; the echo level is learned while he talks) and you keep going for `BARGE_MIN_MS` (default 250). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
+
+## Backchannels ("mm-hm")
+
+`.\run.ps1 -Mode wake -Backchannel`. Off by default. If you talk for more than `BACKCHANNEL_MIN_SECONDS` (6) and pause for 0.4 s, Jarvis says a quiet "mm-hm" or "uh-huh" (`BACKCHANNEL_PHRASES`), then waits at least `BACKCHANNEL_COOLDOWN` seconds (12) before the next. It never happens during a yes/no question. While the sound plays, that moment is not counted as a pause, so the end of your request is detected up to about half a second later when one fired. Piper reads the text, so the sound is a spoken "mm-hm", not a human hum: change the phrases if you dislike them.
 
 ## Voice notes
 

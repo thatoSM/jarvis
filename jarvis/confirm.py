@@ -7,6 +7,7 @@ import re
 import time
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
+_asking = False  # True while a yes/no question is open (backchannels stay quiet then)
 _waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
@@ -24,16 +25,22 @@ def is_yes(text: str) -> bool:
     return bool(words & YES) and not (words & NO)
 
 
+def is_asking() -> bool:
+    return _asking
+
+
 def ask(question: str) -> bool:
-    global _waited
+    global _waited, _asking
     if _confirmer is None:
         return False  # no way to ask means no permission
     start = time.perf_counter()
+    _asking = True
     try:
         return bool(_confirmer(question))
     except (EOFError, KeyboardInterrupt):
         return False
     finally:
+        _asking = False
         _waited += time.perf_counter() - start
 
 
