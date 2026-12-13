@@ -33,6 +33,7 @@ class Speaker:
         self.voice = PiperVoice.load(model)
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
+        self._streaming = False
         self._first_audio_at = None
         self._text_q = queue.Queue()
         self._audio_q = queue.Queue(maxsize=2)  # small buffer so we never synthesize far ahead
@@ -45,10 +46,18 @@ class Speaker:
         for sentence in split_sentences(text):
             self._text_q.put(sentence)
 
+    def speak_part(self, text):
+        """Queue one piece of a reply that is still being written; timing starts at the first piece."""
+        if not self._streaming:
+            self._spoke_at, self._first_audio_at, self._streaming = time.perf_counter(), None, True
+        for sentence in split_sentences(text):
+            self._text_q.put(sentence)
+
     def wait(self):
         """Block until everything queued has finished playing."""
         self._text_q.join()
         self._audio_q.join()
+        self._streaming = False
 
     def first_speech_seconds(self):
         """Seconds from speak() until the first sound started, or None."""

@@ -11,7 +11,7 @@ from jarvis import main
 
 
 class FakeBrain:
-    def ask(self, text):
+    def ask(self, text, on_sentence=None):
         return f"You said {text}"
 
 
@@ -20,6 +20,9 @@ class FakeSpeaker:
         self.spoken = []
 
     def speak(self, text):
+        self.spoken.append(text)
+
+    def speak_part(self, text):
         self.spoken.append(text)
 
     def wait(self):

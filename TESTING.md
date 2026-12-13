@@ -111,7 +111,7 @@ If it fails: delete the `data` folder and retry. `.\run.ps1 -Mode text -New` cle
 .\run.ps1 -Mode latency
 ```
 
-**Expected:** a table of average / median / p95 times. Roughly: `gemini` 1-3 s, `transcribe` under 1 s on GPU, `to_first_word` under about 4 s.
+**Expected:** a table of average / median / p95 times. Roughly: `llm` 1-3 s (the log's old name was `gemini`), `transcribe` under 1 s on GPU, `to_first_word` under about 4 s.
 
 4. Optional, real Gemini against the 20-command table (about 3 minutes, uses free quota):
 
@@ -121,6 +121,33 @@ Remove-Item Env:JARVIS_LIVE
 ```
 
 **Expected:** all 20 pass. A failure is usually the model choosing a different tool; send me the name of the failing case.
+
+## Offline mode - Ollama (10 min, needs your GPU)
+
+1. Install Ollama and the model (about 2.5GB download):
+
+```powershell
+.\setup.ps1 -Offline
+```
+
+**Expected:** `Model ready: qwen3:4b-instruct-2507-q4_K_M`. If it stops, the red message says what to install. `.\run.ps1 -Mode doctor` should show no Ollama warning.
+
+2. Unplug the internet (or leave `GEMINI_API_KEY` empty) and run:
+
+```powershell
+.\run.ps1 -Mode text -Offline
+```
+
+**Expected:** `Brain: ollama then gemini ...`. Ask `What time is it?` (tool call), `Remember that my favourite colour is blue`, then `Open Notepad` - **Expected:** it still asks yes/no first. First answer takes a few seconds (model loads into VRAM), later ones are quick.
+3. Stop Ollama (right-click its tray icon, Quit) and ask something with `-Offline` and a Gemini key set. **Expected:** `(Jarvis: ollama failed, trying gemini: ...)` and Gemini answers.
+4. Voice with streaming: `.\run.ps1 -Mode voice -Offline`. **Expected:** Jarvis starts talking after the first sentence, with no gap between sentences. Watch `nvidia-smi`: Whisper + the model should fit in 6GB.
+5. The speed test (plays sound, about 2 minutes). Paste the table into the README section "Offline mode results":
+
+```powershell
+.\run.ps1 -Mode bench
+```
+
+**Expected:** a table with a row for `ollama` and one for `gemini`. Target: `total` under 1 s. If `ollama` is much slower, the first prompt of each run is a warm-up and is not counted; try `OLLAMA_MODEL=llama3.2:3b` in `.env`.
 
 ## Reporting a problem
 

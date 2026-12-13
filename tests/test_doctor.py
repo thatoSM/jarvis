@@ -32,6 +32,21 @@ class DoctorTests(unittest.TestCase):
         with mock.patch.object(config, "GEMINI_API_KEY", "AIzaSyExample"):
             self.assertEqual(levels(doctor._env_key), [])
 
+    def test_ollama_problems_are_warnings_with_a_fix(self):
+        with mock.patch("jarvis.ollama_brain.status", return_value=(False, False)):
+            (level, what, fix), = doctor._ollama()
+        self.assertEqual(level, "WARN")  # optional: Jarvis still runs on Gemini
+        self.assertIn("setup.ps1 -Offline", fix)
+        with mock.patch("jarvis.ollama_brain.status", return_value=(True, False)):
+            (level, what, fix), = doctor._ollama()
+        self.assertIn("ollama pull " + config.OLLAMA_MODEL, fix)
+        with mock.patch("jarvis.ollama_brain.status", return_value=(True, True)):
+            self.assertEqual(list(doctor._ollama()), [])
+
+    def test_no_key_is_fine_when_offline_is_the_default(self):
+        with mock.patch.object(config, "GEMINI_API_KEY", None), mock.patch.object(config, "PREFER_BACKEND", "ollama"):
+            self.assertEqual(levels(doctor._env_key), [])
+
     def test_missing_package_names_the_pip_package(self):
         with mock.patch.object(doctor, "PACKAGES", [("no_such_module_xyz", "no-such-package")]):
             (level, what, fix), = doctor._packages()

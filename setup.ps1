@@ -2,6 +2,7 @@
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\setup.ps1
 # Safe to run again: it skips anything that is already done.
 # Every failure stops with a red message that says what is wrong and the exact fix.
+param([switch]$Offline)  # -Offline also checks Ollama and downloads the local model (optional, ~2.5GB)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -15,7 +16,7 @@ function Fail($problem, $fix) {
 }
 # Native programs don't throw in PowerShell, so every one is followed by a check of its exit code.
 function Check($what, $fix) { if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE). The error is printed above." $fix } }
-$offline = "Check your internet connection (open any website), turn off a VPN if you use one, then try again."
+$noNet = "Check your internet connection (open any website), turn off a VPN if you use one, then try again."
 
 Step "1/7 Looking for Python 3.12"
 $pyExe = $null
@@ -50,9 +51,9 @@ $py = ".\venv\Scripts\python.exe"  # calling the venv's python directly means no
 
 Step "3/7 Installing packages (a few minutes, the CUDA libraries are big)"
 & $py -m pip install --upgrade pip --quiet
-Check "Upgrading pip" $offline
+Check "Upgrading pip" $noNet
 & $py -m pip install -r requirements.txt
-Check "Installing the packages in requirements.txt" ($offline + " If the error mentions 'Microsoft Visual C++', install the 'Build Tools for Visual Studio' from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and retry. If it says 'No space left', free some disk space (you need about 5GB).")
+Check "Installing the packages in requirements.txt" ($noNet + " If the error mentions 'Microsoft Visual C++', install the 'Build Tools for Visual Studio' from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and retry. If it says 'No space left', free some disk space (you need about 5GB).")
 
 Step "4/7 Downloading the Piper voice (~60MB)"
 $voice = if ($env:PIPER_VOICE) { $env:PIPER_VOICE } else { "en_GB-alan-medium" }
@@ -60,7 +61,7 @@ if (-not (Test-Path ".\voices\$voice.onnx")) {
     # piper_tts is the current module name; "piper" is the old one
     & $py -m piper_tts.download_voices $voice --download-dir voices
     if ($LASTEXITCODE -ne 0) { & $py -m piper.download_voices $voice --download-dir voices }
-    Check "Downloading the voice $voice" $offline
+    Check "Downloading the voice $voice" $noNet
     if (-not (Test-Path ".\voices\$voice.onnx")) { Fail "The voice download finished but voices\$voice.onnx is not there. Is '$voice' a real Piper voice name?" "Unset PIPER_VOICE (or use en_GB-alan-medium) and run setup again." }
 } else {
     Write-Host "Voice already downloaded, skipping."
@@ -68,9 +69,9 @@ if (-not (Test-Path ".\voices\$voice.onnx")) {
 
 Step "5/7 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
 & $py -c "from jarvis.config import WHISPER_MODEL; from faster_whisper.utils import download_model; download_model(WHISPER_MODEL); print('Whisper model ready:', WHISPER_MODEL)"
-Check "Downloading the Whisper model" ($offline + " The download is about 500MB; if it keeps stopping halfway, put WHISPER_MODEL=base.en in .env (150MB) and try again.")
+Check "Downloading the Whisper model" ($noNet + " The download is about 500MB; if it keeps stopping halfway, put WHISPER_MODEL=base.en in .env (150MB) and try again.")
 & $py -c "import openwakeword; openwakeword.utils.download_models(model_names=['hey_jarvis']); print('Wake word model ready')"
-Check "Downloading the wake word model" $offline
+Check "Downloading the wake word model" $noNet
 
 Step "6/7 Checking your .env file"
 if (-not (Test-Path ".env")) {
@@ -83,6 +84,23 @@ if (-not $hasKey) {
     Start-Process notepad.exe ".env"
 } else {
     Write-Host "GEMINI_API_KEY is set."
+}
+
+if ($Offline) {
+    Step "Optional: offline mode (Ollama + local model)"
+    $model = if ($env:OLLAMA_MODEL) { $env:OLLAMA_MODEL } else { "qwen3:4b-instruct-2507-q4_K_M" }
+    $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
+    if (-not $ollama -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
+    if (-not $ollama) {
+        Fail "Ollama is not installed (needed for offline mode)." ("Install it free: run  winget install Ollama.Ollama  or download https://ollama.com/download/OllamaSetup.exe, " +
+            "finish the installer, close and reopen PowerShell, then run  .\setup.ps1 -Offline  again.")
+    }
+    Write-Host "Found Ollama: $ollama"
+    & $ollama pull $model
+    Check "Downloading the model $model" ($noNet + " Is Ollama running? Open the Ollama app from the Start menu. Is '$model' spelled right (see https://ollama.com/library)?")
+    Write-Host "Model ready: $model. Start offline mode with  .\run.ps1 -Mode text -Offline"
+} else {
+    Write-Host "`n(Optional offline mode, a local model with no internet: run  .\setup.ps1 -Offline )"
 }
 
 Step "7/7 Final check (python -m jarvis.doctor)"

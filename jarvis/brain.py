@@ -1,28 +1,33 @@
-"""The 'brain': talks to Gemini. Knows nothing about the terminal, so later
-stages can feed it text from speech-to-text instead."""
+"""The 'brain': picks between Gemini (online) and a local Ollama model (offline), and
+falls back to the other one when the first fails. Knows nothing about the terminal,
+so the voice loops can feed it text from speech-to-text instead."""
 from google import genai
 from google.genai import types
 
 from . import config, memory
+from .ollama_brain import OllamaBrain
 from .tools import ALL_TOOLS
 
 
-class Brain:
-    def __init__(self, fresh: bool = False):
+class GeminiBrain:
+    name = "gemini"
+
+    def __init__(self):
         if not config.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY missing. Copy .env.example to .env and add your key.")
         # Kept on self: when a genai Client is garbage-collected it closes its HTTP connection,
         # and the chat would then fail with "client has been closed" on the first message.
         self.client = genai.Client(api_key=config.GEMINI_API_KEY)
-        # Passing plain Python functions turns on automatic function calling:
-        # the SDK runs the tool Gemini picks and feeds the result back to it.
-        if fresh:
-            memory.clear_messages()
+        self.load_history()
+
+    def load_history(self):
         # Replay saved turns so Jarvis remembers the last conversation
         history = [
             types.Content(role=role, parts=[types.Part(text=text)])
             for role, text in memory.recent_messages(config.HISTORY_LIMIT)
         ]
+        # Passing plain Python functions turns on automatic function calling:
+        # the SDK runs the tool Gemini picks and feeds the result back to it.
         self.chat = self.client.chats.create(
             model=config.GEMINI_MODEL,
             history=history,
@@ -32,9 +37,45 @@ class Brain:
             ),
         )
 
-    def ask(self, text: str) -> str:
-        answer = self.chat.send_message(text).text or "(no reply)"
-        # Saved only after success, so a failed call never leaves a lone user turn
-        memory.save_message("user", text)
-        memory.save_message("model", answer)
-        return answer
+    def ask(self, text: str, on_sentence=None, timings=None) -> str:
+        return self.chat.send_message(text).text or "(no reply)"  # Gemini isn't streamed: no on_sentence
+
+
+class Brain:
+    """prefer="gemini" (default): Gemini first, Ollama if there is no key, no network or a quota error.
+    prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
+
+    def __init__(self, fresh: bool = False, prefer: str = None):
+        prefer = prefer or config.PREFER_BACKEND
+        if fresh:
+            memory.clear_messages()
+        self.backends = []
+        for name in dict.fromkeys([prefer, "gemini", "ollama"]):  # preferred first, then the other one
+            if name == "ollama":
+                self.backends.append(OllamaBrain())
+            elif name == "gemini" and config.GEMINI_API_KEY:
+                self.backends.append(GeminiBrain())
+        if not self.backends:
+            raise RuntimeError("GEMINI_API_KEY missing. Copy .env.example to .env and add your key.")
+        self.active = self.backends[0].name  # the backend that answered last
+        self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
+
+    def ask(self, text: str, on_sentence=None) -> str:
+        errors = []
+        for backend in self.backends:
+            self.timings = {}
+            try:
+                if backend.name != self.active:
+                    backend.load_history()  # it missed the turns the other backend answered
+                answer = backend.ask(text, on_sentence=on_sentence, timings=self.timings)
+            except Exception as err:
+                errors.append(f"{backend.name}: {err}")
+                if len(errors) < len(self.backends):
+                    print(f"(Jarvis: {backend.name} failed, trying {self.backends[len(errors)].name}: {err})")
+                continue
+            self.active = backend.name
+            # Saved only after success, so a failed call never leaves a lone user turn
+            memory.save_message("user", text)
+            memory.save_message("model", answer)
+            return answer
+        raise RuntimeError("; ".join(errors))

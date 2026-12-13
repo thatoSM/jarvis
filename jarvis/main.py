@@ -4,22 +4,33 @@ from . import confirm, latency
 from .brain import Brain
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline"}
 
 
 def reply(brain, text, speaker=None, turn=None):
     turn = turn or latency.Turn()
+    spoken = []  # sentences a streaming brain already handed to the speaker
+
+    def say(sentence):
+        spoken.append(sentence)
+        speaker.speak_part(sentence)
+
     try:
-        with turn.step("gemini"):
-            answer = brain.ask(text)
-        # Time spent waiting for your yes/no isn't Gemini's fault, so move it to its own step
+        with turn.step("llm"):
+            answer = brain.ask(text, on_sentence=say if speaker else None)
+        # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:
             turn.set("confirm", waited)
-            turn.set("gemini", turn.steps["gemini"] - waited)
+            turn.set("llm", turn.steps["llm"] - waited)
+        timings = getattr(brain, "timings", None)
+        for key, value in (timings if isinstance(timings, dict) else {}).items():
+            turn.set("llm_" + key, value - waited)
+        turn.backend = getattr(brain, "active", None)
         print(f"Jarvis: {answer}")
         if speaker:
-            speaker.speak(answer)
+            if not spoken:  # Gemini isn't streamed: speak the whole answer now
+                speaker.speak(answer)
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
             turn.set("first_speech", speaker.first_speech_seconds())
         turn.save(text)
@@ -138,7 +149,9 @@ def main():
     if "--latency" in sys.argv:  # no Gemini key needed just to read the log
         print(latency.summary())
         return
-    brain = Brain(fresh="--new" in sys.argv)  # --new forgets chat history (facts and notes stay)
+    # --offline: local Ollama model first, Gemini only if Ollama isn't running
+    brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
+    print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
     if "--wake" in sys.argv:
         wake_loop(brain, speaker)
