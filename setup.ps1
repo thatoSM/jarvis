@@ -1,72 +1,97 @@
 # One-command setup for Jarvis on Windows.
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\setup.ps1
 # Safe to run again: it skips anything that is already done.
+# Every failure stops with a red message that says what is wrong and the exact fix.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
-function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE). Read the error above." } }
+function Fail($problem, $fix) {
+    Write-Host ""
+    Write-Host "SETUP STOPPED: $problem" -ForegroundColor Red
+    Write-Host "HOW TO FIX:    $fix" -ForegroundColor Red
+    Write-Host "Then run the same command again. Setup skips whatever is already done." -ForegroundColor Yellow
+    exit 1
+}
+# Native programs don't throw in PowerShell, so every one is followed by a check of its exit code.
+function Check($what, $fix) { if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE). The error is printed above." $fix } }
+$offline = "Check your internet connection (open any website), turn off a VPN if you use one, then try again."
 
-Step "1/6 Looking for Python 3.12"
+Step "1/7 Looking for Python 3.12"
 $pyExe = $null
 $pyArgs = @()
+$otherVersions = @()
 # "py -3.12" is the Windows launcher; plain "python" is the fallback
 foreach ($try in @(@("py", "-3.12"), @("python"))) {
     try {
         $extra = @($try | Select-Object -Skip 1)  # splatting an empty array passes nothing
         $version = & $try[0] @extra --version 2>&1
         if ("$version" -match "Python 3\.12") { $pyExe = $try[0]; $pyArgs = $extra; break }
+        if ("$version" -match "^Python \d") { $otherVersions += "$version" }
     } catch { }
 }
 if (-not $pyExe) {
-    throw "Python 3.12 not found. Install it from https://www.python.org/downloads/ (tick 'Add python.exe to PATH'), then run this script again."
+    $seen = if ($otherVersions) { "Only found: " + ($otherVersions -join ", ") + ". " } else { "" }
+    Fail "Python 3.12 not found. $seen" ("Install Python 3.12 from https://www.python.org/downloads/release/python-3129/ " +
+        "(tick 'Add python.exe to PATH' on the first screen), close and reopen PowerShell, then run setup again. " +
+        "If you already installed it, turn off the Microsoft Store 'python.exe' app alias: Windows Settings > Apps > Advanced app settings > App execution aliases.")
 }
 Write-Host "Found: $version"
 
-Step "2/6 Creating the virtual environment (venv)"
+Step "2/7 Creating the virtual environment (venv)"
 if (-not (Test-Path ".\venv\Scripts\python.exe")) {
     & $pyExe @pyArgs -m venv venv
-    Check "Creating venv"
+    Check "Creating the venv" "Delete the venv folder if it exists, make sure the project folder is not read-only or inside OneDrive, then try again."
+    if (-not (Test-Path ".\venv\Scripts\python.exe")) { Fail "The venv was created but venv\Scripts\python.exe is missing." "Delete the venv folder and run setup again." }
 } else {
     Write-Host "venv already exists, skipping."
 }
 $py = ".\venv\Scripts\python.exe"  # calling the venv's python directly means no Activate.ps1 / execution-policy problems
 
-Step "3/6 Installing packages (a few minutes, the CUDA libraries are big)"
+Step "3/7 Installing packages (a few minutes, the CUDA libraries are big)"
 & $py -m pip install --upgrade pip --quiet
+Check "Upgrading pip" $offline
 & $py -m pip install -r requirements.txt
-Check "pip install"
+Check "Installing the packages in requirements.txt" ($offline + " If the error mentions 'Microsoft Visual C++', install the 'Build Tools for Visual Studio' from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and retry. If it says 'No space left', free some disk space (you need about 5GB).")
 
-Step "4/6 Downloading the Piper voice (~60MB)"
+Step "4/7 Downloading the Piper voice (~60MB)"
 $voice = if ($env:PIPER_VOICE) { $env:PIPER_VOICE } else { "en_GB-alan-medium" }
 if (-not (Test-Path ".\voices\$voice.onnx")) {
-    & $py -m piper.download_voices $voice --download-dir voices
-    Check "Voice download"
+    # piper_tts is the current module name; "piper" is the old one
+    & $py -m piper_tts.download_voices $voice --download-dir voices
+    if ($LASTEXITCODE -ne 0) { & $py -m piper.download_voices $voice --download-dir voices }
+    Check "Downloading the voice $voice" $offline
+    if (-not (Test-Path ".\voices\$voice.onnx")) { Fail "The voice download finished but voices\$voice.onnx is not there. Is '$voice' a real Piper voice name?" "Unset PIPER_VOICE (or use en_GB-alan-medium) and run setup again." }
 } else {
     Write-Host "Voice already downloaded, skipping."
 }
 
-Step "5/6 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
+Step "5/7 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
 & $py -c "from jarvis.config import WHISPER_MODEL; from faster_whisper.utils import download_model; download_model(WHISPER_MODEL); print('Whisper model ready:', WHISPER_MODEL)"
-Check "Whisper download"
+Check "Downloading the Whisper model" ($offline + " The download is about 500MB; if it keeps stopping halfway, put WHISPER_MODEL=base.en in .env (150MB) and try again.")
 & $py -c "import openwakeword; openwakeword.utils.download_models(model_names=['hey_jarvis']); print('Wake word model ready')"
-Check "Wake word download"
+Check "Downloading the wake word model" $offline
 
-Step "6/6 Checking your .env file"
+Step "6/7 Checking your .env file"
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
     Write-Host "Created .env from .env.example"
 }
 $hasKey = Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet
 if (-not $hasKey) {
-    Write-Host ""
-    Write-Host "ONE THING LEFT FOR YOU:" -ForegroundColor Yellow
-    Write-Host "  1. Get a free key at https://aistudio.google.com/apikey"
-    Write-Host "  2. Notepad is opening .env. Paste the key right after GEMINI_API_KEY= (no spaces, no quotes)."
-    Write-Host "  3. Save (Ctrl+S) and close Notepad."
+    Write-Host "GEMINI_API_KEY is empty. Notepad is opening .env so you can paste it." -ForegroundColor Yellow
     Start-Process notepad.exe ".env"
 } else {
     Write-Host "GEMINI_API_KEY is set."
 }
 
-Write-Host "`nSetup finished. Start Jarvis with:  .\run.ps1" -ForegroundColor Green
+Step "7/7 Final check (python -m jarvis.doctor)"
+& $py -m jarvis.doctor
+$doctorFailed = $LASTEXITCODE -ne 0
+
+Write-Host ""
+if ($doctorFailed) {
+    Write-Host "SETUP NOT FINISHED: fix the [FAIL] lines above, then run setup again (or just: .\venv\Scripts\python.exe -m jarvis.doctor)." -ForegroundColor Red
+    exit 1
+}
+Write-Host "Setup finished. Start Jarvis with:  .\run.ps1" -ForegroundColor Green

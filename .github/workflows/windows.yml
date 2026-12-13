@@ -11,6 +11,7 @@ on:
       - "requirements*.txt"
       - "jarvis/**"
       - "tests/windows_smoke.py"
+      - "tests/test_doctor.py"
   push:
     branches: [main]
   workflow_dispatch:
@@ -37,3 +38,32 @@ jobs:
       - name: Offline tests through run.ps1
         shell: cmd
         run: powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode tests
+      - name: Doctor passes (GPU and audio only warn)
+        shell: cmd
+        run: .\venv\Scripts\python.exe -m jarvis.doctor
+      # The point of the hardening: every failure must stop setup with a red message and a fix
+      - name: Setup stops loudly when the key is missing
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          Set-Content -Path .env -Value "GEMINI_API_KEY="
+          $out = powershell -ExecutionPolicy Bypass -File .\setup.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 1) { throw "expected exit code 1, got $code" }
+          if ($out -notmatch "GEMINI_API_KEY is empty") { throw "setup gave no clear message about the key" }
+          if ($out -notmatch "SETUP NOT FINISHED") { throw "setup did not say it was not finished" }
+          exit 0  # otherwise GitHub reuses the last exit code (setup's expected 1) as the step result
+      - name: Setup stops loudly when the voice download fails
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+          $env:PIPER_VOICE = "no_such_voice"
+          $out = powershell -ExecutionPolicy Bypass -File .\setup.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 1) { throw "expected exit code 1, got $code" }
+          if ($out -notmatch "SETUP STOPPED") { throw "setup did not stop with a clear message" }
+          if ($out -notmatch "HOW TO FIX") { throw "setup did not say how to fix it" }
+          exit 0

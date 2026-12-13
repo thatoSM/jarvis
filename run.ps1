@@ -4,9 +4,10 @@
 #   .\run.ps1 -Mode voice     hold F9 to talk
 #   .\run.ps1 -Mode wake      say "hey jarvis"
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
+#   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 # Add -Mute for no speech, -New to forget the saved chat history.
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor")]
     [string]$Mode = "",
     [switch]$Mute,
     [switch]$New
@@ -35,6 +36,11 @@ if (-not $Mode) {
         "5" { $Mode = "latency" }
         default { Write-Host "Not a valid choice."; exit 1 }
     }
+}
+
+if ($Mode -eq "doctor") {
+    & $py -m jarvis.doctor
+    exit $LASTEXITCODE
 }
 
 if ($Mode -eq "tests") {
