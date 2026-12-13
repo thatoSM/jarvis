@@ -8,6 +8,12 @@ load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM; 4096 fits the tools + chat
+OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
+PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
 VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"  # next to requirements.txt

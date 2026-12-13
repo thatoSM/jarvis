@@ -27,6 +27,7 @@ python -m jarvis --voice    # hold F9 to talk
 python -m jarvis --wake     # always listening: say "hey jarvis", then your request
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
+python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
 python -m jarvis --latency  # print the speed summary (needs no API key)
 python -m jarvis.doctor     # check packages, models, voice and key; prints the fix for each problem
 python -m unittest discover tests   # run all tests offline (no key, no mic)
@@ -37,7 +38,9 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 ## Layout
 
 - `jarvis/main.py` - terminal chat loop
-- `jarvis/brain.py` - Gemini conversation + function calling
+- `jarvis/brain.py` - picks Gemini or Ollama and falls back to the other; `GeminiBrain` = Gemini function calling
+- `jarvis/ollama_brain.py` - offline brain: local Ollama model, same tools and yes/no guard, streams sentences to the voice
+- `jarvis/tool_schema.py` - turns our tool functions into the JSON schema Ollama needs
 - `jarvis/tools/` - tool registry (`__init__.py`) and one file per tool
 - `jarvis/config.py` - settings loaded from `.env`
 - `jarvis/audio.py` - push-to-talk recording (hold F9)
@@ -52,6 +55,16 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `tests/` - memory, latency and doctor tests, the 20-command table (`test_commands.py`), a real-Gemini-library flow test (`test_sdk_flow.py`), and `windows_smoke.py` (real Piper/Whisper/wake-word checks, run by Windows CI)
 - `jarvis/stt.py` - faster-whisper transcription (GPU, CPU fallback)
 - `jarvis/doctor.py` - checks everything is installed and prints the fix for what is not (`.\run.ps1 -Mode doctor`)
+
+## Offline mode (Ollama)
+
+Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
+
+Setup (free): install Ollama from https://ollama.com/download, then `ollama pull qwen3:4b-instruct-2507-q4_K_M` (2.5GB) and run `python -m jarvis --offline`.
+
+**Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env`. I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
+
+Speed: replies are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer (Gemini is not streamed yet).
 
 ## Voice notes
 

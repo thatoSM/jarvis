@@ -1,5 +1,6 @@
 """Latency log: one JSON line per request in data/latency.log, plus a summary.
-Steps: record (seconds of audio captured), transcribe, gemini, first_speech.
+Steps: record (seconds of audio captured), transcribe, llm (whole answer, any backend),
+llm_first_token and llm_first_sentence (Ollama streams, so speech can start before the answer ends), first_speech.
 Read the log with:  python -m jarvis --latency"""
 import json
 import os
@@ -9,8 +10,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 LOG_PATH = Path(os.getenv("JARVIS_LATENCY_LOG") or Path(__file__).resolve().parent.parent / "data" / "latency.log")
-# What you actually wait for after you stop talking (confirmation pauses are excluded)
-WAIT_STEPS = ("transcribe", "gemini", "first_speech")
 
 
 class Turn:
@@ -18,6 +17,7 @@ class Turn:
 
     def __init__(self):
         self.steps = {}
+        self.backend = None  # "gemini" or "ollama", so the log can be compared per backend
 
     def set(self, name: str, seconds) -> None:
         if seconds is not None:
@@ -32,9 +32,13 @@ class Turn:
             self.set(name, time.perf_counter() - start)
 
     def save(self, text: str = "") -> None:
-        self.steps["to_first_word"] = round(sum(self.steps.get(s, 0.0) for s in WAIT_STEPS), 3)
+        # What you wait for after you stop talking (confirmation pauses are excluded). When the answer
+        # is streamed, speech starts after the first sentence, not after the whole answer.
+        steps = self.steps
+        thinking = steps.get("llm_first_sentence", steps.get("llm", steps.get("gemini", 0.0)))
+        steps["to_first_word"] = round(steps.get("transcribe", 0.0) + thinking + steps.get("first_speech", 0.0), 3)
         LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "text": text[:60], "steps": self.steps}
+        entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "text": text[:60], "backend": self.backend, "steps": self.steps}
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
@@ -57,7 +61,7 @@ def summary(path: Path = None) -> str:
         return "Latency log is empty."
     rows = [f"Latency over {count} requests (seconds)",
             f"{'step':<14}{'n':>4}{'avg':>8}{'median':>8}{'p95':>8}{'max':>8}"]
-    order = ["record", "transcribe", "gemini", "confirm", "first_speech", "to_first_word"]
+    order = ["record", "transcribe", "gemini", "llm", "llm_first_token", "llm_first_sentence", "confirm", "first_speech", "to_first_word"]
     for name in sorted(values, key=lambda n: order.index(n) if n in order else 99):
         v = sorted(values[name])
         p95 = v[min(len(v) - 1, int(len(v) * 0.95))]

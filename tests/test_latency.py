@@ -14,7 +14,7 @@ class LatencyTests(unittest.TestCase):
         for gemini in (1.0, 2.0, 3.0):
             turn = latency.Turn()
             turn.set("transcribe", 0.5)
-            turn.set("gemini", gemini)
+            turn.set("llm", gemini)
             turn.set("first_speech", 0.25)
             turn.set("confirm", 9.0)  # waiting for a human must not count toward "to_first_word"
             turn.save("hello")
@@ -27,9 +27,9 @@ class LatencyTests(unittest.TestCase):
 
     def test_step_timer(self):
         turn = latency.Turn()
-        with turn.step("gemini"):
+        with turn.step("llm"):
             pass
-        self.assertIn("gemini", turn.steps)
+        self.assertIn("llm", turn.steps)
 
 
 if __name__ == "__main__":
