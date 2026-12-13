@@ -53,6 +53,7 @@ jobs:
           if ($code -ne 1) { throw "expected exit code 1, got $code" }
           if ($out -notmatch "GEMINI_API_KEY is empty") { throw "setup gave no clear message about the key" }
           if ($out -notmatch "SETUP NOT FINISHED") { throw "setup did not say it was not finished" }
+          exit 0  # otherwise GitHub reuses the last exit code (setup's expected 1) as the step result
       - name: Setup stops loudly when the voice download fails
         shell: powershell
         run: |
@@ -65,3 +66,4 @@ jobs:
           if ($code -ne 1) { throw "expected exit code 1, got $code" }
           if ($out -notmatch "SETUP STOPPED") { throw "setup did not stop with a clear message" }
           if ($out -notmatch "HOW TO FIX") { throw "setup did not say how to fix it" }
+          exit 0
