@@ -1,5 +1,6 @@
 """Tools for long-term facts. They only touch the SQLite database, never the system."""
 from .. import memory
+from ..confirm import destructive
 
 
 def remember_fact(key: str, value: str) -> str:
@@ -24,3 +25,28 @@ def recall_facts(query: str = "") -> str:
     if not rows:
         return "No matching facts saved."
     return "\n".join(f"{k}: {v}" for k, v in rows)
+
+
+def _fact_value(key: str):
+    row = memory.db().execute("SELECT value FROM facts WHERE key = ?", (key.strip().lower(),)).fetchone()
+    return row[0] if row else None
+
+
+def _forget_precheck(key: str):
+    if _fact_value(key) is None:
+        return f"No saved fact called '{key}'."
+
+
+@destructive(lambda key: f"Forget that {key.strip().lower()} is {_fact_value(key)}?", precheck=_forget_precheck)
+def forget_fact(key: str) -> str:
+    """Delete one saved fact about the user, by its exact key (use recall_facts to find it)."""
+    with memory.db():
+        memory.db().execute("DELETE FROM facts WHERE key = ?", (key.strip().lower(),))
+    return f"Forgot {key.strip().lower()}."
+
+
+@destructive("Erase the whole saved chat history? Your facts and notes stay.")
+def clear_chat_history() -> str:
+    """Erase the saved conversation history. Facts and notes are not touched."""
+    memory.clear_messages()
+    return "Chat history erased (the current conversation ends when Jarvis restarts)."

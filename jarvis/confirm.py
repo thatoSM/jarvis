@@ -1,0 +1,70 @@
+"""Confirm-before-destructive-actions. Tools that change or delete things are
+wrapped with @destructive: Jarvis asks you yes/no and only runs the tool on yes.
+The check lives in the tool itself, so Gemini can't skip it by wording things cleverly."""
+import functools
+import inspect
+import re
+import time
+
+_confirmer = None  # set by main.py: a function(question) -> bool for text or voice
+_waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
+
+YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
+NO = {"no", "nope", "nah", "cancel", "stop", "dont", "don't", "negative", "never"}
+
+
+def set_confirmer(fn) -> None:
+    global _confirmer
+    _confirmer = fn
+
+
+def is_yes(text: str) -> bool:
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    # Any "no" word wins, so "yes... actually no" is a no. Anything unclear is a no too.
+    return bool(words & YES) and not (words & NO)
+
+
+def ask(question: str) -> bool:
+    global _waited
+    if _confirmer is None:
+        return False  # no way to ask means no permission
+    start = time.perf_counter()
+    try:
+        return bool(_confirmer(question))
+    except (EOFError, KeyboardInterrupt):
+        return False
+    finally:
+        _waited += time.perf_counter() - start
+
+
+def take_wait_time() -> float:
+    """Return and reset the seconds spent waiting for answers."""
+    global _waited
+    waited, _waited = _waited, 0.0
+    return waited
+
+
+def destructive(question, precheck=None):
+    """Mark a tool as destructive. `question` is a template like "Open {app_name}?"
+    or a function taking the tool's arguments. `precheck` may return a refusal
+    string so we never ask about something that would be refused anyway."""
+
+    def decorate(fn):
+        sig = inspect.signature(fn)
+
+        # functools.wraps keeps the name, type hints and docstring Gemini reads
+        @functools.wraps(fn)
+        def guarded(*args, **kwargs):
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            if precheck and (problem := precheck(**bound.arguments)):
+                return problem
+            text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
+            if not ask(text):
+                return "The user said no, so nothing was changed. Do not try again unless they ask."
+            return fn(*args, **kwargs)
+
+        guarded.destructive = True
+        return guarded
+
+    return decorate

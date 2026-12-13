@@ -1,6 +1,6 @@
 # Jarvis
 
-A voice assistant built in stages. **Stage 5: memory + notes.**
+A voice assistant built in stages. **Stage 6: safety, tests, latency.**
 
 Chat in the terminal with Gemini Flash. Jarvis can tell the time, open Notepad/Calculator/Chrome, and search the web.
 
@@ -18,7 +18,8 @@ python -m jarvis --voice    # hold F9 to talk
 python -m jarvis --wake     # always listening: say "hey jarvis", then your request
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
-python -m unittest discover tests   # run the memory tests
+python -m jarvis --latency  # print the speed summary (needs no API key)
+python -m unittest discover tests   # run all tests offline (no key, no mic)
 ```
 
 If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
@@ -35,7 +36,9 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes`
-- `tests/test_memory.py` - tests using a throwaway database
+- `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
+- `jarvis/latency.py` - timing log (`data/latency.log`) + summary
+- `tests/` - memory tests, the 20-command table (`test_commands.py`), latency tests
 - `jarvis/stt.py` - faster-whisper transcription (GPU, CPU fallback)
 
 ## Voice notes
@@ -62,3 +65,26 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - Try: "Remember that my favourite subject is physics", then restart and ask "What's my favourite subject?".
 - Try: "Add a note under maths: the derivative of x squared is 2x", then "Search my notes for derivative".
 - Delete everything by deleting the `data` folder.
+
+## Safety: confirm before destructive actions
+
+- `open_app`, `delete_note`, `forget_fact` and `clear_chat_history` are marked `@destructive` (see `jarvis/confirm.py`). Before they run, Jarvis asks "yes/no". Typed mode: type yes or no. `--voice`: hold F9 and say it. `--wake`: just answer after he asks.
+- Anything unclear, silence, or "no" cancels. The tools stay whitelisted: Gemini never gets a raw shell.
+- Blocked apps (not Notepad/Calculator/Chrome) are refused straight away without a question.
+- To mark a new tool risky, put `@destructive("Do X?")` above it; `DESTRUCTIVE` in `jarvis/tools/__init__.py` lists them automatically.
+
+## Tests: 20 sample commands
+
+```powershell
+python -m unittest discover tests -v          # offline, fake Gemini, takes a second
+$env:JARVIS_LIVE = "1"; python -m unittest tests.test_commands -v   # real Gemini, ~3 minutes
+Remove-Item Env:JARVIS_LIVE
+```
+
+- The table is `CASES` in `tests/test_commands.py`: what you say, which tools should be called, whether he should ask for confirmation, and what should happen.
+- Offline mode checks our code with a fake Gemini that replays the expected calls. Live mode checks that real Gemini picks the right tools (apps are never really opened, searches are faked). Live mode waits 7s between commands for the free-tier limit (`JARVIS_LIVE_DELAY` changes it).
+
+## Latency log
+
+- Every answered request appends a line to `data/latency.log`: `record` (seconds of speech captured), `transcribe`, `gemini`, `confirm` (time you took to answer yes/no, kept out of the others), `first_speech` (time until Jarvis starts talking) and `to_first_word` (transcribe + gemini + first_speech = how long you wait after you stop talking).
+- `python -m jarvis --latency` prints average, median, p95 and max per step. Typed mode logs only `gemini`.

@@ -1,5 +1,7 @@
 import subprocess
 
+from ..confirm import destructive
+
 # Whitelist: the model can only pick a KEY from this dict. It never supplies a
 # command, so it can't run anything else on your PC.
 ALLOWED_APPS = {
@@ -9,6 +11,13 @@ ALLOWED_APPS = {
 }
 
 
+def _check_app(app_name: str):
+    if app_name.strip().lower() not in ALLOWED_APPS:
+        return f"I'm not allowed to open '{app_name}'. Allowed: {', '.join(ALLOWED_APPS)}."
+
+
+# precheck: refuse non-whitelisted apps without bothering the user with a question
+@destructive("Open {app_name}?", precheck=_check_app)
 def open_app(app_name: str) -> str:
     """Open an application on the user's PC.
 
@@ -16,8 +25,6 @@ def open_app(app_name: str) -> str:
         app_name: One of 'notepad', 'calculator' or 'chrome'.
     """
     key = app_name.strip().lower()
-    if key not in ALLOWED_APPS:
-        return f"I'm not allowed to open '{app_name}'. Allowed: {', '.join(ALLOWED_APPS)}."
     try:
         # 'start' (via cmd) finds apps on the Windows PATH/App Paths; no shell=True,
         # and the only variable part comes from the whitelist above.

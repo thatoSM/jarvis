@@ -1,6 +1,7 @@
 """StudyStash notes tool (first guess: simple notes grouped by subject).
 Stored in the same SQLite file as the rest of Jarvis's memory."""
 from .. import memory
+from ..confirm import destructive
 
 
 def add_note(subject: str, text: str) -> str:
@@ -37,3 +38,25 @@ def search_notes(query: str) -> str:
         (memory.like(query), memory.like(query)),
     ).fetchall()
     return _format(rows)
+
+
+def _find_note(note_id: int):
+    return memory.db().execute("SELECT subject, text FROM notes WHERE id = ?", (note_id,)).fetchone()
+
+
+def _delete_precheck(note_id: int):
+    if not _find_note(note_id):
+        return f"There is no note #{note_id}."
+
+
+def _delete_question(note_id: int) -> str:
+    subject, text = _find_note(note_id)
+    return f"Delete note #{note_id} [{subject}]: {text}?"
+
+
+@destructive(_delete_question, precheck=_delete_precheck)
+def delete_note(note_id: int) -> str:
+    """Delete one study note by its number (the #id shown by list_notes or search_notes)."""
+    with memory.db():
+        memory.db().execute("DELETE FROM notes WHERE id = ?", (note_id,))
+    return f"Deleted note #{note_id}."
