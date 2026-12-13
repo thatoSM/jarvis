@@ -7,13 +7,15 @@
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 # Add -Mute for no speech, -New to forget the saved chat history,
+# -BargeIn (with -Mode wake) to let you talk over Jarvis and stop him,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
     [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench")]
     [string]$Mode = "",
     [switch]$Mute,
     [switch]$New,
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$BargeIn
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -75,5 +77,6 @@ if ($Mode -eq "latency") { $flags += "--latency" }
 if ($Mute) { $flags += "--mute" }
 if ($New) { $flags += "--new" }
 if ($Offline) { $flags += "--offline" }
+if ($BargeIn) { $flags += "--barge-in" }
 
 & $py -m jarvis @flags

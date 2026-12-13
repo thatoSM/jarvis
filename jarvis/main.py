@@ -2,19 +2,24 @@ import sys
 
 from . import confirm, latency
 from .brain import Brain
+from .streaming import Interrupted
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in"}
 
 
-def reply(brain, text, speaker=None, turn=None):
+def reply(brain, text, speaker=None, turn=None, barge=None):
     turn = turn or latency.Turn()
     spoken = []  # sentences a streaming brain already handed to the speaker
 
     def say(sentence):
+        if barge and barge.interrupted:
+            raise Interrupted()  # stops the model writing a reply nobody is listening to
         spoken.append(sentence)
         speaker.speak_part(sentence)
 
+    if barge and speaker:
+        barge.start(speaker)
     try:
         with turn.step("llm"):
             answer = brain.ask(text, on_sentence=say if speaker else None)
@@ -33,9 +38,19 @@ def reply(brain, text, speaker=None, turn=None):
                 speaker.speak(answer)
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
             turn.set("first_speech", speaker.first_speech_seconds())
-        turn.save(text)
+    except Interrupted:
+        pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
+        return
+    finally:
+        if barge:
+            barge.stop()
+    if barge and barge.interrupted:
+        print("(interrupted)")
+        brain.mark_interrupted(text, speaker.played_text())
+        turn.set("barge_in_stop", barge.stop_seconds)
+    turn.save(text)
 
 
 def text_confirmer(question):
@@ -100,7 +115,7 @@ def voice_loop(brain, speaker):
         reply(brain, text, speaker, turn)
 
 
-def wake_loop(brain, speaker):
+def wake_loop(brain, speaker, barge=None):
     from .wake import WakeListener
     from .stt import Transcriber
 
@@ -108,15 +123,20 @@ def wake_loop(brain, speaker):
     listener = WakeListener()
     stt = Transcriber()
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
+    if barge:
+        print("Barge-in on: talk over Jarvis to stop him (headphones work best).")
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker))
+    follow_up = None  # audio of the words that interrupted Jarvis: no wake word needed for those
     while True:
         try:
-            listener.wait_for_wake_word()
-            print("(listening...)")
+            if follow_up is None:
+                listener.wait_for_wake_word()
+                print("(listening...)")
             turn = latency.Turn()
             with turn.step("record"):  # includes the short pause that ends your sentence
-                audio = listener.record_request()
+                audio = listener.record_request(follow_up or ())
+            follow_up = None
         except KeyboardInterrupt:
             break
         if len(audio) == 0:
@@ -128,7 +148,9 @@ def wake_loop(brain, speaker):
             print("(heard nothing)")
             continue
         print(f"You: {text}")
-        reply(brain, text, speaker, turn)  # blocks until speech ends; mic is closed meanwhile
+        reply(brain, text, speaker, turn, barge)  # blocks until speech ends (or you interrupt)
+        if barge and barge.interrupted:
+            follow_up = barge.captured
 
 
 def load_speaker():
@@ -149,12 +171,21 @@ def main():
     if "--latency" in sys.argv:  # no Gemini key needed just to read the log
         print(latency.summary())
         return
+    if "--barge-in" in sys.argv and "--wake" not in sys.argv:
+        sys.exit("--barge-in only works together with --wake (it listens while Jarvis talks).")
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
     if "--wake" in sys.argv:
-        wake_loop(brain, speaker)
+        barge = None
+        if "--barge-in" in sys.argv:
+            if speaker is None:
+                print("Barge-in needs Jarvis to speak: it is off because of --mute or a missing voice.")
+            else:
+                from .bargein import MicBarge
+                barge = MicBarge()
+        wake_loop(brain, speaker, barge)
     elif "--voice" in sys.argv:
         voice_loop(brain, speaker)
     else:

@@ -157,6 +157,18 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 2. Ask `Open Notepad` and answer `no`. **Expected:** the yes/no question still comes first and nothing opens.
 3. `.\run.ps1 -Mode latency` **Expected:** extra rows `llm_first_token` and `llm_first_sentence`; `to_first_word` now uses the first sentence, so it is lower than before for long answers.
 
+## Barge-in (5 min, mic and speakers)
+
+```powershell
+.\run.ps1 -Mode wake -BargeIn
+```
+
+1. Say "hey jarvis, tell me a long story about a dragon". While he talks, say "stop" or "wait" in a normal voice. **Expected:** he goes quiet at once (well under half a second), prints `(interrupted)`, and treats what you said as the next request without the wake word.
+2. Let him finish a long answer without saying anything, on your **speakers**. **Expected:** he never interrupts himself. If he does: raise `BARGE_ECHO_MARGIN=3` (or `BARGE_VAD=0.9`) in `.env`, or turn the volume down, or use headphones, and tell me the values that worked.
+3. Cough or tap the desk while he talks. **Expected:** he keeps going.
+4. Ask something, interrupt, then ask `what were you saying?`. **Expected:** he only knows the part he actually said.
+5. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
+
 ## Reporting a problem
 
 Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).

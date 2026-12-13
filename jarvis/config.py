@@ -14,6 +14,10 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM; 4096 fits the tools + chat
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
 PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
+# Barge-in (--barge-in with --wake): talking over Jarvis stops him. Tune these if he stops himself or ignores you.
+BARGE_VAD = float(os.getenv("BARGE_VAD", "0.8"))  # how sure the voice detector must be (0-1)
+BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "250"))  # you must keep talking this long, so coughs don't count
+BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "2.0"))  # your voice must be this many times louder than his echo
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
 VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"  # next to requirements.txt

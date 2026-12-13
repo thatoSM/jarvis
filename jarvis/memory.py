@@ -53,6 +53,12 @@ def recent_messages(limit: int = 20) -> list[tuple[str, str]]:
     return rows
 
 
+def replace_last_message(text: str) -> None:
+    """Used when you interrupt Jarvis: the saved reply becomes only what you actually heard."""
+    with db():
+        db().execute("UPDATE messages SET text = ? WHERE id = (SELECT MAX(id) FROM messages)", (text,))
+
+
 def clear_messages() -> None:
     with db():
         db().execute("DELETE FROM messages")

@@ -28,6 +28,7 @@ python -m jarvis --wake     # always listening: say "hey jarvis", then your requ
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
+python -m jarvis --wake --barge-in  # talk over Jarvis and he stops (headphones work best)
 python -m jarvis --latency  # print the speed summary (needs no API key)
 python -m jarvis.doctor     # check packages, models, voice and key; prints the fix for each problem
 python -m unittest discover tests   # run all tests offline (no key, no mic)
@@ -40,6 +41,8 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/main.py` - terminal chat loop
 - `jarvis/brain.py` - picks Gemini or Ollama and falls back to the other; `GeminiBrain` = Gemini function calling
 - `jarvis/ollama_brain.py` - offline brain: local Ollama model, same tools and yes/no guard, streams sentences to the voice
+- `jarvis/bargein.py` - barge-in: mic watched while Jarvis talks, echo of his own voice learned and ignored
+- `jarvis/streaming.py` - cuts a streaming reply into sentences (shared by Gemini and Ollama)
 - `jarvis/bench.py` - speed test, speech end to first sound, Gemini vs Ollama (`.\run.ps1 -Mode bench`)
 - `jarvis/tool_schema.py` - turns our tool functions into the JSON schema Ollama needs
 - `jarvis/tools/` - tool registry (`__init__.py`) and one file per tool
@@ -79,6 +82,12 @@ Target: under **1 second** from the end of your speech to the first sound (`tran
 | gemini (gemini-2.5-flash) | | | | | | | |
 
 If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3b`), a shorter system prompt, and `OLLAMA_NUM_CTX=2048`.
+
+## Barge-in (talk over Jarvis)
+
+`.\run.ps1 -Mode wake -BargeIn`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
+
+His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.8), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 2.0; the echo level is learned while he talks) and you keep going for `BARGE_MIN_MS` (default 250). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
 
 ## Voice notes
 

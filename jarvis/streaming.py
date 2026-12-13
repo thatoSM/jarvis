@@ -4,6 +4,10 @@ import time
 SENTENCE_ENDS = ".!?"
 
 
+class Interrupted(Exception):
+    """Raised from the on_sentence callback when the user talks over Jarvis: stops the reply being written."""
+
+
 def pop_sentences(buffer: str):
     """Split off every finished sentence. Returns (sentences, unfinished rest)."""
     sentences, start = [], 0
