@@ -1,6 +1,6 @@
 # Jarvis
 
-A voice assistant built in stages. **Stage 4: wake word ("hey jarvis").**
+A voice assistant built in stages. **Stage 5: memory + notes.**
 
 Chat in the terminal with Gemini Flash. Jarvis can tell the time, open Notepad/Calculator/Chrome, and search the web.
 
@@ -17,6 +17,8 @@ python -m jarvis            # text chat, spoken replies
 python -m jarvis --voice    # hold F9 to talk
 python -m jarvis --wake     # always listening: say "hey jarvis", then your request
 python -m jarvis --mute     # no speech (works with --voice too)
+python -m jarvis --new      # forget the saved chat history (facts and notes stay)
+python -m unittest discover tests   # run the memory tests
 ```
 
 If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
@@ -30,6 +32,10 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/audio.py` - push-to-talk recording (hold F9)
 - `jarvis/tts.py` - Piper voice, speaks sentence by sentence
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
+- `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
+- `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
+- `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes`
+- `tests/test_memory.py` - tests using a throwaway database
 - `jarvis/stt.py` - faster-whisper transcription (GPU, CPU fallback)
 
 ## Voice notes
@@ -49,3 +55,10 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - The mic is closed while Jarvis speaks, so he never triggers on his own voice.
 - Too many false triggers? Raise `WAKE_THRESHOLD` in `jarvis/wake.py`. Never triggers? Lower it to 0.3.
 - After "hey jarvis", say your request; Jarvis stops recording after about 0.8s of silence.
+
+## Memory notes
+
+- The last 20 messages are reloaded when Jarvis starts; saved facts are added to his instructions.
+- Try: "Remember that my favourite subject is physics", then restart and ask "What's my favourite subject?".
+- Try: "Add a note under maths: the derivative of x squared is 2x", then "Search my notes for derivative".
+- Delete everything by deleting the `data` folder.
