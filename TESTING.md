@@ -1,0 +1,121 @@
+# Testing Jarvis on your PC
+
+Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the first time because of downloads).
+
+## 0. Before you start
+
+Open PowerShell in the project folder, then:
+
+```powershell
+git pull
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+When Notepad opens `.env`, paste your key after `GEMINI_API_KEY=`, save and close. Then check the code itself works:
+
+```powershell
+.\run.ps1 -Mode tests
+```
+
+**Expected:** `Ran 34 tests` ... `OK`. If not, stop and tell me the red text.
+
+Start any mode with `.\run.ps1` (menu) or `.\run.ps1 -Mode text|voice|wake`.
+
+## Stage 1 - Text chat and tools (1 min)
+
+```powershell
+.\run.ps1 -Mode text -Mute
+```
+
+| Type this | Expected |
+|---|---|
+| `What time is it?` | The current time of your PC |
+| `Search the web for the tallest mountain in Africa` | A short answer from search results |
+| `Open notepad` | Jarvis asks "yes/no"; type `yes` and Notepad opens |
+| `Open regedit` | Refused straight away (not on the whitelist) |
+
+If it fails:
+- `GEMINI_API_KEY` error: `.env` has no key, or a space/quote around it. Fix it and restart.
+- `429` / quota error: the free tier is rate-limited. Wait a minute.
+- `404 model not found`: add `GEMINI_MODEL=gemini-2.5-flash` to `.env`.
+
+## Stage 2 - Push-to-talk and Whisper (1 min)
+
+```powershell
+.\run.ps1 -Mode voice -Mute
+```
+
+Hold **F9**, say "what time is it", release.
+
+**Expected:** `Whisper ready on cuda`, then `You: what time is it` and a reply.
+
+If it fails:
+- `Whisper ready on cpu` or a CUDA / `cublas64_12.dll` message: the GPU did not load. It still works, just slower. Make sure your NVIDIA driver is current, and re-run `setup.ps1` (it installs the CUDA libraries). For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
+- `(heard nothing)`: wrong microphone. Windows Settings > System > Sound > Input: pick your mic, make it the default, check the level bar moves when you talk.
+- F9 does nothing: click the PowerShell window first; some laptops need Fn+F9.
+
+## Stage 3 - Piper voice (30 s)
+
+```powershell
+.\run.ps1 -Mode text
+```
+
+Type `Tell me a joke`.
+
+**Expected:** Jarvis speaks in a British male voice, starting after the first sentence while the rest is still being made.
+
+If it fails:
+- `Voice disabled: ...`: the voice file is missing. Run `.\venv\Scripts\python.exe -m piper.download_voices en_GB-alan-medium --download-dir voices`.
+- No sound but no error: check Windows default output device and volume.
+
+## Stage 4 - Wake word (1 min)
+
+```powershell
+.\run.ps1 -Mode wake
+```
+
+Say "hey jarvis", pause, then "what time is it".
+
+**Expected:** `(listening...)`, then `You: what time is it`, then a spoken answer. He should not trigger on his own voice.
+
+If it fails:
+- Never triggers: lower `WAKE_THRESHOLD` to 0.3 in `jarvis/wake.py`, and speak closer to the mic.
+- Triggers by itself (TV, music): raise it to 0.6-0.7.
+- Model not found / download error: you were offline during setup. Connect and run `setup.ps1` again.
+
+## Stage 5 - Memory and notes (1 min)
+
+```powershell
+.\run.ps1 -Mode text -Mute
+```
+
+1. `Remember that my favourite subject is physics`, then type `quit`.
+2. `.\run.ps1 -Mode text -Mute` again, ask `What is my favourite subject?` **Expected:** physics.
+3. `Add a note under maths: the derivative of x squared is 2x`, then `Search my notes for derivative`. **Expected:** the note is found.
+
+If it fails: delete the `data` folder and retry. `.\run.ps1 -Mode text -New` clears chat history only (facts and notes stay).
+
+## Stage 6 - Safety, tests, latency (1 min)
+
+1. In text mode type `Delete note 1`. **Expected:** Jarvis asks yes/no first; answer `no` and the note stays.
+2. In voice or wake mode, when he asks yes/no, hold F9 (or just answer) and say "yes". **Expected:** it counts as yes; silence counts as no.
+3. After a few requests:
+
+```powershell
+.\run.ps1 -Mode latency
+```
+
+**Expected:** a table of average / median / p95 times. Roughly: `gemini` 1-3 s, `transcribe` under 1 s on GPU, `to_first_word` under about 4 s.
+
+4. Optional, real Gemini against the 20-command table (about 3 minutes, uses free quota):
+
+```powershell
+$env:JARVIS_LIVE = "1"; .\venv\Scripts\python.exe -m unittest tests.test_commands -v
+Remove-Item Env:JARVIS_LIVE
+```
+
+**Expected:** all 20 pass. A failure is usually the model choosing a different tool; send me the name of the failing case.
+
+## Reporting a problem
+
+Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).
