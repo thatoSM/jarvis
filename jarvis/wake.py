@@ -34,11 +34,12 @@ class WakeListener:
                 if scores["hey_jarvis"] >= WAKE_THRESHOLD:
                     return
 
-    def record_request(self) -> np.ndarray:
-        """Record until you pause. Returns float32 audio, or an empty array if you said nothing."""
+    def record_request(self, prefix=()) -> np.ndarray:
+        """Record until you pause. Returns float32 audio, or an empty array if you said nothing.
+        `prefix` = audio already captured (the words that interrupted Jarvis), kept at the start."""
         self.vad.reset()
-        chunks, heard_speech, quiet = [], False, 0.0
-        elapsed = 0.0
+        chunks, heard_speech, quiet = list(prefix), bool(len(prefix)), 0.0
+        elapsed = len(chunks) * VAD_BLOCK / SAMPLE_RATE
         step = VAD_BLOCK / SAMPLE_RATE
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=VAD_BLOCK) as stream:
             while elapsed < MAX_SECONDS:

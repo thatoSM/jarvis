@@ -23,35 +23,45 @@ def split_sentences(text):
 
 
 class Speaker:
-    def __init__(self):
-        model = VOICES_DIR / f"{PIPER_VOICE}.onnx"
-        if not model.exists():
-            raise FileNotFoundError(
-                f"Voice not found: {model}\n"
-                f"Download it with: python -m piper.download_voices {PIPER_VOICE} --download-dir voices"
-            )
-        self.voice = PiperVoice.load(model)
+    def __init__(self, voice=None):
+        if voice is None:
+            model = VOICES_DIR / f"{PIPER_VOICE}.onnx"
+            if not model.exists():
+                raise FileNotFoundError(
+                    f"Voice not found: {model}\n"
+                    f"Download it with: python -m piper.download_voices {PIPER_VOICE} --download-dir voices"
+                )
+            voice = PiperVoice.load(model)
+        self.voice = voice  # tests pass a fake voice
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
         self._streaming = False
         self._first_audio_at = None
+        self._generation = 0  # bumped by interrupt(): sentences and audio from before it are thrown away
+        self._played = []  # sentences that started playing = what the user really heard
+        self._playing = None  # (int16 audio, sample rate, perf_counter at start) of the sound now playing
         self._text_q = queue.Queue()
         self._audio_q = queue.Queue(maxsize=2)  # small buffer so we never synthesize far ahead
         threading.Thread(target=self._synth_worker, daemon=True).start()
         threading.Thread(target=self._play_worker, daemon=True).start()
 
+    def _begin(self):
+        self._spoke_at, self._first_audio_at = time.perf_counter(), None
+        self._played = []
+
     def speak(self, text):
         """Returns immediately; audio plays in the background."""
-        self._spoke_at, self._first_audio_at = time.perf_counter(), None
+        self._begin()
         for sentence in split_sentences(text):
-            self._text_q.put(sentence)
+            self._text_q.put((self._generation, sentence))
 
     def speak_part(self, text):
         """Queue one piece of a reply that is still being written; timing starts at the first piece."""
         if not self._streaming:
-            self._spoke_at, self._first_audio_at, self._streaming = time.perf_counter(), None, True
+            self._begin()
+            self._streaming = True
         for sentence in split_sentences(text):
-            self._text_q.put(sentence)
+            self._text_q.put((self._generation, sentence))
 
     def wait(self):
         """Block until everything queued has finished playing."""
@@ -59,11 +69,40 @@ class Speaker:
         self._audio_q.join()
         self._streaming = False
 
+    def is_speaking(self):
+        return self._text_q.unfinished_tasks > 0 or self._audio_q.unfinished_tasks > 0
+
+    def played_text(self):
+        """What the user heard of the current reply (a sentence cut off mid-way still counts)."""
+        return " ".join(self._played)
+
+    def playback_rms(self):
+        """Loudness (0-1) of the sound coming out of the speakers right now, for echo handling."""
+        playing = self._playing
+        if playing is None:
+            return 0.0
+        audio, rate, started = playing
+        now = int((time.perf_counter() - started) * rate)
+        # a 100 ms window ending a little ahead of "now": speaker-to-mic delay makes the mic hear slightly old sound
+        window = audio[max(0, now - rate // 10):max(1, now + rate // 30)]
+        return float(np.sqrt(np.mean((window / 32768.0) ** 2))) if len(window) else 0.0
+
     def first_speech_seconds(self):
         """Seconds from speak() until the first sound started, or None."""
         if self._spoke_at is None or self._first_audio_at is None:
             return None
         return self._first_audio_at - self._spoke_at
+
+    def interrupt(self):
+        """Stop talking right now: cut the sound that is playing and drop everything queued."""
+        self._generation += 1
+        self.stop()
+        try:
+            sd.stop()  # makes the player thread's sd.wait() return at once
+        except Exception as err:
+            print(f"(Audio stop error: {err})")
+        self._playing = None
+        self._streaming = False
 
     def stop(self):
         """Drop anything not yet played (the current sentence still finishes)."""
@@ -77,12 +116,14 @@ class Speaker:
 
     def _synth_worker(self):
         while True:
-            sentence = self._text_q.get()
+            generation, sentence = self._text_q.get()
             try:
+                if generation != self._generation:
+                    continue  # queued before an interruption
                 chunks = list(self.voice.synthesize(sentence))
-                if chunks:
+                if chunks and generation == self._generation:
                     audio = np.concatenate([c.audio_int16_array for c in chunks])
-                    self._audio_q.put((audio, chunks[0].sample_rate))
+                    self._audio_q.put((generation, sentence, audio, chunks[0].sample_rate))
             except Exception as err:  # one bad sentence shouldn't kill the voice
                 print(f"(TTS error: {err})")
             finally:
@@ -90,13 +131,18 @@ class Speaker:
 
     def _play_worker(self):
         while True:
-            audio, rate = self._audio_q.get()
+            generation, sentence, audio, rate = self._audio_q.get()
             try:
+                if generation != self._generation:
+                    continue
                 if self._first_audio_at is None:
                     self._first_audio_at = time.perf_counter()
+                self._played.append(sentence)
+                self._playing = (audio, rate, time.perf_counter())
                 sd.play(audio, rate)
                 sd.wait()
             except Exception as err:
                 print(f"(Audio playback error: {err})")
             finally:
+                self._playing = None
                 self._audio_q.task_done()

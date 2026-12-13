@@ -8,7 +8,7 @@ import time
 
 from . import config, memory
 from .ollama_brain import OllamaBrain
-from .streaming import SentenceStreamer
+from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
 
 
@@ -76,6 +76,7 @@ class Brain:
         if not self.backends:
             raise RuntimeError("GEMINI_API_KEY missing. Copy .env.example to .env and add your key.")
         self.active = self.backends[0].name  # the backend that answered last
+        self.saved_last_turn = False  # was the last question's answer written to the database?
         self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
 
     def ask(self, text: str, on_sentence=None) -> str:
@@ -86,6 +87,9 @@ class Brain:
                 if backend.name != self.active:
                     backend.load_history()  # it missed the turns the other backend answered
                 answer = backend.ask(text, on_sentence=on_sentence, timings=self.timings)
+            except Interrupted:
+                self.saved_last_turn = False
+                raise  # the user talked over us: not a failure, so don't fall back to another backend
             except Exception as err:
                 errors.append(f"{backend.name}: {err}")
                 if len(errors) < len(self.backends):
@@ -95,5 +99,19 @@ class Brain:
             # Saved only after success, so a failed call never leaves a lone user turn
             memory.save_message("user", text)
             memory.save_message("model", answer)
+            self.saved_last_turn = True
             return answer
         raise RuntimeError("; ".join(errors))
+
+    def mark_interrupted(self, user_text: str, heard: str) -> None:
+        """Keep only what the user actually heard in the history, marked as cut off."""
+        note = (heard + " " if heard else "") + "[interrupted by the user]"
+        if self.saved_last_turn:
+            memory.replace_last_message(note)
+        else:  # interrupted while still writing: nothing was saved yet
+            memory.save_message("user", user_text)
+            memory.save_message("model", note)
+        self.saved_last_turn = True
+        for backend in self.backends:
+            if backend.name == self.active:
+                backend.load_history()  # its in-memory copy still has the full or half-finished reply
