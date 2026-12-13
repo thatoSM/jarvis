@@ -31,6 +31,21 @@ class FakeGemini(BaseHTTPRequestHandler):
             out = _reply([{"text": "Done: " + json.dumps(last["functionResponse"]["response"])}])
         else:
             out = _reply([{"functionCall": {"name": "open_app", "args": {"app_name": "notepad"}}}])
+        if "streamGenerateContent" in self.path:  # server-sent events: one "data:" line per chunk
+            parts = out["candidates"][0]["content"]["parts"]
+            if "text" in parts[0]:  # split the text so the client really gets two chunks
+                words = parts[0]["text"]
+                cut = words.index(" ") + 1
+                chunks = [_reply([{"text": words[:cut]}]), _reply([{"text": words[cut:]}])]
+            else:
+                chunks = [out]
+            data = "".join(f"data: {json.dumps(c)}\r\n\r\n" for c in chunks).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         data = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -83,6 +98,18 @@ def main():
         Brain().ask("hello again")
     replayed = [c["parts"][0].get("text") for c in REQUESTS[count]["contents"]]
     assert replayed[:2] == ["open notepad", answer_one], f"history not replayed: {replayed}"
+    # Streaming (what the voice modes use): sentences arrive while the tool still works through the SDK
+    sentences, timings = [], {}
+    confirm.set_confirmer(lambda question: True)
+    with mock.patch("jarvis.tools.apps.subprocess.Popen") as popen:
+        answer = brain.backends[0].ask("open notepad please", on_sentence=sentences.append, timings=timings)
+    assert popen.called, "streamed request never ran open_app"
+    assert sentences and " ".join(sentences) == answer, (sentences, answer)
+    assert "first_token" in timings and "first_sentence" in timings, timings
+    confirm.set_confirmer(lambda question: False)  # the yes/no guard must hold while streaming too
+    with mock.patch("jarvis.tools.apps.subprocess.Popen") as popen:
+        answer = brain.backends[0].ask("open notepad once more", on_sentence=sentences.append, timings={})
+    assert not popen.called and "said no" in answer, answer
     print("sdk flow ok")
 
 

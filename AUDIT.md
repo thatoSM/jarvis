@@ -24,6 +24,7 @@ Method: read the project plan and PRs #1-#10, traced each feature from the `pyth
 | `requirements.txt` | Everything installs | Resolves and installs on Windows Python 3.12 (CI). Versions are not pinned, so a future release could break something; the Windows CI job will show it. | Verified (today) | watch the CI badge |
 | TESTING.md accuracy | Matches the program | Said `Whisper ready on cuda` (program prints `GPU`) and `Ran 34 tests` (there are ~50). | **Fixed** | PR #14 |
 | Offline mode (Ollama) | Local model, same tools, Gemini fallback | Tested against a fake Ollama server speaking the documented `/api/chat` format (stream, tool calls, tool results, unknown tool refused, `no` blocks `open_app`, fallback both ways). Never run against real Ollama or the real model. | Mock-only / Needs PC | TESTING.md "Offline mode" |
+| Streaming speech | First sentence spoken before the reply ends | Gemini streaming verified through the real google-genai library against a fake SSE server (tool runs, "no" blocks it, sentences arrive); Ollama against a fake server. Audio itself not heard. | Verified (logic) / Needs PC (sound) | TESTING.md "Streaming speech" |
 
 ## Needs PC testing
 
@@ -41,3 +42,4 @@ These cannot be checked in the cloud or on a CI machine. Steps are in `TESTING.m
 
 Run `.\run.ps1 -Mode doctor` first; it names what is missing before you test anything.
 10. Offline mode: Ollama install, the real model's tool calling, VRAM fit next to Whisper, and the speed table (`.\run.ps1 -Mode bench`).
+11. Streaming speech sounds natural (no gaps or half sentences).

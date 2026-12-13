@@ -12,7 +12,8 @@ os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log
 os.environ["GEMINI_API_KEY"] = "fake-key"
 
 from jarvis import brain as brain_module, confirm, memory  # noqa: E402
-from jarvis.ollama_brain import OllamaBrain, OllamaError, pop_sentences, status  # noqa: E402
+from jarvis.ollama_brain import OllamaBrain, OllamaError, status
+from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps  # noqa: E402
 

@@ -65,7 +65,7 @@ Setup (free): install Ollama from https://ollama.com/download, then `ollama pull
 
 **Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env`. I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
 
-Speed: replies are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer (Gemini is not streamed yet).
+Speed: replies (Gemini and Ollama) are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer.
 
 ## Offline mode results
 

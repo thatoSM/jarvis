@@ -34,7 +34,7 @@ def one_run(prompt, brain, stt, speaker, to_16k):
 
     t1 = time.perf_counter()
     answer = brain.ask(text or prompt, on_sentence=say)
-    if not spoken:  # Gemini isn't streamed: the whole answer is spoken at the end
+    if not spoken:  # nothing streamed: the whole answer is spoken at the end
         row["llm_first_sentence"] = time.perf_counter() - t1
         speaker.speak(answer)
     else:

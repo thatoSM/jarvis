@@ -29,7 +29,7 @@ def reply(brain, text, speaker=None, turn=None):
         turn.backend = getattr(brain, "active", None)
         print(f"Jarvis: {answer}")
         if speaker:
-            if not spoken:  # Gemini isn't streamed: speak the whole answer now
+            if not spoken:  # nothing streamed (e.g. a tool-only answer): speak the whole answer now
                 speaker.speak(answer)
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
             turn.set("first_speech", speaker.first_speech_seconds())
