@@ -2,6 +2,7 @@
 import queue
 import re
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
@@ -31,6 +32,8 @@ class Speaker:
             )
         self.voice = PiperVoice.load(model)
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
+        self._spoke_at = None  # when speak() was called, for the latency log
+        self._first_audio_at = None
         self._text_q = queue.Queue()
         self._audio_q = queue.Queue(maxsize=2)  # small buffer so we never synthesize far ahead
         threading.Thread(target=self._synth_worker, daemon=True).start()
@@ -38,6 +41,7 @@ class Speaker:
 
     def speak(self, text):
         """Returns immediately; audio plays in the background."""
+        self._spoke_at, self._first_audio_at = time.perf_counter(), None
         for sentence in split_sentences(text):
             self._text_q.put(sentence)
 
@@ -45,6 +49,12 @@ class Speaker:
         """Block until everything queued has finished playing."""
         self._text_q.join()
         self._audio_q.join()
+
+    def first_speech_seconds(self):
+        """Seconds from speak() until the first sound started, or None."""
+        if self._spoke_at is None or self._first_audio_at is None:
+            return None
+        return self._first_audio_at - self._spoke_at
 
     def stop(self):
         """Drop anything not yet played (the current sentence still finishes)."""
@@ -73,6 +83,8 @@ class Speaker:
         while True:
             audio, rate = self._audio_q.get()
             try:
+                if self._first_audio_at is None:
+                    self._first_audio_at = time.perf_counter()
                 sd.play(audio, rate)
                 sd.wait()
             except Exception as err:
