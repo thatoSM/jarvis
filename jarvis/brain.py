@@ -11,7 +11,9 @@ class Brain:
     def __init__(self, fresh: bool = False):
         if not config.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY missing. Copy .env.example to .env and add your key.")
-        client = genai.Client(api_key=config.GEMINI_API_KEY)
+        # Kept on self: when a genai Client is garbage-collected it closes its HTTP connection,
+        # and the chat would then fail with "client has been closed" on the first message.
+        self.client = genai.Client(api_key=config.GEMINI_API_KEY)
         # Passing plain Python functions turns on automatic function calling:
         # the SDK runs the tool Gemini picks and feeds the result back to it.
         if fresh:
@@ -21,7 +23,7 @@ class Brain:
             types.Content(role=role, parts=[types.Part(text=text)])
             for role, text in memory.recent_messages(config.HISTORY_LIMIT)
         ]
-        self.chat = client.chats.create(
+        self.chat = self.client.chats.create(
             model=config.GEMINI_MODEL,
             history=history,
             config=types.GenerateContentConfig(
