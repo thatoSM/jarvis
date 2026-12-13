@@ -1,0 +1,130 @@
+r"""Checks that the real libraries behave the way our code assumes. Run on Windows CI after setup.ps1:
+    .\venv\Scripts\python.exe tests\windows_smoke.py
+Needs the downloaded models but no microphone, speakers or GPU. Not named test_*, so
+`unittest discover` skips it (it downloads big models)."""
+import glob
+import os
+import sys
+import traceback
+
+os.environ.setdefault("GEMINI_API_KEY", "fake-key")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np  # noqa: E402
+
+FAILED = []
+STATE = {}
+
+
+def check(name):
+    def wrap(fn):
+        try:
+            result = fn()
+            print(f"PASS {name}" + (f": {result}" if result else ""), flush=True)
+        except Exception:
+            FAILED.append(name)
+            print(f"FAIL {name}\n{traceback.format_exc()}", flush=True)
+        return fn
+    return wrap
+
+
+def to_16k(audio_int16, rate):
+    """Plain linear resampling is good enough for a smoke test."""
+    x = audio_int16.astype(np.float32) / 32768.0
+    n = int(len(x) * 16000 / rate)
+    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+
+
+@check("import every module")
+def _():
+    import importlib
+    for mod in ("jarvis.main", "jarvis.audio", "jarvis.stt", "jarvis.tts", "jarvis.wake", "jarvis.brain"):
+        importlib.import_module(mod)
+
+
+@check("CUDA DLLs from the nvidia-* wheels are where stt.py looks")
+def _():
+    from jarvis import stt
+    stt._add_nvidia_dll_dirs()
+    found = {}
+    for want in ("cublas64_12.dll", "cudnn64_9.dll"):
+        for entry in os.environ["PATH"].split(os.pathsep):
+            if os.path.isfile(os.path.join(entry, want)):
+                found[want] = entry
+                break
+    assert len(found) == 2, f"missing DLLs, found only {found}"
+    return ", ".join(found)
+
+
+@check("Piper voice loads and synthesizes")
+def _():
+    from jarvis.tts import Speaker
+    speaker = Speaker()
+    chunks = list(speaker.voice.synthesize("Hello Thato. This is Jarvis, your assistant."))
+    assert len(chunks) == 2, f"expected one chunk per sentence, got {len(chunks)}"
+    audio = np.concatenate([c.audio_int16_array for c in chunks])
+    rate = chunks[0].sample_rate
+    assert audio.dtype == np.int16 and len(audio) > rate, "less than a second of audio"
+    STATE["speech"] = to_16k(audio, rate)
+    STATE["speaker"] = speaker
+    return f"{len(audio) / rate:.1f}s at {rate} Hz"
+
+
+@check("Speaker.speak() and wait() do not hang without a sound card")
+def _():
+    speaker = STATE["speaker"]
+    speaker.speak("Testing one two.")
+    speaker.wait()
+
+
+@check("Whisper transcribes Piper's speech")
+def _():
+    from jarvis.stt import Transcriber
+    stt = Transcriber()
+    text = stt.transcribe(STATE["speech"]).lower()
+    assert "jarvis" in text or "hello" in text, f"heard {text!r}"
+    return f"{stt.device}: {text!r}"
+
+
+@check("Whisper returns nothing for silence")
+def _():
+    from jarvis.stt import Transcriber
+    assert Transcriber().transcribe(np.zeros(16000 * 2, dtype=np.float32)) == ""
+
+
+@check("Wake word model loads and scores audio")
+def _():
+    from jarvis.wake import WAKE_BLOCK, WakeListener
+    listener = WakeListener()
+    scores = listener.wake.predict(np.zeros(WAKE_BLOCK, dtype=np.int16))
+    assert "hey_jarvis" in scores, f"score keys are {list(scores)}"
+    assert 0.0 <= scores["hey_jarvis"] < 0.5
+    STATE["listener"] = listener
+
+
+@check("silero-vad tells speech from silence")
+def _():
+    from jarvis.wake import VAD_BLOCK
+    vad = STATE["listener"].vad
+
+    def best(audio):
+        vad.reset()
+        return max(float(vad.process(audio[i:i + VAD_BLOCK])) for i in range(0, len(audio) - VAD_BLOCK, VAD_BLOCK))
+
+    speech, silence = best(STATE["speech"]), best(np.zeros(16000, dtype=np.float32))
+    assert speech >= 0.5 > silence, f"speech {speech:.2f}, silence {silence:.2f}"
+    return f"speech {speech:.2f}, silence {silence:.2f}"
+
+
+@check("sounddevice and pynput import")
+def _():
+    import sounddevice as sd
+    from pynput import keyboard
+    assert keyboard.Key.f9
+    return f"{len(sd.query_devices())} audio devices"
+
+
+if FAILED:
+    print("\nFAILED: " + ", ".join(FAILED))
+    sys.exit(1)
+print("\nAll smoke checks passed.")

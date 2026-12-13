@@ -1,0 +1,39 @@
+name: Windows setup
+
+# Runs the real setup.ps1 on a Windows machine (same Windows PowerShell 5.1 as your PC, but no GPU, mic or speakers)
+# and then checks the real libraries: CUDA DLLs, Piper, Whisper, wake word, silero-vad.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows.yml"
+      - "setup.ps1"
+      - "run.ps1"
+      - "requirements*.txt"
+      - "jarvis/**"
+      - "tests/windows_smoke.py"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # setup.ps1 would open Notepad and stop if the key were missing
+      - name: Create a fake .env
+        shell: powershell
+        run: Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+      - name: Run setup.ps1
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File .\setup.ps1
+      - name: Check the real libraries
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_smoke.py
+      - name: Offline tests through run.ps1
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode tests
