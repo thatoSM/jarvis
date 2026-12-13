@@ -23,6 +23,7 @@ Method: read the project plan and PRs #1-#10, traced each feature from the `pyth
 | `run.ps1` | Menu and modes | Modes map to the real flags. Added `-Mode doctor`. | Verified | PR #13 |
 | `requirements.txt` | Everything installs | Resolves and installs on Windows Python 3.12 (CI). Versions are not pinned, so a future release could break something; the Windows CI job will show it. | Verified (today) | watch the CI badge |
 | TESTING.md accuracy | Matches the program | Said `Whisper ready on cuda` (program prints `GPU`) and `Ran 34 tests` (there are ~50). | **Fixed** | PR #14 |
+| Offline mode (Ollama) | Local model, same tools, Gemini fallback | Tested against a fake Ollama server speaking the documented `/api/chat` format (stream, tool calls, tool results, unknown tool refused, `no` blocks `open_app`, fallback both ways). Never run against real Ollama or the real model. | Mock-only / Needs PC | TESTING.md "Offline mode" |
 
 ## Needs PC testing
 
@@ -39,3 +40,4 @@ These cannot be checked in the cloud or on a CI machine. Steps are in `TESTING.m
 9. The optional live 20-command run.
 
 Run `.\run.ps1 -Mode doctor` first; it names what is missing before you test anything.
+10. Offline mode: Ollama install, the real model's tool calling, VRAM fit next to Whisper, and the speed table (`.\run.ps1 -Mode bench`).

@@ -67,3 +67,17 @@ jobs:
           if ($out -notmatch "SETUP STOPPED") { throw "setup did not stop with a clear message" }
           if ($out -notmatch "HOW TO FIX") { throw "setup did not say how to fix it" }
           exit 0
+      # Optional offline step: without Ollama installed it must stop loudly with install instructions
+      - name: Setup -Offline stops loudly when Ollama is not installed
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          if (Get-Command ollama -ErrorAction SilentlyContinue) { Write-Host "Ollama is installed on this runner, skipping"; exit 0 }
+          Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+          $out = powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Offline 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 1) { throw "expected exit code 1, got $code" }
+          if ($out -notmatch "Ollama is not installed") { throw "setup gave no clear message about Ollama" }
+          if ($out -notmatch "HOW TO FIX") { throw "setup did not say how to fix it" }
+          exit 0

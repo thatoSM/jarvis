@@ -69,12 +69,24 @@ def _wake_models():
 
 def _env_key():
     key = config.GEMINI_API_KEY
+    if not key and config.PREFER_BACKEND == "ollama":
+        return  # fully offline setup: no key needed
     if not key:
         yield "FAIL", "GEMINI_API_KEY is empty in .env", (
             "Get a free key at https://aistudio.google.com/apikey, open .env in Notepad, "
             "paste it right after GEMINI_API_KEY= (no spaces, no quotes), save")
     elif key != key.strip(" \"'") or " " in key:
         yield "FAIL", "GEMINI_API_KEY has a space or quote in it", "Edit .env so the line is exactly GEMINI_API_KEY=yourkey"
+
+
+def _ollama():
+    from .ollama_brain import status
+    running, installed = status()
+    if not running:
+        yield "WARN", f"Ollama is not running at {config.OLLAMA_URL} (only needed for --offline and as a fallback)", (
+            "Install from https://ollama.com/download and open the app, then run .\\setup.ps1 -Offline")
+    elif not installed:
+        yield "WARN", f"Ollama is running but the model {config.OLLAMA_MODEL} is not downloaded", f"Run:  ollama pull {config.OLLAMA_MODEL}"
 
 
 def _gpu():
@@ -112,7 +124,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _gpu, _audio):
+    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

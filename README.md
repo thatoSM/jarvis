@@ -40,6 +40,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/main.py` - terminal chat loop
 - `jarvis/brain.py` - picks Gemini or Ollama and falls back to the other; `GeminiBrain` = Gemini function calling
 - `jarvis/ollama_brain.py` - offline brain: local Ollama model, same tools and yes/no guard, streams sentences to the voice
+- `jarvis/bench.py` - speed test, speech end to first sound, Gemini vs Ollama (`.\run.ps1 -Mode bench`)
 - `jarvis/tool_schema.py` - turns our tool functions into the JSON schema Ollama needs
 - `jarvis/tools/` - tool registry (`__init__.py`) and one file per tool
 - `jarvis/config.py` - settings loaded from `.env`
@@ -65,6 +66,19 @@ Setup (free): install Ollama from https://ollama.com/download, then `ollama pull
 **Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env`. I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
 
 Speed: replies are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer (Gemini is not streamed yet).
+
+## Offline mode results
+
+Target: under **1 second** from the end of your speech to the first sound (`transcribe + llm_first_sentence + first_speech`).
+
+**These cells are empty on purpose.** The tests here ran in the cloud without your GPU, so no numbers are invented. Run `.\run.ps1 -Mode bench` on your PC and paste the table it prints:
+
+| backend | transcribe median (s) | llm_first_token median (s) | llm_first_sentence median (s) | first_speech median (s) | total median (s) | p95 total (s) | under target? |
+|---|---|---|---|---|---|---|---|
+| ollama (qwen3:4b-instruct-2507-q4_K_M) | | | | | | | |
+| gemini (gemini-2.5-flash) | | | | | | | |
+
+If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3b`), a shorter system prompt, and `OLLAMA_NUM_CTX=2048`.
 
 ## Voice notes
 

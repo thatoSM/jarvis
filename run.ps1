@@ -5,12 +5,15 @@
 #   .\run.ps1 -Mode wake      say "hey jarvis"
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
-# Add -Mute for no speech, -New to forget the saved chat history.
+#   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
+# Add -Mute for no speech, -New to forget the saved chat history,
+# -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench")]
     [string]$Mode = "",
     [switch]$Mute,
-    [switch]$New
+    [switch]$New,
+    [switch]$Offline
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -28,12 +31,14 @@ if (-not $Mode) {
     Write-Host "  3) Wake word (say 'hey jarvis')"
     Write-Host "  4) Run offline tests"
     Write-Host "  5) Show latency summary"
-    switch (Read-Host "Pick 1-5") {
+    Write-Host "  6) Speed test: Gemini vs offline Ollama"
+    switch (Read-Host "Pick 1-6") {
         "1" { $Mode = "text" }
         "2" { $Mode = "voice" }
         "3" { $Mode = "wake" }
         "4" { $Mode = "tests" }
         "5" { $Mode = "latency" }
+        "6" { $Mode = "bench" }
         default { Write-Host "Not a valid choice."; exit 1 }
     }
 }
@@ -48,8 +53,13 @@ if ($Mode -eq "tests") {
     exit $LASTEXITCODE
 }
 
-# Modes that talk to Gemini need the key; --latency does not.
-if ($Mode -ne "latency") {
+if ($Mode -eq "bench") {
+    & $py -m jarvis.bench
+    exit $LASTEXITCODE
+}
+
+# Modes that talk to Gemini need the key; --latency and --offline do not (Ollama is local).
+if ($Mode -ne "latency" -and -not $Offline) {
     $hasKey = (Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet)
     if (-not $hasKey) {
         Write-Host "GEMINI_API_KEY is empty. Open .env in Notepad, paste your key after the = sign, save, and try again." -ForegroundColor Yellow
@@ -64,5 +74,6 @@ if ($Mode -eq "wake") { $flags += "--wake" }
 if ($Mode -eq "latency") { $flags += "--latency" }
 if ($Mute) { $flags += "--mute" }
 if ($New) { $flags += "--new" }
+if ($Offline) { $flags += "--offline" }
 
 & $py -m jarvis @flags
