@@ -49,6 +49,13 @@ class MainFlowTests(unittest.TestCase):
         stt.transcribe.return_value = ""
         self.assertFalse(ask("Open Notepad?"))  # heard nothing means no
 
+    def test_a_mistyped_option_stops_instead_of_starting_text_mode(self):
+        with mock.patch.object(main.sys, "argv", ["jarvis", "--voce"]):
+            with self.assertRaises(SystemExit) as stop:
+                main.main()
+        self.assertIn("--voce", str(stop.exception))
+        self.assertIn("--voice", str(stop.exception))  # lists the valid ones
+
 
 if __name__ == "__main__":
     unittest.main()

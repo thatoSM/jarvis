@@ -17,9 +17,15 @@ When Notepad opens `.env`, paste your key after `GEMINI_API_KEY=`, save and clos
 .\run.ps1 -Mode tests
 ```
 
-**Expected:** `Ran 34 tests` ... `OK`. If not, stop and tell me the red text.
+**Expected:** `OK` at the end (about 50 tests). If not, stop and tell me the red text.
+
+To see what is installed and what is missing at any time: `.\run.ps1 -Mode doctor`. Every `[FAIL]` line comes with the exact fix; `[WARN]` lines (no GPU, no mic) are not blockers.
 
 Start any mode with `.\run.ps1` (menu) or `.\run.ps1 -Mode text|voice|wake`.
+
+## What a Windows test machine already checked (GitHub Actions, no GPU/mic/speakers)
+
+`setup.ps1` runs start to finish; the CUDA DLLs install where `stt.py` looks; the Piper voice loads and speaks; Whisper correctly hears Piper's speech; silero-vad separates speech from silence; the "hey jarvis" model loads and scores audio; setup stops with a clear message when the key or the voice is missing; Jarvis's tools work through the real Gemini library (against a fake local server). So you only need to test what needs your hardware: the key and model, your mic and speakers, F9, GPU speed, and whether "hey jarvis" triggers for your voice.
 
 ## Stage 1 - Text chat and tools (1 min)
 
@@ -47,10 +53,10 @@ If it fails:
 
 Hold **F9**, say "what time is it", release.
 
-**Expected:** `Whisper ready on cuda`, then `You: what time is it` and a reply.
+**Expected:** `Whisper ready on GPU`, then `You: what time is it` and a reply.
 
 If it fails:
-- `Whisper ready on cpu` or a CUDA / `cublas64_12.dll` message: the GPU did not load. It still works, just slower. Make sure your NVIDIA driver is current, and re-run `setup.ps1` (it installs the CUDA libraries). For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
+- `Whisper ready on CPU` or a CUDA / `cublas64_12.dll` message: the GPU did not load. It still works, just slower. Make sure your NVIDIA driver is current, and re-run `setup.ps1` (it installs the CUDA libraries). For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
 - `(heard nothing)`: wrong microphone. Windows Settings > System > Sound > Input: pick your mic, make it the default, check the level bar moves when you talk.
 - F9 does nothing: click the PowerShell window first; some laptops need Fn+F9.
 

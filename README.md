@@ -28,6 +28,7 @@ python -m jarvis --wake     # always listening: say "hey jarvis", then your requ
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --latency  # print the speed summary (needs no API key)
+python -m jarvis.doctor     # check packages, models, voice and key; prints the fix for each problem
 python -m unittest discover tests   # run all tests offline (no key, no mic)
 ```
 
@@ -48,8 +49,9 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
 - `jarvis/latency.py` - timing log (`data/latency.log`) + summary
-- `tests/` - memory tests, the 20-command table (`test_commands.py`), latency tests
+- `tests/` - memory, latency and doctor tests, the 20-command table (`test_commands.py`), a real-Gemini-library flow test (`test_sdk_flow.py`), and `windows_smoke.py` (real Piper/Whisper/wake-word checks, run by Windows CI)
 - `jarvis/stt.py` - faster-whisper transcription (GPU, CPU fallback)
+- `jarvis/doctor.py` - checks everything is installed and prints the fix for what is not (`.\run.ps1 -Mode doctor`)
 
 ## Voice notes
 

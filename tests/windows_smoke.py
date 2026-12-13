@@ -116,6 +116,14 @@ def _():
     return f"speech {speech:.2f}, silence {silence:.2f}"
 
 
+@check("web_search reaches the internet (a block by DuckDuckGo only warns)")
+def _():
+    from jarvis.tools.search import web_search
+    result = web_search("tallest mountain in Africa")
+    assert isinstance(result, str) and result, "web_search must always return text"
+    return "WARN " + result[:80] if result.startswith("Search failed") else f"{len(result.splitlines())} results"
+
+
 @check("sounddevice and pynput import")
 def _():
     import sounddevice as sd
