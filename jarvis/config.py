@@ -15,5 +15,17 @@ VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"  # next to requir
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
-    "Use your tools when they help: the time, opening an app, or searching the web."
+    "Use your tools when they help: the time, opening an app, searching the web, "
+    "saving or recalling facts about the user, and study notes. "
+    "When the user tells you something personal worth keeping, save it with remember_fact."
 )
+HISTORY_LIMIT = 20  # how many past messages to reload at startup
+
+
+def system_prompt() -> str:
+    """Base prompt plus saved facts, so Jarvis knows the user from the first message."""
+    from . import memory  # imported here to avoid loading sqlite until needed
+    facts = memory.all_facts()
+    if not facts:
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)

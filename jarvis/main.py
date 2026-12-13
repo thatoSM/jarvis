@@ -89,7 +89,7 @@ def load_speaker():
 
 
 def main():
-    brain = Brain()
+    brain = Brain(fresh="--new" in sys.argv)  # --new forgets chat history (facts and notes stay)
     speaker = load_speaker()
     if "--wake" in sys.argv:
         wake_loop(brain, speaker)
