@@ -17,7 +17,10 @@ SYSTEM_PROMPT = (
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
     "Use your tools when they help: the time, opening an app, searching the web, "
     "saving or recalling facts about the user, and study notes. "
-    "When the user tells you something personal worth keeping, save it with remember_fact."
+    "When the user tells you something personal worth keeping, save it with remember_fact. "
+    "To delete a note, find its number with list_notes or search_notes first. "
+    "Tools that open apps or delete things ask the user for a yes/no themselves, "
+    "so never ask for confirmation yourself: just call the tool."
 )
 HISTORY_LIMIT = 20  # how many past messages to reload at startup
 
