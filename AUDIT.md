@@ -26,6 +26,7 @@ Method: read the project plan and PRs #1-#10, traced each feature from the `pyth
 | Offline mode (Ollama) | Local model, same tools, Gemini fallback | Tested against a fake Ollama server speaking the documented `/api/chat` format (stream, tool calls, tool results, unknown tool refused, `no` blocks `open_app`, fallback both ways). Never run against real Ollama or the real model. | Mock-only / Needs PC | TESTING.md "Offline mode" |
 | Streaming speech | First sentence spoken before the reply ends | Gemini streaming verified through the real google-genai library against a fake SSE server (tool runs, "no" blocks it, sentences arrive); Ollama against a fake server. Audio itself not heard. | Verified (logic) / Needs PC (sound) | TESTING.md "Streaming speech" |
 | Barge-in | Your speech stops Jarvis, no self-interruption | Detector, echo learning, mic watcher, speaker interrupt (queue drain, generation tags, what-was-heard) and the history marking tested with fake audio, a fake voice detector and a fake sound device. The real mic, real echo and the thresholds were never tried. | Mock-only / Needs PC | TESTING.md "Barge-in" |
+| Backchannels | Optional quiet "mm-hm" in long speech | Policy (min speech, pause, cooldown, never during yes/no) and the recorder tested with a fake mic, fake voice detector and fake speaker. How it sounds and whether the mic hears it as speech are untested. | Mock-only / Needs PC | TESTING.md "Backchannels" |
 
 ## Needs PC testing
 
@@ -45,3 +46,4 @@ Run `.\run.ps1 -Mode doctor` first; it names what is missing before you test any
 10. Offline mode: Ollama install, the real model's tool calling, VRAM fit next to Whisper, and the speed table (`.\run.ps1 -Mode bench`).
 11. Streaming speech sounds natural (no gaps or half sentences).
 12. Barge-in on real speakers: stops quickly, does not trigger on his own voice, and the `BARGE_*` values suit your room.
+13. Backchannels sound natural, are quiet enough and do not delay or cut your request.

@@ -1,6 +1,6 @@
 """Latency log: one JSON line per request in data/latency.log, plus a summary.
 Steps: record (seconds of audio captured), transcribe, llm (whole answer, any backend),
-llm_first_token and llm_first_sentence (Ollama streams, so speech can start before the answer ends), first_speech.
+barge_in_stop (seconds from you talking over him to silence), backchannels (how many "mm-hm"), llm_first_token and llm_first_sentence (Ollama streams, so speech can start before the answer ends), first_speech.
 Read the log with:  python -m jarvis --latency"""
 import json
 import os
@@ -61,7 +61,7 @@ def summary(path: Path = None) -> str:
         return "Latency log is empty."
     rows = [f"Latency over {count} requests (seconds)",
             f"{'step':<14}{'n':>4}{'avg':>8}{'median':>8}{'p95':>8}{'max':>8}"]
-    order = ["record", "transcribe", "gemini", "llm", "llm_first_token", "llm_first_sentence", "confirm", "first_speech", "to_first_word", "barge_in_stop"]
+    order = ["record", "transcribe", "gemini", "llm", "llm_first_token", "llm_first_sentence", "confirm", "first_speech", "to_first_word", "barge_in_stop", "backchannels"]
     for name in sorted(values, key=lambda n: order.index(n) if n in order else 99):
         v = sorted(values[name])
         p95 = v[min(len(v) - 1, int(len(v) * 0.95))]
