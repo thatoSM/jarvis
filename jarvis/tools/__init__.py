@@ -5,12 +5,13 @@ from .apps import open_app
 from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .search import web_search
+from .studystash import search_studystash
 from .time_tool import get_time
 
 ALL_TOOLS = [
     get_time, open_app, web_search,
     remember_fact, recall_facts,
-    add_note, list_notes, search_notes,
+    add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
 ]
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)
