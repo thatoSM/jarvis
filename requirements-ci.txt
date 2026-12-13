@@ -1,0 +1,4 @@
+# What the offline tests need. The full list (audio, Whisper, Piper) is in requirements.txt.
+google-genai
+ddgs
+python-dotenv
