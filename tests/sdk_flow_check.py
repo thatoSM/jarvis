@@ -64,6 +64,7 @@ def main():
         answer = brain.ask("open notepad")
     assert popen.called, "open_app never ran: the SDK did not call our tool"
     assert "Opened notepad" in answer, answer
+    answer_one = answer
 
     declared = {d["name"] for t in REQUESTS[0]["tools"] for d in t["functionDeclarations"]}
     expected = {f.__name__ for f in ALL_TOOLS}
@@ -74,6 +75,14 @@ def main():
         answer = brain.ask("open notepad again")
     assert not popen.called, "open_app ran even though the user said no"
     assert "said no" in answer, answer
+
+    # A new Brain (like restarting Jarvis) must replay the saved conversation to Gemini
+    confirm.set_confirmer(lambda question: True)
+    count = len(REQUESTS)
+    with mock.patch("jarvis.tools.apps.subprocess.Popen"):
+        Brain().ask("hello again")
+    replayed = [c["parts"][0].get("text") for c in REQUESTS[count]["contents"]]
+    assert replayed[:2] == ["open notepad", answer_one], f"history not replayed: {replayed}"
     print("sdk flow ok")
 
 

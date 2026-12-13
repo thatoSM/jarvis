@@ -4,6 +4,7 @@ from . import confirm, latency
 from .brain import Brain
 
 SAMPLE_RATE = 16000
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency"}
 
 
 def reply(brain, text, speaker=None, turn=None):
@@ -131,6 +132,9 @@ def load_speaker():
 
 
 def main():
+    unknown = [a for a in sys.argv[1:] if a not in KNOWN_FLAGS]
+    if unknown:  # a typo like --voce would otherwise silently start text mode
+        sys.exit(f"Unknown option: {' '.join(unknown)}\nValid options: {' '.join(sorted(KNOWN_FLAGS))}")
     if "--latency" in sys.argv:  # no Gemini key needed just to read the log
         print(latency.summary())
         return
