@@ -27,6 +27,7 @@ Method: read the project plan and PRs #1-#10, traced each feature from the `pyth
 | Streaming speech | First sentence spoken before the reply ends | Gemini streaming verified through the real google-genai library against a fake SSE server (tool runs, "no" blocks it, sentences arrive); Ollama against a fake server. Audio itself not heard. | Verified (logic) / Needs PC (sound) | TESTING.md "Streaming speech" |
 | Barge-in | Your speech stops Jarvis, no self-interruption | Detector, echo learning, mic watcher, speaker interrupt (queue drain, generation tags, what-was-heard) and the history marking tested with fake audio, a fake voice detector and a fake sound device. The real mic, real echo and the thresholds were never tried. | Mock-only / Needs PC | TESTING.md "Barge-in" |
 | Backchannels | Optional quiet "mm-hm" in long speech | Policy (min speech, pause, cooldown, never during yes/no) and the recorder tested with a fake mic, fake voice detector and fake speaker. How it sounds and whether the mic hears it as speech are untested. | Mock-only / Needs PC | TESTING.md "Backchannels" |
+| Avatar window | Optional `--avatar`: HoloLab head, lip sync from Piper loudness, blink, offline after one download | Loudness/mouth/blink maths, file lookup order, download (mocked: 404, offline, non-GLB), the local server (only serves its own files, rejects other Host names) and a test that fails if a model or face image is tracked are in the unit tests. A throwaway one-triangle GLB rendered in headless Chromium with the vendored three.js (page loads, model loads, no console errors). Your real `guide.glb`, its blendshape names, framing and how the mouth looks were never seen. | Mock + headless render / Needs PC | TESTING.md "Avatar window" |
 
 ## Needs PC testing
 
@@ -47,3 +48,4 @@ Run `.\run.ps1 -Mode doctor` first; it names what is missing before you test any
 11. Streaming speech sounds natural (no gaps or half sentences).
 12. Barge-in on real speakers: stops quickly, does not trigger on his own voice, and the `BARGE_*` values suit your room.
 13. Backchannels sound natural, are quiet enough and do not delay or cut your request.
+14. Avatar window: your real `guide.glb` renders, mouth/blink look right, head framing, behaves offline after the first download.

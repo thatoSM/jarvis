@@ -24,7 +24,8 @@ BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum
 BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
-VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"  # next to requirements.txt
+ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
+VOICES_DIR = ROOT / "voices"
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "

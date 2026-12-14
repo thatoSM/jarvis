@@ -180,6 +180,17 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 3. Short question ("what time is it"). **Expected:** no "mm-hm".
 4. `.\run.ps1 -Mode latency` **Expected:** a `backchannels` row (count per request). If the "mm-hm" is too loud or odd, change `BACKCHANNEL_PHRASES` in `.env` and tell me.
 
+## Avatar window (5 min, needs a browser with WebGL, mic and speakers)
+
+```powershell
+.\run.ps1 -Mode wake -Avatar
+```
+
+1. Make sure `guide.glb` is findable: `..\hololab\public\avatar\guide.glb` exists, or `JARVIS_AVATAR_PATH` is set in `.env`. **Expected:** a browser tab opens and shows your face (not a black page). If HoloLab is private and neither is set you get one line starting `Avatar off:` that tells you what to do, and Jarvis still works.
+2. Say "hey jarvis, tell me a joke". **Expected:** the mouth moves while he speaks, closes in silence, and the eyes blink about every 4 seconds. Tell me if the mouth barely moves or looks too wide (the numbers are `GATE` and `GAIN` in `jarvis/avatar.py`) or if the head is cropped or too small.
+3. Run `.\run.ps1 -Mode text -Mute -Avatar`. **Expected:** `Avatar off: it needs Jarvis's voice...` and Jarvis starts normally (the avatar never blocks Jarvis).
+4. If the avatar came from the download, turn Wi-Fi off and start again. **Expected:** it still works from `data\avatar\guide.glb`.
+
 ## Reporting a problem
 
 Send me: the stage number, the exact command, and the red error text (copy it from PowerShell).
