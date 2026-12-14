@@ -3,3 +3,9 @@ venv/
 __pycache__/
 voices/
 data/
+# The avatar model is the user's own face: never commit it (CI test_voice_avatar NoAssetsCommitted enforces this)
+*.glb
+*.gltf
+jarvis/avatar_web/**/*.png
+jarvis/avatar_web/**/*.jpg
+jarvis/avatar_web/**/*.jpeg

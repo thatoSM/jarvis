@@ -44,6 +44,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/ollama_brain.py` - offline brain: local Ollama model, same tools and yes/no guard, streams sentences to the voice
 - `jarvis/bargein.py` - barge-in: mic watched while Jarvis talks, echo of his own voice learned and ignored
 - `jarvis/backchannel.py` - optional quiet "mm-hm" at pauses in long speech
+- `jarvis/avatar.py` + `jarvis/avatar_web/` - optional avatar window: tiny local web server, three.js page, lip-sync/blink maths in Python
 - `jarvis/streaming.py` - cuts a streaming reply into sentences (shared by Gemini and Ollama)
 - `jarvis/bench.py` - speed test, speech end to first sound, Gemini vs Ollama (`.\run.ps1 -Mode bench`)
 - `jarvis/tool_schema.py` - turns our tool functions into the JSON schema Ollama needs
@@ -94,6 +95,14 @@ His own voice comes back through your mic, so a frame counts as you only if the 
 ## Backchannels ("mm-hm")
 
 `.\run.ps1 -Mode wake -Backchannel`. Off by default. If you talk for more than `BACKCHANNEL_MIN_SECONDS` (6) and pause for 0.4 s, Jarvis says a quiet "mm-hm" or "uh-huh" (`BACKCHANNEL_PHRASES`), then waits at least `BACKCHANNEL_COOLDOWN` seconds (12) before the next. It never happens during a yes/no question. While the sound plays, that moment is not counted as a pause, so the end of your request is detected up to about half a second later when one fired. Piper reads the text, so the sound is a spoken "mm-hm", not a human hum: change the phrases if you dislike them.
+
+## Avatar window (optional face)
+
+`.\run.ps1 -Mode wake -Avatar` (or `python -m jarvis --voice --avatar`). Off by default. Opens a browser window with your HoloLab guide head: the mouth follows how loud Jarvis's voice is and the eyes blink every 4 seconds. Keep the window visible (browsers pause hidden tabs). It needs Jarvis's voice (not `--mute`).
+
+Where the model `guide.glb` comes from, first match wins: `JARVIS_AVATAR_PATH` in `.env`, then `..\hololab\public\avatar\guide.glb`, then `data\avatar\guide.glb` (a copy downloaded once from the HoloLab repo; after that it works offline). If HoloLab is private the download gets a 404: clone HoloLab next to the jarvis folder, or set `JARVIS_AVATAR_PATH`. Jarvis never asks for a GitHub token. If anything is missing he prints one line and carries on without a face.
+
+The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any model or image is ever committed. three.js (MIT) is copied into `jarvis/avatar_web/vendor/` so the window needs no internet.
 
 ## Voice notes
 

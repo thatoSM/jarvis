@@ -5,7 +5,7 @@ from .brain import Brain
 from .streaming import Interrupted
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--backchannel"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--backchannel", "--avatar"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None):
@@ -186,6 +186,9 @@ def main():
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
+    if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
+        from . import avatar
+        avatar.start(speaker)
     if "--wake" in sys.argv:
         barge = None
         if "--barge-in" in sys.argv:

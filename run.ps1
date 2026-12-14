@@ -9,6 +9,7 @@
 # Add -Mute for no speech, -New to forget the saved chat history,
 # -BargeIn (with -Mode wake) to let you talk over Jarvis and stop him,
 # -Backchannel (with -Mode wake) for a quiet "mm-hm" while you talk for a long time,
+# -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
     [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench")]
@@ -17,7 +18,8 @@ param(
     [switch]$New,
     [switch]$Offline,
     [switch]$BargeIn,
-    [switch]$Backchannel
+    [switch]$Backchannel,
+    [switch]$Avatar
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -81,5 +83,6 @@ if ($New) { $flags += "--new" }
 if ($Offline) { $flags += "--offline" }
 if ($BargeIn) { $flags += "--barge-in" }
 if ($Backchannel) { $flags += "--backchannel" }
+if ($Avatar) { $flags += "--avatar" }
 
 & $py -m jarvis @flags
