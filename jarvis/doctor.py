@@ -2,7 +2,9 @@
 Run it any time:  python -m jarvis.doctor   (setup.ps1 runs it at the end)
 FAIL = Jarvis can't run that mode. WARN = it still runs, just worse (slower, or no mic)."""
 import importlib
+import importlib.util
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,6 +21,8 @@ PACKAGES = [
     ("pynput", "pynput"), ("piper_tts", "piper-tts"), ("openwakeword", "openwakeword"),
     ("onnxruntime", "onnxruntime"), ("silero_vad_lite", "silero-vad-lite"),
 ]
+ESPEAK_FIX = ("Run in PowerShell:  winget install eSpeak-NG.eSpeak-NG   (if winget says it can't find it, download and run the "
+              "espeak-ng .msi from https://github.com/espeak-ng/espeak-ng/releases ), then close and reopen PowerShell")
 REINSTALL = r"Run:  .\venv\Scripts\python.exe -m pip install -r requirements.txt   (then .\setup.ps1 again)"
 
 
@@ -36,10 +40,54 @@ def _packages():
             yield "FAIL", f"Python package {pip_name} is not installed or can't load ({type(err).__name__}: {err})", REINSTALL
 
 
+def _espeak_installed():
+    """espeak-ng on PATH, in its default install folder, or bundled by the espeakng-loader package that Kokoro's phonemizer installs."""
+    if shutil.which("espeak-ng"):
+        return True
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if base and (Path(base) / "eSpeak NG" / "espeak-ng.exe").exists():
+            return True
+    return importlib.util.find_spec("espeakng_loader") is not None
+
+
+def _kokoro_model_cached():
+    from huggingface_hub import try_to_load_from_cache
+    found = try_to_load_from_cache("hexgrad/Kokoro-82M", "kokoro-v1_0.pth")
+    return isinstance(found, str)  # a path when cached; None or a marker object when not
+
+
+def _kokoro():
+    """Kokoro is opt-in (TTS_ENGINE=kokoro). Any problem here is only a WARN: Jarvis falls back to Piper and still talks."""
+    if config.TTS_ENGINE != "kokoro":
+        return
+    fallback = " Jarvis will use the Piper voice instead."
+    if importlib.util.find_spec("kokoro") is None:
+        yield "WARN", "Kokoro voice package is not installed." + fallback, (
+            r"Run:  .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt")
+        return
+    if not _espeak_installed():
+        yield "WARN", "espeak-ng is not installed (Kokoro uses it to say unusual words)." + fallback, ESPEAK_FIX
+    try:
+        cached = _kokoro_model_cached()
+    except ImportError:
+        yield "WARN", "huggingface_hub is missing (Kokoro needs it)." + fallback, REINSTALL
+        return
+    if not cached:
+        yield "WARN", "The Kokoro model is not downloaded yet." + fallback, (
+            "Connect to the internet and run:  .\\venv\\Scripts\\python.exe -m jarvis.voices   (about 330MB, once)")
+        return
+    try:
+        from . import voices
+        voices.KokoroVoice()  # really loads the model and the voice, like Jarvis does at startup
+    except Exception as err:
+        yield "WARN", f"Kokoro is installed but did not load ({type(err).__name__}: {str(err)[:200]})." + fallback, (
+            f"Check KOKORO_VOICE={config.KOKORO_VOICE} is a real voice (e.g. bm_george), then run .\\setup.ps1 again")
+
+
 def _voice():
     model = config.VOICES_DIR / f"{config.PIPER_VOICE}.onnx"
     if not (model.exists() and model.with_suffix(".onnx.json").exists()):
-        yield "FAIL", f"Piper voice {config.PIPER_VOICE} is missing in {config.VOICES_DIR}", (
+        yield "WARN" if config.TTS_ENGINE == "kokoro" else "FAIL", f"Piper voice {config.PIPER_VOICE} is missing in {config.VOICES_DIR}" + (" (it is the backup voice if Kokoro fails)" if config.TTS_ENGINE == "kokoro" else ""), (
             f"Run:  .\\venv\\Scripts\\python.exe -m piper_tts.download_voices {config.PIPER_VOICE} --download-dir voices")
 
 
@@ -150,7 +198,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

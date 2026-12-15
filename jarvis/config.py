@@ -24,6 +24,26 @@ BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum
 BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
+
+
+def _flag(name, default):
+    """True/False setting from .env: 1/true/yes/on mean on, 0/false/no/off mean off."""
+    value = os.getenv(name)
+    return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Voice: Piper is the default (it sounded better and faster on the PC). Kokoro is opt-in: TTS_ENGINE=kokoro in .env
+TTS_ENGINE = os.getenv("TTS_ENGINE", "piper").strip().lower()  # "piper" or "kokoro"
+KOKORO_VOICE = os.getenv("KOKORO_VOICE", "bm_george")  # British male: bm_george, bm_lewis, bm_daniel, bm_fable
+KOKORO_SPEED = float(os.getenv("KOKORO_SPEED", "1.0"))
+KOKORO_DEVICE = os.getenv("KOKORO_DEVICE", "cpu")  # "cpu" keeps the 6GB GPU free for Whisper/Ollama; "cuda" needs a CUDA build of torch
+# Little sounds (made in code, nothing to download)
+WAKE_CHIME = _flag("WAKE_CHIME", True)  # a short "ding" when "hey jarvis" is heard
+THINKING_SOUND = _flag("THINKING_SOUND", True)  # a soft hum from the end of your sentence until he starts talking
+# Barge-in used to need --barge-in. Flip this default to True once it works well on your PC (or put BARGE_IN_DEFAULT=1 in .env to try it first).
+# --no-barge-in (run.ps1 -NoBargeIn) always turns it off for one run.
+BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", False)
+BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 

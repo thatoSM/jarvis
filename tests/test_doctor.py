@@ -66,10 +66,15 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(set(levels(doctor._packages)), {"FAIL"})
 
     def test_missing_voice_gives_the_download_command(self):
-        with mock.patch.object(config, "VOICES_DIR", Path(tempfile.mkdtemp())):
+        with mock.patch.object(config, "VOICES_DIR", Path(tempfile.mkdtemp())), mock.patch.object(config, "TTS_ENGINE", "piper"):
             (level, what, fix), = doctor._voice()
-        self.assertEqual(level, "FAIL")
+        self.assertEqual(level, "FAIL")  # Piper is the voice in use, so no voice means no speech
         self.assertIn("download_voices", fix)
+
+    def test_missing_piper_voice_only_warns_while_kokoro_is_the_engine(self):
+        with mock.patch.object(config, "VOICES_DIR", Path(tempfile.mkdtemp())), mock.patch.object(config, "TTS_ENGINE", "kokoro"):
+            (level, what, fix), = doctor._voice()
+        self.assertEqual(level, "WARN")  # it is only the backup voice
 
     def test_present_voice_passes(self):
         folder = Path(tempfile.mkdtemp())
@@ -86,7 +91,7 @@ class DoctorTests(unittest.TestCase):
             yield "WARN", "slow", "speed it up"
 
         quiet = {name: lambda: iter(()) for name in
-                 ("_packages", "_voice", "_whisper_model", "_wake_models", "_env_key", "_gemini_model", "_gpu", "_audio")}
+                 ("_packages", "_kokoro", "_voice", "_whisper_model", "_wake_models", "_env_key", "_gemini_model", "_gpu", "_audio")}
         with mock.patch.multiple(doctor, _python=fail, **quiet), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(doctor.run(), 1)
             self.assertIn("Fix: fix it", out.getvalue())

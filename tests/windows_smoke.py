@@ -58,8 +58,9 @@ def _():
 
 @check("Piper voice loads and synthesizes")
 def _():
+    from jarvis import voices
     from jarvis.tts import Speaker
-    speaker = Speaker()
+    speaker = Speaker(voice=voices.load_piper(), engine="piper")  # the fallback voice, whatever TTS_ENGINE says
     chunks = list(speaker.voice.synthesize("Hello Thato. This is Jarvis, your assistant."))
     assert len(chunks) == 2, f"expected one chunk per sentence, got {len(chunks)}"
     audio = np.concatenate([c.audio_int16_array for c in chunks])
@@ -68,6 +69,21 @@ def _():
     STATE["speech"] = to_16k(audio, rate)
     STATE["speaker"] = speaker
     return f"{len(audio) / rate:.1f}s at {rate} Hz"
+
+
+@check("Kokoro (optional voice) loads, speaks British English at 24 kHz, and Speaker plays it")
+def _():
+    from jarvis import voices
+    from jarvis.tts import Speaker
+    voice = voices.KokoroVoice()
+    chunks = list(voice.synthesize("Good evening. Jarvis at your service."))
+    audio = np.concatenate([c.audio_int16_array for c in chunks])
+    assert chunks[0].sample_rate == 24000 and audio.dtype == np.int16, "wrong format"
+    assert len(audio) > 24000 and int(np.abs(audio).max()) > 1000, "silent or under a second"
+    speaker = Speaker(voice=voice, engine="kokoro")
+    speaker.speak("Testing one two.")
+    speaker.wait()  # no sound card on CI: sd errors are caught and printed, it must not hang
+    return f"{len(audio) / 24000:.1f}s"
 
 
 @check("Speaker.speak() and wait() do not hang without a sound card")

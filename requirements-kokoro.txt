@@ -1,0 +1,4 @@
+# Optional Kokoro voice (TTS_ENGINE=kokoro). Not installed by default.
+# Pulls torch: on Windows pip installs the ~130MB CPU build. Install with:
+#   .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt
+kokoro>=0.9.4

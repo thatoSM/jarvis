@@ -1,15 +1,18 @@
 import sys
+import time
 
-from . import confirm, latency
+from . import config, confirm, latency
 from .brain import Brain
 from .streaming import Interrupted
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--backchannel", "--avatar"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar"}
 
 
-def reply(brain, text, speaker=None, turn=None, barge=None):
+def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     turn = turn or latency.Turn()
+    cues = getattr(speaker, "cues", None)
+    turn.tts = getattr(speaker, "engine", None)
     spoken = []  # sentences a streaming brain already handed to the speaker
 
     def say(sentence):
@@ -44,8 +47,13 @@ def reply(brain, text, speaker=None, turn=None, barge=None):
         print(f"Jarvis: Sorry, something went wrong ({err})")
         return
     finally:
+        if cues:
+            cues.stop_thinking()  # covers an error or a tool-only answer where no word ever played
         if barge:
             barge.stop()
+    first_audio = speaker.first_audio_time() if speaker and hasattr(speaker, "first_audio_time") else None
+    if wake_at is not None and first_audio is not None:
+        turn.set("wake_to_first_audio", first_audio - wake_at)  # "hey jarvis" heard -> first sound of the reply
     if barge and barge.interrupted:
         print("(interrupted)")
         brain.mark_interrupted(text, speaker.played_text())
@@ -131,11 +139,16 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker))
+    cues = getattr(speaker, "cues", None)
     follow_up = None  # audio of the words that interrupted Jarvis: no wake word needed for those
     while True:
+        wake_at = None
         try:
             if follow_up is None:
                 listener.wait_for_wake_word()
+                wake_at = time.perf_counter()
+                if cues:
+                    cues.chime()  # blocks until the ding is over: the mic opens only after it
                 print("(listening...)")
             turn = latency.Turn()
             if backchannel:
@@ -148,17 +161,33 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
         if len(audio) == 0:
             print("(heard nothing)")
             continue
-        with turn.step("transcribe"):
-            text = stt.transcribe(audio)
+        if cues:
+            cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
+        try:
+            with turn.step("transcribe"):
+                text = stt.transcribe(audio)
+        except Exception:
+            if cues:
+                cues.stop_thinking()
+            raise
         if not text:
+            if cues:
+                cues.stop_thinking()
             print("(heard nothing)")
             continue
         print(f"You: {text}")
         if backchannel:
             turn.set("backchannels", backchannel.count)
-        reply(brain, text, speaker, turn, barge)  # blocks until speech ends (or you interrupt)
+        reply(brain, text, speaker, turn, barge, wake_at)  # blocks until speech ends (or you interrupt)
         if barge and barge.interrupted:
             follow_up = barge.captured
+
+
+def barge_wanted(argv):
+    """--barge-in turns it on; otherwise config.BARGE_IN_DEFAULT decides. --no-barge-in always turns it off."""
+    if "--no-barge-in" in argv:
+        return False
+    return "--barge-in" in argv or config.BARGE_IN_DEFAULT
 
 
 def load_speaker():
@@ -166,7 +195,12 @@ def load_speaker():
         return None
     try:
         from .tts import Speaker  # imported here so --mute works without the audio packages
-        return Speaker()
+        speaker = Speaker()
+        print(f"Voice: {speaker.engine}" + (f" ({config.KOKORO_VOICE})" if speaker.engine == "kokoro" else ""))
+        if "--wake" in sys.argv and (config.WAKE_CHIME or config.THINKING_SOUND):
+            from .sounds import Cues
+            speaker.cues = Cues()
+        return speaker
     except Exception as err:  # missing voice file etc. should not stop Jarvis
         print(f"Voice disabled: {err}")
         return None
@@ -182,6 +216,8 @@ def main():
     for flag in ("--barge-in", "--backchannel"):
         if flag in sys.argv and "--wake" not in sys.argv:
             sys.exit(f"{flag} only works together with --wake (the mic is open all the time there).")
+    if "--barge-in" in sys.argv and "--no-barge-in" in sys.argv:
+        sys.exit("Pick one: --barge-in or --no-barge-in.")
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
@@ -191,7 +227,7 @@ def main():
         avatar.start(speaker)
     if "--wake" in sys.argv:
         barge = None
-        if "--barge-in" in sys.argv:
+        if barge_wanted(sys.argv):
             if speaker is None:
                 print("Barge-in needs Jarvis to speak: it is off because of --mute or a missing voice.")
             else:
