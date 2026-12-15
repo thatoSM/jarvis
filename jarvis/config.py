@@ -46,7 +46,7 @@ BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", True)
 # Wake word: "auto" lifts a quiet mic before the model hears it (a number like 3 = fixed gain, 1 = off).
 _wake_gain = os.getenv("WAKE_GAIN", "auto").strip().lower()
 WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
-WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.35"))  # real "hey jarvis" scores on the PC: 0.50, 0.55, 0.83, 0.94 and one miss at 0.38
+WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.30"))  # real "hey jarvis" scores on the PC (10 tries): 0.33 0.37 0.38 0.39 0.45 0.50 0.55 0.58 0.83 0.94
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).

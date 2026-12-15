@@ -5,7 +5,7 @@ import numpy as np
 
 
 class AutoGain:
-    def __init__(self, target_peak=8000, max_gain=8.0, floor_peak=600, hold_seconds=3.0, block_seconds=0.08):
+    def __init__(self, target_peak=12000, max_gain=16.0, floor_peak=600, hold_seconds=3.0, block_seconds=0.08):
         self.target_peak, self.max_gain, self.floor_peak = target_peak, max_gain, floor_peak
         self.decay = 0.5 ** (block_seconds / hold_seconds)  # the loudness memory halves every hold_seconds
         self.level = 0.0

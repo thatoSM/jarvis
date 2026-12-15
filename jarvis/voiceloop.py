@@ -28,11 +28,12 @@ def state_line(message):
 
 class VoiceLoop:
     def __init__(self, brain, speaker, listener, stt, reply_fn, barge=None, backchannel=None,
-                 sleep=time.sleep, clock=time.perf_counter, say=state_line):
+                 sleep=time.sleep, clock=time.perf_counter, say=state_line, on_window_open=None):
         self.brain, self.speaker, self.listener, self.stt = brain, speaker, listener, stt
         self.reply_fn, self.barge, self.backchannel = reply_fn, barge, backchannel
         self.cues = getattr(speaker, "cues", None)
         self.sleep, self.clock, self.say = sleep, clock, say
+        self.on_window_open = on_window_open  # the selftest uses it to beep "talk now"
         self.state = None
         self.trace = []  # (state, reason) for every change: the tests read it, and so can you when debugging
         self.prefix = None  # audio of the words that interrupted him: they start the next request
@@ -56,6 +57,8 @@ class VoiceLoop:
             self.wake_at = None
             self.sleep(config.FOLLOWUP_SETTLE)  # he has stopped; let the room echo die before the mic opens
             self.say(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
+            if self.on_window_open:
+                self.on_window_open()
 
     def run(self):
         self._enter(State.IDLE, "start")
@@ -84,7 +87,8 @@ class VoiceLoop:
     def _woken(self, reason):
         self.wake_at = self.clock()
         if self.cues:
-            self.cues.chime()  # blocks until the ding is over: the mic opens only after it, so the ding is never "you"
+            # starts the ding and returns: the mic opens at once, so words said right after "hey jarvis" are not lost
+            (getattr(self.cues, "chime_async", None) or self.cues.chime)()
         print("(listening...)")
         self._enter(State.LISTENING, reason)
 

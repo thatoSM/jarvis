@@ -255,7 +255,7 @@ This replaces most of the separate voice tests above. Jarvis talks you through e
 2. In PowerShell: `cd` to the jarvis folder, then `git pull` and `.\run.ps1 -Mode selftest`.
 3. Do what the voice says. The scenarios, in order:
    - **wake first try**: "Say hey jarvis now" three times. Each must work the first time.
-   - **follow-up, idle, wake again**: say hey jarvis and a sentence, answer his follow-up prompt *without* hey jarvis, stay quiet for about 10 seconds, then say hey jarvis once.
+   - **follow-up, idle, wake again**: say hey jarvis and a short sentence, let him answer, and when you hear a **beep** say another short sentence *without* hey jarvis. After his second answer stay quiet until he asks for hey jarvis once.
    - **barge-in on a long answer**: he talks for a long time; say "stop" over him. Then answer his yes/no about whether he stopped cleanly.
    - **barge-in during a yes/no question**: say "yes" while he is still asking. It must count as your answer.
    - **ding and hum are not you**: stay quiet for 3 seconds while he plays his sounds.

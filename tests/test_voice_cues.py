@@ -356,7 +356,7 @@ class WakeLoopTests(unittest.TestCase):
                 return "what time is it"
 
         cues = mock.Mock()
-        cues.chime.side_effect = lambda: events.append("chime")
+        cues.chime_async.side_effect = lambda: events.append("chime")
         cues.start_thinking.side_effect = lambda: events.append("thinking")
         speaker = FakeSpeaker(cues, first_audio=time.perf_counter())
         wake_mod = types.SimpleNamespace(WakeListener=Listener)
