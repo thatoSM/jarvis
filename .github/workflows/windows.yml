@@ -34,6 +34,10 @@ jobs:
       - name: Run setup.ps1
         shell: cmd
         run: powershell -ExecutionPolicy Bypass -File .\setup.ps1
+      # Kokoro is opt-in, so setup.ps1 does not install it; install it here so the smoke test still covers it
+      - name: Install the optional Kokoro voice
+        shell: cmd
+        run: .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt
       - name: Check the real libraries
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_smoke.py

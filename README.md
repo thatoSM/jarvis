@@ -23,7 +23,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 notepad .env   # paste your GEMINI_API_KEY, save, close
 python -m piper.download_voices en_GB-alan-medium --download-dir voices   # one-time, ~60MB (the backup voice)
-python -m jarvis.voices     # one-time, ~330MB: downloads the Kokoro voice (the default)
+# optional Kokoro voice: put TTS_ENGINE=kokoro in .env, then run .\setup.ps1 (installs requirements-kokoro.txt, ~330MB model)
 python -m jarvis            # text chat, spoken replies
 python -m jarvis --voice    # hold F9 to talk
 python -m jarvis --wake     # always listening: say "hey jarvis", then your request
@@ -53,7 +53,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/tools/` - tool registry (`__init__.py`) and one file per tool
 - `jarvis/config.py` - settings loaded from `.env`
 - `jarvis/audio.py` - push-to-talk recording (hold F9)
-- `jarvis/tts.py` - speaks sentence by sentence; `jarvis/voices.py` - Kokoro (default) and Piper (fallback) engines; `jarvis/sounds.py` - wake chime and thinking hum, generated in code
+- `jarvis/tts.py` - speaks sentence by sentence; `jarvis/voices.py` - Piper (default) and optional Kokoro engines; `jarvis/sounds.py` - wake chime and thinking hum, generated in code
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
@@ -114,8 +114,8 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 
 ## Speech notes
 
-- Default voice is Kokoro-82M (Apache 2.0), British male `bm_george` (`KOKORO_VOICE=bm_lewis` for another). `TTS_ENGINE=piper` in `.env` forces the old Piper voice, which is also the automatic fallback if Kokoro is missing or fails (Jarvis prints a warning). Kokoro runs on the CPU by default so your GPU stays free for Whisper.
-- Optional: install espeak-ng for Kokoro (`winget install eSpeak-NG.eSpeak-NG`); `.\run.ps1 -Mode doctor` checks it.
+- Default voice is Piper `en_GB-alan-medium`. Kokoro-82M (Apache 2.0, British male `bm_george`) is opt-in: `TTS_ENGINE=kokoro` in `.env` and `pip install -r requirements-kokoro.txt` (on the author's PC it sounded more robotic than Piper and paused at full stops). If Kokoro fails, Jarvis prints a warning and uses Piper. It runs on the CPU by default.
+- Kokoro only: install espeak-ng (`winget install eSpeak-NG.eSpeak-NG`); `.\run.ps1 -Mode doctor` checks it.
 - Piper voice files live in `voices/` (git-ignored). Switch Piper voice with `PIPER_VOICE=...` in `.env`.
 - Wake mode plays a short chime when it hears "hey jarvis" and a soft hum while Jarvis thinks (`WAKE_CHIME=0` / `THINKING_SOUND=0` turn them off).
 - If the voice file is missing, Jarvis prints a warning and carries on in text-only mode.

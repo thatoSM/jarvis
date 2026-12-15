@@ -169,7 +169,13 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 2. Let him finish a long answer without saying anything, on your **speakers**. **Expected:** he never interrupts himself. If he does: raise `BARGE_ECHO_MARGIN=3` (or `BARGE_VAD=0.9`) in `.env`, or turn the volume down, or use headphones, and tell me the values that worked.
 3. Cough or tap the desk while he talks. **Expected:** he keeps going.
 4. Ask something, interrupt, then ask `what were you saying?`. **Expected:** he only knows the part he actually said.
-5. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
+5. If he never stops, run `$env:BARGE_DEBUG = "1"; .\run.ps1 -Mode wake -BargeIn`, ask for a long story, talk over him for 3 seconds, press Ctrl+C, and paste me about 40 of the `[barge]` lines from around when you spoke. Each line is one 32 ms frame while he talks:
+   `[barge] vad=0.93/0.60 mic=0.0410 echo=0.0200 need=0.0300 play=0.0800 coupling=0.25 warm=Y LOUD/VOICE run=3/8`
+   - `vad=A/B`: the voice detector's score and the minimum (`BARGE_VAD`). It must reach B.
+   - `mic`: how loud your mic is. `echo`: how loud his own voice is in your mic (learned). `need`: `BARGE_ECHO_MARGIN` x echo (never below 0.01). `mic` must beat `need`.
+   - `LOUD/VOICE` means both conditions pass for that frame; `quiet` = mic below need, `novoice` = vad below minimum. `run=N/M` counts frames in a row; he stops when N reaches M. `warm=N` means it is still learning his echo.
+   - If `vad` is high but you see `quiet`, the echo estimate is too high: lower `BARGE_ECHO_MARGIN`. If `LOUD` but `novoice`, lower `BARGE_VAD`. If `run` never gets past 1-2, lower `BARGE_MIN_MS`. If no `[barge]` lines appear at all, barge-in is not running (is `-BargeIn` on the command line?).
+6. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
 
 ## Backchannels (3 min, mic and speakers)
 
@@ -193,33 +199,23 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 3. Run `.\run.ps1 -Mode text -Mute -Avatar`. **Expected:** `Avatar off: it needs Jarvis's voice...` and Jarvis starts normally (the avatar never blocks Jarvis).
 4. Turn Wi-Fi off and start again. **Expected:** it still works (nothing is downloaded).
 
-## Kokoro voice, wake chime and thinking sound (10 min, mic and speakers)
+## Wake chime, thinking sound, and the optional Kokoro voice (10 min, mic and speakers)
 
-First update everything (this installs Kokoro and downloads its model, about 330MB, plus a small torch):
+Piper (`en_GB-alan-medium`) is the default voice. Kokoro is opt-in: on your PC it sounded more robotic than Piper and paused at every full stop, so it stays off unless you ask for it.
 
-```powershell
-git pull
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
-```
-
-Setup prints how to install espeak-ng if you don't have it (`winget install eSpeak-NG.eSpeak-NG`). It is optional: the Kokoro packages bring their own copy, and `.\run.ps1 -Mode doctor` tells you whether it is found.
-
-1. `.\run.ps1 -Mode doctor`. **Expected:** no `[FAIL]`. Any `[WARN]` about Kokoro or espeak-ng comes with the fix.
-2. `.\run.ps1 -Mode text` and type `Tell me a joke`. **Expected:** the first line printed is `Voice: kokoro (bm_george)`, and he speaks in a natural British male voice. Try `KOKORO_VOICE=bm_lewis` in `.env` for the other one.
-3. Fallback: put `TTS_ENGINE=piper` in `.env` and run again. **Expected:** `Voice: piper` and the old voice. Then replace that line with `KOKORO_VOICE=nonsense`. **Expected:** a `WARNING: Kokoro voice unavailable ...` line, then `Voice: piper` (the automatic fallback). Put your settings back after.
-4. `.\run.ps1` (wake mode). Say "hey jarvis". **Expected:** a short two-note "ding" **before** you speak, then (after you finish your sentence) a very soft hum until his first word, which fades out smoothly (no click). He must not treat the ding as part of your request: check the printed `You:` line has only your words.
-5. Say "hey jarvis" and then nothing. **Expected:** `(heard nothing)` after about 5 s and the hum never starts (it only starts after you spoke); no stuck sound afterwards.
-6. Turn the sounds off one at a time with `WAKE_CHIME=0` and `THINKING_SOUND=0` in `.env`. **Expected:** that sound disappears, the other stays.
-7. Ask a long question, then talk over him with `.\run.ps1 -Mode wake -BargeIn`. **Expected:** he still stops at once with Kokoro (same checks as "Barge-in" below). If he interrupts himself on your speakers, Kokoro is louder or quieter than Piper: adjust `BARGE_ECHO_MARGIN` as described there.
-8. `.\run.ps1 -Avatar` and ask something. **Expected:** the face's mouth moves with Kokoro's speech, same as with Piper.
-9. Kokoro speed: if the pause before the first word feels long, tell me the `first_speech` number from the before/after table below; `KOKORO_DEVICE=cuda` only works if you install a CUDA build of torch, and takes VRAM from Whisper, so try the CPU first.
+1. `.\run.ps1 -Mode doctor`. **Expected:** no `[FAIL]`.
+2. `.\run.ps1` (wake mode). First line: `Voice: piper`. Say "hey jarvis". **Expected:** a short two-note "ding" **before** you speak, then (after you finish your sentence) a very soft hum until his first word, which fades out smoothly (no click). The printed `You:` line has only your words (the mic did not hear the ding).
+3. Say "hey jarvis" and then nothing. **Expected:** `(heard nothing)` after about 5 s and the hum never starts; no stuck sound afterwards.
+4. Turn the sounds off one at a time with `WAKE_CHIME=0` and `THINKING_SOUND=0` in `.env`. **Expected:** that sound disappears, the other stays.
+5. `.\run.ps1 -Avatar` and ask something. **Expected:** the mouth moves with his speech.
+6. Optional, only if you want to try Kokoro again: put `TTS_ENGINE=kokoro` in `.env`, run `.\setup.ps1` (it installs `requirements-kokoro.txt` and downloads the model), then `.\run.ps1`. **Expected:** `Voice: kokoro (bm_george)` and no wall of HF_TOKEN / torch warnings at startup. If any remain, paste them to me. Remove the line again to go back to Piper.
 
 ### Before / after: wake to first audio (copy these into the PR comment table)
 
 Both runs use the same `data\latency.log`; each line records which voice made it. Say the same 8 short requests each time ("hey jarvis, what time is it").
 
 ```powershell
-# BEFORE: Piper
+# BEFORE: Piper (the default)
 $env:TTS_ENGINE = "piper"; .\run.ps1 -Mode wake
 # say "hey jarvis, what time is it" 8 times, then Ctrl+C
 # AFTER: Kokoro

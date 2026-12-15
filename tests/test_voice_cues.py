@@ -69,9 +69,21 @@ class KokoroVoiceTests(unittest.TestCase):
         self.assertEqual(list(chunks[0].audio_int16_array), [0, 16383, -16383, 32767, -32767])
         self.assertEqual(pipe.calls, [("Hello.", "bm_lewis", 1.1)])
 
-    def test_default_voice_is_a_british_male_one(self):
+    def test_kokoro_voice_is_a_british_male_one_but_piper_is_the_default_engine(self):
         self.assertTrue(config.KOKORO_VOICE.startswith("bm_"))
-        self.assertEqual(config.TTS_ENGINE, "kokoro")
+        self.assertEqual(config.TTS_ENGINE, "piper")  # Kokoro sounded more robotic on the PC: opt-in only
+
+    def test_quiet_startup_warnings_hides_the_known_noise_only(self):
+        import warnings
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            voices.quiet_startup_warnings()  # adds "ignore" filters in front of the "always" one
+            warnings.warn("Warning: You are sending unauthenticated requests to the HF Hub. Set HF_TOKEN", UserWarning)
+            warnings.warn("dropout option adds dropout after all but last recurrent layer", UserWarning)
+            warnings.warn("torch.nn.utils.weight_norm is deprecated", FutureWarning)
+            warnings.warn("`torch.jit.script` is deprecated", DeprecationWarning)
+            warnings.warn("something else you should see", UserWarning)
+        self.assertEqual([str(w.message) for w in seen], ["something else you should see"])
 
 
 class BuildVoiceTests(unittest.TestCase):
@@ -83,9 +95,12 @@ class BuildVoiceTests(unittest.TestCase):
                                     piper_factory=lambda: calls.append("p") or piper)
         return result, logs, calls
 
-    def test_kokoro_is_the_default_engine(self):
-        (voice, name), logs, calls = self.build(None, lambda: "kokoro-voice")
-        self.assertEqual((voice, name, calls, logs), ("kokoro-voice", "kokoro", ["k"], []))
+    def test_piper_is_the_default_engine_and_kokoro_is_opt_in(self):
+        (voice, name), logs, calls = self.build(None, lambda: self.fail("kokoro must not load by default"))
+        self.assertEqual((voice, name, calls, logs), ("piper-voice", "piper", ["p"], []))
+        with mock.patch.object(config, "TTS_ENGINE", "kokoro"):
+            (voice, name), logs, calls = self.build(None, lambda: "kokoro-voice")
+        self.assertEqual((voice, name, calls), ("kokoro-voice", "kokoro", ["k"]))
 
     def test_any_kokoro_problem_falls_back_to_piper_with_a_clear_warning(self):
         def broken():
@@ -100,9 +115,9 @@ class BuildVoiceTests(unittest.TestCase):
         (voice, name), logs, calls = self.build("piper", lambda: self.fail("kokoro must not load"))
         self.assertEqual((name, calls), ("piper", ["p"]))
 
-    def test_unknown_engine_warns_and_uses_kokoro(self):
-        (voice, name), logs, calls = self.build("elevenlabs", lambda: "k")
-        self.assertEqual(name, "kokoro")
+    def test_unknown_engine_warns_and_uses_piper(self):
+        (voice, name), logs, calls = self.build("elevenlabs", lambda: self.fail("no kokoro"))
+        self.assertEqual(name, "piper")
         self.assertIn("elevenlabs", logs[0])
 
     def test_if_both_fail_the_error_surfaces_so_main_can_say_voice_disabled(self):
@@ -383,6 +398,59 @@ class WakeLoopTests(unittest.TestCase):
         cues.stop_thinking.assert_called_once()
 
 
+class BargeDebugTests(unittest.TestCase):
+    """BARGE_DEBUG=1 prints the numbers behind every frame so you can paste them."""
+
+    def run_barge(self, debug):
+        from jarvis import bargein
+        logs = []
+        frames = [np.full(512, 0.02, dtype=np.float32)] * 3
+        speaker = mock.Mock(is_speaking=lambda: True, playback_rms=lambda: 0.1)
+
+        class Stream:
+            n = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                Stream.n += 1
+                if Stream.n > len(frames):
+                    barge._stop.set()
+                    return frames[0].reshape(-1, 1), False
+                return frames[Stream.n - 1].reshape(-1, 1), False
+
+        barge = bargein.MicBarge(vad=mock.Mock(process=lambda f: 0.3), open_stream=Stream, debug=debug, log=logs.append)
+        barge.vad.reset = lambda: None
+        barge._watch(speaker)
+        return logs
+
+    def test_one_pasteable_line_per_frame_with_vad_level_echo_and_threshold(self):
+        logs = self.run_barge(True)
+        lines = [l for l in logs if l.startswith("[barge] vad=")]
+        self.assertGreaterEqual(len(lines), 3)
+        for key in ("vad=0.30/", "mic=0.0200", "echo=", "need=", "run=0/"):
+            self.assertIn(key, lines[0])
+        self.assertIn("quiet/novoice", lines[0])  # tells you which of the two conditions failed
+
+    def test_silent_when_debug_is_off(self):
+        self.assertEqual(self.run_barge(False), [])
+
+    def test_the_numbers_explain_a_miss(self):
+        from jarvis import bargein
+        det = bargein.BargeInDetector(vad_threshold=0.6, min_ms=250, echo_margin=1.5)
+        for _ in range(10):  # he talks at 0.1, the mic hears an echo of 0.05, so coupling = 0.5
+            det.feed(0.05, 0.9, 0.1)
+        det.feed(0.06, 0.9, 0.1)  # you talk only slightly above the echo
+        self.assertAlmostEqual(det.last["echo"], 0.05, places=3)
+        self.assertAlmostEqual(det.last["need"], 0.075, places=3)  # 1.5 x echo: 0.06 is not enough
+        self.assertEqual(det.last["run"], 0)
+        self.assertIn("quiet/VOICE", bargein.debug_line(det.last, 0.6, det.min_frames))
+
+
 class BargeDefaultTests(unittest.TestCase):
     def test_off_by_default_today(self):
         self.assertFalse(config.BARGE_IN_DEFAULT)  # flip this test together with the config line after the PC test passes
@@ -422,15 +490,16 @@ class LatencyCompareTests(unittest.TestCase):
 
 class DoctorKokoroTests(unittest.TestCase):
     def test_piper_engine_skips_kokoro_checks(self):
-        with mock.patch.object(config, "TTS_ENGINE", "piper"):
-            self.assertEqual(list(doctor._kokoro()), [])
+        for engine in ("piper", config.TTS_ENGINE):  # and so does the default
+            with mock.patch.object(config, "TTS_ENGINE", engine):
+                self.assertEqual(list(doctor._kokoro()), [])
 
     def test_missing_package_warns_and_says_piper_is_used(self):
         with mock.patch.object(config, "TTS_ENGINE", "kokoro"), mock.patch.object(doctor.importlib.util, "find_spec", return_value=None):
             (level, what, fix), = doctor._kokoro()
         self.assertEqual(level, "WARN")
         self.assertIn("Piper", what)
-        self.assertIn("pip install", fix)
+        self.assertIn("requirements-kokoro.txt", fix)
 
     def test_missing_espeak_gives_the_winget_command_and_msi_link(self):
         with mock.patch.object(config, "TTS_ENGINE", "kokoro"), \

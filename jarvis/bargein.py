@@ -35,6 +35,7 @@ class BargeInDetector:
 
     def reset(self):
         self.run = 0  # consecutive frames that look like the user
+        self.last = None
         self.ratios = deque(maxlen=64)  # recent mic loudness / speaker loudness
 
     def feed(self, mic_rms: float, speech_prob: float, playback_rms: float) -> bool:
@@ -42,12 +43,24 @@ class BargeInDetector:
             self.ratios.append(mic_rms / playback_rms)
         coupling = statistics.median(self.ratios) if self.ratios else 0.0
         warm = len(self.ratios) >= WARMUP_FRAMES or playback_rms <= FLOOR_RMS
-        louder_than_echo = mic_rms > max(FLOOR_RMS, self.echo_margin * coupling * playback_rms)
+        need = max(FLOOR_RMS, self.echo_margin * coupling * playback_rms)  # the level your voice must beat
+        louder_than_echo = mic_rms > need
         if warm and speech_prob >= self.vad_threshold and louder_than_echo:
             self.run += 1
         else:
             self.run = 0
+        # kept for BARGE_DEBUG: the numbers behind this frame's decision
+        self.last = {"vad": speech_prob, "mic": mic_rms, "echo": coupling * playback_rms, "need": need,
+                     "play": playback_rms, "coupling": coupling, "warm": warm, "run": self.run}
         return self.run >= self.min_frames
+
+
+def debug_line(d, vad_threshold, min_frames) -> str:
+    """One compact, pasteable line. Reading it: a frame counts as you when vad >= vad_min AND mic > need
+    (need = margin x echo, never below FLOOR_RMS), kept for run >= min frames in a row."""
+    return (f"[barge] vad={d['vad']:.2f}/{vad_threshold:.2f} mic={d['mic']:.4f} echo={d['echo']:.4f} need={d['need']:.4f} "
+            f"play={d['play']:.4f} coupling={d['coupling']:.2f} warm={'Y' if d['warm'] else 'N'} "
+            f"{'LOUD' if d['mic'] > d['need'] else 'quiet'}/{'VOICE' if d['vad'] >= vad_threshold else 'novoice'} run={d['run']}/{min_frames}")
 
 
 def rms(frame) -> float:
@@ -60,7 +73,9 @@ class MicBarge:
     After it fires: interrupted is True, captured holds the audio of the interruption (feed it to
     the recorder so your first words are kept) and stop_seconds is how long it took to go quiet."""
 
-    def __init__(self, vad=None, detector=None, open_stream=None, clock=time.perf_counter):
+    def __init__(self, vad=None, detector=None, open_stream=None, clock=time.perf_counter, debug=None, log=print):
+        self.debug = config.BARGE_DEBUG if debug is None else debug
+        self.log = log
         self.vad = vad
         self.detector = detector or BargeInDetector()
         self._open_stream = open_stream or self._real_stream
@@ -95,6 +110,9 @@ class MicBarge:
 
     def _watch(self, speaker):
         recent, onset = deque(maxlen=KEEP_FRAMES), None
+        if self.debug:
+            self.log(f"[barge] debug on: need = {self.detector.echo_margin} x learned echo (never below {FLOOR_RMS}); "
+                     f"vad_min={self.detector.vad_threshold}; min_frames={self.detector.min_frames}. Lines appear only while he talks.")
         try:
             with self._open_stream() as stream:
                 while not self._stop.is_set():
@@ -107,6 +125,8 @@ class MicBarge:
                         continue
                     recent.append(frame)
                     fired = self.detector.feed(rms(frame), float(self.vad.process(frame)), speaker.playback_rms())
+                    if self.debug:
+                        self.log(debug_line(self.detector.last, self.detector.vad_threshold, self.detector.min_frames))
                     if self.detector.run == 1:
                         onset = self.clock()  # first frame of a possible interruption
                     if fired:

@@ -71,7 +71,7 @@ def _():
     return f"{len(audio) / rate:.1f}s at {rate} Hz"
 
 
-@check("Kokoro (default voice) loads, speaks British English at 24 kHz, and Speaker plays it")
+@check("Kokoro (optional voice) loads, speaks British English at 24 kHz, and Speaker plays it")
 def _():
     from jarvis import voices
     from jarvis.tts import Speaker

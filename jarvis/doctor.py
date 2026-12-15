@@ -57,12 +57,13 @@ def _kokoro_model_cached():
 
 
 def _kokoro():
-    """Kokoro is the default voice. Any problem here is only a WARN: Jarvis falls back to Piper and still talks."""
-    if config.TTS_ENGINE == "piper":
+    """Kokoro is opt-in (TTS_ENGINE=kokoro). Any problem here is only a WARN: Jarvis falls back to Piper and still talks."""
+    if config.TTS_ENGINE != "kokoro":
         return
     fallback = " Jarvis will use the Piper voice instead."
     if importlib.util.find_spec("kokoro") is None:
-        yield "WARN", "Kokoro voice package is not installed." + fallback, REINSTALL
+        yield "WARN", "Kokoro voice package is not installed." + fallback, (
+            r"Run:  .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt")
         return
     if not _espeak_installed():
         yield "WARN", "espeak-ng is not installed (Kokoro uses it to say unusual words)." + fallback, ESPEAK_FIX
@@ -86,7 +87,7 @@ def _kokoro():
 def _voice():
     model = config.VOICES_DIR / f"{config.PIPER_VOICE}.onnx"
     if not (model.exists() and model.with_suffix(".onnx.json").exists()):
-        yield "WARN" if config.TTS_ENGINE != "piper" else "FAIL", f"Piper voice {config.PIPER_VOICE} is missing in {config.VOICES_DIR}" + ("" if config.TTS_ENGINE == "piper" else " (it is the backup voice if Kokoro fails)"), (
+        yield "WARN" if config.TTS_ENGINE == "kokoro" else "FAIL", f"Piper voice {config.PIPER_VOICE} is missing in {config.VOICES_DIR}" + (" (it is the backup voice if Kokoro fails)" if config.TTS_ENGINE == "kokoro" else ""), (
             f"Run:  .\\venv\\Scripts\\python.exe -m piper_tts.download_voices {config.PIPER_VOICE} --download-dir voices")
 
 

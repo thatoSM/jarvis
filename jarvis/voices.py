@@ -1,8 +1,10 @@
 """Voice engines. Both speak through the same tiny interface that Speaker uses:
     voice.synthesize(text) -> chunks that have .audio_int16_array and .sample_rate
-Kokoro is the default; Piper is the fallback, so Jarvis never goes silent because of a missing package.
+Piper is the default. Kokoro is opt-in (TTS_ENGINE=kokoro) and falls back to Piper if anything about it fails.
 Pre-download the Kokoro model:  python -m jarvis.voices"""
+import logging
 import sys
+import warnings
 from types import SimpleNamespace
 
 import numpy as np
@@ -12,11 +14,21 @@ from . import config
 KOKORO_RATE = 24000  # Kokoro always outputs 24 kHz (Piper is 22.05 kHz): Speaker plays each chunk at its own rate
 
 
+def quiet_startup_warnings():
+    """Kokoro's libraries print harmless warnings at startup (HF_TOKEN / unauthenticated downloads, and torch's
+    dropout, weight_norm and jit notices). They are about library internals, not about anything you can fix, so hide them."""
+    for text in ("HF_TOKEN", "unauthenticated", "dropout", "weight_norm", "jit", "torch.jit"):
+        warnings.filterwarnings("ignore", message=f".*{text}.*")
+    for name in ("huggingface_hub", "huggingface_hub.utils._http", "huggingface_hub.file_download", "transformers"):
+        logging.getLogger(name).setLevel(logging.ERROR)
+
+
 class KokoroVoice:
     def __init__(self, voice=None, speed=None, device=None, pipeline=None):
         self.voice = voice or config.KOKORO_VOICE
         self.speed = config.KOKORO_SPEED if speed is None else speed
         if pipeline is None:  # tests pass a fake pipeline, so torch and the model are not needed
+            quiet_startup_warnings()
             from kokoro import KPipeline  # imported here: Piper-only setups never need torch
             # 'b' = British English, to match the bm_ voices. repo_id is given only to silence a warning.
             pipeline = KPipeline(lang_code="b", repo_id="hexgrad/Kokoro-82M", device=device or config.KOKORO_DEVICE)
@@ -52,8 +64,8 @@ def build_voice(engine=None, log=print, kokoro_factory=KokoroVoice, piper_factor
     """Returns (voice, engine_name). Kokoro first unless TTS_ENGINE=piper; any Kokoro problem falls back to Piper."""
     engine = (engine or config.TTS_ENGINE).lower()
     if engine not in ("kokoro", "piper"):
-        log(f"WARNING: TTS_ENGINE={engine!r} is not 'kokoro' or 'piper', using kokoro.")
-        engine = "kokoro"
+        log(f"WARNING: TTS_ENGINE={engine!r} is not 'piper' or 'kokoro', using piper.")
+        engine = "piper"
     if engine == "kokoro":
         try:
             return kokoro_factory(), "kokoro"

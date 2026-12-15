@@ -67,21 +67,29 @@ if (-not (Test-Path ".\voices\$voice.onnx")) {
     Write-Host "Voice already downloaded, skipping."
 }
 
-Step "4b/7 Kokoro voice (the default voice, ~330MB) and espeak-ng"
-# Nothing here stops setup: if Kokoro can't be set up, Jarvis uses the Piper voice from step 4 and says so.
-$espeak = (Get-Command espeak-ng -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\eSpeak NG\espeak-ng.exe") -or (Test-Path "${env:ProgramFiles(x86)}\eSpeak NG\espeak-ng.exe")
-if (-not $espeak) {
-    Write-Host "espeak-ng is not installed (Kokoro uses it for unusual words). Optional but recommended. Install it with:" -ForegroundColor Yellow
-    Write-Host "    winget install eSpeak-NG.eSpeak-NG" -ForegroundColor Yellow
-    Write-Host "  If winget says it can't find it, download and run the espeak-ng .msi from https://github.com/espeak-ng/espeak-ng/releases" -ForegroundColor Yellow
-    Write-Host "  Then close and reopen PowerShell. (Setup carries on without it.)" -ForegroundColor Yellow
+Step "4b/7 Optional Kokoro voice"
+# Piper (step 4) is the default voice. Kokoro is opt-in, so this only runs when you asked for it with TTS_ENGINE=kokoro.
+$wantKokoro = ($env:TTS_ENGINE -eq "kokoro") -or ((Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^\s*TTS_ENGINE\s*=\s*kokoro" -Quiet))
+if (-not $wantKokoro) {
+    Write-Host "Skipped (Piper is the default voice). To try Kokoro: put TTS_ENGINE=kokoro in .env and run .\setup.ps1 again."
 } else {
-    Write-Host "espeak-ng found."
-}
-& $py -m jarvis.voices
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Kokoro could not be set up (error above). Jarvis will use the Piper voice instead. Retry later with: .\setup.ps1" -ForegroundColor Yellow
-    $global:LASTEXITCODE = 0  # not fatal; keep later checks clean
+    # Nothing here stops setup: if Kokoro can't be set up, Jarvis uses the Piper voice from step 4 and says so.
+    & $py -m pip install -r requirements-kokoro.txt
+    if ($LASTEXITCODE -ne 0) { Write-Host "Installing the Kokoro package failed (error above). Jarvis will use Piper instead." -ForegroundColor Yellow; $global:LASTEXITCODE = 0 }
+    $espeak = (Get-Command espeak-ng -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\eSpeak NG\espeak-ng.exe") -or (Test-Path "${env:ProgramFiles(x86)}\eSpeak NG\espeak-ng.exe")
+    if (-not $espeak) {
+        Write-Host "espeak-ng is not installed (Kokoro uses it for unusual words). Optional but recommended. Install it with:" -ForegroundColor Yellow
+        Write-Host "    winget install eSpeak-NG.eSpeak-NG" -ForegroundColor Yellow
+        Write-Host "  If winget says it can't find it, download and run the espeak-ng .msi from https://github.com/espeak-ng/espeak-ng/releases" -ForegroundColor Yellow
+        Write-Host "  Then close and reopen PowerShell. (Setup carries on without it.)" -ForegroundColor Yellow
+    } else {
+        Write-Host "espeak-ng found."
+    }
+    & $py -m jarvis.voices  # downloads the model (~330MB)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Kokoro could not be set up (error above). Jarvis will use the Piper voice instead. Retry later with: .\setup.ps1" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+    }
 }
 
 Step "5/7 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
