@@ -15,6 +15,7 @@ from .streaming import Interrupted
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 LONG_ANSWER = ("This is a long answer on purpose, so that you have time to interrupt me. " * 6).split(". ")
 WAKE_TRIES = 3
+NO_ATTEMPT_SCORE = 0.15  # below this, the wake model heard nothing like "hey jarvis" (your misses were 0.33+, silence ~0.0-0.1)
 
 
 class Report:
@@ -79,8 +80,8 @@ class TimedListener:
     def __init__(self, listener, wait_seconds=12.0):
         self.listener, self.wait_seconds = listener, wait_seconds
 
-    def wait_for_wake_word(self, timeout=None):
-        return self.listener.wait_for_wake_word(timeout=timeout or self.wait_seconds)
+    def wait_for_wake_word(self, timeout=None, on_listening=None):
+        return self.listener.wait_for_wake_word(timeout=timeout or self.wait_seconds, on_listening=on_listening)
 
     def __getattr__(self, name):
         return getattr(self.listener, name)
@@ -117,14 +118,24 @@ class SelfTest:
 
     # ---- scenarios ----
     def wake_first_try(self):
-        """Say "hey jarvis" three times; every one must work on the first attempt."""
+        """Say "hey jarvis" three times, each after the beep; every one must work on the first attempt."""
         timed = TimedListener(self.listener, 8.0)
+        beep = (getattr(self.cues, "chime_async", None) or getattr(self.cues, "chime", None)) if self.cues else None
         wins = 0
         for i in range(1, WAKE_TRIES + 1):
-            self.say("Say hey jarvis now. Just once." if i == 1 else "Again. Say hey jarvis once.")
-            woke = timed.wait_for_wake_word()
-            score = getattr(self.listener, "last_score", None)
-            self.report.log(f"try {i}: woke={woke} best_score={score if score is None else round(score, 2)}")
+            for attempt in (1, 2):
+                if attempt == 1:
+                    self.say("After the beep, say hey jarvis. Just once." if i == 1 else "Again. After the beep, say hey jarvis once.")
+                else:
+                    self.say("I heard nothing that time. Wait for the beep, then say hey jarvis.")
+                woke = timed.wait_for_wake_word(on_listening=beep)
+                score = getattr(self.listener, "last_score", None)
+                self.report.log(f"try {i}: woke={woke} best_score={score if score is None else round(score, 2)}")
+                # A score this low means no wake word reached the mic at all (spoke too early, or silence),
+                # not a near miss, so it gets one more go instead of counting as a fail.
+                if woke or score is None or score >= NO_ATTEMPT_SCORE or attempt == 2:
+                    break
+                self.report.log(f"try {i}: nothing like 'hey jarvis' was heard (score under {NO_ATTEMPT_SCORE}), asking once more")
             wins += bool(woke)
             if woke and self.cues:
                 self.cues.chime()

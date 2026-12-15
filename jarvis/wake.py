@@ -46,14 +46,17 @@ class WakeListener:
             return np.clip(block.astype(np.float32) * self.fixed_gain, -32768, 32767).astype(np.int16)
         return block
 
-    def wait_for_wake_word(self, timeout=None):
-        """Block until someone says "hey jarvis" (True), or until `timeout` seconds pass (False). Only listens while this runs."""
+    def wait_for_wake_word(self, timeout=None, on_listening=None):
+        """Block until someone says "hey jarvis" (True), or until `timeout` seconds pass (False). Only listens while this runs.
+        `on_listening` (optional) is called once the mic is really open, e.g. to beep "talk now"."""
         self.rearm()
         self.last_score = 0.0
         end = None if timeout is None else time.monotonic() + timeout
         shown = 0.0
         # The mic is closed whenever Jarvis speaks, so he can't hear himself.
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=WAKE_BLOCK) as stream:
+            if on_listening:
+                on_listening()
             while end is None or time.monotonic() < end:
                 block, _ = stream.read(WAKE_BLOCK)
                 scores = self.wake.predict(self._boost(block.flatten()))

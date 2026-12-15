@@ -24,10 +24,17 @@ from jarvis import config, latency, memory, selftest  # noqa: E402
 
 
 class FakeListener:
-    def __init__(self, wakes=(True, True, True), heard_text="yes"):
+    def __init__(self, wakes=(True, True, True), heard_text="yes", scores=None):
         self.wakes, self.last_score, self.heard_text = list(wakes), 0.9, heard_text
+        self.scores = list(scores) if scores else None
+        self.beeps = 0
 
-    def wait_for_wake_word(self, timeout=None):
+    def wait_for_wake_word(self, timeout=None, on_listening=None):
+        if on_listening:
+            on_listening()
+            self.beeps += 1
+        if self.scores:
+            self.last_score = self.scores.pop(0)
         return self.wakes.pop(0)
 
     def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None):
@@ -69,6 +76,28 @@ class SelfTestLogicTests(unittest.TestCase):
         status, detail = test.wake_first_try()
         self.assertEqual(status, selftest.FAIL)
         self.assertIn("2/3", detail)
+
+    def test_wake_beeps_once_the_mic_is_open(self):
+        listener = FakeListener()
+        test, _ = self.make(listener)
+        test.cues = mock.Mock()
+        test.wake_first_try()
+        self.assertEqual(listener.beeps, 3)  # the beep comes from inside the listener, after the stream opened
+        self.assertEqual(test.cues.chime_async.call_count, 3)
+
+    def test_wake_retries_once_when_nothing_was_heard(self):
+        # Your real try 2: best_score 0.06 = no wake word reached the mic. That gets one more go...
+        test, report = self.make(FakeListener(wakes=(True, False, True, True), scores=(0.36, 0.06, 0.84, 0.9)))
+        status, detail = test.wake_first_try()
+        self.assertEqual(status, selftest.PASS)
+        self.assertIn("asking once more", report.path.read_text())
+
+    def test_wake_near_miss_still_fails(self):
+        # ...but a real near miss (0.25) is a fail, and so is silence twice in a row.
+        test, _ = self.make(FakeListener(wakes=(True, False, True), scores=(0.9, 0.25, 0.9)))
+        self.assertEqual(test.wake_first_try()[0], selftest.FAIL)
+        test, _ = self.make(FakeListener(wakes=(True, False, False, True), scores=(0.9, 0.05, 0.04, 0.9)))
+        self.assertEqual(test.wake_first_try()[0], selftest.FAIL)
 
     def test_yes_no_by_voice_then_by_keyboard(self):
         test, _ = self.make(stt=FakeStt("yes please"))

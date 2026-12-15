@@ -512,6 +512,25 @@ class RealWakeListenerTests(unittest.TestCase):
         with mock.patch.object(wake.sd, "InputStream", lambda **kw: Stream(), create=True):
             return listener.wait_for_wake_word(timeout=1.0)
 
+    def test_on_listening_fires_only_after_the_mic_opened(self):
+        wake, listener = self.make(gain=1.0)
+        order = []
+
+        class Stream:
+            def __enter__(s):
+                order.append("open")
+                return s
+
+            def __exit__(s, *a):
+                return False
+
+            def read(s, n):
+                order.append("read")
+                return np.zeros((wake.WAKE_BLOCK, 1), dtype=np.int16), False
+        with mock.patch.object(wake.sd, "InputStream", lambda **kw: Stream(), create=True):
+            listener.wait_for_wake_word(timeout=0.05, on_listening=lambda: order.append("beep"))
+        self.assertEqual(order[:3], ["open", "beep", "read"])  # beep = "talk now", so never before the mic is open
+
     def test_quiet_voice_wakes_it_first_time_with_auto_gain(self):
         wake, listener = self.make(gain=None)
         self.assertTrue(self.run_wait(wake, listener, 1000))  # your real mic: peaks around 1000 of 32768
