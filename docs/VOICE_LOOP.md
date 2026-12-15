@@ -41,13 +41,17 @@ REPLYING has three sub-phases that are not separate states because they all happ
 
 ## What each transition resets
 
-"Re-armed" = the wake model and the voice detector start from nothing. The mic is only ever read by **one** thing at a time,
-except while he speaks in REPLYING, where the barge-in watcher reads it (and lets go during a yes/no, see below).
+"Re-armed" = the wake model and the voice detector start from nothing.
+
+**One mic stream.** `jarvis/mic.py` `SharedMic` opens the microphone once at start and never reopens it. A background thread
+reads 32 ms frames all the time; each part (wake word, recorder, follow-up window, barge-in watcher, yes/no confirmer)
+"tunes in" with `mic.listen()` and only gets frames from that moment on, so nothing he said earlier can leak in. Where the
+table below says "stream opened/closed" it now means "tuned in/out": the device itself stays open.
 
 | Transition | Wake model / mic | Audio buffers | Voice detector (VAD) | Echo level | Timers / sounds | Who owns the mic |
 |---|---|---|---|---|---|---|
 | start -> IDLE | models loaded; lock taken | empty | fresh | none | none | nobody yet |
-| (every wait in) IDLE | `WakeListener.rearm()`: wake model reset, VAD reset, auto-gain reset; a NEW stream is opened so no old audio is replayed | new stream = empty | reset | n/a (watcher not running) | hum stopped (`_enter`) | main thread, wake stream |
+| (every wait in) IDLE | `WakeListener.rearm()`: wake model reset, VAD reset, auto-gain reset; tunes in to the shared mic from "now", so no old audio is replayed. Two ways to wake: openWakeWord score >= `WAKE_THRESHOLD`, or (`WAKE_WORDS`) a short voiced phrase followed by a 0.4 s pause that Whisper writes with "jarvis" in it. If Whisper heard a request after the wake word ("hey jarvis what time is it" in one breath), that audio becomes the start of the recording. | listener queue starts empty | reset | n/a (watcher not running) | hum stopped (`_enter`) | main thread, wake listener |
 | IDLE -> LISTENING | wake stream closed, the ding **starts** (non-blocking) and the stream opens at once, so words right after "hey jarvis" are kept (the voice detector ignores the ding: peak 0.20 on the PC) | `chunks=[]`, or the barge-in prefix | reset at the start of `record_request` | n/a | backchannel counters reset; `wake_at` stamped | main thread, record stream |
 | LISTENING -> IDLE | stream closed | dropped | - | - | `prefix`, `wake_at` cleared | nobody |
 | LISTENING / FOLLOWUP -> THINKING | stream closed (mic closed while he thinks) | audio goes to Whisper, then dropped | - | - | hum **starts** | nobody |
@@ -57,7 +61,7 @@ except while he speaks in REPLYING, where the barge-in watcher reads it (and let
 | inside REPLYING: hum still on | watcher ignores every frame | cleared | - | reset | - | watcher (ignoring) |
 | inside REPLYING: between sentences / nothing playing | - | cleared | - | reset | - | watcher |
 | inside REPLYING: a yes/no is asked | watcher keeps listening only while his question is still playing; if you answer over it, it stops him (reply goes on, NOT an interruption) and keeps your words in `answer_prefix`; then it **closes its stream** | - | - | reset | `confirm._asking` true | watcher, then the confirmer alone |
-| REPLYING -> FOLLOWUP | watcher stopped and joined (stream closed); all speech finished (`speaker.wait()`) | - | - | - | hum stopped; `FOLLOWUP_SETTLE` (0.4 s) sleep so the room echo dies; backchannel reset; 8 s no-speech timer starts with the recording | main thread, record stream |
+| REPLYING -> FOLLOWUP | watcher stopped and joined (stream closed); all speech finished (`speaker.wait()`) | - | - | - | hum stopped; `FOLLOWUP_SETTLE` (0.4 s) sleep so the room echo dies; then the **beep** (`FOLLOWUP_BEEP`) = "talk now"; backchannel reset; 8 s no-speech timer starts. The window starts recording on the **barge-in rule** (`BargeInDetector` with no echo: voice >= `BARGE_VAD`, louder than `BARGE_MIN_LEVEL`, 4 voiced frames), the same rule that stops him in 0.12-0.45 s on your PC; the beep is a tone and never passes it | main thread, follow-up listener |
 | FOLLOWUP -> IDLE | stream closed | dropped | - | - | `prefix`, `wake_at` cleared | nobody; next wait re-arms |
 | REPLYING -> LISTENING (barge-in) | watcher sets `interrupted` **first**, then `speaker.interrupt()`: generation bumped, queues drained, `sd.stop()`, hum stopped, `_playing=None`; the model stream raises `Interrupted` | `captured` = only the frames from just before your first voiced frame (not his old echo); becomes the start of the next recording | reset when recording starts | cleared at the next `start()` | history keeps only what you heard | main thread, record stream |
 | REPLYING -> IDLE (error) | watcher stopped; hum stopped | - | - | - | - | nobody |
@@ -91,9 +95,11 @@ The second copy prints which process holds it and exits.
 | Pair | Finding | Status |
 |---|---|---|
 | wake word x chime | the ding starts and the mic opens at once; speech right after "hey jarvis" is kept. The recorder's voice detector gave the ding+hum a peak of 0.20 on the PC, so it is not mistaken for you. | changed after selftest #2 |
-| wake word x quiet mic | your speech peaks near 1000 of 32768; openWakeWord scores quiet speech low. Probable reason for "say it twice". `AutoGain` (`jarvis/gain.py`) lifts quiet audio up to 8x before the model, never touches loud audio. | fixed (mocks); **PC selftest confirms** |
+| wake word x quiet mic | your speech peaks near 1000 of 32768; openWakeWord scores quiet speech low. Probable reason for "say it twice". `AutoGain` (`jarvis/gain.py`) lifts quiet audio up to 16x before the model, never touches loud audio. | fixed (mocks); **PC selftest confirms** |
 | wake word x follow-up window | the wake model is not listening inside the window, so "hey jarvis" was transcribed as a request and answered ("Yes?"), eating the attempt. Now `strip_wake`: a bare "hey jarvis" is a wake word (ding, listen), and a leading "hey jarvis" is removed from a request. | fixed |
-| wake word x re-arm | `wait_for_wake_word` always resets wake model + VAD + gain and opens a fresh stream | verified by test |
+| wake word x re-arm | `wait_for_wake_word` always resets wake model + VAD + gain and tunes in fresh. Checked with the REAL openWakeWord model and a synthetic "hey jarvis": the same audio 10 times in a row gives the identical score every time (without the reset the score wanders 0.34-0.91). `tests/test_wake_soak.py`: 20 wakes in a row with a fake model that keeps a buffer like the real one; it fails if the reset is removed. | verified (real model + mocks) |
+| wake word x "always the 3rd" | Not reproduced: nothing carries over from one wake to the next (above). What the logs DID show: the "talk now" beep is loud at the mic and the auto-gain learned from it (gain 1.2 right after it, 5 instead of 16 in a replay), so the quiet "hey jarvis" after it was barely boosted. Gain now learns only from frames the voice detector calls speech. Plus the Whisper backup above. | fixed what was found; **PC soak decides** |
+| wake word x beep | the beep starts only once the wake listener is tuned in, and the gain ignores it (a tone is not speech) | verified (mocks + real model replay) |
 | barge-in x follow-up | after a barge-in the loop goes straight to LISTENING with your first words; after a normal reply to FOLLOWUP. Both covered by a replay of your real BARGE_DEBUG frames with follow-ups on. | verified (mocks) |
 | barge-in x confirmation | the watcher and the confirmer both read the mic, and an early "yes" cut the question off and was then lost (and the whole reply was marked interrupted). Now an early answer is the answer. | fixed |
 | barge-in x hum | the hum is not in `playback_rms()` so the detector had no echo reference during the first-word delay. Watcher now ignores frames while the hum plays. | fixed |
@@ -110,7 +116,8 @@ The second copy prints which process holds it and exits.
 
 ## What is only proven by mocks, and what only your PC can prove
 
-- Mocks (run in CI): state order, resets, no two sentences at once, the detector firing on your real frames, hum/ding handling,
+- Mocks (run in CI): 20 wakes in a row (model, and Whisper alone), 10 full wake -> answer -> beep -> follow-up -> idle cycles on one
+  mic stream (`tests/test_wake_soak.py`), state order, resets, no two sentences at once, the detector firing on your real frames, hum/ding handling,
   confirmation answers, lock behaviour with real processes, warning filters, fallback rules.
 - Only your PC: whether `AutoGain` really fixes "say it twice" on your mic, whether barge-in fires on your room and speakers,
-  how the ding and hum sound on your mic, the avatar. `.\run.ps1 -Mode selftest` checks each and writes the numbers to a log.
+  how the ding and hum sound on your mic, the avatar, whether 10 out-loud cycles pass (selftest "soak"). `.\run.ps1 -Mode selftest` checks each and writes the numbers to a log.

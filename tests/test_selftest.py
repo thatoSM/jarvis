@@ -49,6 +49,67 @@ class FakeStt:
         return self.text
 
 
+class LoopListener:
+    """For scenarios that run the real VoiceLoop: wakes and recordings come from scripts (None = heard nothing)."""
+
+    def __init__(self, wakes, records):
+        self.wakes, self.records, self.last_score, self.woke_by = list(wakes), list(records), 0.9, "model"
+
+    def wait_for_wake_word(self, timeout=None, on_listening=None):
+        if on_listening:
+            on_listening()
+        return self.wakes.pop(0)
+
+    def _next(self):
+        heard = self.records.pop(0)
+        return np.full(1600, 0.05, dtype=np.float32) if heard else np.zeros(0, dtype=np.float32)
+
+    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None):
+        return self._next()
+
+    def record_followup(self, seconds):
+        return self._next()
+
+
+class SoakTests(unittest.TestCase):
+    def soak(self, wakes, records):
+        report = selftest.Report(pathlib.Path(tempfile.mkdtemp()) / "x.log", echo=lambda t: None)
+        self.addCleanup(report.close)
+        stt = FakeStt("what time is it")
+        test = selftest.SelfTest(report, None, LoopListener(wakes, records), stt, barge=None, cues=mock.Mock(),
+                                 sleep=lambda s: None)
+        with mock.patch.object(config, "FOLLOWUP_SETTLE", 0), \
+                mock.patch.object(latency, "LOG_PATH", pathlib.Path(tempfile.mkdtemp()) / "l.log"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            status, detail = test.soak()
+        return status, detail, report.path.read_text()
+
+    def cycle(self, followup=True):
+        return [True, followup, False] if followup else [True, False]
+
+    def test_ten_good_cycles_pass_and_every_attempt_is_logged(self):
+        status, detail, log = self.soak([True] * 10, sum((self.cycle() for _ in range(10)), []))
+        self.assertEqual(status, selftest.PASS, detail)
+        self.assertIn("wakes 10/10", detail)
+        self.assertIn("follow-ups 10/10", detail)
+        self.assertEqual(log.count("wake: woke=True by=model best_score=0.9"), 10)
+
+    def test_one_missed_followup_still_passes_two_do_not(self):
+        one = sum((self.cycle(i != 3) for i in range(10)), [])
+        self.assertEqual(self.soak([True] * 10, one)[0], selftest.PASS)
+        two = sum((self.cycle(i not in (3, 7)) for i in range(10)), [])
+        status, detail, _ = self.soak([True] * 10, two)
+        self.assertEqual(status, selftest.FAIL)
+        self.assertIn("follow-ups 8/10", detail)
+
+    def test_one_missed_wake_fails(self):
+        records = sum((self.cycle() for _ in range(9)), [])
+        status, detail, log = self.soak([True] * 4 + [False] + [True] * 5, records)
+        self.assertEqual(status, selftest.FAIL)
+        self.assertIn("wakes 9/10", detail)
+        self.assertIn("cycle 5: no wake", log)
+
+
 class SelfTestLogicTests(unittest.TestCase):
     def make(self, listener=None, stt=None, keys=()):
         report = selftest.Report(pathlib.Path(tempfile.mkdtemp()) / "x.log", echo=lambda t: None)
@@ -83,7 +144,7 @@ class SelfTestLogicTests(unittest.TestCase):
         test.cues = mock.Mock()
         test.wake_first_try()
         self.assertEqual(listener.beeps, 3)  # the beep comes from inside the listener, after the stream opened
-        self.assertEqual(test.cues.chime_async.call_count, 3)
+        self.assertEqual(test.cues.beep_async.call_count, 3)
 
     def test_wake_retries_once_when_nothing_was_heard(self):
         # Your real try 2: best_score 0.06 = no wake word reached the mic. That gets one more go...

@@ -143,6 +143,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
     print("Loading wake word + Whisper (first run downloads models)...")
     listener = WakeListener()
     stt = Transcriber()
+    share_mic(listener, stt, barge)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     if barge:
         print("Barge-in on: talk over Jarvis to stop him (headphones work best).")
@@ -153,7 +154,28 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
     # looked up at call time (not captured) so tests can swap reply()
-    VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel).run()
+    VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
+              on_window_open=window_beep(speaker)).run()
+
+
+def share_mic(listener, stt, barge=None):
+    """ONE mic stream for wake word, recorder, follow-up window and barge-in, opened now and never reopened.
+    Also lets the wake listener use Whisper as a second way to hear "jarvis"."""
+    from .mic import SharedMic
+    mic = SharedMic().start()
+    listener.mic = mic
+    listener.transcribe = stt.transcribe
+    if barge is not None:
+        barge._open_stream = mic.stream
+    return mic
+
+
+def window_beep(speaker):
+    """The "talk now" beep when the follow-up window opens (None = no beep)."""
+    cues = getattr(speaker, "cues", None)
+    if config.FOLLOWUP_BEEP and cues is not None and hasattr(cues, "beep_async"):
+        return cues.beep_async
+    return None
 
 
 _instance_lock = None

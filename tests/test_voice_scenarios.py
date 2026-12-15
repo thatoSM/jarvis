@@ -490,7 +490,7 @@ class RealWakeListenerTests(unittest.TestCase):
                 self.heard_peak = peak_of(block)
                 return {"hey_jarvis": min(1.0, peak_of(block) / 6000)}  # louder = surer, like the real model
         listener.wake = Model()
-        listener.vad = types.SimpleNamespace(reset=lambda: self.resets.append("vad"))
+        listener.vad = types.SimpleNamespace(reset=lambda: self.resets.append("vad"), process=lambda frame: 0.9)
         from jarvis.gain import AutoGain
         listener.gain = AutoGain() if gain is None else None
         listener.fixed_gain = gain
@@ -498,7 +498,7 @@ class RealWakeListenerTests(unittest.TestCase):
         return wake, listener
 
     def run_wait(self, wake, listener, amplitude):
-        block = np.full((wake.WAKE_BLOCK, 1), amplitude, dtype=np.int16)
+        block = np.full((wake.VAD_BLOCK, 1), amplitude / 32768.0, dtype=np.float32)  # the mic gives 32 ms float frames
 
         class Stream:
             def __enter__(s):
@@ -526,7 +526,7 @@ class RealWakeListenerTests(unittest.TestCase):
 
             def read(s, n):
                 order.append("read")
-                return np.zeros((wake.WAKE_BLOCK, 1), dtype=np.int16), False
+                return np.zeros((wake.VAD_BLOCK, 1), dtype=np.float32), False
         with mock.patch.object(wake.sd, "InputStream", lambda **kw: Stream(), create=True):
             listener.wait_for_wake_word(timeout=0.05, on_listening=lambda: order.append("beep"))
         self.assertEqual(order[:3], ["open", "beep", "read"])  # beep = "talk now", so never before the mic is open
