@@ -48,7 +48,7 @@ except while he speaks in REPLYING, where the barge-in watcher reads it (and let
 |---|---|---|---|---|---|---|
 | start -> IDLE | models loaded; lock taken | empty | fresh | none | none | nobody yet |
 | (every wait in) IDLE | `WakeListener.rearm()`: wake model reset, VAD reset, auto-gain reset; a NEW stream is opened so no old audio is replayed | new stream = empty | reset | n/a (watcher not running) | hum stopped (`_enter`) | main thread, wake stream |
-| IDLE -> LISTENING | wake stream closed, ding plays **to the end**, +80 ms, only then a new stream opens (the ding can never be "you") | `chunks=[]`, or the barge-in prefix | reset at the start of `record_request` | n/a | backchannel counters reset; `wake_at` stamped | main thread, record stream |
+| IDLE -> LISTENING | wake stream closed, the ding **starts** (non-blocking) and the stream opens at once, so words right after "hey jarvis" are kept (the voice detector ignores the ding: peak 0.20 on the PC) | `chunks=[]`, or the barge-in prefix | reset at the start of `record_request` | n/a | backchannel counters reset; `wake_at` stamped | main thread, record stream |
 | LISTENING -> IDLE | stream closed | dropped | - | - | `prefix`, `wake_at` cleared | nobody |
 | LISTENING / FOLLOWUP -> THINKING | stream closed (mic closed while he thinks) | audio goes to Whisper, then dropped | - | - | hum **starts** | nobody |
 | THINKING -> IDLE | - | dropped | - | - | hum **stops** | nobody |
@@ -90,7 +90,7 @@ The second copy prints which process holds it and exits.
 
 | Pair | Finding | Status |
 |---|---|---|
-| wake word x chime | ding blocks until finished, then the mic opens: the ding is not recorded. Words said *during* the ding (a very fast "hey jarvis what time is it") are lost: say the request after the ding. | by design, noted |
+| wake word x chime | the ding starts and the mic opens at once; speech right after "hey jarvis" is kept. The recorder's voice detector gave the ding+hum a peak of 0.20 on the PC, so it is not mistaken for you. | changed after selftest #2 |
 | wake word x quiet mic | your speech peaks near 1000 of 32768; openWakeWord scores quiet speech low. Probable reason for "say it twice". `AutoGain` (`jarvis/gain.py`) lifts quiet audio up to 8x before the model, never touches loud audio. | fixed (mocks); **PC selftest confirms** |
 | wake word x follow-up window | the wake model is not listening inside the window, so "hey jarvis" was transcribed as a request and answered ("Yes?"), eating the attempt. Now `strip_wake`: a bare "hey jarvis" is a wake word (ding, listen), and a leading "hey jarvis" is removed from a request. | fixed |
 | wake word x re-arm | `wait_for_wake_word` always resets wake model + VAD + gain and opens a fresh stream | verified by test |

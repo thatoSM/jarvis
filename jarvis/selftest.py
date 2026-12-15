@@ -132,17 +132,20 @@ class SelfTest:
         return status, f"{wins}/{WAKE_TRIES} on the first try (wake gain: {config.WAKE_GAIN or 'auto'})"
 
     def followup_then_idle_then_wake(self):
-        """Wake, answer, follow-up without the wake word, window closes, wake again on the first try."""
+        """Wake, answer, follow-up without the wake word (after a beep), window closes, wake again on the first try."""
         from .main import reply
         from .voiceloop import State, VoiceLoop
-        brain = ScriptBrain(["Test one is working. Without saying hey jarvis, say anything now, for example: and tomorrow?",
-                             "Got it. Now stay quiet for about ten seconds."])
+        # Short answers on purpose: you must NOT talk over them (that is barge-in, tested separately)
+        brain = ScriptBrain(["Test one is working.", "Got it."])
+        beep = self.cues.chime_async if self.cues else None
         loop = VoiceLoop(brain, self.speaker, TimedListener(self.listener, 10.0), self.stt, reply, self.barge, None,
-                         say=lambda m: self.report.log(f"[state] {m}"))
-        self.say("Say hey jarvis, then say any short sentence.")
+                         say=lambda m: self.report.log(f"[state] {m}"), on_window_open=beep)
+        self.say("Say hey jarvis, then any short sentence. After my short answer you will hear a beep. "
+                 "When you hear the beep, say another short sentence, without hey jarvis. After my second answer, stay quiet.")
         loop._enter(State.IDLE, "selftest")
         for _ in range(8):
-            if loop.state is State.IDLE and any(s is State.FOLLOWUP for s, _ in loop.trace):
+            if loop.state is State.IDLE and any(s is State.FOLLOWUP for s, _ in loop.trace) \
+                    and sum(1 for s, r in loop.trace if s is State.REPLYING) >= 2:
                 break
             loop.step()
         self.report.log("loop trace: " + " > ".join(f"{s.value}({r})" for s, r in loop.trace))
@@ -150,7 +153,7 @@ class SelfTest:
         accepted = any(a is State.FOLLOWUP and b is State.THINKING for a, b in zip(states, states[1:]))
         closed = states[-1] is State.IDLE and any(s is State.FOLLOWUP for s in states)
         if not accepted:
-            return FAIL, "the follow-up (no wake word) was not picked up"
+            return FAIL, "the follow-up (no wake word, after the beep) was not picked up"
         if not closed:
             return FAIL, "the follow-up window did not close back to waiting for the wake word"
         self.say("Now say hey jarvis once.")

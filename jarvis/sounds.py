@@ -83,6 +83,17 @@ class Cues:
         except Exception as err:  # a missing sound card must never stop Jarvis listening
             print(f"(Chime error: {err})")
 
+    def chime_async(self):
+        """Start the ding and return at once, so the microphone opens while it plays. WHY: the wake word fires at the end
+        of "jarvis"; with a blocking ding, the first 0.4 s of "hey jarvis, what time is it" fell into a deaf mic. The ding
+        itself is harmless to the recorder (measured on the PC: voice detector peak 0.20 with ding and hum playing)."""
+        if not self.chime_on:
+            return
+        try:
+            self.sd.play(self.chime_audio, RATE)
+        except Exception as err:
+            print(f"(Chime error: {err})")
+
     def start_thinking(self):
         if not self.thinking_on:
             return

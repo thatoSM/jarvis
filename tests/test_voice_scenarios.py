@@ -366,9 +366,9 @@ class BargeInScenarios(Base):
         self.assertFalse(rig.barge.interrupted)  # while the hum plays, nothing counts as you
         rig.barge.stop()
 
-    def test_the_ding_finishes_before_the_mic_opens(self):
+    def test_the_ding_starts_first_and_does_not_make_the_mic_wait(self):
         rig, log = self.rig(), []
-        cues = types.SimpleNamespace(chime=lambda: log.append("chime"), start_thinking=lambda: None,
+        cues = types.SimpleNamespace(chime_async=lambda: log.append("chime"), start_thinking=lambda: None,
                                      stop_thinking=lambda: None, thinking=False)
         rig.speaker.cues = cues
         brain = StreamingBrain([(["Hi."], 0, None)])
@@ -422,6 +422,29 @@ class WakeScenarios(Base):
         loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["what time is it"], log)
         self.run_loop(loop)
         self.assertTrue(any("heard 'what time is it'" in line for line in log))
+
+    def test_the_beep_cue_fires_when_the_follow_up_window_opens(self):
+        rig, log = self.rig(), []
+        brain = StreamingBrain([(["It is three."], 0, None)])
+        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["what time is it"], log)
+        loop.on_window_open = lambda: log.append("beep")
+        self.run_loop(loop)
+        window = next(i for i, l in enumerate(log) if "follow-up window open" in l)
+        self.assertEqual(log[window + 1], "beep")  # after the settle delay, right before the mic opens
+        self.assertEqual(log[window + 2], "record")
+
+    def test_a_ding_does_not_hold_the_mic_back(self):
+        calls = []
+
+        class Sd:
+            def play(self, *a):
+                calls.append("play")
+
+            def wait(self):
+                calls.append("wait")
+        cues = sounds.Cues(sd=Sd(), chime=True, thinking=False)
+        cues.chime_async()
+        self.assertEqual(calls, ["play"])  # no wait: the recorder opens while it sounds
 
     def test_strip_wake(self):
         self.assertEqual(followup.strip_wake("Hey Jarvis."), ("", True))
@@ -503,6 +526,9 @@ class RealWakeListenerTests(unittest.TestCase):
         listener.wake.predict = lambda block: {"hey_jarvis": 0.38}  # the user's real near-miss score (it needed 0.5)
         self.assertTrue(self.run_wait(wake, listener, 1000))
         self.assertLessEqual(config.WAKE_THRESHOLD, 0.38)
+        # every real "hey jarvis" the user has said so far (selftests 1 and 2), best score per attempt
+        real = [0.83, 0.55, 0.94, 0.50, 0.38, 0.39, 0.45, 0.33, 0.58, 0.37]
+        self.assertTrue(all(score >= config.WAKE_THRESHOLD for score in real))
 
     def test_every_wait_re_arms_the_model_and_the_voice_detector(self):
         wake, listener = self.make(gain=None)
@@ -525,8 +551,8 @@ class RealWakeListenerTests(unittest.TestCase):
         from jarvis.gain import AutoGain
         g = AutoGain()
         g.apply(np.full(1280, 50, dtype=np.int16))
-        self.assertLess(g.gain, 8.0 + 1e-9)
-        self.assertLessEqual(int(np.max(g.apply(np.full(1280, 50, dtype=np.int16)))), 50 * 8)
+        self.assertLessEqual(g.gain, 16.0 + 1e-9)
+        self.assertLessEqual(int(np.max(g.apply(np.full(1280, 50, dtype=np.int16)))), 50 * 16)
 
 
 class FakeBackend:

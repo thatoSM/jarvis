@@ -125,7 +125,7 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 
 - First `--wake` run downloads the small openWakeWord models (a few MB) automatically.
 - The mic is closed while Jarvis speaks, so he never triggers on his own voice.
-- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.35, set from your real scores). Never triggers? Lower it to 0.3. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores.
+- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.30, set from your real scores). Never triggers? Lower it to 0.3. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores.
 - Only one Jarvis can run at a time (a lock on `data\\jarvis.lock`, freed by the system even after a crash).
 - `.\run.ps1 -Mode selftest` walks through every real-life situation out loud and saves a log to paste back. How the loop works: `docs/VOICE_LOOP.md`.
 - After "hey jarvis", say your request; Jarvis stops recording after about 0.8s of silence.
