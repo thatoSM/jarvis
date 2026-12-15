@@ -6,7 +6,8 @@ himself, and silero-vad calls his voice "speech". So a frame only counts as YOU 
   2. the mic is clearly louder than his own echo. The echo is learned while he talks:
      mic loudness / speaker loudness is measured every frame, and its median is the "coupling".
      Your voice must beat BARGE_ECHO_MARGIN x coupling x what the speakers are playing, and
-  3. it lasts BARGE_MIN_MS, so a cough or a door slam does not interrupt him.
+  3. it lasts BARGE_MIN_MS, so a cough or a door slam does not interrupt him. The frames need not be
+     back to back: normal speech has tiny dips, so it counts voiced frames in a short sliding window.
 Headphones remove the echo problem completely."""
 import math
 import statistics
@@ -19,7 +20,8 @@ from . import config
 SAMPLE_RATE = 16000
 BLOCK = 512  # one silero-vad window (32 ms)
 FRAME_SECONDS = BLOCK / SAMPLE_RATE
-FLOOR_RMS = 0.01  # quieter than this is never speech, whatever the detector says
+FLOOR_RMS = 0.01  # speakers quieter than this count as "not playing" (used for echo learning only)
+WINDOW_EXTRA = 4  # the window is min_frames + this long: 8 voiced frames within 12 (about 380 ms)
 WARMUP_FRAMES = 8  # frames used to learn the echo before we may interrupt (about 250 ms)
 KEEP_FRAMES = 40  # about 1.3 s of audio kept so the start of what you said is not lost
 
@@ -27,28 +29,34 @@ KEEP_FRAMES = 40  # about 1.3 s of audio kept so the start of what you said is n
 class BargeInDetector:
     """Decides frame by frame whether the user is talking over Jarvis. Pure logic: easy to test."""
 
-    def __init__(self, vad_threshold=None, min_ms=None, echo_margin=None):
+    def __init__(self, vad_threshold=None, min_ms=None, echo_margin=None, min_level=None):
         self.vad_threshold = config.BARGE_VAD if vad_threshold is None else vad_threshold
         self.min_frames = max(1, math.ceil((config.BARGE_MIN_MS if min_ms is None else min_ms) / 1000 / FRAME_SECONDS))
         self.echo_margin = config.BARGE_ECHO_MARGIN if echo_margin is None else echo_margin
+        # WHY: a quiet mic gives you 0.005-0.01 while talking; the old fixed 0.01 floor hid most of your frames
+        self.min_level = config.BARGE_MIN_LEVEL if min_level is None else min_level
+        self.window = self.min_frames + WINDOW_EXTRA
         self.reset()
 
     def reset(self):
-        self.run = 0  # consecutive frames that look like the user
+        self.recent = deque(maxlen=self.window)  # 1 = this frame looked like the user
+        self.run = 0  # how many of the recent frames look like the user
         self.last = None
         self.ratios = deque(maxlen=64)  # recent mic loudness / speaker loudness
 
     def feed(self, mic_rms: float, speech_prob: float, playback_rms: float) -> bool:
-        if playback_rms > FLOOR_RMS:
-            self.ratios.append(mic_rms / playback_rms)
         coupling = statistics.median(self.ratios) if self.ratios else 0.0
         warm = len(self.ratios) >= WARMUP_FRAMES or playback_rms <= FLOOR_RMS
-        need = max(FLOOR_RMS, self.echo_margin * coupling * playback_rms)  # the level your voice must beat
+        need = max(self.min_level, self.echo_margin * coupling * playback_rms)  # the level your voice must beat
         louder_than_echo = mic_rms > need
-        if warm and speech_prob >= self.vad_threshold and louder_than_echo:
-            self.run += 1
-        else:
-            self.run = 0
+        is_you = warm and speech_prob >= self.vad_threshold and louder_than_echo
+        # WHY skip your frames: otherwise your own voice slowly raises the "echo" estimate and you stop being loud enough
+        if playback_rms > FLOOR_RMS and not is_you:
+            self.ratios.append(mic_rms / playback_rms)
+        coupling = statistics.median(self.ratios) if self.ratios else 0.0
+        # WHY a window, not "in a row": one quiet frame between two words used to reset the count to 0
+        self.recent.append(1 if is_you else 0)
+        self.run = sum(self.recent)
         # kept for BARGE_DEBUG: the numbers behind this frame's decision
         self.last = {"vad": speech_prob, "mic": mic_rms, "echo": coupling * playback_rms, "need": need,
                      "play": playback_rms, "coupling": coupling, "warm": warm, "run": self.run}
@@ -57,7 +65,7 @@ class BargeInDetector:
 
 def debug_line(d, vad_threshold, min_frames) -> str:
     """One compact, pasteable line. Reading it: a frame counts as you when vad >= vad_min AND mic > need
-    (need = margin x echo, never below FLOOR_RMS), kept for run >= min frames in a row."""
+    (need = margin x echo, never below BARGE_MIN_LEVEL); run = such frames among the last few, must reach min."""
     return (f"[barge] vad={d['vad']:.2f}/{vad_threshold:.2f} mic={d['mic']:.4f} echo={d['echo']:.4f} need={d['need']:.4f} "
             f"play={d['play']:.4f} coupling={d['coupling']:.2f} warm={'Y' if d['warm'] else 'N'} "
             f"{'LOUD' if d['mic'] > d['need'] else 'quiet'}/{'VOICE' if d['vad'] >= vad_threshold else 'novoice'} run={d['run']}/{min_frames}")
@@ -111,7 +119,7 @@ class MicBarge:
     def _watch(self, speaker):
         recent, onset = deque(maxlen=KEEP_FRAMES), None
         if self.debug:
-            self.log(f"[barge] debug on: need = {self.detector.echo_margin} x learned echo (never below {FLOOR_RMS}); "
+            self.log(f"[barge] debug on: need = {self.detector.echo_margin} x learned echo (never below {self.detector.min_level}); "
                      f"vad_min={self.detector.vad_threshold}; min_frames={self.detector.min_frames}. Lines appear only while he talks.")
         try:
             with self._open_stream() as stream:
@@ -127,7 +135,9 @@ class MicBarge:
                     fired = self.detector.feed(rms(frame), float(self.vad.process(frame)), speaker.playback_rms())
                     if self.debug:
                         self.log(debug_line(self.detector.last, self.detector.vad_threshold, self.detector.min_frames))
-                    if self.detector.run == 1:
+                    if self.detector.run == 0:
+                        onset = None
+                    elif onset is None:
                         onset = self.clock()  # first frame of a possible interruption
                     if fired:
                         speaker.interrupt()

@@ -434,7 +434,7 @@ class BargeDebugTests(unittest.TestCase):
         self.assertGreaterEqual(len(lines), 3)
         for key in ("vad=0.30/", "mic=0.0200", "echo=", "need=", "run=0/"):
             self.assertIn(key, lines[0])
-        self.assertIn("quiet/novoice", lines[0])  # tells you which of the two conditions failed
+        self.assertIn("LOUD/novoice", lines[0])  # tells you which of the two conditions failed
 
     def test_silent_when_debug_is_off(self):
         self.assertEqual(self.run_barge(False), [])
