@@ -407,6 +407,22 @@ class WakeScenarios(Base):
         self.run_loop(loop)
         self.assertEqual(brain.asked, ["what time is it?"])
 
+    def test_a_follow_up_recording_too_quiet_to_be_you_is_dropped_without_asking_whisper(self):
+        rig, log = self.rig(), []
+        brain = StreamingBrain([(["It is three."], 0, None)])
+        quiet = np.full(16000, 0.001, dtype=np.float32)  # his fading echo: far below your voice
+        loop = rig.loop(brain, [heard(), quiet], ["what time is it"], log)  # a second transcribe() would raise IndexError
+        self.run_loop(loop)
+        self.assertEqual(brain.asked, ["what time is it"])
+        self.assertTrue(any("too quiet to be you" in line for line in log))
+
+    def test_what_whisper_heard_is_written_to_the_log(self):
+        rig, log = self.rig(), []
+        brain = StreamingBrain([(["It is three."], 0, None)])
+        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["what time is it"], log)
+        self.run_loop(loop)
+        self.assertTrue(any("heard 'what time is it'" in line for line in log))
+
     def test_strip_wake(self):
         self.assertEqual(followup.strip_wake("Hey Jarvis."), ("", True))
         self.assertEqual(followup.strip_wake("hey jarvis, open notepad"), ("open notepad", True))
@@ -481,6 +497,12 @@ class RealWakeListenerTests(unittest.TestCase):
     def test_without_gain_the_same_quiet_voice_is_ignored(self):
         wake, listener = self.make(gain=1.0)
         self.assertFalse(self.run_wait(wake, listener, 1000))  # this is the "say it twice" situation
+
+    def test_the_miss_from_the_real_selftest_now_wakes(self):
+        wake, listener = self.make(gain=1.0)
+        listener.wake.predict = lambda block: {"hey_jarvis": 0.38}  # the user's real near-miss score (it needed 0.5)
+        self.assertTrue(self.run_wait(wake, listener, 1000))
+        self.assertLessEqual(config.WAKE_THRESHOLD, 0.38)
 
     def test_every_wait_re_arms_the_model_and_the_voice_detector(self):
         wake, listener = self.make(gain=None)

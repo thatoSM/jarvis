@@ -9,7 +9,6 @@ from .gain import AutoGain
 
 SAMPLE_RATE = 16000
 WAKE_BLOCK = 1280  # openWakeWord wants 80 ms chunks (1280 samples at 16 kHz)
-WAKE_THRESHOLD = 0.5  # raise to 0.6-0.7 if it triggers by accident
 VAD_BLOCK = 512  # silero-vad judges 32 ms windows at 16 kHz
 SPEECH_PROB = 0.5
 SILENCE_END = 0.8  # seconds of quiet that mean "finished talking"
@@ -62,8 +61,8 @@ class WakeListener:
                 self.last_score = max(self.last_score, score)
                 if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
                     shown = score  # near misses explain "I said it and nothing happened"
-                    self.log(f"[wake] score={score:.2f} (needs {WAKE_THRESHOLD}) gain={getattr(self.gain, 'gain', self.fixed_gain):.1f}")
-                if score >= WAKE_THRESHOLD:
+                    self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={getattr(self.gain, 'gain', self.fixed_gain):.1f}")
+                if score >= config.WAKE_THRESHOLD:
                     return True
         return False
 
