@@ -1,4 +1,5 @@
-"""Replays frames from a real PC log (tests/barge_log_fixture.txt) through the detector."""
+"""(Named to sort after test_commands, which sets env vars before jarvis.config is imported.)
+Replays frames from a real PC log (tests/barge_log_fixture.txt) through the detector."""
 import os
 import unittest
 
