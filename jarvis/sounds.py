@@ -24,6 +24,13 @@ def make_chime(rate=RATE, gain=0.3):
     return (np.concatenate(parts) * gain).astype(np.float32)
 
 
+def make_beep(rate=RATE, gain=0.2, seconds=0.09):
+    """One short high blip (A5): "the mic is open, talk now". Different from the two-note ding on purpose."""
+    t = np.arange(int(rate * seconds)) / rate
+    envelope = np.minimum(t / 0.005, 1.0) * np.minimum((seconds - t) / 0.02, 1.0)  # soft edges: no click
+    return (np.sin(2 * np.pi * 880 * t) * envelope * gain).astype(np.float32)
+
+
 def make_thinking_loop(rate=RATE, gain=0.05, seconds=1.8):
     """A low hum that swells and fades once per loop. The volume is zero at both ends, so looping has no seam."""
     t = np.arange(int(rate * seconds)) / rate
@@ -62,6 +69,7 @@ class Cues:
         self._stream = None
         self._lock = threading.Lock()
         self.chime_audio = make_chime()
+        self.beep_audio = make_beep()
         self.thinking_audio = make_thinking_loop()
 
     @property
@@ -93,6 +101,16 @@ class Cues:
             self.sd.play(self.chime_audio, RATE)
         except Exception as err:
             print(f"(Chime error: {err})")
+
+    def beep_async(self):
+        """The "talk now" blip of the follow-up window. Starts and returns; the follow-up detector ignores it
+        (a pure tone is not a voice)."""
+        if not self.chime_on:
+            return
+        try:
+            self.sd.play(self.beep_audio, RATE)
+        except Exception as err:
+            print(f"(Beep error: {err})")
 
     def start_thinking(self):
         if not self.thinking_on:

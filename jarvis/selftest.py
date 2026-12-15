@@ -15,6 +15,7 @@ from .streaming import Interrupted
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 LONG_ANSWER = ("This is a long answer on purpose, so that you have time to interrupt me. " * 6).split(". ")
 WAKE_TRIES = 3
+SOAK_CYCLES = 10
 NO_ATTEMPT_SCORE = 0.15  # below this, the wake model heard nothing like "hey jarvis" (your misses were 0.33+, silence ~0.0-0.1)
 
 
@@ -77,11 +78,12 @@ class ScriptBrain:
 class TimedListener:
     """The real listener, but waiting for the wake word gives up after a while instead of hanging the test."""
 
-    def __init__(self, listener, wait_seconds=12.0):
-        self.listener, self.wait_seconds = listener, wait_seconds
+    def __init__(self, listener, wait_seconds=12.0, on_listening=None):
+        self.listener, self.wait_seconds, self.on_listening = listener, wait_seconds, on_listening
 
     def wait_for_wake_word(self, timeout=None, on_listening=None):
-        return self.listener.wait_for_wake_word(timeout=timeout or self.wait_seconds, on_listening=on_listening)
+        return self.listener.wait_for_wake_word(timeout=timeout or self.wait_seconds,
+                                                on_listening=on_listening or self.on_listening)
 
     def __getattr__(self, name):
         return getattr(self.listener, name)
@@ -116,11 +118,35 @@ class SelfTest:
             if typed[:1] in ("y", "n"):
                 return typed[0] == "y"
 
+    def beep(self):
+        """The "talk now" blip (the same one the follow-up window uses), or None without sounds."""
+        if not self.cues:
+            return None
+        return getattr(self.cues, "beep_async", None) or getattr(self.cues, "chime_async", None)
+
+    def wake_line(self, label, woke):
+        """One line per wake attempt: how it woke (model or Whisper), best model score, gain. Paste these back."""
+        lst = self.listener
+        gain = getattr(getattr(lst, "gain", None), "gain", None) or getattr(lst, "fixed_gain", None) or 1.0
+        score = getattr(lst, "last_score", None)
+        self.report.log(f"{label}: woke={woke} by={getattr(lst, 'woke_by', None)} "
+                        f"best_score={score if score is None else round(score, 2)} gain={gain:.1f}"
+                        + (f" whisper={lst.wake_text!r}" if getattr(lst, "wake_text", "") else ""))
+
+    def voice_loop(self, answers, wait_seconds=10.0):
+        """The real VoiceLoop with scripted answers. No barge-in here: talking over a short answer would turn into
+        barge-in, which is tested on its own. The beep when the window opens is the real one."""
+        from .main import reply
+        from .voiceloop import VoiceLoop
+        return VoiceLoop(ScriptBrain(answers), self.speaker, TimedListener(self.listener, wait_seconds, self.beep()),
+                         self.stt, reply, None, None, say=lambda m: self.report.log(f"[state] {m}"),
+                         on_window_open=self.beep())
+
     # ---- scenarios ----
     def wake_first_try(self):
         """Say "hey jarvis" three times, each after the beep; every one must work on the first attempt."""
         timed = TimedListener(self.listener, 8.0)
-        beep = (getattr(self.cues, "chime_async", None) or getattr(self.cues, "chime", None)) if self.cues else None
+        beep = self.beep()
         wins = 0
         for i in range(1, WAKE_TRIES + 1):
             for attempt in (1, 2):
@@ -130,7 +156,7 @@ class SelfTest:
                     self.say("I heard nothing that time. Wait for the beep, then say hey jarvis.")
                 woke = timed.wait_for_wake_word(on_listening=beep)
                 score = getattr(self.listener, "last_score", None)
-                self.report.log(f"try {i}: woke={woke} best_score={score if score is None else round(score, 2)}")
+                self.wake_line(f"try {i}", woke)
                 # A score this low means no wake word reached the mic at all (spoke too early, or silence),
                 # not a near miss, so it gets one more go instead of counting as a fail.
                 if woke or score is None or score >= NO_ATTEMPT_SCORE or attempt == 2:
@@ -143,16 +169,12 @@ class SelfTest:
         return status, f"{wins}/{WAKE_TRIES} on the first try (wake gain: {config.WAKE_GAIN or 'auto'})"
 
     def followup_then_idle_then_wake(self):
-        """Wake, answer, follow-up without the wake word (after a beep), window closes, wake again on the first try."""
-        from .main import reply
-        from .voiceloop import State, VoiceLoop
-        # Short answers on purpose: you must NOT talk over them (that is barge-in, tested separately)
-        brain = ScriptBrain(["Test one is working.", "Got it."])
-        beep = self.cues.chime_async if self.cues else None
-        loop = VoiceLoop(brain, self.speaker, TimedListener(self.listener, 10.0), self.stt, reply, self.barge, None,
-                         say=lambda m: self.report.log(f"[state] {m}"), on_window_open=beep)
-        self.say("Say hey jarvis, then any short sentence. After my short answer you will hear a beep. "
-                 "When you hear the beep, say another short sentence, without hey jarvis. After my second answer, stay quiet.")
+        """Wake, answer, follow-up without the wake word (after the beep), window closes, wake again on the first try.
+        The instruction for the follow-up is inside his answer, so it has finished before the window opens."""
+        from .voiceloop import State
+        loop = self.voice_loop(["Got it. Wait for the beep, then say one more short sentence.",
+                                "Got it. That is the test. Stay quiet now, even after the beep."])
+        self.say("After the beep, say hey jarvis, then any short sentence. Then just follow what I say.")
         loop._enter(State.IDLE, "selftest")
         for _ in range(8):
             if loop.state is State.IDLE and any(s is State.FOLLOWUP for s, _ in loop.trace) \
@@ -167,11 +189,42 @@ class SelfTest:
             return FAIL, "the follow-up (no wake word, after the beep) was not picked up"
         if not closed:
             return FAIL, "the follow-up window did not close back to waiting for the wake word"
-        self.say("Now say hey jarvis once.")
+        self.say("Now, after the beep, say hey jarvis once.")
         before = len(loop.trace)
         loop.step()
         woke = loop.state is State.LISTENING and len(loop.trace) > before
+        self.wake_line("wake after the window", woke)
         return (PASS if woke else FAIL), "wake word after the window closed: " + ("first try" if woke else "NOT heard")
+
+    def soak(self):
+        """SOAK_CYCLES x (wake + question + follow-up), out loud. Pass = every wake on the first try and at most one
+        follow-up missed. Each cycle is logged: how it woke, the score and gain, and what Whisper heard."""
+        from .voiceloop import State
+        wakes = followups = 0
+        for i in range(1, SOAK_CYCLES + 1):
+            loop = self.voice_loop([f"Answer {i}. After the beep, ask one more short question.",
+                                    "Got it. Stay quiet now, even after the beep."])
+            self.say(f"Cycle {i} of {SOAK_CYCLES}. After the beep, say hey jarvis and a short question.")
+            loop._enter(State.IDLE, "soak")
+            loop.step()  # wait for the wake word: one try only
+            woke = loop.state is State.LISTENING
+            self.wake_line(f"cycle {i} wake", woke)
+            if not woke:
+                self.report.log(f"cycle {i}: no wake, skipping its follow-up")
+                continue
+            wakes += 1
+            for _ in range(6):  # request -> answer -> window -> follow-up -> answer -> window -> silence
+                loop.step()
+                if loop.state is State.IDLE:
+                    break
+            states = [s for s, _ in loop.trace]
+            got = any(a is State.FOLLOWUP and b is State.THINKING for a, b in zip(states, states[1:]))
+            followups += got
+            self.report.log(f"cycle {i}: follow-up {'heard' if got else 'MISSED'}; trace: "
+                            + " > ".join(f"{s.value}({r})" for s, r in loop.trace))
+        ok = wakes == SOAK_CYCLES and followups >= SOAK_CYCLES - 1
+        return (PASS if ok else FAIL), (f"wakes {wakes}/{SOAK_CYCLES} (need {SOAK_CYCLES}), "
+                                        f"follow-ups {followups}/{SOAK_CYCLES} (need {SOAK_CYCLES - 1})")
 
     def barge_in_long_answer(self):
         """Talk over a long answer: he must stop at once, with follow-ups on."""
@@ -207,14 +260,13 @@ class SelfTest:
         """The ding and the thinking hum must never look like speech to the microphone."""
         if not self.cues:
             return SKIP, "sounds are off (WAKE_CHIME / THINKING_SOUND)"
-        import sounddevice as sd
         self.say("Stay quiet for a few seconds while I play my sounds.")
         vad, loud = self.listener.vad, 0
         vad.reset()
         self.cues.start_thinking()
         self.cues.chime()
         peak = 0.0
-        with sd.InputStream(samplerate=16000, channels=1, dtype="float32", blocksize=512) as stream:
+        with self.listener._listen("float32") as stream:  # the same shared mic everything else uses
             for _ in range(int(3.0 * 16000 / 512)):
                 block, _ = stream.read(512)
                 prob = float(vad.process(block.flatten()))
@@ -255,7 +307,7 @@ class SelfTest:
         return (PASS if moved else FAIL), f"you said the mouth moved: {moved}"
 
     SCENARIOS = ("wake_first_try", "followup_then_idle_then_wake", "barge_in_long_answer", "barge_in_during_confirmation",
-                 "chime_and_hum_are_not_you", "offline_ollama", "avatar_window")
+                 "chime_and_hum_are_not_you", "offline_ollama", "avatar_window", "soak")
 
     def run(self, only=None):
         for name in self.SCENARIOS:
@@ -319,7 +371,7 @@ def main(argv, build=None):
 
 def _build(report):
     from .bargein import MicBarge
-    from .main import load_speaker
+    from .main import load_speaker, share_mic
     from .sounds import Cues
     from .stt import Transcriber
     from .wake import WakeListener
@@ -331,6 +383,8 @@ def _build(report):
     listener = WakeListener()
     listener.log = report.log  # near-miss wake scores go to the log
     config.WAKE_DEBUG = True
+    report.log(f"WAKE_WORDS={config.WAKE_WORDS} WAKE_THRESHOLD={config.WAKE_THRESHOLD} FOLLOWUP_BEEP={config.FOLLOWUP_BEEP}")
     stt = Transcriber()
     barge = MicBarge(debug=True, log=report.log)  # every [barge] line goes to the log file
+    share_mic(listener, stt, barge)  # one mic stream for the whole selftest, like normal use
     return speaker, listener, stt, barge, cues

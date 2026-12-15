@@ -14,11 +14,14 @@ class AutoGain:
     def reset(self):
         self.level, self.gain = 0.0, 1.0
 
-    def apply(self, block):
-        """int16 block in, int16 block out (clipped, never wraps around)."""
+    def apply(self, block, learn=True):
+        """int16 block in, int16 block out (clipped, never wraps around).
+        `learn=False`: use the gain but don't learn from this block. The wake listener passes the voice detector's verdict,
+        so only YOUR voice sets the level. WHY: the "talk now" beep is loud at the mic; learning from it dropped the gain
+        to 1.2 for seconds (real selftest log), and the "hey jarvis" right after it was barely boosted."""
         peak = float(np.max(np.abs(block.astype(np.int32)))) if len(block) else 0.0
         # WHY floor_peak: in a silent room the "level" is tiny; without a floor the gain would hit max and boost hiss
-        self.level = max(peak, self.level * self.decay)
+        self.level = max(peak if learn else 0.0, self.level * self.decay)
         self.gain = float(np.clip(self.target_peak / max(self.level, self.floor_peak), 1.0, self.max_gain))
         if self.gain == 1.0:
             return block

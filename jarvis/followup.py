@@ -48,3 +48,11 @@ def peak_level(audio, frame=512):
     if n == 0:
         return float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
     return float(np.sqrt((audio[:n * frame].reshape(n, frame) ** 2).mean(axis=1)).max())
+
+
+_JARVIS = re.compile(r"\b(?:jarvis|jarvas|jervis|javis)\b", re.I)
+
+
+def mentions_wake(text):
+    """True when Whisper wrote "jarvis" (or a near spelling) anywhere in a short phrase: the second way to wake him."""
+    return bool(_JARVIS.search(text or ""))

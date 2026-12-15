@@ -33,7 +33,7 @@ class VoiceLoop:
         self.reply_fn, self.barge, self.backchannel = reply_fn, barge, backchannel
         self.cues = getattr(speaker, "cues", None)
         self.sleep, self.clock, self.say = sleep, clock, say
-        self.on_window_open = on_window_open  # the selftest uses it to beep "talk now"
+        self.on_window_open = on_window_open  # called when the follow-up window opens: main.py beeps "talk now"
         self.state = None
         self.trace = []  # (state, reason) for every change: the tests read it, and so can you when debugging
         self.prefix = None  # audio of the words that interrupted him: they start the next request
@@ -82,6 +82,10 @@ class VoiceLoop:
         self.say("waiting for the wake word")
         if self.listener.wait_for_wake_word() is False:
             return  # a listener with a timeout gave up (selftest only); stay idle
+        if getattr(self.listener, "woke_by", None) == "words":
+            # Whisper heard "jarvis" (the backup way). If you said the request in the same breath, keep that audio.
+            self.prefix = list(getattr(self.listener, "wake_prefix", []) or []) or None
+            return self._woken("wake word (Whisper)")
         self._woken("wake word")
 
     def _woken(self, reason):
@@ -97,7 +101,9 @@ class VoiceLoop:
         in_window = self.state is State.FOLLOWUP
         turn = latency.Turn()
         with turn.step("record"):  # includes the short pause that ends your sentence
-            if in_window:
+            if in_window and hasattr(self.listener, "record_followup"):
+                audio = self.listener.record_followup(config.FOLLOWUP_SECONDS)  # starts on the barge-in rule
+            elif in_window:
                 audio = self.listener.record_request((), self.backchannel, no_speech_timeout=config.FOLLOWUP_SECONDS)
             else:
                 audio = self.listener.record_request(self.prefix or (), self.backchannel)

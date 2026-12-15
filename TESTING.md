@@ -247,7 +247,7 @@ Remove-Item Env:TTS_ENGINE
 
 Barge-in is **on** by default in wake mode (it worked on your speakers). `.\run.ps1 -NoBargeIn` turns it off for one run; `BARGE_IN_DEFAULT=0` in `.env` turns it off for good.
 
-## Self test: the whole voice loop in one command (10 min, mic and speakers)
+## Self test: the whole voice loop in one command (15 min, mic and speakers)
 
 This replaces most of the separate voice tests above. Jarvis talks you through each situation and judges it himself.
 
@@ -255,12 +255,13 @@ This replaces most of the separate voice tests above. Jarvis talks you through e
 2. In PowerShell: `cd` to the jarvis folder, then `git pull` and `.\run.ps1 -Mode selftest`.
 3. Do what the voice says. The scenarios, in order:
    - **wake first try**: three times, wait for the **beep**, then say "hey jarvis" once. Each must work the first time. If the mic heard nothing at all (you spoke before the beep), he asks once more instead of failing you; a real near miss still fails.
-   - **follow-up, idle, wake again**: say hey jarvis and a short sentence, let him answer, and when you hear a **beep** say another short sentence *without* hey jarvis. After his second answer stay quiet until he asks for hey jarvis once.
+   - **follow-up, idle, wake again**: after the beep say hey jarvis and a short sentence. Then just do what his answer says: he tells you to wait for the **beep** (a single short blip, different from the two-note ding) and *then* say one more sentence, without hey jarvis. Don't talk while he is still speaking. After his second answer stay quiet, even when the beep comes again, until he asks for hey jarvis once more.
    - **barge-in on a long answer**: he talks for a long time; say "stop" over him. Then answer his yes/no about whether he stopped cleanly.
    - **barge-in during a yes/no question**: say "yes" while he is still asking. It must count as your answer.
    - **ding and hum are not you**: stay quiet for 3 seconds while he plays his sounds.
    - **offline model** (skipped if Ollama is not running).
    - **face window** (he asks if you want to test it; say no to skip).
+   - **soak** (about 5 minutes): 10 cycles. Each one: after the beep say "hey jarvis" and a short question; he answers and tells you to wait for the beep; after the beep ask one more short question; after his second answer stay quiet. Pass = 10/10 wakes on the first try and at least 9/10 follow-ups. Every attempt is logged (`cycle N wake: woke=... by=model|words best_score=... gain=...`).
    When he is not sure he heard your yes/no, he asks you to type `y` or `n` and press Enter.
 4. At the end he says how many passed and prints a line like `Log file: ...\data\selftest-20261215-171500.log`.
    **Open that file, copy everything, and paste it back to me.** It holds the PASS/FAIL list, your settings, your audio devices, the wake scores, and every `[barge]` line with the numbers (vad, mic, echo, need).

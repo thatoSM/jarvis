@@ -1,10 +1,11 @@
 """Always-listening mode: wait for "hey jarvis", then record until you stop talking."""
 import time
+from collections import deque
 
 import numpy as np
 import sounddevice as sd
 
-from . import config
+from . import bargein, config, followup
 from .gain import AutoGain
 
 SAMPLE_RATE = 16000
@@ -14,9 +15,16 @@ SPEECH_PROB = 0.5
 SILENCE_END = 0.8  # seconds of quiet that mean "finished talking"
 NO_SPEECH_TIMEOUT = 5.0  # give up if you say nothing after the wake word
 MAX_SECONDS = 15.0
+PRE_ROLL_FRAMES = 3  # ~100 ms kept from before the first voiced frame of a phrase
+WORDS_PAUSE_FRAMES = 12  # ~0.4 s of quiet ends a phrase: then Whisper checks it for "jarvis"
+WORDS_MIN_FRAMES = 6  # ~0.2 s of voice: shorter is a click or a cough, not "hey jarvis"
+WORDS_MAX_FRAMES = 190  # ~6 s: longer is talk (TV, a call), checked once and dropped
 
 
 class WakeListener:
+    mic = None  # the SharedMic (main.py sets it); None = open a stream each time
+    transcribe = None  # Whisper, for waking on the word "jarvis" (main.py sets it)
+    woke_by, wake_prefix, wake_text = None, (), ""
     def __init__(self):
         import openwakeword
         from openwakeword.model import Model
@@ -39,56 +47,130 @@ class WakeListener:
         if self.gain:
             self.gain.reset()
 
-    def _boost(self, block):
+    def _boost(self, block, speech=True):
         if self.gain:
-            return self.gain.apply(block)
+            return self.gain.apply(block, learn=speech)
         if self.fixed_gain and self.fixed_gain != 1.0:
             return np.clip(block.astype(np.float32) * self.fixed_gain, -32768, 32767).astype(np.int16)
         return block
 
+    def _listen(self, dtype):
+        """The shared mic when there is one (normal use), else a fresh sounddevice stream (old behaviour, some tests)."""
+        if self.mic is not None:
+            return self.mic.listen(dtype)
+        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype=dtype, blocksize=VAD_BLOCK)
+
     def wait_for_wake_word(self, timeout=None, on_listening=None):
-        """Block until someone says "hey jarvis" (True), or until `timeout` seconds pass (False). Only listens while this runs.
-        `on_listening` (optional) is called once the mic is really open, e.g. to beep "talk now"."""
+        """Block until you wake him (True), or until `timeout` seconds pass (False). Two ways to wake him, first one wins:
+          1. the openWakeWord model scores "hey jarvis" above WAKE_THRESHOLD, or
+          2. (WAKE_WORDS on) the voice detector hears a short phrase and Whisper writes "jarvis" in it.
+        Afterwards: woke_by is "model" or "words"; wake_prefix holds audio to treat as the start of your request
+        (only when Whisper heard more than the wake word, e.g. "hey jarvis what time is it" said in one breath).
+        `on_listening` (optional) is called once the mic is really listening, e.g. to beep "talk now"."""
         self.rearm()
-        self.last_score = 0.0
+        self.last_score, self.woke_by, self.wake_prefix, self.wake_text = 0.0, None, [], ""
         end = None if timeout is None else time.monotonic() + timeout
         shown = 0.0
-        # The mic is closed whenever Jarvis speaks, so he can't hear himself.
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=WAKE_BLOCK) as stream:
+        pending = np.zeros(0, dtype=np.int16)
+        phrase, voiced, quiet = [], 0, 0
+        before = deque(maxlen=PRE_ROLL_FRAMES)  # the start of a word is soft: keep a little audio from before it
+        use_words = config.WAKE_WORDS and self.transcribe is not None
+        with self._listen("float32") as stream:
             if on_listening:
                 on_listening()
             while end is None or time.monotonic() < end:
-                block, _ = stream.read(WAKE_BLOCK)
-                scores = self.wake.predict(self._boost(block.flatten()))
-                score = float(scores["hey_jarvis"])
-                self.last_score = max(self.last_score, score)
-                if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
-                    shown = score  # near misses explain "I said it and nothing happened"
-                    self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={getattr(self.gain, 'gain', self.fixed_gain):.1f}")
-                if score >= config.WAKE_THRESHOLD:
-                    return True
+                block, _ = stream.read(VAD_BLOCK)
+                frame = np.asarray(block, dtype=np.float32).reshape(-1)
+                speech = self.vad.process(frame) >= SPEECH_PROB
+                pending = np.concatenate([pending, np.clip(frame * 32768.0, -32768, 32767).astype(np.int16)])
+                while len(pending) >= WAKE_BLOCK:  # openWakeWord wants 80 ms blocks, the voice detector 32 ms
+                    chunk, pending = pending[:WAKE_BLOCK], pending[WAKE_BLOCK:]
+                    score = float(self.wake.predict(self._boost(chunk, speech))["hey_jarvis"])
+                    self.last_score = max(self.last_score, score)
+                    if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
+                        shown = score  # near misses explain "I said it and nothing happened"
+                        self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={self._gain_now():.1f}")
+                    if score >= config.WAKE_THRESHOLD:
+                        self.woke_by = "model"
+                        self._debug_result()
+                        return True
+                if not use_words:
+                    continue
+                # ---- way 2: a short phrase with "jarvis" in it, checked by Whisper when you pause ----
+                if speech:
+                    if not phrase:
+                        phrase = list(before)
+                    phrase.append(frame)
+                    voiced, quiet = voiced + 1, 0
+                elif phrase:
+                    phrase.append(frame)
+                    quiet += 1
+                else:
+                    before.append(frame)
+                if phrase and (quiet >= WORDS_PAUSE_FRAMES or len(phrase) >= WORDS_MAX_FRAMES):
+                    if voiced >= WORDS_MIN_FRAMES and self._phrase_has_wake(phrase):
+                        self.woke_by = "words"
+                        self._debug_result()
+                        return True
+                    phrase, voiced, quiet = [], 0, 0
+                    before.clear()
+        self._debug_result()
         return False
 
-    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None) -> np.ndarray:
+    def _phrase_has_wake(self, phrase):
+        audio = np.concatenate(phrase)
+        text = self.transcribe(audio) or ""
+        found = followup.mentions_wake(text)
+        if config.WAKE_DEBUG:
+            self.log(f"[wake] words: Whisper heard {text!r} -> {'WAKE' if found else 'no jarvis'}")
+        if found:
+            self.wake_text = text
+            rest, _ = followup.strip_wake(text)
+            if rest:  # you said the request in the same breath: it is the start of the recording
+                self.wake_prefix = phrase
+        return found
+
+    def _gain_now(self):
+        return getattr(self.gain, "gain", None) or self.fixed_gain or 1.0
+
+    def _debug_result(self):
+        if config.WAKE_DEBUG:
+            self.log(f"[wake] result: woke_by={self.woke_by} best_score={self.last_score:.2f} gain={self._gain_now():.1f}")
+
+    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None, start_detector=None) -> np.ndarray:
         """Record until you pause. Returns float32 audio, or an empty array if you said nothing.
         `prefix` = audio already captured (the words that interrupted Jarvis), kept at the start.
         `no_speech_timeout`: seconds to wait for you to start talking (default NO_SPEECH_TIMEOUT; the follow-up window passes its own).
+        `start_detector` (follow-up window): the barge-in detector decides when you started talking, instead of one
+        voiced frame. Same rule that makes "stop" reliable: sure voice + loud enough + several frames.
         `backchannel` (optional) may say "mm-hm" at a pause; only the main request passes it, never a yes/no answer."""
         self.vad.reset()  # every recording starts with a clean voice detector
+        if start_detector is not None:
+            start_detector.reset()
         chunks, heard_speech, quiet = list(prefix), bool(len(prefix)), 0.0
         elapsed = len(chunks) * VAD_BLOCK / SAMPLE_RATE
         speech_seconds, mute_until = 0.0, 0.0  # mute_until: our own "mm-hm" is playing, don't judge those frames
         step = VAD_BLOCK / SAMPLE_RATE
         give_up = NO_SPEECH_TIMEOUT if no_speech_timeout is None else no_speech_timeout
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=VAD_BLOCK) as stream:
+        with self._listen("float32") as stream:
             while elapsed < MAX_SECONDS:
                 block, _ = stream.read(VAD_BLOCK)
-                block = block.flatten()
+                block = np.asarray(block, dtype=np.float32).reshape(-1)
                 chunks.append(block)
                 elapsed += step
                 if elapsed < mute_until:
                     continue
-                if self.vad.process(block) >= SPEECH_PROB:
+                prob = self.vad.process(block)
+                if not heard_speech and start_detector is not None:
+                    if start_detector.feed(bargein.rms(block), float(prob), 0.0):  # 0.0: he is silent now, no echo
+                        heard_speech, quiet = True, 0.0
+                        keep = start_detector.frames_since_onset + bargein.PRE_ROLL_FRAMES
+                        chunks = chunks[-keep:]  # only your words, not the quiet (or the beep) before them
+                        speech_seconds += step * start_detector.frames_since_onset
+                    elif elapsed >= give_up:
+                        return np.zeros(0, dtype=np.float32)
+                    continue
+                if prob >= SPEECH_PROB:
                     heard_speech, quiet = True, 0.0
                     speech_seconds += step
                 else:
@@ -101,3 +183,7 @@ class WakeListener:
                 if not heard_speech and elapsed >= give_up:
                     return np.zeros(0, dtype=np.float32)
         return np.concatenate(chunks)
+
+    def record_followup(self, seconds):
+        """The follow-up window: up to `seconds` for you to start talking, judged by the barge-in detector."""
+        return self.record_request((), None, no_speech_timeout=seconds, start_detector=bargein.BargeInDetector())
