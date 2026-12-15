@@ -92,7 +92,7 @@ If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3
 
 `.\run.ps1 -Mode wake -BargeIn`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
 
-His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.8), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 2.0; the echo level is learned while he talks) and you keep going for `BARGE_MIN_MS` (default 250). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
+His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.8), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 2.0; the echo level is learned while he talks) and louder than `BARGE_MIN_LEVEL` (default 0.003; lower it for a very quiet mic), and about `BARGE_MIN_MS` (default 250) of voiced frames happen within a short window (small dips between words are forgiven). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
 
 ## Backchannels ("mm-hm")
 

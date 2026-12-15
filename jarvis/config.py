@@ -17,6 +17,7 @@ PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = alw
 # Barge-in (--barge-in with --wake): talking over Jarvis stops him. Tune these if he stops himself or ignores you.
 BARGE_VAD = float(os.getenv("BARGE_VAD", "0.8"))  # how sure the voice detector must be (0-1)
 BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "250"))  # you must keep talking this long, so coughs don't count
+BARGE_MIN_LEVEL = float(os.getenv("BARGE_MIN_LEVEL", "0.003"))  # mic quieter than this is never you (lower it for a very quiet mic)
 BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "2.0"))  # your voice must be this many times louder than his echo
 # Backchannels (--backchannel with --wake): a quiet "mm-hm" while you talk for a long time
 BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # you must have spoken this long

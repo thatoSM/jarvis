@@ -52,7 +52,9 @@ class DetectorTests(unittest.TestCase):
         d = self.detector()
         self.feed_echo(d)
         self.assertFalse(any(d.feed(0.3, 0.95, 0.3) for _ in range(3)))
-        self.assertFalse(d.feed(0.1, 0.95, 0.3))  # back to echo level: the run restarts
+        self.assertFalse(d.feed(0.1, 0.95, 0.3))  # back to echo level: not enough voiced frames
+        for _ in range(bargein.BargeInDetector().window):  # and the cough is forgotten once the window slides past it
+            d.feed(0.1, 0.95, 0.3)
         self.assertEqual(d.run, 0)
 
     def test_unsure_voice_detector_does_not_trigger(self):

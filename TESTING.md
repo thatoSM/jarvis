@@ -172,9 +172,9 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 5. If he never stops, run `$env:BARGE_DEBUG = "1"; .\run.ps1 -Mode wake -BargeIn`, ask for a long story, talk over him for 3 seconds, press Ctrl+C, and paste me about 40 of the `[barge]` lines from around when you spoke. Each line is one 32 ms frame while he talks:
    `[barge] vad=0.93/0.60 mic=0.0410 echo=0.0200 need=0.0300 play=0.0800 coupling=0.25 warm=Y LOUD/VOICE run=3/8`
    - `vad=A/B`: the voice detector's score and the minimum (`BARGE_VAD`). It must reach B.
-   - `mic`: how loud your mic is. `echo`: how loud his own voice is in your mic (learned). `need`: `BARGE_ECHO_MARGIN` x echo (never below 0.01). `mic` must beat `need`.
+   - `mic`: how loud your mic is. `echo`: how loud his own voice is in your mic (learned). `need`: `BARGE_ECHO_MARGIN` x echo (never below `BARGE_MIN_LEVEL`, default 0.003). `mic` must beat `need`.
    - `LOUD/VOICE` means both conditions pass for that frame; `quiet` = mic below need, `novoice` = vad below minimum. `run=N/M` counts frames in a row; he stops when N reaches M. `warm=N` means it is still learning his echo.
-   - If `vad` is high but you see `quiet`, the echo estimate is too high: lower `BARGE_ECHO_MARGIN`. If `LOUD` but `novoice`, lower `BARGE_VAD`. If `run` never gets past 1-2, lower `BARGE_MIN_MS`. If no `[barge]` lines appear at all, barge-in is not running (is `-BargeIn` on the command line?).
+   - If `vad` is high but you see `quiet`, the echo estimate is too high: lower `BARGE_ECHO_MARGIN`. If `LOUD` but `novoice`, lower `BARGE_VAD`. If `run` never reaches the second number, lower `BARGE_MIN_MS`; if `mic` is always under `need`, lower `BARGE_MIN_LEVEL` (try 0.002). `run` now counts voiced frames among the last dozen, so a quiet frame between words only lowers it a little. If no `[barge]` lines appear at all, barge-in is not running (is `-BargeIn` on the command line?).
 6. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
 
 ## Backchannels (3 min, mic and speakers)
