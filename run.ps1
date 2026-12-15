@@ -1,5 +1,6 @@
 # Start Jarvis. Examples:
-#   .\run.ps1                 shows a menu
+#   .\run.ps1                 wake word mode: say "hey jarvis" (the default)
+#   .\run.ps1 -Menu           shows the old pick-a-mode menu
 #   .\run.ps1 -Mode text      typed chat
 #   .\run.ps1 -Mode voice     hold F9 to talk
 #   .\run.ps1 -Mode wake      say "hey jarvis"
@@ -14,6 +15,7 @@
 param(
     [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench")]
     [string]$Mode = "",
+    [switch]$Menu,
     [switch]$Mute,
     [switch]$New,
     [switch]$Offline,
@@ -30,7 +32,7 @@ if (-not (Test-Path $py)) {
     exit 1
 }
 
-if (-not $Mode) {
+if ($Menu -and -not $Mode) {
     Write-Host "Jarvis menu"
     Write-Host "  1) Text chat"
     Write-Host "  2) Voice (hold F9 to talk)"
@@ -48,6 +50,8 @@ if (-not $Mode) {
         default { Write-Host "Not a valid choice."; exit 1 }
     }
 }
+
+if (-not $Mode) { $Mode = "wake" }  # no -Mode: listen for "hey jarvis"
 
 if ($Mode -eq "doctor") {
     & $py -m jarvis.doctor

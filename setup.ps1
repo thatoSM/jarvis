@@ -112,4 +112,4 @@ if ($doctorFailed) {
     Write-Host "SETUP NOT FINISHED: fix the [FAIL] lines above, then run setup again (or just: .\venv\Scripts\python.exe -m jarvis.doctor)." -ForegroundColor Red
     exit 1
 }
-Write-Host "Setup finished. Start Jarvis with:  .\run.ps1" -ForegroundColor Green
+Write-Host "Setup finished. Start Jarvis with:  .\run.ps1  (say hey jarvis; .\run.ps1 -Menu to pick a mode)" -ForegroundColor Green
