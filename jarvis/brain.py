@@ -89,16 +89,26 @@ class Brain:
             self.asked_last_turn = confirm.end_turn()
 
     def _ask(self, text, on_sentence, errors):
+        spoken = []  # sentences already handed to the voice by the backend that is trying
+
+        def on_spoken(sentence):
+            spoken.append(sentence)
+            on_sentence(sentence)
+
         for backend in self.backends:
             self.timings = {}
             try:
                 if backend.name != self.active:
                     backend.load_history()  # it missed the turns the other backend answered
-                answer = backend.ask(text, on_sentence=on_sentence, timings=self.timings)
+                answer = backend.ask(text, on_sentence=on_spoken if on_sentence else None, timings=self.timings)
             except Interrupted:
                 self.saved_last_turn = False
                 raise  # the user talked over us: not a failure, so don't fall back to another backend
             except Exception as err:
+                if spoken:
+                    # WHY no fallback: he already said the first half out loud. A second backend would start the
+                    # answer again from the top, so you would hear two answers glued together.
+                    raise RuntimeError(f"{backend.name} stopped half-way through the answer: {err}") from None
                 errors.append(f"{backend.name}: {err}")
                 if len(errors) < len(self.backends):
                     print(f"(Jarvis: {backend.name} failed, trying {self.backends[len(errors)].name}: {err})")

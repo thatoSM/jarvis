@@ -395,7 +395,7 @@ class WakeLoopTests(unittest.TestCase):
                                            "jarvis.stt": types.SimpleNamespace(Transcriber=Stt)}), contextlib_redirect():
             main.wake_loop(FakeBrain(), FakeSpeaker(cues))
         cues.start_thinking.assert_called_once()
-        cues.stop_thinking.assert_called_once()
+        cues.stop_thinking.assert_called()  # safe to call again: every state change makes sure the hum is off
 
 
 class BargeDebugTests(unittest.TestCase):
@@ -452,15 +452,15 @@ class BargeDebugTests(unittest.TestCase):
 
 
 class BargeDefaultTests(unittest.TestCase):
-    def test_off_by_default_today(self):
-        self.assertFalse(config.BARGE_IN_DEFAULT)  # flip this test together with the config line after the PC test passes
-        self.assertFalse(main.barge_wanted(["--wake"]))
-        self.assertTrue(main.barge_wanted(["--wake", "--barge-in"]))
+    def test_on_by_default(self):
+        self.assertTrue(config.BARGE_IN_DEFAULT)  # it worked on the PC's speakers (PR #24), so it is on now
+        self.assertTrue(main.barge_wanted(["--wake"]))
+        self.assertFalse(main.barge_wanted(["--wake", "--no-barge-in"]))
 
-    def test_once_the_default_is_on_no_barge_in_still_turns_it_off(self):
-        with mock.patch.object(config, "BARGE_IN_DEFAULT", True):
-            self.assertTrue(main.barge_wanted(["--wake"]))
-            self.assertFalse(main.barge_wanted(["--wake", "--no-barge-in"]))
+    def test_env_can_turn_the_default_off(self):
+        with mock.patch.object(config, "BARGE_IN_DEFAULT", False):
+            self.assertFalse(main.barge_wanted(["--wake"]))
+            self.assertTrue(main.barge_wanted(["--wake", "--barge-in"]))
 
     def test_flags_are_known_and_conflict_is_rejected(self):
         self.assertIn("--no-barge-in", main.KNOWN_FLAGS)

@@ -1,13 +1,13 @@
-import socket
 import sys
 import time
 
-from . import config, confirm, followup, latency
+from . import config, confirm, latency, runtime
 from .brain import Brain
 from .streaming import Interrupted
+from .voiceloop import VoiceLoop
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -71,15 +71,22 @@ def text_confirmer(question):
     return confirm.is_yes(input(f"Jarvis: {question} (yes/no) "))
 
 
-def voice_confirmer(listen, stt, speaker):
-    """Ask out loud, then listen for the answer with the same method as normal requests."""
+def voice_confirmer(listen, stt, speaker, barge=None):
+    """Ask out loud, then listen for the answer with the same method as normal requests.
+    If you start answering while he is still asking, the barge-in watcher cuts the question off and hands over what you
+    said so far (`barge.take_answer_prefix()`), and recording simply continues from there."""
     def ask(question):
         prompt = f"{question} Say yes or no."
         print(f"Jarvis: {prompt}")
         if speaker:
             speaker.speak(prompt)
             speaker.wait()
-        audio = listen()
+            prefix = barge.take_answer_prefix() if barge else []
+            if not prefix:
+                time.sleep(config.FOLLOWUP_SETTLE)  # his "...say yes or no" still rings in the room: don't hear it as your answer
+        else:
+            prefix = []
+        audio = listen(prefix) if len(prefix) else listen()
         text = stt.transcribe(audio) if len(audio) else ""
         print(f"You: {text or '(heard nothing)'}")
         return confirm.is_yes(text)  # silence counts as no
@@ -144,94 +151,22 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
-    confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker))
-    cues = getattr(speaker, "cues", None)
-    follow_up = None  # audio of the words that interrupted Jarvis: no wake word needed for those
-    window = False  # True right after a reply: listen for FOLLOWUP_SECONDS without the wake word
-    last_answer = ""
-    while True:
-        wake_at = None
-        in_window = window and follow_up is None
-        window = False
-        try:
-            if follow_up is None and not in_window:
-                state("waiting for the wake word")
-                listener.wait_for_wake_word()
-                wake_at = time.perf_counter()
-                if cues:
-                    cues.chime()  # blocks until the ding is over: the mic opens only after it
-                print("(listening...)")
-            elif in_window:
-                time.sleep(config.FOLLOWUP_SETTLE)  # he has stopped; let the room echo die before the mic opens
-                state(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
-            turn = latency.Turn()
-            if backchannel:
-                backchannel.new_request()
-            with turn.step("record"):  # includes the short pause that ends your sentence
-                if in_window:
-                    audio = listener.record_request((), backchannel, no_speech_timeout=config.FOLLOWUP_SECONDS)
-                else:
-                    audio = listener.record_request(follow_up or (), backchannel)
-            follow_up = None
-        except KeyboardInterrupt:
-            break
-        if len(audio) == 0:
-            if in_window:
-                state("follow-up window closed: silence")
-            else:
-                print("(heard nothing)")
-            continue
-        if cues:
-            cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
-        try:
-            with turn.step("transcribe"):
-                text = stt.transcribe(audio)
-        except Exception:
-            if cues:
-                cues.stop_thinking()
-            raise
-        ignore = None
-        if not text:
-            ignore = "heard nothing"
-        elif in_window and followup.is_end_phrase(text):
-            ignore = f"end phrase ({text!r})"
-        elif in_window and followup.looks_like_echo(text, last_answer):
-            ignore = f"that was his own echo ({text!r})"
-        if ignore:
-            if cues:
-                cues.stop_thinking()
-            if in_window:
-                state(f"follow-up window closed: {ignore}")
-            else:
-                print("(heard nothing)")
-            continue
-        print(f"You: {text}")
-        if backchannel:
-            turn.set("backchannels", backchannel.count)
-        answer = reply(brain, text, speaker, turn, barge, wake_at)  # blocks until speech ends (or you interrupt)
-        if barge and barge.interrupted:
-            follow_up = barge.captured
-        elif answer and config.FOLLOWUP_SECONDS > 0:
-            last_answer, window = answer, True  # the mic stays closed until reply() returns, so he never hears himself
+    confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
+    # looked up at call time (not captured) so tests can swap reply()
+    VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel).run()
 
 
 _instance_lock = None
 
 
 def state(message):
-    print(f"[state] {message}")  # visible on purpose: shows when the mic is open without a wake word
+    print(f"[state] {message}")
 
 
 def single_instance():
-    """Two Jarvis programs running at once = two voices answering. Holding a local port is the lock:
-    the system frees it when the program exits, even after a crash, so it can never be left stale."""
-    lock = socket.socket()
-    try:
-        lock.bind(("127.0.0.1", 47653))
-    except OSError:
-        sys.exit("Jarvis is already running (another PowerShell window, or a leftover python.exe in Task Manager). "
-                 "Close it first, or two voices will answer at once.")
-    return lock  # keep the reference alive
+    """Only one Jarvis at a time, in EVERY mode that uses the mic or the voice (two of them = two voices answering).
+    The lock is an OS file lock, so it vanishes when the program ends, even after a crash: it can never be left stale."""
+    return runtime.exit_if_already_running()
 
 
 def barge_wanted(argv):
@@ -269,9 +204,12 @@ def main():
             sys.exit(f"{flag} only works together with --wake (the mic is open all the time there).")
     if "--barge-in" in sys.argv and "--no-barge-in" in sys.argv:
         sys.exit("Pick one: --barge-in or --no-barge-in.")
-    if "--wake" in sys.argv:
-        global _instance_lock
-        _instance_lock = single_instance()  # before the slow model loading
+    global _instance_lock
+    if not ("--mute" in sys.argv and "--voice" not in sys.argv and "--wake" not in sys.argv):
+        _instance_lock = single_instance()  # before the slow model loading; text mode with --mute makes no sound, so it may share
+    if "--selftest" in sys.argv:  # walks you through every scenario out loud; builds its own parts
+        from . import selftest
+        sys.exit(selftest.main(sys.argv))
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
@@ -283,7 +221,8 @@ def main():
         barge = None
         if barge_wanted(sys.argv):
             if speaker is None:
-                print("Barge-in needs Jarvis to speak: it is off because of --mute or a missing voice.")
+                if "--barge-in" in sys.argv:  # said only when you asked for it; the default stays quiet with --mute
+                    print("Barge-in needs Jarvis to speak: it is off because of --mute or a missing voice.")
             else:
                 from .bargein import MicBarge
                 barge = MicBarge()

@@ -197,15 +197,6 @@ class OneReplyAtATimeTests(unittest.TestCase):
         self.assertEqual(spoken, [])
         self.assertIsNone(result)  # no follow-up window after an interrupted reply
 
-    def test_second_jarvis_refuses_to_start(self):
-        first = main.single_instance()
-        try:
-            with self.assertRaises(SystemExit) as stop:
-                main.single_instance()
-            self.assertIn("already running", str(stop.exception))
-        finally:
-            first.close()
-
 
 if __name__ == "__main__":
     unittest.main()

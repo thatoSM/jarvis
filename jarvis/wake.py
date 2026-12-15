@@ -1,6 +1,11 @@
 """Always-listening mode: wait for "hey jarvis", then record until you stop talking."""
+import time
+
 import numpy as np
 import sounddevice as sd
+
+from . import config
+from .gain import AutoGain
 
 SAMPLE_RATE = 16000
 WAKE_BLOCK = 1280  # openWakeWord wants 80 ms chunks (1280 samples at 16 kHz)
@@ -22,24 +27,52 @@ class WakeListener:
         # onnx because the tflite runtime is not available on Windows
         self.wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         self.vad = SileroVAD(SAMPLE_RATE)
+        self.gain = AutoGain() if config.WAKE_GAIN is None else None  # None in config = automatic
+        self.fixed_gain = config.WAKE_GAIN
+        self.last_score = 0.0  # highest wake score of the last wait: the selftest logs it
+        self.log = print
 
-    def wait_for_wake_word(self):
-        """Block until someone says "hey jarvis". Only listens while this runs."""
+    def rearm(self):
+        """Back to a clean "waiting for hey jarvis" state: forget old audio in the wake model and the voice detector.
+        Called on EVERY way into idle (after a reply, a closed follow-up window, a heard-nothing)."""
         self.wake.reset()  # forget old audio so the last reply can't trigger it again
+        self.vad.reset()
+        if self.gain:
+            self.gain.reset()
+
+    def _boost(self, block):
+        if self.gain:
+            return self.gain.apply(block)
+        if self.fixed_gain and self.fixed_gain != 1.0:
+            return np.clip(block.astype(np.float32) * self.fixed_gain, -32768, 32767).astype(np.int16)
+        return block
+
+    def wait_for_wake_word(self, timeout=None):
+        """Block until someone says "hey jarvis" (True), or until `timeout` seconds pass (False). Only listens while this runs."""
+        self.rearm()
+        self.last_score = 0.0
+        end = None if timeout is None else time.monotonic() + timeout
+        shown = 0.0
         # The mic is closed whenever Jarvis speaks, so he can't hear himself.
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=WAKE_BLOCK) as stream:
-            while True:
+            while end is None or time.monotonic() < end:
                 block, _ = stream.read(WAKE_BLOCK)
-                scores = self.wake.predict(block.flatten())
-                if scores["hey_jarvis"] >= WAKE_THRESHOLD:
-                    return
+                scores = self.wake.predict(self._boost(block.flatten()))
+                score = float(scores["hey_jarvis"])
+                self.last_score = max(self.last_score, score)
+                if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
+                    shown = score  # near misses explain "I said it and nothing happened"
+                    self.log(f"[wake] score={score:.2f} (needs {WAKE_THRESHOLD}) gain={getattr(self.gain, 'gain', self.fixed_gain):.1f}")
+                if score >= WAKE_THRESHOLD:
+                    return True
+        return False
 
     def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None) -> np.ndarray:
         """Record until you pause. Returns float32 audio, or an empty array if you said nothing.
         `prefix` = audio already captured (the words that interrupted Jarvis), kept at the start.
         `no_speech_timeout`: seconds to wait for you to start talking (default NO_SPEECH_TIMEOUT; the follow-up window passes its own).
         `backchannel` (optional) may say "mm-hm" at a pause; only the main request passes it, never a yes/no answer."""
-        self.vad.reset()
+        self.vad.reset()  # every recording starts with a clean voice detector
         chunks, heard_speech, quiet = list(prefix), bool(len(prefix)), 0.0
         elapsed = len(chunks) * VAD_BLOCK / SAMPLE_RATE
         speech_seconds, mute_until = 0.0, 0.0  # mute_until: our own "mm-hm" is playing, don't judge those frames

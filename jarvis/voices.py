@@ -2,25 +2,19 @@
     voice.synthesize(text) -> chunks that have .audio_int16_array and .sample_rate
 Piper is the default. Kokoro is opt-in (TTS_ENGINE=kokoro) and falls back to Piper if anything about it fails.
 Pre-download the Kokoro model:  python -m jarvis.voices"""
-import logging
 import sys
-import warnings
 from types import SimpleNamespace
 
 import numpy as np
 
-from . import config
+from . import config, runtime
 
 KOKORO_RATE = 24000  # Kokoro always outputs 24 kHz (Piper is 22.05 kHz): Speaker plays each chunk at its own rate
 
 
 def quiet_startup_warnings():
-    """Kokoro's libraries print harmless warnings at startup (HF_TOKEN / unauthenticated downloads, and torch's
-    dropout, weight_norm and jit notices). They are about library internals, not about anything you can fix, so hide them."""
-    for text in ("HF_TOKEN", "unauthenticated", "dropout", "weight_norm", "jit", "torch.jit"):
-        warnings.filterwarnings("ignore", message=f".*{text}.*")
-    for name in ("huggingface_hub", "huggingface_hub.utils._http", "huggingface_hub.file_download", "transformers"):
-        logging.getLogger(name).setLevel(logging.ERROR)
+    """Kept for the Kokoro start-up path; the real list now lives in runtime.py and covers every engine."""
+    runtime.quiet_startup()
 
 
 class KokoroVoice:

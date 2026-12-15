@@ -7,14 +7,14 @@
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
+#   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 # Add -Mute for no speech, -New to forget the saved chat history,
-# -BargeIn (with -Mode wake) to let you talk over Jarvis and stop him (not on by default yet: see BARGE_IN_DEFAULT in jarvis\config.py),
-# -NoBargeIn to turn it off for one run (matters once it is the default),
+# Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
 # -Backchannel (with -Mode wake) for a quiet "mm-hm" while you talk for a long time,
 # -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -67,6 +67,12 @@ if ($Mode -eq "tests") {
 
 if ($Mode -eq "bench") {
     & $py -m jarvis.bench
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "selftest") {
+    # Needs the speaker and microphone of THIS pc; the offline model is optional (its scenario is skipped without it)
+    & $py -m jarvis --selftest
     exit $LASTEXITCODE
 }
 

@@ -245,7 +245,29 @@ Remove-Item Env:TTS_ENGINE
 
 ### Barge-in on by default
 
-Barge-in is still **off** by default. After the "Barge-in" test below passes on your PC, open `jarvis\config.py`, find the line `BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", False)` and change `False` to `True`. From then on `.\run.ps1` has barge-in without `-BargeIn`, and `.\run.ps1 -NoBargeIn` turns it off for one run. To try it first without editing code, put `BARGE_IN_DEFAULT=1` in `.env`.
+Barge-in is **on** by default in wake mode (it worked on your speakers). `.\run.ps1 -NoBargeIn` turns it off for one run; `BARGE_IN_DEFAULT=0` in `.env` turns it off for good.
+
+## Self test: the whole voice loop in one command (10 min, mic and speakers)
+
+This replaces most of the separate voice tests above. Jarvis talks you through each situation and judges it himself.
+
+1. Close every other Jarvis window (there is a lock now, a second copy will refuse to start and say so).
+2. In PowerShell: `cd` to the jarvis folder, then `git pull` and `.\run.ps1 -Mode selftest`.
+3. Do what the voice says. The scenarios, in order:
+   - **wake first try**: "Say hey jarvis now" three times. Each must work the first time.
+   - **follow-up, idle, wake again**: say hey jarvis and a sentence, answer his follow-up prompt *without* hey jarvis, stay quiet for about 10 seconds, then say hey jarvis once.
+   - **barge-in on a long answer**: he talks for a long time; say "stop" over him. Then answer his yes/no about whether he stopped cleanly.
+   - **barge-in during a yes/no question**: say "yes" while he is still asking. It must count as your answer.
+   - **ding and hum are not you**: stay quiet for 3 seconds while he plays his sounds.
+   - **offline model** (skipped if Ollama is not running).
+   - **face window** (he asks if you want to test it; say no to skip).
+   When he is not sure he heard your yes/no, he asks you to type `y` or `n` and press Enter.
+4. At the end he says how many passed and prints a line like `Log file: ...\data\selftest-20261215-171500.log`.
+   **Open that file, copy everything, and paste it back to me.** It holds the PASS/FAIL list, your settings, your audio devices, the wake scores, and every `[barge]` line with the numbers (vad, mic, echo, need).
+
+Nothing in the self test touches your notes, facts or chat history.
+
+If a scenario fails the log already contains the numbers needed to fix it, so please do not tune `.env` first.
 
 ## Reporting a problem
 
