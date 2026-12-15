@@ -30,7 +30,7 @@ python -m jarvis --wake     # always listening: say "hey jarvis", then your requ
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
-python -m jarvis --wake --barge-in  # talk over Jarvis and he stops (headphones work best)
+python -m jarvis --wake     # talking over Jarvis stops him (on by default; add --no-barge-in to turn it off)
 python -m jarvis --wake --backchannel  # quiet "mm-hm" when you talk for a long time (combine with --barge-in)
 python -m jarvis --latency  # print the speed summary (needs no API key)
 python -m jarvis.doctor     # check packages, models, voice and key; prints the fix for each problem
@@ -54,6 +54,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/config.py` - settings loaded from `.env`
 - `jarvis/audio.py` - push-to-talk recording (hold F9)
 - `jarvis/tts.py` - speaks sentence by sentence; `jarvis/voices.py` - Piper (default) and optional Kokoro engines; `jarvis/sounds.py` - wake chime and thinking hum, generated in code
+- `jarvis/voiceloop.py` - the loop as an explicit state machine (see `docs/VOICE_LOOP.md`); `jarvis/runtime.py` - one-instance lock and quiet start-up; `jarvis/selftest.py` - `-Mode selftest`; `jarvis/gain.py` - quiet-mic boost for the wake word
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
@@ -90,9 +91,9 @@ If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3
 
 ## Barge-in (talk over Jarvis)
 
-`.\run.ps1 -Mode wake -BargeIn`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
+On by default in wake mode (`-NoBargeIn` turns it off for one run). While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
 
-His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.8), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 2.0; the echo level is learned while he talks) and louder than `BARGE_MIN_LEVEL` (default 0.003; lower it for a very quiet mic), and about `BARGE_MIN_MS` (default 250) of voiced frames happen within a short window (small dips between words are forgiven). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
+His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.7), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 1.5; the echo level is learned while he talks) and louder than `BARGE_MIN_LEVEL` (default 0.003; lower it for a very quiet mic), and about `BARGE_MIN_MS` (default 250) of voiced frames happen within a short window (small dips between words are forgiven). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
 
 ## Backchannels ("mm-hm")
 
@@ -124,7 +125,9 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 
 - First `--wake` run downloads the small openWakeWord models (a few MB) automatically.
 - The mic is closed while Jarvis speaks, so he never triggers on his own voice.
-- Too many false triggers? Raise `WAKE_THRESHOLD` in `jarvis/wake.py`. Never triggers? Lower it to 0.3.
+- Too many false triggers? Raise `WAKE_THRESHOLD` in `jarvis/wake.py`. Never triggers? Lower it to 0.3. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores.
+- Only one Jarvis can run at a time (a lock on `data\\jarvis.lock`, freed by the system even after a crash).
+- `.\run.ps1 -Mode selftest` walks through every real-life situation out loud and saves a log to paste back. How the loop works: `docs/VOICE_LOOP.md`.
 - After "hey jarvis", say your request; Jarvis stops recording after about 0.8s of silence.
 
 ## Memory notes

@@ -1,0 +1,150 @@
+"""The always-listening loop as an explicit state machine (see docs/VOICE_LOOP.md for the picture).
+
+    IDLE --"hey jarvis"--> LISTENING --you pause--> THINKING --> REPLYING --done--> FOLLOWUP --silence--> IDLE
+                                ^                                   |  (you talk over him)     |
+                                +--------------- barge-in ----------+                          +-- you speak --> THINKING
+
+Every change of state goes through VoiceLoop._enter(), which is the ONE place that cleans up after the old state:
+hum off, no half-open barge-in watcher, a fresh request for the backchannel. The wake model and the voice detector are
+reset by the listener itself every time it starts waiting (WakeListener.rearm). The loop takes its parts as arguments
+(listener, speech-to-text, speaker...) so tests can run it with fakes and a script of what the "user" says."""
+import time
+from enum import Enum
+
+from . import config, followup, latency
+
+
+class State(Enum):
+    IDLE = "idle"  # waiting for "hey jarvis"; only the wake model has the mic
+    LISTENING = "listening"  # recording a request (after the wake word, or after a barge-in)
+    FOLLOWUP = "follow-up"  # recording without a wake word, for FOLLOWUP_SECONDS
+    THINKING = "thinking"  # speech-to-text; the mic is closed and the hum plays
+    REPLYING = "replying"  # model + voice + barge-in watcher; confirmations happen inside this state
+
+
+def state_line(message):
+    print(f"[state] {message}")  # visible on purpose: shows when the mic is open without a wake word
+
+
+class VoiceLoop:
+    def __init__(self, brain, speaker, listener, stt, reply_fn, barge=None, backchannel=None,
+                 sleep=time.sleep, clock=time.perf_counter, say=state_line):
+        self.brain, self.speaker, self.listener, self.stt = brain, speaker, listener, stt
+        self.reply_fn, self.barge, self.backchannel = reply_fn, barge, backchannel
+        self.cues = getattr(speaker, "cues", None)
+        self.sleep, self.clock, self.say = sleep, clock, say
+        self.state = None
+        self.trace = []  # (state, reason) for every change: the tests read it, and so can you when debugging
+        self.prefix = None  # audio of the words that interrupted him: they start the next request
+        self.last_answer = ""  # what he just said, to tell his own echo from a real follow-up
+        self.wake_at = None
+
+    # ---- the one place where states change ----
+    def _enter(self, state, reason=""):
+        self.trace.append((state, reason))
+        self.state = state
+        if self.cues:
+            self.cues.stop_thinking()  # the hum belongs to THINKING only; it must never leak into a state with an open mic
+        if self.barge and state in (State.IDLE, State.LISTENING, State.FOLLOWUP):
+            getattr(self.barge, "stop", lambda: None)()  # the watcher lives only inside REPLYING
+        if self.backchannel and state in (State.LISTENING, State.FOLLOWUP):
+            self.backchannel.new_request()  # "mm-hm" counters start fresh for every request
+        if state is State.IDLE:
+            self.prefix = None  # an old interruption must not leak into the next wake-word request
+            self.wake_at = None
+        elif state is State.FOLLOWUP:
+            self.wake_at = None
+            self.sleep(config.FOLLOWUP_SETTLE)  # he has stopped; let the room echo die before the mic opens
+            self.say(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
+
+    def run(self):
+        self._enter(State.IDLE, "start")
+        while True:
+            try:
+                self.step()
+            except KeyboardInterrupt:
+                break
+
+    def step(self):
+        """One pass: do what the current state does, then move to the next state."""
+        if self.state is None:
+            self._enter(State.IDLE, "start")
+        if self.state is State.IDLE:
+            self._wait_for_wake()
+        else:
+            self._record_and_answer()
+
+    # ---- IDLE ----
+    def _wait_for_wake(self):
+        self.say("waiting for the wake word")
+        if self.listener.wait_for_wake_word() is False:
+            return  # a listener with a timeout gave up (selftest only); stay idle
+        self._woken("wake word")
+
+    def _woken(self, reason):
+        self.wake_at = self.clock()
+        if self.cues:
+            self.cues.chime()  # blocks until the ding is over: the mic opens only after it, so the ding is never "you"
+        print("(listening...)")
+        self._enter(State.LISTENING, reason)
+
+    # ---- LISTENING / FOLLOWUP ----
+    def _record_and_answer(self):
+        in_window = self.state is State.FOLLOWUP
+        turn = latency.Turn()
+        with turn.step("record"):  # includes the short pause that ends your sentence
+            if in_window:
+                audio = self.listener.record_request((), self.backchannel, no_speech_timeout=config.FOLLOWUP_SECONDS)
+            else:
+                audio = self.listener.record_request(self.prefix or (), self.backchannel)
+        self.prefix = None
+        if len(audio) == 0:
+            if in_window:
+                self.say("follow-up window closed: silence")
+            else:
+                print("(heard nothing)")
+            return self._enter(State.IDLE, "silence")
+
+        self._enter(State.THINKING, "recorded")
+        if self.cues:
+            self.cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
+        try:
+            with turn.step("transcribe"):
+                heard = self.stt.transcribe(audio)
+        except Exception:
+            if self.cues:
+                self.cues.stop_thinking()
+            raise
+        text, had_wake = followup.strip_wake(heard) if heard else ("", False)
+        if had_wake and not text:
+            # "hey jarvis" said inside the window or right after a reply: it is a wake word, not a request
+            if self.cues:
+                self.cues.stop_thinking()
+            return self._woken("wake word heard by the recorder")
+        ignore = None
+        if not text:
+            ignore = "heard nothing"
+        elif in_window and followup.is_end_phrase(text):
+            ignore = f"end phrase ({text!r})"
+        elif in_window and followup.looks_like_echo(text, self.last_answer):
+            ignore = f"that was his own echo ({text!r})"
+        if ignore:
+            if in_window:
+                self.say(f"follow-up window closed: {ignore}")
+            else:
+                print("(heard nothing)")
+            return self._enter(State.IDLE, ignore)
+
+        print(f"You: {text}")
+        if self.backchannel:
+            turn.set("backchannels", self.backchannel.count)
+        self._enter(State.REPLYING, "request")
+        answer = self.reply_fn(self.brain, text, self.speaker, turn, self.barge, self.wake_at)  # blocks until speech ends (or you interrupt)
+        if self.barge and self.barge.interrupted:
+            self._enter(State.LISTENING, "barge-in")  # no wake word and no ding: you are already talking
+            self.prefix = self.barge.captured  # the recorder keeps these frames at the start of your request
+        elif answer and config.FOLLOWUP_SECONDS > 0:
+            self.last_answer = answer
+            self._enter(State.FOLLOWUP, "reply finished")  # the mic stayed closed until reply() returned, so he never heard himself
+        else:
+            self._enter(State.IDLE, "reply finished" if answer else "reply failed")

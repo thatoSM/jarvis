@@ -15,10 +15,10 @@ OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM;
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
 PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
 # Barge-in (--barge-in with --wake): talking over Jarvis stops him. Tune these if he stops himself or ignores you.
-BARGE_VAD = float(os.getenv("BARGE_VAD", "0.8"))  # how sure the voice detector must be (0-1)
+BARGE_VAD = float(os.getenv("BARGE_VAD", "0.7"))  # how sure the voice detector must be (0-1)
 BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "250"))  # you must keep talking this long, so coughs don't count
 BARGE_MIN_LEVEL = float(os.getenv("BARGE_MIN_LEVEL", "0.003"))  # mic quieter than this is never you (lower it for a very quiet mic)
-BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "2.0"))  # your voice must be this many times louder than his echo
+BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "1.5"))  # your voice must be this many times louder than his echo
 # Backchannels (--backchannel with --wake): a quiet "mm-hm" while you talk for a long time
 BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # you must have spoken this long
 BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum seconds between two of them
@@ -41,9 +41,12 @@ KOKORO_DEVICE = os.getenv("KOKORO_DEVICE", "cpu")  # "cpu" keeps the 6GB GPU fre
 # Little sounds (made in code, nothing to download)
 WAKE_CHIME = _flag("WAKE_CHIME", True)  # a short "ding" when "hey jarvis" is heard
 THINKING_SOUND = _flag("THINKING_SOUND", True)  # a soft hum from the end of your sentence until he starts talking
-# Barge-in used to need --barge-in. Flip this default to True once it works well on your PC (or put BARGE_IN_DEFAULT=1 in .env to try it first).
-# --no-barge-in (run.ps1 -NoBargeIn) always turns it off for one run.
-BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", False)
+# Barge-in is on by default now (it worked on the PC's speakers). BARGE_IN_DEFAULT=0 in .env or --no-barge-in (run.ps1 -NoBargeIn) turns it off.
+BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", True)
+# Wake word: "auto" lifts a quiet mic before the model hears it (a number like 3 = fixed gain, 1 = off).
+_wake_gain = os.getenv("WAKE_GAIN", "auto").strip().lower()
+WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
+WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
 FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))

@@ -24,3 +24,16 @@ def looks_like_echo(heard, said):
     if len(heard_words) < 2:
         return False
     return sum(w in said_words for w in heard_words) / len(heard_words) >= 0.8
+
+
+_WAKE_PREFIX = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|hello)[\s,]+)?(?:jarvis|jarvas|service|jervis)\b[\s,.!?:;-]*", re.I)
+
+
+def strip_wake(text):
+    """Remove a leading "hey jarvis" from what Whisper heard. Returns (rest, had_wake_word).
+    WHY: inside the follow-up window there is no wake detector, so "hey jarvis" is heard as an ordinary request;
+    without this it was answered as a question ("Yes?") and the real request needed a second try."""
+    match = _WAKE_PREFIX.match(text)
+    if not match:
+        return text.strip(), False
+    return text[match.end():].strip(), True
