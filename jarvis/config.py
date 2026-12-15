@@ -45,6 +45,9 @@ THINKING_SOUND = _flag("THINKING_SOUND", True)  # a soft hum from the end of you
 # --no-barge-in (run.ps1 -NoBargeIn) always turns it off for one run.
 BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", False)
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
+# After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
+FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
+FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 
@@ -57,6 +60,7 @@ SYSTEM_PROMPT = (
     "To delete a note, find its number with list_notes or search_notes first. "
     "Tools that open apps or delete things ask the user for a yes/no themselves, "
     "so never ask for confirmation yourself: just call the tool. "
+    "If your previous reply was cut off by the user, never offer to continue or ask whether to continue: just answer their new message. "
     "Earlier messages are only background: never repeat an earlier request, act only on the user's latest message."
 )
 HISTORY_LIMIT = 20  # how many past messages to reload at startup

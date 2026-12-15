@@ -113,8 +113,9 @@ class Brain:
         raise RuntimeError("; ".join(errors))
 
     def mark_interrupted(self, user_text: str, heard: str) -> None:
-        """Keep only what the user actually heard in the history, marked as cut off."""
-        note = (heard + " " if heard else "") + "[interrupted by the user]"
+        """Keep only what the user actually heard in the history, as a plain (shorter) reply.
+        WHY no "[interrupted]" marker: the model read it as a hint to ask "shall I continue?"."""
+        note = heard or "…"
         if self.saved_last_turn:
             memory.replace_last_message(note)
         else:  # interrupted while still writing: nothing was saved yet

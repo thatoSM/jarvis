@@ -177,6 +177,22 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
    - If `vad` is high but you see `quiet`, the echo estimate is too high: lower `BARGE_ECHO_MARGIN`. If `LOUD` but `novoice`, lower `BARGE_VAD`. If `run` never reaches the second number, lower `BARGE_MIN_MS`; if `mic` is always under `need`, lower `BARGE_MIN_LEVEL` (try 0.002). `run` now counts voiced frames among the last dozen, so a quiet frame between words only lowers it a little. If no `[barge]` lines appear at all, barge-in is not running (is `-BargeIn` on the command line?).
 6. `.\run.ps1 -Mode latency` **Expected:** a `barge_in_stop` row: seconds from when you started talking to silence (target under 0.5).
 
+## Two voices, and follow-ups without the wake word (10 min, mic and speakers)
+
+```powershell
+.\run.ps1 -Mode wake -BargeIn
+```
+
+1. Start Jarvis a second time in another PowerShell window. **Expected:** the second one stops at once with `Jarvis is already running`. If you ever saw two voices before, open Task Manager (Ctrl+Shift+Esc), search `python`, and end any `python.exe` you did not just start: two copies running is one way to get two voices.
+2. Say "hey jarvis, tell me a long story". Talk over him with "wait, what time is it". **Expected:** he goes silent, **one** voice answers the time, no second voice, and he does **not** ask whether to continue.
+3. Say "hey jarvis, what time is it", then wait for him to finish. **Expected:** a line `[state] follow-up window open for 8s: no wake word needed`. Without saying the wake word, ask "and what is the date?". **Expected:** he answers, and the window opens again.
+4. Open the window and say nothing. **Expected:** after about 8 s `[state] follow-up window closed: silence`, then `[state] waiting for the wake word`. "hey jarvis" works again.
+5. Open the window and say "that's all" (or "thanks Jarvis", "stop listening"). **Expected:** `closed: end phrase`, no reply.
+6. Echo check, on speakers with a long answer: after he finishes, stay quiet. **Expected:** he never answers himself. If you see `[state] follow-up window closed: that was his own echo`, that is the guard working; if he answers himself instead, raise `FOLLOWUP_SETTLE=0.8` in `.env` and tell me.
+7. Old behaviour: put `FOLLOWUP_SECONDS=0` in `.env`. **Expected:** wake word needed for every question again.
+
+If you still hear two voices, tell me exactly: speakers or headphones, whether `-Avatar` was on, and paste the last 30 lines of the PowerShell window.
+
 ## Backchannels (3 min, mic and speakers)
 
 ```powershell
