@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 from pathlib import Path
 
 from jarvis import avatar
@@ -67,46 +68,26 @@ class FindGlb(unittest.TestCase):
     def test_env_override_wins(self):
         f = self.tmp / "mine.glb"
         f.write_bytes(GLB)
-        self.assertEqual(avatar.find_glb(env={"JARVIS_AVATAR_PATH": str(f)}, fetch=self._boom, **self.kw), f)
+        self.assertEqual(avatar.find_glb(env={"JARVIS_AVATAR_PATH": str(f)}, **self.kw), f)
 
-    def test_bad_env_path_does_not_fall_back_silently(self):
-        self.assertIsNone(avatar.find_glb(env={"JARVIS_AVATAR_PATH": "nope.glb"}, fetch=self._boom, **self.kw))
-        self.assertIn("JARVIS_AVATAR_PATH", self.logs[0])
+    def test_bad_env_path_falls_back_and_says_so(self):
+        self.assertIsNone(avatar.find_glb(env={"JARVIS_AVATAR_PATH": "nope.glb"}, **self.kw))
+        self.assertIn("built-in", self.logs[0])
 
-    def test_sibling_hololab(self):
+    def test_sibling_hololab_then_cache(self):
         s = self.tmp / "hololab.glb"
         s.write_bytes(GLB)
-        kw = dict(self.kw, sibling=s)
-        self.assertEqual(avatar.find_glb(env={}, fetch=self._boom, **kw), s)
+        self.assertEqual(avatar.find_glb(env={}, **dict(self.kw, sibling=s)), s)
+        (self.tmp / "cache").mkdir()
+        (self.tmp / "cache" / "guide.glb").write_bytes(GLB)
+        self.assertEqual(avatar.find_glb(env={}, **self.kw), self.tmp / "cache" / "guide.glb")
 
-    def _boom(self, url):
-        raise AssertionError("must not download")
-
-    def test_download_once_then_offline(self):
-        calls = []
-        def fetch(url):
-            calls.append(url)
-            return GLB
-        p = avatar.find_glb(env={}, fetch=fetch, **self.kw)
-        self.assertEqual(p.read_bytes(), GLB)
-        self.assertEqual(calls, [avatar.GLB_URL])
-        self.assertEqual(avatar.find_glb(env={}, fetch=self._boom, **self.kw), p)  # second time: no network
-
-    def test_private_repo_404_gives_actionable_message(self):
-        def fetch(url):
-            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
-        self.assertIsNone(avatar.find_glb(env={}, fetch=fetch, **self.kw))
-        self.assertIn("JARVIS_AVATAR_PATH", self.logs[0])
-        self.assertIn("clone", self.logs[0])
-        self.assertEqual(len(self.logs), 1)  # one line
-        self.assertFalse((self.tmp / "cache" / "guide.glb").exists())
-
-    def test_offline_and_html_page_rejected(self):
-        def offline(url):
-            raise OSError("no network")
-        self.assertIsNone(avatar.find_glb(env={}, fetch=offline, **self.kw))
-        self.assertIsNone(avatar.find_glb(env={}, fetch=lambda u: b"<html>login</html>", **self.kw))
-        self.assertFalse((self.tmp / "cache" / "guide.glb").exists())  # junk is never cached
+    def test_no_model_anywhere_means_built_in_head_and_no_network(self):
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("must not download")):
+            self.assertIsNone(avatar.find_glb(env={}, **self.kw))
+        self.assertEqual(self.logs, [])  # nothing to complain about: the built-in head is a normal choice
+        self.assertEqual(avatar.choose_model(None), "builtin")
+        self.assertEqual(avatar.choose_model(Path("guide.glb")), "glb")
 
 
 class FakeSpeaker:
@@ -136,11 +117,31 @@ class Server(unittest.TestCase):
             urllib.request.urlopen(req, timeout=5)
         self.assertEqual(ctx.exception.code, 403)
 
+    def test_without_glb_the_server_says_builtin(self):
+        logs = []
+        with mock.patch.object(avatar, "SIBLING_PATH", Path("/no/such/guide.glb")), \
+                mock.patch.object(avatar, "CACHE_PATH", Path("/no/such/cache.glb")):
+            av = avatar.start(FakeSpeaker(), env={}, open_browser=lambda u: True, log=logs.append)
+        self.addCleanup(av.close)
+        get = lambda p: urllib.request.urlopen(av.url.rstrip("/") + p, timeout=5)
+        self.assertEqual(json.loads(get("/info").read()), {"model": "builtin"})
+        self.assertIn("built-in", logs[0])
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            get("/guide.glb")
+        self.assertEqual(ctx.exception.code, 404)
+        self.assertGreater(json.loads(get("/state").read())["mouth"], 0)  # lip sync still works
+
+    def test_with_glb_the_server_says_glb(self):
+        f = Path(tempfile.mkdtemp()) / "g.glb"
+        f.write_bytes(GLB)
+        av = avatar.start(FakeSpeaker(), env={"JARVIS_AVATAR_PATH": str(f)}, open_browser=lambda u: True, log=lambda m: None)
+        self.addCleanup(av.close)
+        self.assertEqual(json.loads(urllib.request.urlopen(av.url + "info", timeout=5).read()), {"model": "glb"})
+
     def test_failures_return_none_not_raise(self):
         logs = []
         self.assertIsNone(avatar.start(None, log=logs.append))  # --mute
-        self.assertIsNone(avatar.start(FakeSpeaker(), env={"JARVIS_AVATAR_PATH": "x.glb"}, log=logs.append))
-        self.assertEqual(len(logs), 2)
+        self.assertEqual(len(logs), 1)
 
     def test_no_browser_still_gives_url(self):
         f = Path(tempfile.mkdtemp()) / "g.glb"
