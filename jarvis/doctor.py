@@ -79,6 +79,32 @@ def _env_key():
         yield "FAIL", "GEMINI_API_KEY has a space or quote in it", "Edit .env so the line is exactly GEMINI_API_KEY=yourkey"
 
 
+def _gemini_model():
+    """One tiny real call, so a retired model name fails here and not at the first chat."""
+    key = config.GEMINI_API_KEY
+    if not key:
+        if config.PREFER_BACKEND != "ollama":  # _env_key already FAILs for this
+            yield "WARN", "Skipped the Gemini model test (no API key)", "Set GEMINI_API_KEY in .env first"
+        return
+    if os.getenv("JARVIS_SKIP_MODEL_CHECK"):  # CI has only a fake key, so a real call can't pass
+        yield "WARN", "Skipped the Gemini model test (JARVIS_SKIP_MODEL_CHECK is set)", "Remove that setting to test the model"
+        return
+    try:
+        from google import genai
+        from google.genai import types
+        client = genai.Client(api_key=key)
+        client.models.generate_content(
+            model=config.GEMINI_MODEL, contents="hi",
+            config=types.GenerateContentConfig(max_output_tokens=1))
+    except ImportError:
+        return  # already reported as a missing package
+    except Exception as err:
+        yield "FAIL", f"Gemini model '{config.GEMINI_MODEL}' did not work: {str(err)[:200]}", (
+            "If it says 404 NOT_FOUND the name is retired: set GEMINI_MODEL=gemini-3.5-flash-lite "
+            "(or a current name from https://ai.google.dev/gemini-api/docs/models) in .env. "
+            "Other errors: check your key and internet")
+
+
 def _ollama():
     from .ollama_brain import status
     running, installed = status()
@@ -124,7 +150,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

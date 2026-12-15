@@ -17,6 +17,13 @@ def levels(check):
 
 
 class DoctorTests(unittest.TestCase):
+    def setUp(self):
+        # Windows CI sets this to skip the real call; the tests here must not inherit it
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("JARVIS_SKIP_MODEL_CHECK", None)
+
     def test_missing_key_is_a_failure_with_a_fix(self):
         with mock.patch.object(config, "GEMINI_API_KEY", None):
             (level, what, fix), = doctor._env_key()
@@ -79,12 +86,49 @@ class DoctorTests(unittest.TestCase):
             yield "WARN", "slow", "speed it up"
 
         quiet = {name: lambda: iter(()) for name in
-                 ("_packages", "_voice", "_whisper_model", "_wake_models", "_env_key", "_gpu", "_audio")}
+                 ("_packages", "_voice", "_whisper_model", "_wake_models", "_env_key", "_gemini_model", "_gpu", "_audio")}
         with mock.patch.multiple(doctor, _python=fail, **quiet), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(doctor.run(), 1)
             self.assertIn("Fix: fix it", out.getvalue())
         with mock.patch.multiple(doctor, _python=warn, **quiet), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(doctor.run(), 0)
+
+    def _fake_genai(self, error=None):
+        """Stand-in google.genai so no network is touched; returns (modules dict, generate_content mock)."""
+        call = mock.Mock(side_effect=error)
+        genai = mock.Mock()
+        genai.Client.return_value.models.generate_content = call
+        google = mock.Mock(genai=genai)
+        return {"google": google, "google.genai": genai, "google.genai.types": genai.types}, call
+
+    def test_gemini_model_ok_makes_a_one_token_call(self):
+        modules, call = self._fake_genai()
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"):
+            self.assertEqual(levels(doctor._gemini_model), [])
+        self.assertEqual(call.call_args.kwargs["model"], config.GEMINI_MODEL)
+
+    def test_dead_model_fails_with_name_and_hint(self):
+        modules, _ = self._fake_genai(RuntimeError("404 NOT_FOUND: model is no longer available"))
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \
+                mock.patch.object(config, "GEMINI_MODEL", "old-model"):
+            (level, what, fix), = doctor._gemini_model()
+        self.assertEqual(level, "FAIL")
+        self.assertIn("old-model", what)
+        self.assertIn("GEMINI_MODEL", fix)
+
+    def test_skip_setting_avoids_the_call(self):
+        modules, call = self._fake_genai()
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \
+                mock.patch.dict(os.environ, {"JARVIS_SKIP_MODEL_CHECK": "1"}):
+            self.assertEqual(levels(doctor._gemini_model), ["WARN"])
+        call.assert_not_called()
+
+    def test_no_key_skips_with_warning(self):
+        with mock.patch.object(config, "GEMINI_API_KEY", None), mock.patch.object(config, "PREFER_BACKEND", "gemini"):
+            self.assertEqual(levels(doctor._gemini_model), ["WARN"])
+
+    def test_default_model_is_current(self):
+        self.assertEqual(config.GEMINI_MODEL, os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
 
 
 if __name__ == "__main__":

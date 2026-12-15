@@ -43,7 +43,7 @@ Start any mode with `.\run.ps1` (menu) or `.\run.ps1 -Mode text|voice|wake`.
 If it fails:
 - `GEMINI_API_KEY` error: `.env` has no key, or a space/quote around it. Fix it and restart.
 - `429` / quota error: the free tier is rate-limited. Wait a minute.
-- `404 model not found`: add `GEMINI_MODEL=gemini-2.5-flash` to `.env`.
+- `404 model not found`: Google retired that model name. Run `.\run.ps1 -Mode doctor`, then set `GEMINI_MODEL=` in `.env` to a current name from https://ai.google.dev/gemini-api/docs/models.
 
 ## Stage 2 - Push-to-talk and Whisper (1 min)
 
