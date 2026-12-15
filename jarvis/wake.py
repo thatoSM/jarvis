@@ -34,15 +34,17 @@ class WakeListener:
                 if scores["hey_jarvis"] >= WAKE_THRESHOLD:
                     return
 
-    def record_request(self, prefix=(), backchannel=None) -> np.ndarray:
+    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None) -> np.ndarray:
         """Record until you pause. Returns float32 audio, or an empty array if you said nothing.
         `prefix` = audio already captured (the words that interrupted Jarvis), kept at the start.
+        `no_speech_timeout`: seconds to wait for you to start talking (default NO_SPEECH_TIMEOUT; the follow-up window passes its own).
         `backchannel` (optional) may say "mm-hm" at a pause; only the main request passes it, never a yes/no answer."""
         self.vad.reset()
         chunks, heard_speech, quiet = list(prefix), bool(len(prefix)), 0.0
         elapsed = len(chunks) * VAD_BLOCK / SAMPLE_RATE
         speech_seconds, mute_until = 0.0, 0.0  # mute_until: our own "mm-hm" is playing, don't judge those frames
         step = VAD_BLOCK / SAMPLE_RATE
+        give_up = NO_SPEECH_TIMEOUT if no_speech_timeout is None else no_speech_timeout
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=VAD_BLOCK) as stream:
             while elapsed < MAX_SECONDS:
                 block, _ = stream.read(VAD_BLOCK)
@@ -61,6 +63,6 @@ class WakeListener:
                         quiet = 0.0  # his sound is not a pause in your speech
                 if heard_speech and quiet >= SILENCE_END:
                     break
-                if not heard_speech and elapsed >= NO_SPEECH_TIMEOUT:
+                if not heard_speech and elapsed >= give_up:
                     return np.zeros(0, dtype=np.float32)
         return np.concatenate(chunks)

@@ -140,10 +140,12 @@ class MicBarge:
                     elif onset is None:
                         onset = self.clock()  # first frame of a possible interruption
                     if fired:
-                        speaker.interrupt()
                         self.stop_seconds = self.clock() - (onset or self.clock())
                         self.captured = list(recent)
+                        # WHY flag first: the reply thread checks it before queueing each sentence. Set after
+                        # speaker.interrupt(), a sentence slipped in between and played over you.
                         self.interrupted = True
+                        speaker.interrupt()
                         return
         except Exception as err:  # no mic etc.: Jarvis keeps talking, barge-in just doesn't work
             print(f"(Barge-in off: {err})")

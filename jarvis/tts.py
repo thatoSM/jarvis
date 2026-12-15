@@ -31,6 +31,7 @@ class Speaker:
         self._first_audio_at = None
         self._generation = 0  # bumped by interrupt(): sentences and audio from before it are thrown away
         self._played = []  # sentences that started playing = what the user really heard
+        self._play_lock = threading.Lock()  # makes "is this still the current reply?" + "start the sound" one step
         self._playing = None  # (int16 audio, sample rate, perf_counter at start) of the sound now playing
         self._backchannels = {}  # phrase -> (quiet audio, rate)
         self._text_q = queue.Queue()
@@ -106,14 +107,17 @@ class Speaker:
 
     def interrupt(self):
         """Stop talking right now: cut the sound that is playing and drop everything queued."""
-        self._generation += 1
+        # WHY the lock: the player thread may have checked the generation a moment ago and be about to call
+        # sd.play(). Without it, that old sentence started AFTER sd.stop() and played over the new reply.
+        with self._play_lock:
+            self._generation += 1
+            self.stop()
+            try:
+                sd.stop()  # makes the player thread's sd.wait() return at once
+            except Exception as err:
+                print(f"(Audio stop error: {err})")
         if self.cues:
             self.cues.stop_thinking()
-        self.stop()
-        try:
-            sd.stop()  # makes the player thread's sd.wait() return at once
-        except Exception as err:
-            print(f"(Audio stop error: {err})")
         self._playing = None
         self._streaming = False
 
@@ -146,16 +150,17 @@ class Speaker:
         while True:
             generation, sentence, audio, rate = self._audio_q.get()
             try:
-                if generation != self._generation:
-                    continue
-                if self.cues:
-                    self.cues.stop_thinking()  # first word is about to play: fade the hum out
-                if self._first_audio_at is None:
-                    self._first_audio_at = time.perf_counter()
-                self._played.append(sentence)
-                self._playing = (audio, rate, time.perf_counter())
-                sd.play(audio, rate)
-                sd.wait()
+                with self._play_lock:
+                    if generation != self._generation:
+                        continue
+                    if self.cues:
+                        self.cues.stop_thinking()  # first word is about to play: fade the hum out
+                    if self._first_audio_at is None:
+                        self._first_audio_at = time.perf_counter()
+                    self._played.append(sentence)
+                    self._playing = (audio, rate, time.perf_counter())
+                    sd.play(audio, rate)
+                sd.wait()  # outside the lock, or interrupt() could never get in
             except Exception as err:
                 print(f"(Audio playback error: {err})")
             finally:

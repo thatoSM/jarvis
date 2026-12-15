@@ -30,6 +30,7 @@ python -m jarvis --wake     # always listening: say "hey jarvis", then your requ
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
+python -m jarvis --wake            # after he answers, the mic stays open FOLLOWUP_SECONDS (default 8) for a follow-up; "that's all" ends it
 python -m jarvis --wake --barge-in  # talk over Jarvis and he stops (headphones work best)
 python -m jarvis --wake --backchannel  # quiet "mm-hm" when you talk for a long time (combine with --barge-in)
 python -m jarvis --latency  # print the speed summary (needs no API key)

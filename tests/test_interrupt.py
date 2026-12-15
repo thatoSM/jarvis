@@ -275,7 +275,7 @@ class ReplyFlowTests(unittest.TestCase):
             brain.backends = [backend]
             brain.ask("story please")
             brain.mark_interrupted("story please", "A long answer")
-            self.assertEqual(memory.recent_messages(2)[-1], ("model", "A long answer [interrupted by the user]"))
+            self.assertEqual(memory.recent_messages(2)[-1], ("model", "A long answer"))
             backend.load_history.assert_called()  # its own copy is rebuilt from the database
 
     def test_interruption_before_anything_was_saved(self):
@@ -291,7 +291,7 @@ class ReplyFlowTests(unittest.TestCase):
                 brain.ask("story please")
             brain.backends[1].ask.assert_not_called()
             brain.mark_interrupted("story please", "")
-            self.assertEqual(memory.recent_messages(2), [("user", "story please"), ("model", "[interrupted by the user]")])
+            self.assertEqual(memory.recent_messages(2), [("user", "story please"), ("model", "…")])
 
     def test_barge_in_flag_needs_wake(self):
         with mock.patch.object(main.sys, "argv", ["jarvis", "--barge-in"]):
