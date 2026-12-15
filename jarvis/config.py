@@ -15,8 +15,8 @@ OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM;
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
 PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
 # Barge-in (--barge-in with --wake): talking over Jarvis stops him. Tune these if he stops himself or ignores you.
-BARGE_VAD = float(os.getenv("BARGE_VAD", "0.7"))  # how sure the voice detector must be (0-1)
-BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "250"))  # you must keep talking this long, so coughs don't count
+BARGE_VAD = float(os.getenv("BARGE_VAD", "0.6"))  # how sure the voice detector must be (0-1)
+BARGE_MIN_MS = int(os.getenv("BARGE_MIN_MS", "100"))  # about 4 voiced frames: a short word like "stop" is only 130-160 ms; his echo alone never reached 3 in the real log
 BARGE_MIN_LEVEL = float(os.getenv("BARGE_MIN_LEVEL", "0.003"))  # mic quieter than this is never you (lower it for a very quiet mic)
 BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "1.5"))  # your voice must be this many times louder than his echo
 # Backchannels (--backchannel with --wake): a quiet "mm-hm" while you talk for a long time
@@ -46,10 +46,12 @@ BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", True)
 # Wake word: "auto" lifts a quiet mic before the model hears it (a number like 3 = fixed gain, 1 = off).
 _wake_gain = os.getenv("WAKE_GAIN", "auto").strip().lower()
 WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
+WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.35"))  # real "hey jarvis" scores on the PC: 0.50, 0.55, 0.83, 0.94 and one miss at 0.38
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
 FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
+FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"

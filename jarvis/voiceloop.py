@@ -105,6 +105,11 @@ class VoiceLoop:
                 print("(heard nothing)")
             return self._enter(State.IDLE, "silence")
 
+        if in_window:
+            level = followup.peak_level(audio)
+            if level < config.FOLLOWUP_MIN_LEVEL:  # skip Whisper entirely: it would turn noise into words like "you"
+                self.say(f"follow-up window closed: too quiet to be you (level {level:.4f} < {config.FOLLOWUP_MIN_LEVEL})")
+                return self._enter(State.IDLE, "too quiet")
         self._enter(State.THINKING, "recorded")
         if self.cues:
             self.cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
@@ -115,6 +120,7 @@ class VoiceLoop:
             if self.cues:
                 self.cues.stop_thinking()
             raise
+        self.say(f"heard {heard!r}" + (f" (peak level {followup.peak_level(audio):.4f})" if in_window else ""))  # in the selftest log: what Whisper made of it
         text, had_wake = followup.strip_wake(heard) if heard else ("", False)
         if had_wake and not text:
             # "hey jarvis" said inside the window or right after a reply: it is a wake word, not a request

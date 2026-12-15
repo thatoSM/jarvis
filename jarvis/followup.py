@@ -37,3 +37,14 @@ def strip_wake(text):
     if not match:
         return text.strip(), False
     return text[match.end():].strip(), True
+
+
+def peak_level(audio, frame=512):
+    """Loudest 32 ms moment of a recording (RMS, 0-1). Your voice on this mic is 0.005-0.02; room noise and his
+    fading echo stay under 0.003."""
+    import numpy as np
+    audio = np.asarray(audio, dtype=np.float32)
+    n = len(audio) // frame
+    if n == 0:
+        return float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
+    return float(np.sqrt((audio[:n * frame].reshape(n, frame) ** 2).mean(axis=1)).max())
