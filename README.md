@@ -82,7 +82,7 @@ Target: under **1 second** from the end of your speech to the first sound (`tran
 | backend | transcribe median (s) | llm_first_token median (s) | llm_first_sentence median (s) | first_speech median (s) | total median (s) | p95 total (s) | under target? |
 |---|---|---|---|---|---|---|---|
 | ollama (qwen3:4b-instruct-2507-q4_K_M) | | | | | | | |
-| gemini (gemini-2.5-flash) | | | | | | | |
+| gemini (gemini-3.5-flash-lite) | | | | | | | |
 
 If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3b`), a shorter system prompt, and `OLLAMA_NUM_CTX=2048`.
 
