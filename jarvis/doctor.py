@@ -86,6 +86,9 @@ def _gemini_model():
         if config.PREFER_BACKEND != "ollama":  # _env_key already FAILs for this
             yield "WARN", "Skipped the Gemini model test (no API key)", "Set GEMINI_API_KEY in .env first"
         return
+    if os.getenv("JARVIS_SKIP_MODEL_CHECK"):  # CI has only a fake key, so a real call can't pass
+        yield "WARN", "Skipped the Gemini model test (JARVIS_SKIP_MODEL_CHECK is set)", "Remove that setting to test the model"
+        return
     try:
         from google import genai
         from google.genai import types

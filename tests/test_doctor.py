@@ -109,6 +109,13 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("old-model", what)
         self.assertIn("GEMINI_MODEL", fix)
 
+    def test_skip_setting_avoids_the_call(self):
+        modules, call = self._fake_genai()
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \
+                mock.patch.dict(os.environ, {"JARVIS_SKIP_MODEL_CHECK": "1"}):
+            self.assertEqual(levels(doctor._gemini_model), ["WARN"])
+        call.assert_not_called()
+
     def test_no_key_skips_with_warning(self):
         with mock.patch.object(config, "GEMINI_API_KEY", None), mock.patch.object(config, "PREFER_BACKEND", "gemini"):
             self.assertEqual(levels(doctor._gemini_model), ["WARN"])

@@ -20,6 +20,8 @@ jobs:
   setup:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      JARVIS_SKIP_MODEL_CHECK: "1"  # the CI key is fake; the real model call needs your PC
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
