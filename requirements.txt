@@ -6,6 +6,8 @@ sounddevice
 numpy
 pynput
 piper-tts
+# Kokoro voice (default). Pulls torch: on Windows pip installs the ~130MB CPU build, which is plenty for this 82M-parameter model
+kokoro>=0.9.4
 openwakeword
 onnxruntime
 silero-vad-lite

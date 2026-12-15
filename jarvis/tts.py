@@ -1,4 +1,4 @@
-"""Piper text-to-speech that speaks a reply sentence by sentence."""
+"""Text-to-speech that speaks a reply sentence by sentence. The voice engine (Kokoro or Piper) lives in voices.py."""
 import queue
 import re
 import threading
@@ -7,12 +7,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from .config import PIPER_VOICE, VOICES_DIR
-
-try:
-    from piper_tts import PiperVoice  # newer package name
-except ImportError:
-    from piper import PiperVoice
+from . import voices
 
 BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -24,16 +19,12 @@ def split_sentences(text):
 
 
 class Speaker:
-    def __init__(self, voice=None):
+    def __init__(self, voice=None, engine=None):
         if voice is None:
-            model = VOICES_DIR / f"{PIPER_VOICE}.onnx"
-            if not model.exists():
-                raise FileNotFoundError(
-                    f"Voice not found: {model}\n"
-                    f"Download it with: python -m piper.download_voices {PIPER_VOICE} --download-dir voices"
-                )
-            voice = PiperVoice.load(model)
+            voice, engine = voices.build_voice()
         self.voice = voice  # tests pass a fake voice
+        self.engine = engine or "custom"  # "kokoro" or "piper"; goes into the latency log
+        self.cues = None  # main.py sets this: the thinking hum must stop the moment the first word plays
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
         self._streaming = False
@@ -109,9 +100,15 @@ class Speaker:
             return None
         return self._first_audio_at - self._spoke_at
 
+    def first_audio_time(self):
+        """perf_counter() value when the first sound of this reply started, or None."""
+        return self._first_audio_at
+
     def interrupt(self):
         """Stop talking right now: cut the sound that is playing and drop everything queued."""
         self._generation += 1
+        if self.cues:
+            self.cues.stop_thinking()
         self.stop()
         try:
             sd.stop()  # makes the player thread's sd.wait() return at once
@@ -151,6 +148,8 @@ class Speaker:
             try:
                 if generation != self._generation:
                     continue
+                if self.cues:
+                    self.cues.stop_thinking()  # first word is about to play: fade the hum out
                 if self._first_audio_at is None:
                     self._first_audio_at = time.perf_counter()
                 self._played.append(sentence)

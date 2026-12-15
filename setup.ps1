@@ -67,6 +67,23 @@ if (-not (Test-Path ".\voices\$voice.onnx")) {
     Write-Host "Voice already downloaded, skipping."
 }
 
+Step "4b/7 Kokoro voice (the default voice, ~330MB) and espeak-ng"
+# Nothing here stops setup: if Kokoro can't be set up, Jarvis uses the Piper voice from step 4 and says so.
+$espeak = (Get-Command espeak-ng -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\eSpeak NG\espeak-ng.exe") -or (Test-Path "${env:ProgramFiles(x86)}\eSpeak NG\espeak-ng.exe")
+if (-not $espeak) {
+    Write-Host "espeak-ng is not installed (Kokoro uses it for unusual words). Optional but recommended. Install it with:" -ForegroundColor Yellow
+    Write-Host "    winget install eSpeak-NG.eSpeak-NG" -ForegroundColor Yellow
+    Write-Host "  If winget says it can't find it, download and run the espeak-ng .msi from https://github.com/espeak-ng/espeak-ng/releases" -ForegroundColor Yellow
+    Write-Host "  Then close and reopen PowerShell. (Setup carries on without it.)" -ForegroundColor Yellow
+} else {
+    Write-Host "espeak-ng found."
+}
+& $py -m jarvis.voices
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Kokoro could not be set up (error above). Jarvis will use the Piper voice instead. Retry later with: .\setup.ps1" -ForegroundColor Yellow
+    $global:LASTEXITCODE = 0  # not fatal; keep later checks clean
+}
+
 Step "5/7 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
 & $py -c "from jarvis.config import WHISPER_MODEL; from faster_whisper.utils import download_model; download_model(WHISPER_MODEL); print('Whisper model ready:', WHISPER_MODEL)"
 Check "Downloading the Whisper model" ($noNet + " The download is about 500MB; if it keeps stopping halfway, put WHISPER_MODEL=base.en in .env (150MB) and try again.")

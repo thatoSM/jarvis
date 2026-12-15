@@ -163,6 +163,8 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 .\run.ps1 -Mode wake -BargeIn
 ```
 
+(`-NoBargeIn` switches it off for one run once it is the default.)
+
 1. Say "hey jarvis, tell me a long story about a dragon". While he talks, say "stop" or "wait" in a normal voice. **Expected:** he goes quiet at once (well under half a second), prints `(interrupted)`, and treats what you said as the next request without the wake word.
 2. Let him finish a long answer without saying anything, on your **speakers**. **Expected:** he never interrupts himself. If he does: raise `BARGE_ECHO_MARGIN=3` (or `BARGE_VAD=0.9`) in `.env`, or turn the volume down, or use headphones, and tell me the values that worked.
 3. Cough or tap the desk while he talks. **Expected:** he keeps going.
@@ -190,6 +192,48 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 2. Say "hey jarvis, tell me a joke". **Expected (both heads):** the mouth moves while he speaks, closes in silence, and the eyes blink about every 4 seconds. Tell me if the mouth barely moves or looks too wide (the numbers are `GATE` and `GAIN` in `jarvis/avatar.py`) or if the head is cropped or too small.
 3. Run `.\run.ps1 -Mode text -Mute -Avatar`. **Expected:** `Avatar off: it needs Jarvis's voice...` and Jarvis starts normally (the avatar never blocks Jarvis).
 4. Turn Wi-Fi off and start again. **Expected:** it still works (nothing is downloaded).
+
+## Kokoro voice, wake chime and thinking sound (10 min, mic and speakers)
+
+First update everything (this installs Kokoro and downloads its model, about 330MB, plus a small torch):
+
+```powershell
+git pull
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+Setup prints how to install espeak-ng if you don't have it (`winget install eSpeak-NG.eSpeak-NG`). It is optional: the Kokoro packages bring their own copy, and `.\run.ps1 -Mode doctor` tells you whether it is found.
+
+1. `.\run.ps1 -Mode doctor`. **Expected:** no `[FAIL]`. Any `[WARN]` about Kokoro or espeak-ng comes with the fix.
+2. `.\run.ps1 -Mode text` and type `Tell me a joke`. **Expected:** the first line printed is `Voice: kokoro (bm_george)`, and he speaks in a natural British male voice. Try `KOKORO_VOICE=bm_lewis` in `.env` for the other one.
+3. Fallback: put `TTS_ENGINE=piper` in `.env` and run again. **Expected:** `Voice: piper` and the old voice. Then replace that line with `KOKORO_VOICE=nonsense`. **Expected:** a `WARNING: Kokoro voice unavailable ...` line, then `Voice: piper` (the automatic fallback). Put your settings back after.
+4. `.\run.ps1` (wake mode). Say "hey jarvis". **Expected:** a short two-note "ding" **before** you speak, then (after you finish your sentence) a very soft hum until his first word, which fades out smoothly (no click). He must not treat the ding as part of your request: check the printed `You:` line has only your words.
+5. Say "hey jarvis" and then nothing. **Expected:** `(heard nothing)` after about 5 s and the hum never starts (it only starts after you spoke); no stuck sound afterwards.
+6. Turn the sounds off one at a time with `WAKE_CHIME=0` and `THINKING_SOUND=0` in `.env`. **Expected:** that sound disappears, the other stays.
+7. Ask a long question, then talk over him with `.\run.ps1 -Mode wake -BargeIn`. **Expected:** he still stops at once with Kokoro (same checks as "Barge-in" below). If he interrupts himself on your speakers, Kokoro is louder or quieter than Piper: adjust `BARGE_ECHO_MARGIN` as described there.
+8. `.\run.ps1 -Avatar` and ask something. **Expected:** the face's mouth moves with Kokoro's speech, same as with Piper.
+9. Kokoro speed: if the pause before the first word feels long, tell me the `first_speech` number from the before/after table below; `KOKORO_DEVICE=cuda` only works if you install a CUDA build of torch, and takes VRAM from Whisper, so try the CPU first.
+
+### Before / after: wake to first audio (copy these into the PR comment table)
+
+Both runs use the same `data\latency.log`; each line records which voice made it. Say the same 8 short requests each time ("hey jarvis, what time is it").
+
+```powershell
+# BEFORE: Piper
+$env:TTS_ENGINE = "piper"; .\run.ps1 -Mode wake
+# say "hey jarvis, what time is it" 8 times, then Ctrl+C
+# AFTER: Kokoro
+$env:TTS_ENGINE = "kokoro"; .\run.ps1 -Mode wake
+# say the same 8 requests, then Ctrl+C
+Remove-Item Env:TTS_ENGINE
+.\venv\Scripts\python.exe -m jarvis.latency --compare
+```
+
+`wake_to_first_audio` is "hey jarvis" heard until the first sound of the reply, so it **includes the chime and the time you spend talking**. `first_speech` is the voice alone (from the answer being ready to the first sound), which is the fair Piper vs Kokoro number.
+
+### Barge-in on by default
+
+Barge-in is still **off** by default. After the "Barge-in" test below passes on your PC, open `jarvis\config.py`, find the line `BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", False)` and change `False` to `True`. From then on `.\run.ps1` has barge-in without `-BargeIn`, and `.\run.ps1 -NoBargeIn` turns it off for one run. To try it first without editing code, put `BARGE_IN_DEFAULT=1` in `.env`.
 
 ## Reporting a problem
 

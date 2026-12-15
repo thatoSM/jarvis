@@ -8,7 +8,8 @@
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 # Add -Mute for no speech, -New to forget the saved chat history,
-# -BargeIn (with -Mode wake) to let you talk over Jarvis and stop him,
+# -BargeIn (with -Mode wake) to let you talk over Jarvis and stop him (not on by default yet: see BARGE_IN_DEFAULT in jarvis\config.py),
+# -NoBargeIn to turn it off for one run (matters once it is the default),
 # -Backchannel (with -Mode wake) for a quiet "mm-hm" while you talk for a long time,
 # -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
@@ -20,6 +21,7 @@ param(
     [switch]$New,
     [switch]$Offline,
     [switch]$BargeIn,
+    [switch]$NoBargeIn,
     [switch]$Backchannel,
     [switch]$Avatar
 )
@@ -85,7 +87,9 @@ if ($Mode -eq "latency") { $flags += "--latency" }
 if ($Mute) { $flags += "--mute" }
 if ($New) { $flags += "--new" }
 if ($Offline) { $flags += "--offline" }
+if ($BargeIn -and $NoBargeIn) { Write-Host "Pick one: -BargeIn or -NoBargeIn." -ForegroundColor Yellow; exit 1 }
 if ($BargeIn) { $flags += "--barge-in" }
+if ($NoBargeIn) { $flags += "--no-barge-in" }
 if ($Backchannel) { $flags += "--backchannel" }
 if ($Avatar) { $flags += "--avatar" }
 
