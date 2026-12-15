@@ -8,7 +8,8 @@ Chat in the terminal with Gemini Flash. Jarvis can tell the time, open Notepad/C
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once: venv, packages, voice, models, .env
-.\run.ps1                                              # menu: text / voice / wake / tests
+.\run.ps1                                              # starts in wake word mode: say "hey jarvis"
+.\run.ps1 -Menu                                        # pick a mode: text / voice / wake / tests
 ```
 
 See `TESTING.md` for what to check on your PC.
@@ -98,9 +99,9 @@ His own voice comes back through your mic, so a frame counts as you only if the 
 
 ## Avatar window (optional face)
 
-`.\run.ps1 -Mode wake -Avatar` (or `python -m jarvis --voice --avatar`). Off by default. Opens a browser window with your HoloLab guide head: the mouth follows how loud Jarvis's voice is and the eyes blink every 4 seconds. Keep the window visible (browsers pause hidden tabs). It needs Jarvis's voice (not `--mute`).
+`.\run.ps1 -Mode wake -Avatar` (or `python -m jarvis --voice --avatar`). Off by default. Opens a browser window with your HoloLab guide head (or the built-in head): the mouth follows how loud Jarvis's voice is and the eyes blink every 4 seconds. Keep the window visible (browsers pause hidden tabs). It needs Jarvis's voice (not `--mute`).
 
-Where the model `guide.glb` comes from, first match wins: `JARVIS_AVATAR_PATH` in `.env`, then `..\hololab\public\avatar\guide.glb`, then `data\avatar\guide.glb` (a copy downloaded once from the HoloLab repo; after that it works offline). If HoloLab is private the download gets a 404: clone HoloLab next to the jarvis folder, or set `JARVIS_AVATAR_PATH`. Jarvis never asks for a GitHub token. If anything is missing he prints one line and carries on without a face.
+If you have a `guide.glb`, first match wins: `JARVIS_AVATAR_PATH` in `.env`, then `..\hololab\public\avatar\guide.glb`, then `data\avatar\guide.glb`. If there is none, Jarvis draws a simple built-in stylised head instead (no download, no extra files) with the same lip sync and blinking. Nothing is ever downloaded.
 
 The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any model or image is ever committed. three.js (MIT) is copied into `jarvis/avatar_web/vendor/` so the window needs no internet.
 

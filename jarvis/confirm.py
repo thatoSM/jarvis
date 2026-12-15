@@ -8,6 +8,9 @@ import time
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
+_turn_open = False  # True only while one user utterance is being answered
+_turn_asked = False  # did this utterance trigger a yes/no question?
+_declined = set()  # questions already answered "no" in this utterance
 _waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
@@ -25,18 +28,43 @@ def is_yes(text: str) -> bool:
     return bool(words & YES) and not (words & NO)
 
 
+def begin_turn() -> None:
+    """Called when a new user utterance starts. Nothing carries over from earlier ones."""
+    global _turn_open, _turn_asked
+    _turn_open, _turn_asked = True, False
+    _declined.clear()
+
+
+def end_turn() -> bool:
+    """Close the utterance; returns True if it asked a yes/no question."""
+    global _turn_open
+    _turn_open = False
+    _declined.clear()
+    return _turn_asked
+
+
+def turn_asked() -> bool:
+    return _turn_asked
+
+
 def is_asking() -> bool:
     return _asking
 
 
 def ask(question: str) -> bool:
-    global _waited, _asking
-    if _confirmer is None:
-        return False  # no way to ask means no permission
+    global _waited, _asking, _turn_asked
+    if _confirmer is None or not _turn_open:
+        return False  # no way to ask, or no current utterance behind this call: no permission
+    if question in _declined:
+        return False  # the user already said no to this in this utterance: don't nag
+    _turn_asked = True
     start = time.perf_counter()
     _asking = True
     try:
-        return bool(_confirmer(question))
+        ok = bool(_confirmer(question))
+        if not ok:
+            _declined.add(question)
+        return ok
     except (EOFError, KeyboardInterrupt):
         return False
     finally:

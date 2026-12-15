@@ -1,8 +1,9 @@
-"""Optional avatar window (--avatar): the HoloLab guide head, lip-synced to Jarvis's voice.
+"""Optional avatar window (--avatar): the HoloLab guide head (or a built-in stylised head), lip-synced to Jarvis's voice.
 
 How it fits together: this file runs a tiny web server on 127.0.0.1 and opens your default browser on it.
 The page (avatar_web/) draws the GLB with three.js and asks /state ~30 times a second for two numbers:
 how open the mouth is and how closed the eyelids are. ALL the maths is here in Python so tests can check it.
+With no guide.glb the page draws its own simple head, so no download or extra file is needed.
 Nothing here may ever stop Jarvis: every failure becomes one printed line and Jarvis carries on without a face.
 """
 import json
@@ -11,8 +12,6 @@ import mimetypes
 import os
 import threading
 import time
-import urllib.error
-import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,12 +21,6 @@ from .config import ROOT
 WEB_DIR = Path(__file__).resolve().parent / "avatar_web"
 CACHE_PATH = ROOT / "data" / "avatar" / "guide.glb"  # data/ is gitignored
 SIBLING_PATH = ROOT.parent / "hololab" / "public" / "avatar" / "guide.glb"
-GLB_URL = "https://raw.githubusercontent.com/thatoSM/hololab/main/public/avatar/guide.glb"
-HELP = (
-    "To fix it, EITHER clone HoloLab next to the jarvis folder "
-    "(git clone https://github.com/thatoSM/hololab ..\\hololab, and put guide.glb in public\\avatar), "
-    "OR set JARVIS_AVATAR_PATH in .env to the full path of your guide.glb."
-)
 
 # Same numbers as hololab/src/guide/lipsync.ts, so the face behaves the same in both projects
 GATE, GAIN = 0.01, 6.0  # loudness below GATE is silence; GAIN stretches speech to the 0..1 mouth range
@@ -81,17 +74,9 @@ class Face:
         return {"mouth": round(self.mouth, 3), "blink": round(blink_value(now - self._t0), 3)}
 
 
-def _is_glb(data):
-    return data[:4] == b"glTF"  # a 404 page or login page would not start with this
-
-
-def default_fetch(url, timeout=30):
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 (fixed https URL)
-        return r.read()
-
-
-def find_glb(env=None, fetch=default_fetch, sibling=None, cache=None, log=print):
-    """Return the path of guide.glb, or None (after printing why). Order: env var, ..\\hololab, cache, download."""
+def find_glb(env=None, sibling=None, cache=None, log=print):
+    """Return the path of guide.glb, or None if there is none (the built-in head is used then).
+    Order: JARVIS_AVATAR_PATH, ..\\hololab, data\\avatar. Nothing is ever downloaded."""
     env = os.environ if env is None else env
     sibling = SIBLING_PATH if sibling is None else sibling
     cache = CACHE_PATH if cache is None else cache
@@ -100,31 +85,17 @@ def find_glb(env=None, fetch=default_fetch, sibling=None, cache=None, log=print)
         p = Path(override).expanduser()
         if p.is_file():
             return p
-        log(f"Avatar off: JARVIS_AVATAR_PATH points to a file that does not exist: {p}")
+        log(f"Avatar: JARVIS_AVATAR_PATH points to a file that does not exist ({p}), so the built-in head is used.")
         return None
-    if sibling.is_file():
-        return sibling
-    if cache.is_file():
-        return cache  # downloaded once before: works offline from now on
-    try:
-        data = fetch(GLB_URL)
-    except urllib.error.HTTPError as err:
-        why = ("HoloLab is private or the file is not pushed yet (GitHub answers 404 to anonymous visitors)"
-               if err.code == 404 else f"download failed (HTTP {err.code})")
-        log(f"Avatar off: {why}. {HELP}")
-        return None
-    except Exception as err:  # offline, proxy, timeout...
-        log(f"Avatar off: could not download guide.glb ({err}). {HELP}")
-        return None
-    if not _is_glb(data):
-        log(f"Avatar off: the downloaded file is not a GLB model. {HELP}")
-        return None
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    tmp = cache.with_suffix(".part")
-    tmp.write_bytes(data)
-    tmp.replace(cache)  # a half-written download must never look like a finished one
-    log(f"Avatar: downloaded guide.glb once to {cache}")
-    return cache
+    for candidate in (sibling, cache):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def choose_model(glb):
+    """"glb" when we have a model file, otherwise the stylised head drawn by the page itself."""
+    return "glb" if glb else "builtin"
 
 
 def _handler(face, glb_path):
@@ -147,7 +118,9 @@ def _handler(face, glb_path):
             path = self.path.split("?")[0]
             if path == "/state":
                 return self._send(200, json.dumps(face.state()).encode(), "application/json")
-            if path == "/guide.glb":
+            if path == "/info":  # tells the page which face to draw
+                return self._send(200, json.dumps({"model": choose_model(glb_path)}).encode(), "application/json")
+            if path == "/guide.glb" and glb_path:
                 return self._send(200, Path(glb_path).read_bytes(), "model/gltf-binary")
             rel = "index.html" if path == "/" else path.lstrip("/")
             target = (WEB_DIR / rel).resolve()
@@ -170,15 +143,13 @@ class Avatar:
         self.server.server_close()
 
 
-def start(speaker, env=None, fetch=default_fetch, open_browser=webbrowser.open, log=print):
+def start(speaker, env=None, open_browser=webbrowser.open, log=print):
     """Open the avatar. Returns an Avatar, or None if anything is missing. Never raises."""
     try:
         if speaker is None:
             log("Avatar off: it needs Jarvis's voice, which is off because of --mute or a missing voice.")
             return None
-        glb = find_glb(env=env, fetch=fetch, log=log)
-        if glb is None:
-            return None
+        glb = find_glb(env=env, log=log)  # None is fine: the page then draws the built-in head
         face = Face(speaker.playback_rms)  # loudness of the sound playing right now
         server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(face, glb))
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -186,7 +157,7 @@ def start(speaker, env=None, fetch=default_fetch, open_browser=webbrowser.open, 
         if not open_browser(url):
             log(f"Avatar: could not open a browser by itself. Open this address yourself: {url}")
         else:
-            log(f"Avatar window opened ({url}). Keep that window visible: browsers pause hidden pages.")
+            log(f"Avatar window opened with the {'guide.glb' if glb else 'built-in'} head ({url}). Keep that window visible: browsers pause hidden pages.")
         return Avatar(server, url)
     except Exception as err:
         log(f"Avatar off: {err}")

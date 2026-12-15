@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, memory
+from . import config, confirm, memory
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -76,11 +76,19 @@ class Brain:
         if not self.backends:
             raise RuntimeError("GEMINI_API_KEY missing. Copy .env.example to .env and add your key.")
         self.active = self.backends[0].name  # the backend that answered last
+        self.asked_last_turn = False
         self.saved_last_turn = False  # was the last question's answer written to the database?
         self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
 
     def ask(self, text: str, on_sentence=None) -> str:
         errors = []
+        confirm.begin_turn()  # yes/no questions are only allowed while answering THIS utterance
+        try:
+            return self._ask(text, on_sentence, errors)
+        finally:
+            self.asked_last_turn = confirm.end_turn()
+
+    def _ask(self, text, on_sentence, errors):
         for backend in self.backends:
             self.timings = {}
             try:
@@ -97,8 +105,9 @@ class Brain:
                 continue
             self.active = backend.name
             # Saved only after success, so a failed call never leaves a lone user turn
-            memory.save_message("user", text)
-            memory.save_message("model", answer)
+            action = confirm.turn_asked()
+            memory.save_message("user", text, action)
+            memory.save_message("model", answer, action)
             self.saved_last_turn = True
             return answer
         raise RuntimeError("; ".join(errors))
@@ -109,8 +118,8 @@ class Brain:
         if self.saved_last_turn:
             memory.replace_last_message(note)
         else:  # interrupted while still writing: nothing was saved yet
-            memory.save_message("user", user_text)
-            memory.save_message("model", note)
+            memory.save_message("user", user_text, self.asked_last_turn)
+            memory.save_message("model", note, self.asked_last_turn)
         self.saved_last_turn = True
         for backend in self.backends:
             if backend.name == self.active:

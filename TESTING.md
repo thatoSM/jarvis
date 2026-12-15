@@ -21,7 +21,7 @@ When Notepad opens `.env`, paste your key after `GEMINI_API_KEY=`, save and clos
 
 To see what is installed and what is missing at any time: `.\run.ps1 -Mode doctor`. Every `[FAIL]` line comes with the exact fix; `[WARN]` lines (no GPU, no mic) are not blockers.
 
-Start any mode with `.\run.ps1` (menu) or `.\run.ps1 -Mode text|voice|wake`.
+Plain `.\run.ps1` starts wake word mode (say "hey jarvis"). `.\run.ps1 -Menu` shows a menu, or pick one with `.\run.ps1 -Mode text|voice|wake`.
 
 ## What a Windows test machine already checked (GitHub Actions, no GPU/mic/speakers)
 
@@ -186,10 +186,10 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 .\run.ps1 -Mode wake -Avatar
 ```
 
-1. Make sure `guide.glb` is findable: `..\hololab\public\avatar\guide.glb` exists, or `JARVIS_AVATAR_PATH` is set in `.env`. **Expected:** a browser tab opens and shows your face (not a black page). If HoloLab is private and neither is set you get one line starting `Avatar off:` that tells you what to do, and Jarvis still works.
-2. Say "hey jarvis, tell me a joke". **Expected:** the mouth moves while he speaks, closes in silence, and the eyes blink about every 4 seconds. Tell me if the mouth barely moves or looks too wide (the numbers are `GATE` and `GAIN` in `jarvis/avatar.py`) or if the head is cropped or too small.
+1. With no `guide.glb` anywhere, run it. **Expected:** a browser tab opens with a blue stylised head and the line `Avatar window opened with the built-in head`. Then put a `guide.glb` at `..\hololab\public\avatar\guide.glb` (or set `JARVIS_AVATAR_PATH` in `.env`) and restart. **Expected:** your own face shows instead.
+2. Say "hey jarvis, tell me a joke". **Expected (both heads):** the mouth moves while he speaks, closes in silence, and the eyes blink about every 4 seconds. Tell me if the mouth barely moves or looks too wide (the numbers are `GATE` and `GAIN` in `jarvis/avatar.py`) or if the head is cropped or too small.
 3. Run `.\run.ps1 -Mode text -Mute -Avatar`. **Expected:** `Avatar off: it needs Jarvis's voice...` and Jarvis starts normally (the avatar never blocks Jarvis).
-4. If the avatar came from the download, turn Wi-Fi off and start again. **Expected:** it still works from `data\avatar\guide.glb`.
+4. Turn Wi-Fi off and start again. **Expected:** it still works (nothing is downloaded).
 
 ## Reporting a problem
 
@@ -202,3 +202,13 @@ Send me: the stage number, the exact command, and the red error text (copy it fr
 3. Put a wrong password in `.env` and ask again. **Expected:** "StudyStash unavailable: ... rejected" followed by your local notes.
 
 If it fails: open your StudyStash URL in a browser first to wake it, then retry. Make sure the URL has no trailing path like `/api`.
+
+## Replayed action bug (3 min, wake word)
+
+```powershell
+.\run.ps1 -New
+```
+
+1. Say "hey jarvis, open notepad", answer "yes". Notepad opens. Press Ctrl+C to quit.
+2. Run `.\run.ps1` (no options: wake word is the default), say "hey jarvis, how are you doing today?". **Expected:** a normal chatty answer, NO "Open notepad?" question.
+3. Say "hey jarvis, open the calculator", answer "no". **Expected:** it does not ask a second time in the same request.
