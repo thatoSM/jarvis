@@ -91,22 +91,25 @@ def main():
     assert not popen.called, "open_app ran even though the user said no"
     assert "said no" in answer, answer
 
-    # A new Brain (like restarting Jarvis) must replay the saved conversation to Gemini
+    # A new Brain (like restarting Jarvis) must NOT replay turns where an action was confirmed:
+    # replaying "open notepad" made Jarvis offer to open it again on an unrelated question
     confirm.set_confirmer(lambda question: True)
     count = len(REQUESTS)
     with mock.patch("jarvis.tools.apps.subprocess.Popen"):
         Brain().ask("hello again")
     replayed = [c["parts"][0].get("text") for c in REQUESTS[count]["contents"]]
-    assert replayed[:2] == ["open notepad", answer_one], f"history not replayed: {replayed}"
+    assert replayed == ["hello again"], f"action turns were replayed: {replayed}"
     # Streaming (what the voice modes use): sentences arrive while the tool still works through the SDK
     sentences, timings = [], {}
     confirm.set_confirmer(lambda question: True)
+    confirm.begin_turn()  # (calling the backend directly, so open the utterance ourselves)
     with mock.patch("jarvis.tools.apps.subprocess.Popen") as popen:
         answer = brain.backends[0].ask("open notepad please", on_sentence=sentences.append, timings=timings)
     assert popen.called, "streamed request never ran open_app"
     assert sentences and " ".join(sentences) == answer, (sentences, answer)
     assert "first_token" in timings and "first_sentence" in timings, timings
     confirm.set_confirmer(lambda question: False)  # the yes/no guard must hold while streaming too
+    confirm.begin_turn()
     with mock.patch("jarvis.tools.apps.subprocess.Popen") as popen:
         answer = brain.backends[0].ask("open notepad once more", on_sentence=sentences.append, timings={})
     assert not popen.called and "said no" in answer, answer

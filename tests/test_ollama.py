@@ -73,6 +73,7 @@ class OllamaTests(unittest.TestCase):
         SCRIPT.clear()
         memory.clear_messages()
         confirm.set_confirmer(lambda question: True)
+        confirm.begin_turn()  # confirmations only work while an utterance is being answered
 
     def brain(self):
         return OllamaBrain(host=self.url, model="fake:1b")
@@ -102,6 +103,7 @@ class OllamaTests(unittest.TestCase):
         SCRIPT["mode"] = "tool_open"
         asked = []
         confirm.set_confirmer(lambda q: asked.append(q) or False)
+        confirm.begin_turn()
         with mock.patch.object(apps.subprocess, "Popen") as popen:
             self.brain().ask("open notepad")
         self.assertEqual(len(asked), 1)

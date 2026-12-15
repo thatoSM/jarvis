@@ -35,7 +35,8 @@ SYSTEM_PROMPT = (
     "When the user tells you something personal worth keeping, save it with remember_fact. "
     "To delete a note, find its number with list_notes or search_notes first. "
     "Tools that open apps or delete things ask the user for a yes/no themselves, "
-    "so never ask for confirmation yourself: just call the tool."
+    "so never ask for confirmation yourself: just call the tool. "
+    "Earlier messages are only background: never repeat an earlier request, act only on the user's latest message."
 )
 HISTORY_LIMIT = 20  # how many past messages to reload at startup
 

@@ -62,7 +62,9 @@ class PolicyTests(unittest.TestCase):
             seen.append(b.should_fire(10, 20.0, 0.5))
             return True
         confirm.set_confirmer(asker)
+        confirm.begin_turn()
         confirm.ask("Open Notepad?")
+        confirm.end_turn()
         self.assertEqual(seen, [False])
         self.assertTrue(b.should_fire(10, 20.0, 0.5))  # and allowed again afterwards
 

@@ -1,6 +1,7 @@
 """SQLite storage: chat history, remembered facts, and StudyStash notes.
 Uses only Python's built-in sqlite3, so there is nothing extra to install."""
 import os
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +32,10 @@ def db() -> sqlite3.Connection:
         # check_same_thread=False: the voice loops may call tools from another thread
         _db = sqlite3.connect(DB_PATH, check_same_thread=False)
         _db.executescript(_SCHEMA)
+        # Older databases have no "action" column: add it (rows keep working, no deletion needed)
+        if "action" not in [row[1] for row in _db.execute("PRAGMA table_info(messages)")]:
+            with _db:
+                _db.execute("ALTER TABLE messages ADD COLUMN action INTEGER")
     return _db
 
 
@@ -40,17 +45,33 @@ def like(text: str) -> str:
 
 
 # ---- chat history ----
-def save_message(role: str, text: str) -> None:
+def save_message(role: str, text: str, action: bool = False) -> None:
+    """action=True marks a turn where Jarvis asked yes/no before doing something (open, delete...)."""
     with db():  # "with" commits the change
-        db().execute("INSERT INTO messages (role, text, created) VALUES (?, ?, ?)", (role, text, _now()))
+        db().execute("INSERT INTO messages (role, text, created, action) VALUES (?, ?, ?, ?)",
+                     (role, text, _now(), int(action)))
+
+
+# Old rows (action IS NULL) were saved before we tracked this, so guess from the wording
+_LEGACY_ACTION = re.compile(r"\b(open|launch|start|run|delete|remove|forget|clear|erase)\b", re.I)
 
 
 def recent_messages(limit: int = 20) -> list[tuple[str, str]]:
-    rows = db().execute("SELECT role, text FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    """Plain text of past chats for a new session. Turns that triggered an action are left out:
+    replaying "open notepad" made the model do it again on an unrelated question."""
+    rows = db().execute("SELECT role, text, action FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     rows.reverse()
-    while rows and rows[0][0] != "user":  # Gemini history must start with a user turn
-        rows.pop(0)
-    return rows
+    kept, skip_reply = [], False
+    for role, text, action in rows:
+        if role == "user":
+            skip_reply = bool(action) or (action is None and bool(_LEGACY_ACTION.search(text)))
+            if not skip_reply:
+                kept.append((role, text))
+        elif not skip_reply and not action:  # a model reply stays only if its user turn stayed
+            kept.append((role, text))
+    while kept and kept[0][0] != "user":  # Gemini history must start with a user turn
+        kept.pop(0)
+    return kept
 
 
 def replace_last_message(text: str) -> None:
