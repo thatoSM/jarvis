@@ -17,6 +17,13 @@ def levels(check):
 
 
 class DoctorTests(unittest.TestCase):
+    def setUp(self):
+        # Windows CI sets this to skip the real call; the tests here must not inherit it
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("JARVIS_SKIP_MODEL_CHECK", None)
+
     def test_missing_key_is_a_failure_with_a_fix(self):
         with mock.patch.object(config, "GEMINI_API_KEY", None):
             (level, what, fix), = doctor._env_key()
