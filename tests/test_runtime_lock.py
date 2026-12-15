@@ -43,7 +43,8 @@ class LockTests(unittest.TestCase):
             self.runtime.exit_if_already_running(self.path)
         message = str(stop.exception)
         self.assertIn("already running", message)
-        self.assertIn(str(holder.pid), message)  # says which process holds it
+        # says which process holds it (on Windows a venv's python.exe is a launcher, so its pid is not holder.pid)
+        self.assertRegex(message, r"process id \d+")
         self.assertIn("Task Manager", message)
 
     def test_a_crashed_jarvis_never_blocks_the_next_start(self):
