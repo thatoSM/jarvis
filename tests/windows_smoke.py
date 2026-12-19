@@ -152,6 +152,26 @@ def _():
     return f"{len(sd.query_devices())} audio devices"
 
 
+@check("dashboard really scans this Windows PC (apps, services, startup, disks, RAM, network, tools, git repos)")
+def _():
+    from jarvis.dashboard import checks, scanner
+    snap = scanner.scan(ollama_url="http://127.0.0.1:9", ollama_model="x")
+    assert not snap["errors"], snap["errors"]
+    d = snap["data"]
+    assert d["apps"]["count"] > 3, d["apps"]["count"]  # the runner has Git, Python and more installed
+    assert d["services"]["count"] > 20 and d["services"]["running"] > 5, d["services"]["count"]
+    assert "items" in d["startup"] and isinstance(d["startup"]["logon_tasks"], list)
+    assert d["disks"]["items"] and d["memory"]["total"] > 0 and d["tools"]["python"]["version"]
+    assert d["tools"]["git"]["installed"], d["tools"]["git"]
+    assert d["repos"]["items"], "the checked-out jarvis folder is a git repo and should be found"
+    assert d["repos"]["items"][0]["branch"] != "", d["repos"]["items"][0]
+    text = checks.spoken_summary(snap)
+    assert text.startswith("Quick system check."), text
+    for topic in ("apps", "services", "startup", "disks", "memory", "network", "tools", "repos", "temperatures", "gpu"):
+        assert checks.details(snap, topic, limit=3)
+    return f"{d['apps']['count']} apps, {d['services']['count']} services, {len(d['startup']['items'])} startup items, {len(d['repos']['items'])} repos, {snap['seconds']} s"
+
+
 if FAILED:
     print("\nFAILED: " + ", ".join(FAILED))
     sys.exit(1)

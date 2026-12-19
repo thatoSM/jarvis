@@ -12,6 +12,7 @@ on:
       - "jarvis/**"
       - "tests/windows_smoke.py"
       - "tests/test_doctor.py"
+      - "tests/test_dashboard.py"
       - "install-autostart.ps1"
       - "uninstall-autostart.ps1"
   push:
