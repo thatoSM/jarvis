@@ -191,6 +191,12 @@ class Brain:
             return answer
         raise RuntimeError("; ".join(errors))
 
+    def warm(self):
+        """Called at "hey jarvis". Only a local model needs it (Gemini has nothing to load)."""
+        order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
+        if order and hasattr(order[0], "warm"):
+            order[0].warm()
+
     def mark_interrupted(self, user_text: str, heard: str) -> None:
         """Keep only what the user actually heard in the history, as a plain (shorter) reply.
         WHY no "[interrupted]" marker: the model read it as a hint to ask "shall I continue?"."""

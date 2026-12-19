@@ -1,6 +1,8 @@
 import sys
 import time
 
+import numpy as np
+
 from . import config, confirm, interruptlog, latency, runtime, status
 from .brain import Brain
 from .streaming import Interrupted
@@ -58,6 +60,8 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         if barge:
             barge.stop()
     first_audio = speaker.first_audio_time() if speaker and hasattr(speaker, "first_audio_time") else None
+    if first_audio is not None:
+        turn.mark("first_audio", first_audio)
     if wake_at is not None and first_audio is not None:
         turn.set("wake_to_first_audio", first_audio - wake_at)  # "hey jarvis" heard -> first sound of the reply
     cut = bool(barge and barge.interrupted)
@@ -69,9 +73,27 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         brain.mark_interrupted(text, speaker.played_text())
         turn.set("barge_in_stop", barge.stop_seconds)
     turn.save(text)
+    line = turn.stage_line()
+    if line and not (barge and barge.interrupted):
+        print(line)
     if barge and barge.interrupted:
         return None
     return answer  # the wake loop uses it to spot his own echo in a follow-up
+
+
+def warm_up(stt, speaker):
+    """Say one word to ourselves at start-up. The first Piper synthesis and the first real Whisper run are slower
+    than every later one (loading, caches), so they happen now instead of during your first question."""
+    try:
+        if speaker is not None:
+            chunks = list(speaker.voice.synthesize("Ready."))
+            audio = np.concatenate([c.audio_int16_array for c in chunks]).astype(np.float32) / 32768
+            n = int(len(audio) * SAMPLE_RATE / chunks[0].sample_rate)
+            stt.transcribe(np.interp(np.linspace(0, len(audio), n, endpoint=False), np.arange(len(audio)), audio).astype(np.float32))
+        else:
+            stt.warm()
+    except Exception as err:  # a warm-up is only an optimisation
+        print(f"(Warm-up skipped: {err})")
 
 
 def start_dashboard_scan():
@@ -181,6 +203,7 @@ def voice_loop(brain, speaker, dashboard=None):
 
     print("Loading Whisper (first run downloads ~500MB)...")
     stt = Transcriber()
+    warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Hold F9 to talk, release to send. Ctrl+C to quit.")
     # For yes/no questions you also answer by holding F9
     confirm.set_confirmer(voice_confirmer(record_while_held, stt, speaker))
@@ -194,6 +217,7 @@ def voice_loop(brain, speaker, dashboard=None):
         if len(audio) == 0:
             continue
         turn = latency.Turn()
+        turn.mark("vad_end")  # releasing F9 is the end of your speech: no endpoint wait in this mode
         turn.set("record", len(audio) / SAMPLE_RATE)  # length of your speech; the wait for the key isn't "latency"
         with turn.step("transcribe"):
             text = stt.transcribe(audio)
@@ -212,6 +236,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None):
     listener = WakeListener()
     stt = Transcriber()
     share_mic(listener, stt, barge)
+    warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     if barge:
         print("Barge-in on: talk over Jarvis to stop him (headphones work best).")

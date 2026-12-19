@@ -29,6 +29,9 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu").strip().lower()  # "cpu" (default, int8, no heat) or "cuda" (opt-in, faster but warms the GPU)
 GPU_WARN_C = int(os.getenv("GPU_WARN_C", "80"))  # doctor warns at this GPU temperature (degrees C)
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
+WHISPER_BEAM = int(os.getenv("WHISPER_BEAM", "1"))  # 1 = greedy decoding: clearly faster than the library's default of 5, same words for clear speech
+ENDPOINT_SILENCE = float(os.getenv("ENDPOINT_SILENCE", "0.8"))  # seconds of quiet that mean "finished talking"; every request waits this long before Whisper starts
+LATENCY_TARGETS = {"gemini": 2.0, "ollama": 3.0}  # seconds from the end of your speech to the first sound of the reply
 
 
 def _flag(name, default):

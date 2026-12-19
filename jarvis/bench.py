@@ -4,7 +4,8 @@
     python -m jarvis.bench --runs 3 --out data/bench.md
 Each prompt is spoken by Piper (so no microphone is needed), heard by Whisper, answered by the
 backend and spoken again, with the same steps as the latency log:
-  transcribe + llm_first_sentence + first_speech = speech end -> first audio.
+  transcribe + llm_first_sentence + first_speech = recorder done -> first audio ("total"); with_endpoint adds the quiet
+  the recorder waits for (ENDPOINT_SILENCE, 0.8 s) = what you really wait, and is what the targets are judged on.
 It plays sound through your speakers and uses your real GPU, so the numbers are yours: nothing here is invented."""
 import argparse
 import os
@@ -13,10 +14,10 @@ import sys
 import tempfile
 import time
 
-TARGET = 1.0  # seconds from the end of your speech to the first sound
+# Targets (seconds from the end of your speech to the first sound) live in config.LATENCY_TARGETS: Gemini 2, Ollama 3.
 PROMPTS = ["What time is it?", "Tell me a short joke.", "What is the capital of France?",
            "Give me one tip for studying.", "What is seventeen times three?"]
-COLUMNS = ["transcribe", "llm_first_token", "llm_first_sentence", "first_speech", "total"]
+COLUMNS = ["transcribe", "llm_first_token", "llm_first_sentence", "first_speech", "total", "with_endpoint"]
 
 
 def one_run(prompt, brain, stt, speaker, to_16k):
@@ -43,6 +44,8 @@ def one_run(prompt, brain, stt, speaker, to_16k):
     speaker.wait()
     row["first_speech"] = speaker.first_speech_seconds() or 0.0
     row["total"] = row["transcribe"] + row["llm_first_sentence"] + row["first_speech"]
+    from . import config  # imported here: importing config at module load freezes GEMINI_API_KEY before test_commands sets its fake
+    row["with_endpoint"] = row["total"] + config.ENDPOINT_SILENCE
     return row
 
 
@@ -53,17 +56,20 @@ def run_backend(name, brain, stt, speaker, to_16k, runs=1, prompts=PROMPTS):
     return {"backend": name, "rows": rows}
 
 
-def table(results, target=TARGET) -> str:
-    lines = ["| backend | " + " | ".join(f"{c} median (s)" for c in COLUMNS) + " | p95 total (s) | under target? |",
+def table(results, target=None) -> str:
+    """target=None: each backend is judged on its own target (config.LATENCY_TARGETS)."""
+    from . import config
+    lines = ["| backend | " + " | ".join(f"{c} median (s)" for c in COLUMNS) + " | p95 with_endpoint (s) | under target? |",
              "|---|" + "---|" * (len(COLUMNS) + 2)]
     for result in results:
         rows = result["rows"]
         median = {c: statistics.median(r[c] for r in rows) for c in COLUMNS}
-        totals = sorted(r["total"] for r in rows)
+        totals = sorted(r["with_endpoint"] for r in rows)
         p95 = totals[min(len(totals) - 1, int(len(totals) * 0.95))]
-        verdict = "YES" if median["total"] < target else "no"
+        goal = target if target is not None else config.LATENCY_TARGETS.get(result["backend"], 2.0)
+        verdict = "YES" if median["with_endpoint"] < goal else "no"
         lines.append(f"| {result['backend']} | " + " | ".join(f"{median[c]:.2f}" for c in COLUMNS)
-                     + f" | {p95:.2f} | {verdict} (target {target:g}s) |")
+                     + f" | {p95:.2f} | {verdict} (target {goal:g}s) |")
     return "\n".join(lines)
 
 
@@ -87,6 +93,8 @@ def main(argv=None):
                          np.arange(len(audio)), audio).astype(np.float32)
 
     stt, speaker, results = Transcriber(), Speaker(), []
+    from .main import warm_up
+    warm_up(stt, speaker)  # same start-up warm-up as the real loops, so the table matches what you will hear
     print(f"Whisper on {stt.device}. Sound will play. Backends: {args.backends}")
     for name in [b.strip() for b in args.backends.split(",")]:
         if name == "gemini" and not config.GEMINI_API_KEY:

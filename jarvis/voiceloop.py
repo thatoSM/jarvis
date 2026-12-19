@@ -96,6 +96,9 @@ class VoiceLoop:
     def _woken(self, reason):
         self.wake_at = self.clock()
         self.asked_again = False
+        warm = getattr(self.brain, "warm", None)
+        if warm:
+            warm()  # Ollama only: loads the model while you speak, so the first word of the answer is not waiting for it
         if self.cues:
             # starts the ding and returns: the mic opens at once, so words said right after "hey jarvis" are not lost
             (getattr(self.cues, "chime_async", None) or self.cues.chime)()
@@ -124,6 +127,10 @@ class VoiceLoop:
             else:
                 audio = self.listener.record_request(self.prefix or (), self.backchannel)
         self.prefix = None
+        turn.mark("vad_end")  # the recorder is done: the stage clock for "what you wait" starts here
+        turn.endpoint = config.ENDPOINT_SILENCE  # ...plus the quiet it waited for before it was sure
+        if self.wake_at is not None and self.clock is time.perf_counter:
+            turn.mark("wake", self.wake_at)  # same clock as wake_at: VoiceLoop's clock is time.perf_counter
         if len(audio) == 0:  # (nothing said: no "say that again", only a dropped request)
             if in_window:
                 self.say("follow-up window closed: silence")

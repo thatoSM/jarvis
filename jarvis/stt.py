@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 from . import config, followup, guard
-from .config import WHISPER_DEVICE, WHISPER_MODEL
+from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
 def _add_nvidia_dll_dirs():
@@ -55,7 +55,8 @@ class Transcriber:
             self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
             return self.last
         segments, info = self.model.transcribe(
-            audio, language="en", vad_filter=True, condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
+            audio, language="en", vad_filter=True, beam_size=WHISPER_BEAM, without_timestamps=True,  # WHY beam 1: beam 5 is the slowest part of the wait on a CPU
+            condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
             no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN)
         segs = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
                  "compression_ratio": s.compression_ratio} for s in segments]
@@ -69,3 +70,10 @@ class Transcriber:
         """Text only; "" when the guard rejected it (see transcribe_checked for why)."""
         heard = self.transcribe_checked(audio)
         return heard.text if heard.ok else ""
+
+    def warm(self):
+        """Run once on silence at start-up: the first real request is otherwise slower than all later ones."""
+        try:
+            self.model.transcribe(np.zeros(16000, dtype=np.float32), language="en", beam_size=WHISPER_BEAM, without_timestamps=True)
+        except Exception as err:
+            print(f"(Whisper warm-up skipped: {err})")
