@@ -1,0 +1,157 @@
+"""The ONLY things Jarvis can change on your PC from the dashboard. Each action is a whitelisted entry in ACTIONS.
+The model picks an action name and a target; it never supplies a command. A target must be something the scan
+discovered (an app that is running, a startup item that exists, a folder that is a project...). The yes/no question
+is built here from facts, and confirm.py asks it before `run` is called."""
+from pathlib import Path
+
+from . import host as hostmod
+from .scanner import CACHE
+
+MB = 1024 ** 2
+
+
+def _snapshot():
+    return CACHE.get()
+
+
+# ---- each action: check(host, target) -> problem text or None;  ask(host, target) -> question;  run(host, target) -> result ----
+
+def _running_app(snap, target):
+    for p in snap["data"].get("memory", {}).get("top", []):
+        if p["name"].lower() == target.strip().lower() or p["name"].lower() == target.strip().lower() + ".exe":
+            return p
+    return None
+
+
+def check_close(host, target):
+    p = _running_app(_snapshot(), target)
+    if not p:
+        return f"'{target}' is not one of the biggest programs I found running, so I will not close it. Ask for the memory details first."
+    if p["name"].lower() in hostmod.PROTECTED_PROGRAMS:
+        return f"{p['name']} is a protected program. I never close that."
+    if not p["mine"]:
+        return f"{p['name']} is not running under your account, so I will not touch it."
+    return None
+
+
+def ask_close(host, target):
+    p = _running_app(_snapshot(), target)
+    return f"Close {p['name']}? It is using {p['rss'] / MB:.0f} megabytes in {p['count']} process(es). Unsaved work in it will be lost."
+
+
+def run_close(host, target):
+    p = _running_app(_snapshot(), target)
+    n = host.terminate_named(p["name"])
+    CACHE.get(refresh=True)
+    return f"Asked {n} {p['name']} process(es) to close."
+
+
+def check_unload(host, target):
+    loaded = _snapshot()["data"].get("tools", {}).get("ollama", {}).get("loaded", [])
+    return None if loaded else "No Ollama model is loaded in memory right now."
+
+
+def ask_unload(host, target):
+    loaded = _snapshot()["data"]["tools"]["ollama"]["loaded"]
+    return "Unload " + ", ".join(f"{m['name']} ({m['vram_mb']} MB video memory)" for m in loaded) + " from memory? Ollama will load it again on the next question."
+
+
+def run_unload(host, target):
+    from .. import config
+    done = []
+    for m in _snapshot()["data"]["tools"]["ollama"]["loaded"]:
+        if host.http_json(config.OLLAMA_URL.rstrip("/") + "/api/generate", data={"model": m["name"], "keep_alive": 0}, timeout=10) is not None:
+            done.append(m["name"])
+    CACHE.get(refresh=True)
+    return ("Unloaded " + ", ".join(done) + ".") if done else "Ollama did not accept the request."
+
+
+def _temp_files(host, target):
+    try:
+        days = max(1, min(365, int(target or 7)))
+    except ValueError:
+        days = 7
+    return days, host.old_files(host.temp_dir(), days)
+
+
+def check_temp(host, target):
+    _, files = _temp_files(host, target)
+    return None if files else "There are no old temporary files to delete."
+
+
+def ask_temp(host, target):
+    days, files = _temp_files(host, target)
+    return f"Delete {len(files)} files ({sum(s for _, s in files) / MB:.0f} megabytes) from your temp folder that are older than {days} days? Files in use are skipped."
+
+
+def run_temp(host, target):
+    days, files = _temp_files(host, target)
+    root = host.temp_dir().resolve()
+    freed = deleted = 0
+    for path, size in files:
+        try:
+            Path(path).resolve().relative_to(root)  # never delete anything outside the temp folder
+        except ValueError:
+            continue
+        if host.delete_file(path):
+            deleted += 1
+            freed += size
+    CACHE.get(refresh=True)
+    return f"Deleted {deleted} old temp files and freed about {freed / MB:.0f} megabytes."
+
+
+def _startup_item(target, want_enabled):
+    for e in _snapshot()["data"].get("startup", {}).get("items", []):
+        if e["name"].lower() == target.strip().lower():
+            return e
+    return None
+
+
+def _check_startup(host, target, enabled):
+    e = _startup_item(target, enabled)
+    if not e:
+        return f"I did not find a startup item called '{target}'. Ask for the startup details first."
+    if e["scope"] != "user":
+        return f"{e['name']} starts for all users, which needs administrator rights. Switch it off in Task Manager > Startup apps."
+    if e["enabled"] == enabled:
+        return f"{e['name']} is already {'on' if enabled else 'off'}."
+    return None
+
+
+def _run_startup(host, target, enabled):
+    e = _startup_item(target, enabled)
+    host.set_startup_enabled(e, enabled)
+    CACHE.get(refresh=True)
+    return f"{e['name']} will {'now' if enabled else 'no longer'} start with Windows. You can undo this in Task Manager > Startup apps."
+
+
+def check_folder(host, target):
+    return None if _folder_for(target) else f"I do not know a project or drive called '{target}'."
+
+
+def _folder_for(target):
+    data, t = _snapshot()["data"], target.strip().lower()
+    for r in data.get("repos", {}).get("items", []):
+        if r["name"].lower() == t:
+            return r["path"]
+    for d in data.get("disks", {}).get("items", []):
+        if d["mount"].rstrip("\\/").lower() == t.rstrip("\\/:") + ":" or d["mount"].lower().rstrip("\\/") == t.rstrip("\\/"):
+            return d["mount"]
+    return None
+
+
+def run_folder(host, target):
+    host.open_folder(_folder_for(target))
+    return f"Opened {target} in the file explorer."
+
+
+ACTIONS = {
+    "close_program": {"check": check_close, "ask": ask_close, "run": run_close, "target": "name of a big running program, e.g. chrome.exe"},
+    "unload_ollama_models": {"check": check_unload, "ask": ask_unload, "run": run_unload, "target": "(none)"},
+    "clean_temp_files": {"check": check_temp, "ask": ask_temp, "run": run_temp, "target": "age in days, default 7"},
+    "disable_startup_item": {"check": lambda h, t: _check_startup(h, t, False), "ask": lambda h, t: f"Stop {t} from starting with Windows? It stays installed, and you can turn it back on.",
+                             "run": lambda h, t: _run_startup(h, t, False), "target": "name of one of your startup items"},
+    "enable_startup_item": {"check": lambda h, t: _check_startup(h, t, True), "ask": lambda h, t: f"Let {t} start with Windows again?",
+                            "run": lambda h, t: _run_startup(h, t, True), "target": "name of one of your startup items"},
+    "open_folder": {"check": check_folder, "ask": lambda h, t: f"Open {t} in the file explorer?", "run": run_folder, "target": "a project name or a drive letter"},
+}

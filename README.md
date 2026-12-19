@@ -62,6 +62,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`); `jarvis/tools/wikipedia.py` - `wikipedia_lookup`
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/autostart.py` - tray icon + supervisor that starts and restarts Jarvis at logon (`install-autostart.ps1`)
+- `jarvis/dashboard/` - system dashboard: `host.py` (the only code that touches the PC), `probes.py`, `checks.py`, `actions.py`
 - `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
 - `jarvis/latency.py` - timing log (`data/latency.log`) + summary
 - `tests/` - memory, latency and doctor tests, the 20-command table (`test_commands.py`), a real-Gemini-library flow test (`test_sdk_flow.py`), and `windows_smoke.py` (real Piper/Whisper/wake-word checks, run by Windows CI)
@@ -90,6 +91,21 @@ What it does: one Task Scheduler entry called "Jarvis autostart" starts `venv\Sc
 **No internet?** At start Jarvis checks whether Gemini can be reached. If not, he begins with the local Ollama model and says so in the log (`no connection to Gemini, starting with the offline model`). If Gemini fails in the middle of a chat he switches to Ollama for 60 s (no waiting for a timeout on every question) and then tries Gemini again.
 
 Free parts: `pystray`, `pillow` (tray icon, drawn in code) and `psutil` (all pip packages, a few MB).
+
+## System dashboard ("how is my PC doing?")
+
+On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the background while the models load, runs quick health checks and says a short summary, for example: "Quick system check. One thing needs attention: drive C is getting full, 13 gigabytes free. Memory is 55 percent used, the internet is up, Ollama is running." Then you can ask about it: "what is using my memory?", "which programs start with Windows?", "which projects have unpushed commits?".
+
+```powershell
+.\run.ps1 -Mode dashboard     # print the whole report (no key, mic or speakers needed)
+.\run.ps1 -Dashboard          # normal Jarvis + the spoken summary once
+```
+
+- **Nothing is hard-coded.** `jarvis/dashboard/probes.py` asks Windows what exists: installed apps (registry), services, startup items (Run keys, Startup folders, logon tasks), drives, RAM and the biggest programs, the NVIDIA card (`nvidia-smi`: temperature and video memory), network and Wi-Fi, Python/Ollama/WSL/git, and every git project it finds under your home folder and next to the Jarvis folder (add folders with `DASHBOARD_REPO_ROOTS=D:\code;E:\work` in `.env`). Git state is read locally (no fetch), so it works offline.
+- **CPU temperature:** Windows does not give it to normal programs. Jarvis says so, and reads it automatically if you run the free LibreHardwareMonitor with Options > Remote Web Server on (port 8085). The graphics card temperature is always available.
+- **Health thresholds** (`jarvis/dashboard/checks.py`): drive under 15 GB free (almost full under 5 GB), RAM over 85%, graphics card 80 degrees or more, Ollama not running, no internet.
+- **Every answer says how old it is** ("scanned 2 minutes ago"); scans younger than 5 minutes are reused, and the last one is saved in `data/dashboard.json`.
+- **Actions** go through ONE tool, `system_action`, and only these names work: `close_program`, `unload_ollama_models`, `clean_temp_files`, `disable_startup_item` / `enable_startup_item`, `open_folder`. The target must be something the scan found (a big program of yours, a startup item of yours, a project or drive). Each one asks a spoken yes/no first with the facts in the question ("Delete 212 files (840 megabytes) from your temp folder older than 7 days?"). Protected programs (Explorer, system services, PowerShell, Ollama itself) and anything not owned by you are refused without even asking. No shell is ever run.
 
 ## Offline mode results
 

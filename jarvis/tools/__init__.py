@@ -6,6 +6,7 @@ from .memory_tools import clear_chat_history, forget_fact, recall_facts, remembe
 from .notes import add_note, delete_note, list_notes, search_notes
 from .search import web_search
 from .studystash import search_studystash
+from .system import system_action, system_check, system_details
 from .time_tool import get_time
 from .wikipedia import wikipedia_lookup
 
@@ -14,6 +15,7 @@ ALL_TOOLS = [
     remember_fact, recall_facts,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
+    system_check, system_details, system_action,
 ]
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)
 DESTRUCTIVE = [f.__name__ for f in ALL_TOOLS if getattr(f, "destructive", False)]

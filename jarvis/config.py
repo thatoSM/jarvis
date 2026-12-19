@@ -59,6 +59,7 @@ FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_BEEP = _flag("FOLLOWUP_BEEP", True)  # a short beep when the follow-up window opens = "talk now"
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
+DASHBOARD_WAIT = float(os.getenv("DASHBOARD_WAIT", "20"))  # seconds to wait for the startup system scan before skipping the summary
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 
@@ -67,6 +68,8 @@ SYSTEM_PROMPT = (
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
     "Use your tools when they help: the time, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
+    "For questions about the computer itself (health, disks, memory, startup programs, projects) use system_check and "
+    "system_details, and system_action to change something. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
     "If a Wikipedia answer says it is unverified or offline, tell the user that. "
     "To delete a note, find its number with list_notes or search_notes first. "

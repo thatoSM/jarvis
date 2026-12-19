@@ -153,7 +153,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(len(CASES), 20)
 
     def test_destructive_tools_are_marked(self):
-        self.assertCountEqual(DESTRUCTIVE, ["open_app", "forget_fact", "delete_note", "clear_chat_history"])
+        self.assertCountEqual(DESTRUCTIVE, ["open_app", "forget_fact", "delete_note", "clear_chat_history", "system_action"])
 
     def test_no_confirmer_means_no(self):
         confirm.set_confirmer(None)
