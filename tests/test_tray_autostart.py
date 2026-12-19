@@ -63,7 +63,7 @@ class SupervisorTests(unittest.TestCase):
         sup = self.make()
         sup.start()
         self.wait_for(sup, "running")
-        self.assertEqual(self.last_cmd[1:], ["-m", "jarvis", "--wake"])
+        self.assertEqual(self.last_cmd[1:], ["-m", "jarvis", "--wake", "--dashboard"])
         sup.quit()
         self.assertEqual(self.killed, [FakeChild._pid])  # Quit really stops the child (and its tree)
 

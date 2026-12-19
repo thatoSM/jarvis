@@ -7,7 +7,7 @@ from .streaming import Interrupted
 from .voiceloop import VoiceLoop
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -67,6 +67,32 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     return answer  # the wake loop uses it to spot his own echo in a follow-up
 
 
+def start_dashboard_scan():
+    """Scan the PC in the background while the models load, so the summary is ready when Jarvis is."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .dashboard import CACHE
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dashboard")
+    future = pool.submit(CACHE.get)
+    pool.shutdown(wait=False)
+    return future
+
+
+def announce_dashboard(future, speaker):
+    """Say the short system summary once. Any problem is one printed line: the dashboard must never stop Jarvis starting."""
+    if future is None:
+        return
+    try:
+        from .dashboard import checks
+        text = checks.spoken_summary(future.result(timeout=config.DASHBOARD_WAIT))
+    except Exception as err:
+        print(f"(System check skipped: {err or 'the scan took too long'})")
+        return
+    print(f"Jarvis: {text}")
+    if speaker:
+        speaker.speak(text)
+        speaker.wait()  # finish before the wake word starts listening, or the mic hears him
+
+
 def text_confirmer(question):
     return confirm.is_yes(input(f"Jarvis: {question} (yes/no) "))
 
@@ -93,8 +119,9 @@ def voice_confirmer(listen, stt, speaker, barge=None):
     return ask
 
 
-def text_loop(brain, speaker):
+def text_loop(brain, speaker, dashboard=None):
     print("Jarvis online. Type 'quit' to exit.")
+    announce_dashboard(dashboard, speaker)
     confirm.set_confirmer(text_confirmer)
     while True:
         try:
@@ -108,7 +135,7 @@ def text_loop(brain, speaker):
         reply(brain, text, speaker)
 
 
-def voice_loop(brain, speaker):
+def voice_loop(brain, speaker, dashboard=None):
     # Imported here so text mode works even without the audio packages installed.
     from .audio import record_while_held
     from .stt import Transcriber
@@ -118,6 +145,7 @@ def voice_loop(brain, speaker):
     print(f"Whisper ready on {stt.device}. Hold F9 to talk, release to send. Ctrl+C to quit.")
     # For yes/no questions you also answer by holding F9
     confirm.set_confirmer(voice_confirmer(record_while_held, stt, speaker))
+    announce_dashboard(dashboard, speaker)
     while True:
         try:
             audio = record_while_held()
@@ -136,7 +164,7 @@ def voice_loop(brain, speaker):
         reply(brain, text, speaker, turn)
 
 
-def wake_loop(brain, speaker, barge=None, backchannel=None):
+def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None):
     from .wake import WakeListener
     from .stt import Transcriber
 
@@ -153,6 +181,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None):
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
+    announce_dashboard(dashboard, speaker)  # before the loop starts listening
     # looked up at call time (not captured) so tests can swap reply()
     VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
               on_window_open=window_beep(speaker)).run()
@@ -232,6 +261,7 @@ def main():
     if "--selftest" in sys.argv:  # walks you through every scenario out loud; builds its own parts
         from . import selftest
         sys.exit(selftest.main(sys.argv))
+    dashboard = start_dashboard_scan() if "--dashboard" in sys.argv else None
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     from . import connectivity
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None,
@@ -257,11 +287,11 @@ def main():
             else:
                 from .backchannel import Backchannel
                 backchannel = Backchannel(speaker)
-        wake_loop(brain, speaker, barge, backchannel)
+        wake_loop(brain, speaker, barge, backchannel, dashboard)
     elif "--voice" in sys.argv:
-        voice_loop(brain, speaker)
+        voice_loop(brain, speaker, dashboard)
     else:
-        text_loop(brain, speaker)
+        text_loop(brain, speaker, dashboard)
     print("Goodbye.")
 
 

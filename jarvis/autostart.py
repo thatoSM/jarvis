@@ -83,7 +83,8 @@ def child_command():
     if override:
         import json
         return json.loads(override)
-    return [sys.executable, "-m", "jarvis", "--wake"]
+    # --dashboard: speak a short system summary once Jarvis is ready (jarvis/dashboard)
+    return [sys.executable, "-m", "jarvis", "--wake", "--dashboard"]
 
 
 def kill_tree(pid, grace=3.0):

@@ -7,6 +7,8 @@
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
+#   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
+#   .\run.ps1 -Dashboard        speak the short system summary once, when Jarvis is ready (autostart does this)
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 # Add -Mute for no speech, -New to forget the saved chat history,
 # Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
@@ -14,7 +16,7 @@
 # -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -23,7 +25,8 @@ param(
     [switch]$BargeIn,
     [switch]$NoBargeIn,
     [switch]$Backchannel,
-    [switch]$Avatar
+    [switch]$Avatar,
+    [switch]$Dashboard
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -70,6 +73,11 @@ if ($Mode -eq "bench") {
     exit $LASTEXITCODE
 }
 
+if ($Mode -eq "dashboard") {
+    & $py -m jarvis.dashboard
+    exit $LASTEXITCODE
+}
+
 if ($Mode -eq "selftest") {
     # Needs the speaker and microphone of THIS pc; the offline model is optional (its scenario is skipped without it)
     & $py -m jarvis --selftest
@@ -98,5 +106,6 @@ if ($BargeIn) { $flags += "--barge-in" }
 if ($NoBargeIn) { $flags += "--no-barge-in" }
 if ($Backchannel) { $flags += "--backchannel" }
 if ($Avatar) { $flags += "--avatar" }
+if ($Dashboard) { $flags += "--dashboard" }
 
 & $py -m jarvis @flags
