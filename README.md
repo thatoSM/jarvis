@@ -222,6 +222,7 @@ Remove-Item Env:JARVIS_LIVE
 
 - Every answered request appends a line to `data/latency.log`: `record` (seconds of speech captured), `transcribe`, `gemini`, `confirm` (time you took to answer yes/no, kept out of the others), `first_speech` (time until Jarvis starts talking) and `to_first_word` (transcribe + gemini + first_speech = how long you wait after you stop talking).
 - `python -m jarvis --latency` prints average, median, p95 and max per step. Typed mode logs only `gemini`.
+- Each spoken answer also prints a `[latency]` line (wake, end of speech, Whisper, first token, first sound). For a faster but less accurate setup see "Speed" in TESTING.md (`WHISPER_MODEL=base.en`, `ENDPOINT_SILENCE=0.6`, both opt-in).
 
 ## StudyStash search (optional)
 Add these to your `.env` (never commit it):

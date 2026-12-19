@@ -366,3 +366,29 @@ Wake threshold note: 0.50 is stricter than before. On your PC five of your ten e
 3. Turn Wi-Fi on and ask a question. **Expected:** once Gemini answers (it can take up to a minute after the last failure) he says "Back online."
 4. Timer ring: set a 30 second timer, then keep talking to him. **Expected:** the timer waits until he stops talking, then speaks. If the mic hears the ring as speech, tell me.
 5. Optional vision (only if you want it): `ollama pull moondream` (1.7 GB), add `SCREEN_VISION=1` to `.env`, restart, ask "what's on my screen?". **Expected:** a short description starting "(Local vision model, may be wrong.)". Without that line in `.env` the tool does not exist.
+
+## Speed: where the wait goes, and the opt-in faster settings
+
+After every spoken answer the console prints one `[latency]` line with the stages: wake, end of your speech (VAD), Whisper, first model token, first sound. `.\run.ps1 -Mode latency` prints the table over many requests with a target column (first sound under 2 s on Gemini, under 3 s on Ollama), and `.\run.ps1 -Mode bench` times Gemini against Ollama end to end.
+
+What was measured on the GitHub Windows CI runner (a shared CPU, **not your Ryzen 5 3600**, and it varies a lot between runs: Whisper small.en took 1.25 s in one run and 3.4 s in another), model step NOT included:
+
+| WHISPER_MODEL | Whisper median | first sound at ENDPOINT_SILENCE 0.8 (default) | at 0.6 | at 0.5 |
+|---|---|---|---|---|
+| tiny.en | 0.55 s | 1.52 s | 1.32 s | 1.22 s |
+| base.en | 1.09 s | 2.06 s | 1.86 s | 1.76 s |
+| small.en (default) | 2.56 s | 3.53 s | 3.33 s | 3.23 s |
+
+Honest reading: with `small.en` and a 0.8 s endpoint the 2 s target cannot be reached, because Whisper plus the wait for silence already use most of it before the language model starts. Streaming the first sentence to Piper (Piper needs about 0.2 s) and greedy decoding are on by default, but they are small next to Whisper. Greedy decoding gave the same words as beam 5 on all test prompts, and was only about 10% faster.
+Accuracy: the test prompts are clean synthetic speech, so this is an upper bound. tiny.en and base.en matched the exact words in 4 of 6 prompts against 5 of 6 for small.en, but the misses were mostly "17" written as a digit; on a quiet real mic with an accent the smaller models will misunderstand more, which is why the defaults are unchanged.
+
+To try the faster settings, add to `.env` (you can switch back by deleting the lines):
+
+```
+WHISPER_MODEL=base.en
+ENDPOINT_SILENCE=0.6
+```
+
+`base.en` is about a 140 MB download the first time. Going below 0.5 s makes Jarvis cut in while you pause to think; 0.6 is a good test value.
+
+**Test on the PC:** run `.\run.ps1 -Mode latency` after 8 spoken requests with the default, then again with the lines above, and compare the `speech_end_to_first_audio` row. Also say a few messy sentences with each and note whether `[hear]` shows the right words. The model first-token time (Gemini or Ollama) and the real-mic numbers can only be measured on your PC.
