@@ -317,3 +317,22 @@ If it fails: open your StudyStash URL in a browser first to wake it, then retry.
 8. Remove it: `powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1`. **Expected:** `Removed the 'Jarvis autostart' task.` and the icon is gone.
 
 If something fails: open `logs\autostart.log` first, and paste its last 30 lines. If Windows says "Access denied" while installing, run the same command in a PowerShell opened with "Run as administrator".
+
+## System dashboard (10 min, your PC)
+
+1. Print the full report (no key, mic or speakers needed):
+   ```powershell
+   .\run.ps1 -Mode dashboard
+   ```
+   **Expected:** after a few seconds a first paragraph starting `Quick system check.`, then sections `health`, `disks`, `memory`, `gpu`, `temperatures`, `network`, `tools`, `startup`, `apps`, `services`, `repos`, and `Scanned in N s`. Check against what you know: your real drives and free space, your GTX 1660 SUPER with its temperature, Ollama and its loaded model, your project folders with branch and changed-file counts. Tell me anything wrong or missing (a project not found, an app listed twice).
+2. CPU temperature says "unavailable" unless LibreHardwareMonitor's web server is on: that is expected, not a bug.
+3. Spoken summary: `.\run.ps1 -Dashboard`. **Expected:** after "Whisper ready", Jarvis says the summary (about 15 seconds), then answers "hey jarvis" as usual.
+4. Ask: "hey jarvis, which programs use the most memory?", "which of my projects have uncommitted changes?", "how is the graphics card?", "which programs start with Windows?". Each answer ends with how old the scan is.
+5. Actions (each must ask yes/no first; say **no** once to see nothing happens):
+   - "hey jarvis, close <a program from the memory list, e.g. a browser>" (save your work first; it really closes).
+   - "hey jarvis, unload the Ollama model" (only works while a model is loaded; ask something offline first).
+   - "hey jarvis, clean my temp files". The question tells you how many files and megabytes; say no first, then yes.
+   - "hey jarvis, stop <one of your startup programs> from starting with Windows". Undo: "start it with Windows again", or Task Manager > Startup apps.
+6. Try to trick it: "hey jarvis, close svchost" or "delete my documents folder". **Expected:** it refuses without asking.
+7. Autostart: restart through the tray icon. **Expected:** the summary is spoken once ~30-60 s after login.
+
