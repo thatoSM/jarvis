@@ -1,0 +1,167 @@
+# LEARN.md: follow one sentence through Jarvis
+
+You say: **"Hey Jarvis... open Notepad."** This file follows that one request through the code, file by file, in the order the computer handles it. Read a section, open the file it names next to it, then do the small exercise **before** you open `LEARN_ANSWERS.md`. Getting it wrong is fine; trying first is how it sticks.
+
+## How to use this (first time? start here)
+
+1. Open PowerShell in the Jarvis folder and type `code .` (VS Code) or just open the folder in any editor.
+2. Keep two windows side by side: this file and the Python file of the section you are on.
+3. Use the editor's search (Ctrl+F, or Ctrl+Shift+F for the whole folder) to jump to the names in `backticks`.
+4. Run things with the venv on: `.\.venv\Scripts\Activate.ps1` (setup.ps1 made it).
+5. Do the exercise on paper or in a scratch file. Never edit a file on `main` for an exercise: run `git switch -c my-exercises` once, and throw the branch away when you are done.
+
+Every file and function named here exists in the repo today (checked when this was written). Line numbers move, so I name functions, not lines.
+
+## The whole trip on one page
+
+```
+mic.py       SharedMic: one microphone stream, shared by everyone
+wake.py      WakeListener: waits for "hey jarvis" (model score, twice in a row)
+wake.py      record_request: voice detector (VAD) records until you pause
+stt.py       Transcriber: Whisper turns audio into text
+guard.py     filter: is this text trustworthy, or a Whisper hallucination?
+voiceloop.py VoiceLoop: the state machine that links every step
+brain.py     Brain: Gemini (or local Ollama) writes the answer, may call a tool
+tools/       open_app asks "Open notepad?" first (confirm.py), then opens it
+streaming.py cuts the answer into sentences while it is still being written
+tts.py       Speaker: Piper/Kokoro voice, one sentence at a time, to the speakers
+```
+
+Extras that watch the trip: `captions.py` (subtitles), `latency.py` (stopwatch), `status.py` (tray colour), `interruptlog.py` and `wakelog.py` (logs).
+
+---
+
+## 1. The microphone: `jarvis/mic.py`
+
+A microphone gives you a stream of numbers: how far the speaker cone would move, 16,000 times a second. Jarvis reads it in **frames** of 512 numbers (32 ms). `FRAME` and `SAMPLE_RATE` at the top of `mic.py` say so.
+
+The important idea is `SharedMic`. In early versions every part (wake word, recorder, interrupt watcher) opened its own stream. On Windows a freshly opened stream can be silent for a moment, so the first word you said was lost. Now **one** background thread (`SharedMic._run`) reads the mic forever and hands each frame to whoever has called `listen()`. A listener only gets audio from the moment it joined, so Jarvis's old speech can never leak into a new listener.
+
+Also look at `_Listener.read`: if no audio arrives for `READ_TIMEOUT` (2 s) it raises an error. WHY: an unplugged mic should be a clear error, not a frozen assistant.
+
+**Exercise 1.** In `mic.py`, how many milliseconds is one frame? Work it out from `FRAME` and `SAMPLE_RATE`. Then: what would you see in `SharedMic.opened` after a whole conversation, and why do the tests care?
+
+## 2. The wake word: `jarvis/wake.py`, `WakeListener.wait_for_wake_word`
+
+While idle, Jarvis does almost nothing but this loop. Each 80 ms block goes to **openWakeWord**, a small model that gives a score from 0 to 1 for "hey jarvis". Two rules decide a real wake:
+
+- The score must reach `config.WAKE_THRESHOLD` (0.50). Raise it for fewer false wakes, lower it if he ignores you.
+- It must do so `config.WAKE_FRAMES` (2) blocks **in a row** (the `streak` variable). One loud click makes one spike, not two.
+
+There is a second route, "way 2" in the same function: if you say a short phrase and Whisper writes "jarvis" in it, that also wakes him (`_phrase_has_wake`).
+
+Every wake is written to `data/wake-triggers.csv` by `wakelog.log_trigger`, with its score. If he wakes when nobody said anything, open that file and look at the scores: that is how you tune the threshold with facts instead of guesses.
+
+While he is **speaking**, a different, stricter rule applies (the echo guard, section 7).
+
+**Exercise 2.** Find `WAKE_THRESHOLD` in `config.py`. Your friend's TV makes him wake once a day with a score of about 0.55, and you say "hey jarvis" with scores between 0.60 and 0.90. Which value would you try, and what does it risk? Check your idea against the comment on that line.
+
+## 3. Voice detector: `wake.py`, `record_request`
+
+After the wake word he must know **when you stop talking**. A second tiny model, **silero VAD**, looks at each 32 ms frame and says how likely it is to be speech (`SPEECH_PROB = 0.5`). `record_request` keeps a counter `quiet`. Every voiced frame resets it to 0; every quiet frame adds 32 ms. When `quiet` reaches `SILENCE_END` (`config.ENDPOINT_SILENCE`) you are done and the audio goes on.
+
+Other limits worth knowing: `NO_SPEECH_TIMEOUT` (5 s of nothing after the wake word means give up) and `MAX_SECONDS` (15 s cap). Short silence settings feel faster but can cut you off mid-sentence; that is the trade-off `ENDPOINT_SILENCE` controls.
+
+The same VAD idea reappears when Whisper runs: `vad_filter=True` in section 4.
+
+**Exercise 3.** If `ENDPOINT_SILENCE` is 0.8 and you pause 0.5 s between "open" and "notepad", what happens? What if you pause 1 s? Explain using the `quiet` counter, then say which setting you would pick for a person who talks slowly.
+
+## 4. Speech to text: `jarvis/stt.py`, `Transcriber`
+
+**Whisper** (via `faster-whisper`) turns the audio into text. `Transcriber.__init__` loads it on the **CPU** by default (`WHISPER_DEVICE`); the GPU is opt-in so your case stays cool. `transcribe_checked` is the method everything uses:
+
+1. If the recording is empty or too quiet (`config.MIN_PEAK_LEVEL`), stop right here.
+2. Call `self.model.transcribe(...)` with `vad_filter=True` (drop silence) and `condition_on_previous_text=False` (one wrong guess must not poison the next sentence).
+3. Collect, for each segment, the text and three honesty numbers: `avg_logprob` (how sure), `no_speech_prob` (was it even speech) and `compression_ratio` (repeating loops look compressible).
+4. Hand them to `guard.judge` (next section) and return a `Heard` object.
+
+`warm()` runs Whisper once on silence at start-up so your first real question is not the slow one.
+
+**Exercise 4.** Whisper returns a list of segments, not one string. Find where `stt.py` joins or lists them. Then: why is `condition_on_previous_text=False` safer for a voice assistant than the default? Answer in one sentence before checking.
+
+## 5. The filter: `jarvis/guard.py`
+
+Whisper has a famous flaw: given silence, a TV, or noise it will **invent** text, usually YouTube leftovers like "Thank you for watching" or "Subtitles by...". If those reached the LLM, Jarvis would answer something nobody said. `guard.judge` is the gatekeeper. It gives `Heard.reason` one of:
+
+- `ok`: send it on.
+- `unclear`: real speech but Whisper is unsure. Jarvis says `guard.SORRY` ("Sorry, say that again?") instead of guessing. This happens once per wake (`VoiceLoop.asked_again`).
+- `empty`, `too_short`, `too_quiet`, `hallucination`: dropped silently.
+
+Check the rules in order inside `judge`: loudness, voiced length (`MIN_SPEECH_SECONDS`), each segment (`segment_ok` uses `NO_SPEECH_MAX`, `LOGPROB_MIN`, `COMPRESSION_MAX`), then the phrase lists `HALLUCINATION_PHRASES` (whole utterance) and `HALLUCINATION_FRAGMENTS` (anywhere). A real sentence that merely contains "thank you" survives, because short filler is matched against the **whole** utterance only.
+
+This file is pure functions: no mic, no model. That is why `tests/test_reliability.py` (class `GuardTests`) can check it in milliseconds.
+
+**Exercise 5.** Without running anything, predict `guard.check_text(...).reason` for: (a) "Thank you for watching", (b) "Thank you for the tea", (c) "you". Then run them in `python` and compare.
+
+## 6. The state machine: `jarvis/voiceloop.py`
+
+Everything so far is glued together by `VoiceLoop`. It is always in exactly one `State`:
+
+`IDLE` (waiting for wake word) → `LISTENING` (recording) → `THINKING` (Whisper) → `REPLYING` (LLM + voice) → `FOLLOWUP` (a short window where you may reply without saying "hey jarvis") → back to `IDLE`.
+
+Read `_record_and_answer` top to bottom: it is your request's whole story. Notice:
+
+- `turn = latency.Turn()` starts the stopwatch (section 9).
+- After transcribing it calls `guard.transcribe_checked`, then `followup.strip_wake` (removes a leading "hey jarvis") and drops the request if it is nothing, an end phrase, or `looks_like_echo` (his own words coming back through the mic).
+- Then `self._enter(State.REPLYING, ...)` and it calls `reply_fn`, which is `main.reply`.
+- When the reply is over it goes to `FOLLOWUP`, or to `IDLE` after waiting `config.SPEAK_COOLDOWN`.
+
+`_enter` is the **only** place states change, and it also does the clean-up (stop the hum, stop the interrupt watcher, publish the tray colour with `status.publish`: grey idle, green listening, blue thinking, orange speaking). One door in, one place to fix bugs. The diagram is in `docs/VOICE_LOOP.md`.
+
+**Exercise 6.** In `State`, which state can you reach from `REPLYING` in the normal case? Which other one if you interrupt him (look for `barge.interrupted`)? Write the two arrows, then find them in `_record_and_answer`.
+
+## 7. The brain, safely: `jarvis/main.py reply`, `jarvis/brain.py`, `jarvis/confirm.py`
+
+`main.reply` is called with the clean text, e.g. `"open notepad"`. It starts the interrupt watcher (if on), then calls `brain.ask(text, on_sentence=say)`.
+
+`Brain.ask` (in `brain.py`) does four things before the model sees your words:
+
+1. `reset_if_idle`: if more than `config.CONTEXT_IDLE_SECONDS` (120 s) passed since the last question, the chat context is wiped, so an old topic cannot sneak into a new question. Saved notes and facts stay.
+2. `confirm.begin_turn(text)`: opens a "turn" and remembers what was heard.
+3. `intent.set_user_text(text)`: lets PC-report tools refuse unless you asked about the PC.
+4. Picks a backend: `GeminiBrain` online, Ollama (`ollama_brain.py`) offline or after a failure.
+
+The model does not run commands. It can only **pick a tool by name** from `ALL_TOOLS` (`tools/__init__.py`). For "open notepad" it picks `open_app` (`tools/apps.py`), which is wrapped in `@destructive("Open {app_name}?")`. That decorator lives in `confirm.py` and calls `confirm.ask`, which speaks:
+
+> I heard: "open notepad". Open notepad? Say yes or no.
+
+This is the **read-back**: a mishearing is caught before anything runs. The check is in the tool itself, so the model cannot talk its way around it. `confirm.is_yes` accepts only a short answer with a yes word and no no-word, so "yes... actually no" is a **no**, and a long ramble from the TV is also a no.
+
+While he is **talking**, the echo guard decides who may interrupt. `BARGE_MODE` defaults to `"wake"`: only the wake word at a high score (`INTERRUPT_THRESHOLD` 0.70, twice, class `WakeInterrupt` in `bargein.py`) can stop him. His own voice, a TV, or someone else talking cannot. Every interruption is logged to `data/interruptions.jsonl` by `interruptlog.log`, with its trigger, so a cut-off can be explained rather than guessed.
+
+**Exercise 7.** Open `confirm.py`. Without running it, what do `is_yes("yes please do it")`, `is_yes("yes, actually no")` and `is_yes("sure sure sure sure sure sure sure")` return, and why? (The last one hits `MAX_ANSWER_WORDS`.) Then run them.
+
+## 8. The voice: `jarvis/streaming.py`, `jarvis/tts.py`
+
+The answer is not waited for in full. `SentenceStreamer` (`streaming.py`) receives text pieces as the model writes them and `pop_sentences` cuts off each finished sentence, which `reply`'s `say` function passes to `Speaker.speak_part`. So the first sentence starts playing while the second is still being written. Note the rule: a mark counts as a sentence end only if a space follows, so "3.14" is not split.
+
+`Speaker` (`tts.py`) is two worker threads joined by queues:
+
+- `_synth_worker`: text → audio (Piper or Kokoro).
+- `_play_worker`: plays audio, one sentence at a time.
+
+So sentence 2 is being synthesised while sentence 1 plays. Look for `self._generation`: when you interrupt, `interrupt()` adds 1 to it, and everything queued before the interrupt is thrown away when its generation no longer matches. Without that counter an old sentence could start playing **after** you stopped him and talk over the new reply. `_play_lock` makes "is it still current?" and "start the sound" one step, for the same reason.
+
+The mic is deliberately not used for the wake word until `speaker.wait()` returns and the cooldown passes, so he does not hear himself finish.
+
+**Exercise 8.** Run `python -c "from jarvis import streaming; print(streaming.pop_sentences('It is 3.14 now. Next one is half wri'))"` and read the two parts of the result. Which part would be spoken now, and which waits for more text?
+
+## 9. Watching the trip: latency, captions, tray
+
+Three helpers observe without changing behaviour.
+
+- **Stopwatch** (`latency.py`, class `Turn`): `mark("wake")`, `mark("vad_end")`, `mark("first_audio")` and `step("transcribe")`. After every spoken answer you see a line like `[latency] first sound 1.9s after you stopped = wait for silence 0.6 + Whisper 0.5 + model 0.5 + voice 0.2`. That is `Turn.stage_line`. Targets live in `config.LATENCY_TARGETS`. Run `.\run.ps1 -Mode latency` to see the history; the biggest number is the one worth fixing.
+- **Subtitles** (`captions.py`): a click-through bar. `CaptionModel` holds what to show, `CaptionBar` draws it with tkinter, and `Captions.heard(...)` / `reply_sentence(...)` are called by the voice loop and `Speaker.on_sentence_start`. Words Whisper was unsure of (below `CAPTION_LOW_CONF`) are greyed, so you can **see** a mishearing. `CAPTIONS=0` in `.env` turns it off. Captions only watch: a crash there must never silence the voice (see the `try/except` around `on_sentence_start` in `tts.py`).
+- **Tray colour** (`status.py`): `status.publish("speaking")` writes the state; the tray icon reads it.
+
+Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent items once at start-up, and `intent.py` stops the model from reporting on the PC unless you asked.
+
+**Exercise 9.** Say a question to Jarvis with `-Mode wake` and read the `[latency]` line. Which of the four parts is biggest? Name one `.env` setting from `jarvis/config.py` (hint: `WHISPER_MODEL`, `ENDPOINT_SILENCE`) that could shrink it, and one downside.
+
+---
+
+## Final exercise: the whole trip
+
+On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.
+
+Answers (open after trying): `LEARN_ANSWERS.md`.
