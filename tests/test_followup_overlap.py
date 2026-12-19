@@ -173,7 +173,7 @@ class OneReplyAtATimeTests(unittest.TestCase):
             def read(self, n):
                 return np.full((n, 1), 0.1, dtype=np.float32), False
 
-        barge = bargein.MicBarge(vad=Vad(), open_stream=Stream)
+        barge = bargein.MicBarge(vad=Vad(), open_stream=Stream, mode="voice")
         barge.start(Speaker())
         end = time.time() + 3
         while not seen and time.time() < end:

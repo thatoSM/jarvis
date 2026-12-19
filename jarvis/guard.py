@@ -77,10 +77,12 @@ def judge(segments, speech_seconds=None, peak_level=None):
     texts = [s for s in segments if (s.get("text") or "").strip()]
     if not texts:
         return Heard(reason="empty")
-    kept = [s for s in texts if segment_ok(s)]
+    kept = [s for s in texts if segment_ok(s) and not is_hallucination(s["text"])]  # a caption credit next to real speech is cut out alone
     if not kept:
         # Voiced audio that Whisper itself is unsure about: worth one "say that again", not a guess.
         text = " ".join(s["text"].strip() for s in texts)
+        if any(is_hallucination(s["text"]) for s in texts) and all(segment_ok(s) or is_hallucination(s["text"]) for s in texts):
+            return Heard(text=text, reason="hallucination")  # only phantom phrases were heard
         return Heard(text=text, reason="hallucination" if is_hallucination(text) else "unclear")
     text = " ".join(s["text"].strip() for s in kept).strip()
     if is_hallucination(text):

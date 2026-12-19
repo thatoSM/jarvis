@@ -141,7 +141,7 @@ def wait_for(condition, seconds=3):
 class MicBargeTests(unittest.TestCase):
     def make(self, frames, speaker):
         detector = bargein.BargeInDetector(vad_threshold=0.8, min_ms=100, echo_margin=2.0)
-        return bargein.MicBarge(vad=FakeVad(), detector=detector, open_stream=lambda: FakeStream(frames))
+        return bargein.MicBarge(vad=FakeVad(), detector=detector, open_stream=lambda: FakeStream(frames), mode="voice")
 
     def test_interrupts_the_speaker_and_keeps_the_first_words(self):
         speaker = FakeSpeaker()
@@ -170,7 +170,7 @@ class MicBargeTests(unittest.TestCase):
     def test_a_missing_mic_does_not_break_jarvis(self):
         def broken():
             raise OSError("no microphone")
-        barge = bargein.MicBarge(vad=FakeVad(), open_stream=broken)
+        barge = bargein.MicBarge(vad=FakeVad(), open_stream=broken, mode="voice")
         barge.start(FakeSpeaker())
         barge.stop()  # no exception, just no barge-in
         self.assertFalse(barge.interrupted)
