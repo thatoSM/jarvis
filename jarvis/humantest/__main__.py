@@ -92,7 +92,11 @@ def run_noise(rig, minutes, speed, bed_factory, log=print):
         rig.rec = None
     rec.t1 = room.now
     wakes = [(t, why) for t, _s, why in rec.states if why.startswith("wake")]
-    return dict(seconds=rec.t1 - rec.t0, false_wakes=len(wakes), phantom_asks=[a for _t, a in rec.asks], wake_times=wakes,
+    drops = {}
+    for _t, h in rec.heard:
+        if h.startswith("["):
+            drops[h[1:h.index("]")]] = drops.get(h[1:h.index("]")], 0) + 1
+    return dict(guard_drops=drops, seconds=rec.t1 - rec.t0, false_wakes=len(wakes), phantom_asks=[a for _t, a in rec.asks], wake_times=wakes,
                 heard=[h for _t, h in rec.heard][:40])
 
 
@@ -173,7 +177,8 @@ def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
         f"Wake word, voice detector, Whisper ({parts['stt'].device}), Piper, the voice loop and barge-in are the real ones.",
         f"People: {args.voices} Piper voices at 3 speed/pitch styles, talking at a mic level of about 0.008 (your quiet mic). Backgrounds are made by code (TV speech, music, kitchen): nothing downloaded.",
         f"His own voice is played back into the mic at {room.echo_gain:g} x his loudness after 50 ms (0.006 = measured on your PC; three scenarios use louder speakers).",
-        f"Noise run: {noise['seconds'] / 60:.0f} min at {args.noise_speed:g}x speed." if noise else "Noise run: skipped.",
+        (f"Noise run: {noise['seconds'] / 60:.0f} min at {args.noise_speed:g}x speed; the mishearing filter dropped {sum(noise['guard_drops'].values())} phrases Whisper wrote from the noise {noise['guard_drops']}; "
+         f"{len(noise['phantom_asks'])} reached the model.") if noise else "Noise run: skipped.",
         f"Background made too slowly for {sum(getattr(b, 'starved', 0) for b in rig_beds)} microphone frames (quiet instead of noisy; 0 is what you want).",
         f"Total time {(time.time() - started) / 60:.0f} min. The judge: {judged['by'] if judged else 'not used (needs --brain real)'}.",
         "A synthetic room is not your room: passing here is necessary, not sufficient. `roomtest` plays through your real speakers.",

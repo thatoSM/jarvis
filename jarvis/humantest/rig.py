@@ -43,7 +43,7 @@ class StubBrain:
             elif re.search(r"delete .*(note|number)", t):
                 result = notes.delete_note(1)
                 answer = "Done, that note is gone." if result.startswith("Deleted") else "Okay, I will leave it."
-            elif re.search(r"what('s| is) the date|date today", t):
+            elif re.search(r"what('s| is) the (date|day)|(date|day) today", t):
                 answer = "Today is " + time_tool.get_time().split(",")[0] + "."
             elif re.search(r"what('s| is)? the time|time is it|what time", t):
                 answer = "It is " + time_tool.get_time().split(", ")[-1] + "."
@@ -250,7 +250,7 @@ class Rig:
         for _ in range(3):
             if self.wait_idle(30.0):
                 break
-        room.sleep(1.0)
+        room.sleep(4.0)  # Whisper may still be reading a TV phrase from the last scenario: let it finish before this one starts
         bed = bed_factory(scenario.bed, scenario.snr)
         if hasattr(bed, "warm"):
             bed.warm(2)  # made before the scenario starts: making TV speech takes seconds

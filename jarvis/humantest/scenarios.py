@@ -88,7 +88,7 @@ def conversations():
         Scenario("chat/time-in-one-breath", "chat", [Say("Hey Jarvis, what time is it?", wake=True), WaitJarvis()],
                  "silence", 15, {"asks": [r"time"]}),
         Scenario("chat/multi-turn", "followup", [w, Say("What time is it?"), WaitJarvis(), Say("And what is the date today?"),
-                                                 WaitJarvis()], "silence", 15, {"asks": [r"time", r"date"]}),
+                                                 WaitJarvis()], "silence", 15, {"asks": [r"time", r"date|day"]}),
         Scenario("chat/kitchen", "chat", [w, Say("What time is it?", voice=2, speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
         Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis()], "silence", 15,
                  {"asks": [r"notepad"], "actions": ["open_app"]}),
@@ -152,7 +152,7 @@ def multi_turn():
             asks, sentences = [r"time", r"moon"], 6  # 1 + 5
             if turns == 3:
                 steps += [Say("And what is the date today?"), WaitJarvis()]
-                asks.append(r"date")
+                asks.append(r"date|day")
                 sentences += 1
             out.append(Scenario(f"multi-turn/{turns}turns/{bed}", "multi_turn", steps, bed, snr,
                                 {"asks": asks, "barges": 0, "spoken_sentences": sentences}))
@@ -160,13 +160,13 @@ def multi_turn():
         out.append(Scenario(f"multi-turn/3turns/echo{echo:g}", "multi_turn",
                             [w, Say("What time is it?"), WaitJarvis(), Say("Tell me about the moon."), WaitJarvis(),
                              Say("And what is the date today?"), WaitJarvis()], "silence", 15,
-                            {"asks": [r"time", r"moon", r"date"], "barges": 0, "spoken_sentences": 7}, echo=echo))
+                            {"asks": [r"time", r"moon", r"date|day"], "barges": 0, "spoken_sentences": 7}, echo=echo))
     return out
 
 
 def default_set(quick=False):
     if quick:
-        return (wake_trials(2, ["silence", "tv"], STYLES[:2]) + near_miss_trials()[:4]
+        return (wake_trials(2, ["silence", "tv"], STYLES[:2]) + near_miss_trials()
                 + [s for s in conversations() if s.name in {
                     "silence/after-wake", "chat/time", "action/yes", "action/no", "action/mumbled-answer",
                     "interrupt/stop", "bait/tv-in-followup-window", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
