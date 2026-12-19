@@ -13,8 +13,6 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config
-
 LOG_PATH = Path(os.getenv("JARVIS_LATENCY_LOG") or Path(__file__).resolve().parent.parent / "data" / "latency.log")
 
 
@@ -47,6 +45,7 @@ class Turn:
 
     def stage_line(self) -> str:
         """One readable line after every spoken answer: where the wait went."""
+        from . import config  # imported here, not at the top: config reads the environment when first imported
         steps = self.steps
         total = steps.get("speech_end_to_first_audio")
         if total is None:
@@ -110,6 +109,7 @@ def summary(path: Path = None) -> str:
 
 def targets(path: Path = None) -> str:
     """Per backend: how many requests had their first sound within the target (Gemini 2 s, Ollama 3 s)."""
+    from . import config
     path = path or LOG_PATH
     groups = {}
     for line in path.read_text(encoding="utf-8").splitlines():

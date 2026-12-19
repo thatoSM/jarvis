@@ -14,8 +14,6 @@ import sys
 import tempfile
 import time
 
-from . import config
-
 # Targets (seconds from the end of your speech to the first sound) live in config.LATENCY_TARGETS: Gemini 2, Ollama 3.
 PROMPTS = ["What time is it?", "Tell me a short joke.", "What is the capital of France?",
            "Give me one tip for studying.", "What is seventeen times three?"]
@@ -46,6 +44,7 @@ def one_run(prompt, brain, stt, speaker, to_16k):
     speaker.wait()
     row["first_speech"] = speaker.first_speech_seconds() or 0.0
     row["total"] = row["transcribe"] + row["llm_first_sentence"] + row["first_speech"]
+    from . import config  # imported here: importing config at module load freezes GEMINI_API_KEY before test_commands sets its fake
     row["with_endpoint"] = row["total"] + config.ENDPOINT_SILENCE
     return row
 
@@ -59,6 +58,7 @@ def run_backend(name, brain, stt, speaker, to_16k, runs=1, prompts=PROMPTS):
 
 def table(results, target=None) -> str:
     """target=None: each backend is judged on its own target (config.LATENCY_TARGETS)."""
+    from . import config
     lines = ["| backend | " + " | ".join(f"{c} median (s)" for c in COLUMNS) + " | p95 with_endpoint (s) | under target? |",
              "|---|" + "---|" * (len(COLUMNS) + 2)]
     for result in results:
@@ -82,6 +82,7 @@ def main(argv=None):
     os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "bench.db")  # keep your real chat history clean
 
     import numpy as np
+    from . import config
     from .brain import Brain
     from .stt import Transcriber
     from .tts import Speaker
