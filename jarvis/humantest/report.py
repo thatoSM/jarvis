@@ -113,7 +113,9 @@ def evaluate(rec) -> Result:
         said = len([1 for _t, text in rec.spoken if "yes or no" not in text])
         if said < exp["spoken_sentences"]:
             r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
-            r.cut_off = r.wakes_hit >= r.wakes_expected  # a missed wake is counted as a missed wake, not as a cut-off
+            # only a REAL cut-off: he woke, and heard every question, yet spoke too few sentences. A missed wake or a misheard
+            # question has its own line in `problems`
+            r.cut_off = r.wakes_hit >= r.wakes_expected and not r.missed_asks
     r.asked_again = any(REPEAT.search(text) for _t, text in rec.spoken)
     r.unclear = bool(exp.get("unclear"))  # right outcomes: "say that again" or silence. Wrong: an answer or an action (checked above)
 

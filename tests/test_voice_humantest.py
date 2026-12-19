@@ -222,6 +222,12 @@ class Scoring(unittest.TestCase):
         r = self.rec(asks=[(1, "tell me about the moon")], expect={"asks": [r"moon"], "optional": [r"stop"]})
         self.assertTrue(report.evaluate(r).ok)
 
+    def test_misheard_question_is_not_a_cut_off(self):
+        r = self.rec(asks=[(1, "welcome in")], spoken=[(2, "one.")], expect={"asks": [r"moon"], "spoken_sentences": 6})
+        res = report.evaluate(r)
+        self.assertFalse(res.cut_off)
+        self.assertTrue(res.missed_asks)
+
     def test_rule_of_three(self):
         self.assertAlmostEqual(report.upper_bound_per_hour(0, 600), 18.0)
 
