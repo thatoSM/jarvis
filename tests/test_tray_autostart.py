@@ -222,8 +222,19 @@ class RealProcessTests(unittest.TestCase):
         while time.time() < end and not (log.exists() and "Started Jarvis" in log.read_text(encoding="utf-8")):
             time.sleep(0.2)
         self.assertIn("Started Jarvis", log.read_text(encoding="utf-8"))
-        kids = psutil.Process(first.pid).children(recursive=True)
-        self.assertEqual(len(kids), 1)
+        # On Windows a venv's python.exe is a launcher that starts the real python, so there can be several processes
+        # per Jarvis: find the sleeping stand-in Jarvis by its command line instead of counting children.
+        def sleepers():
+            found = []
+            for proc in psutil.Process(first.pid).children(recursive=True):
+                try:
+                    if "time.sleep(120)" in " ".join(proc.cmdline()):
+                        found.append(proc)
+                except psutil.Error:
+                    pass
+            return found
+        kids = sleepers()
+        self.assertTrue(kids, "the supervisor did not start its Jarvis")
 
         second = subprocess.run(self.run_module("--no-tray", env=env), cwd=ROOT, env=env, timeout=30)
         self.assertEqual(second.returncode, 0)
@@ -232,10 +243,10 @@ class RealProcessTests(unittest.TestCase):
         stop = subprocess.run(self.run_module("--stop", env=env), cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
         self.assertIn("Stopped the Jarvis autostart", stop.stdout)
         first.wait(timeout=15)
-        end = time.time() + 5
-        while kids[0].is_running() and kids[0].status() != psutil.STATUS_ZOMBIE and time.time() < end:
+        end = time.time() + 8
+        while time.time() < end and any(k.is_running() and k.status() != psutil.STATUS_ZOMBIE for k in kids):
             time.sleep(0.1)
-        self.assertFalse(kids[0].is_running() and kids[0].status() != psutil.STATUS_ZOMBIE)
+        self.assertFalse([k for k in kids if k.is_running() and k.status() != psutil.STATUS_ZOMBIE], "Jarvis survived --stop")
 
     def test_stop_when_nothing_runs(self):
         tmp = pathlib.Path(tempfile.mkdtemp())
