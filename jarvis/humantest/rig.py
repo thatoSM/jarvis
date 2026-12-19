@@ -3,6 +3,7 @@ happens (with room time) so report.py can judge it. Nothing here changes Jarvis'
 from outside (the microphone, `sounddevice`, the brain)."""
 import re
 import threading
+import types
 import time
 from dataclasses import dataclass, field
 
@@ -119,7 +120,9 @@ class Rig:
         set_confirmer(logged_confirmer)
         watch_deletes(self)
         # ground truth for "did the action really run": the program launch itself, not what Jarvis said about it
-        apps_module.subprocess.Popen = lambda *a, **k: self._note("actions", "open_app")  # real runs must not open real windows
+        # Only apps.py sees the fake (a stand-in module): patching subprocess.Popen itself would catch every other program
+        # that starts a process (nvidia-smi, the model loaders...) and count it as "an action ran". Real windows never open.
+        apps_module.subprocess = types.SimpleNamespace(Popen=lambda *a, **k: self._note("actions", "open_app"))
         self.loop = loop_class(brain, speaker, p["listener"], stt, lambda *a: reply_fn(*a), p.get("barge"), None)
         enter = self.loop._enter
 
