@@ -81,7 +81,7 @@ class OllamaBrain:
     def _stream(self, messages):
         body = {"model": self.model, "messages": messages, "tools": self.schemas, "stream": True,
                 "think": False,  # thinking models (qwen3:8b) would "think" for seconds before answering
-                "keep_alive": "30m",  # keep the model in VRAM between questions
+                "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
                 "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}}
         try:
             response = self._post(body)
