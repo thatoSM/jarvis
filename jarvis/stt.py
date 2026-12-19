@@ -47,6 +47,15 @@ class Transcriber:
             self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
             self.device = "CPU"
 
+    # main.py sets want_words=True when live captions are on: Whisper then also reports how sure it was of each word
+    want_words = False
+    last_words = ()  # [(word, probability)] of the last transcribe; empty unless want_words
+
+    def caption_words(self):
+        """last_words as caption Words (each with its confidence), or None when we have none."""
+        from .captions import words_from_pairs
+        return words_from_pairs(self.last_words) or None
+
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /
         compression numbers Whisper gives each segment decide whether to believe it."""
@@ -55,9 +64,11 @@ class Transcriber:
             self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
             return self.last
         segments, info = self.model.transcribe(
-            audio, language="en", vad_filter=True, beam_size=WHISPER_BEAM, without_timestamps=True,  # WHY beam 1: beam 5 is the slowest part of the wait on a CPU
+            audio, language="en", vad_filter=True, beam_size=WHISPER_BEAM, without_timestamps=not self.want_words, word_timestamps=self.want_words,  # WHY beam 1: beam 5 is the slowest part of the wait on a CPU
             condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
             no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN)
+        segments = list(segments)
+        self.last_words = [(w.word, w.probability) for s in segments for w in (s.words or [])] if self.want_words else []
         segs = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
                  "compression_ratio": s.compression_ratio} for s in segments]
         voiced = getattr(info, "duration_after_vad", None)

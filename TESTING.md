@@ -392,3 +392,19 @@ ENDPOINT_SILENCE=0.6
 `base.en` is about a 140 MB download the first time. Going below 0.5 s makes Jarvis cut in while you pause to think; 0.6 is a good test value.
 
 **Test on the PC:** run `.\run.ps1 -Mode latency` after 8 spoken requests with the default, then again with the lines above, and compare the `speech_end_to_first_audio` row. Also say a few messy sentences with each and note whether `[hear]` shows the right words. The model first-token time (Gemini or Ollama) and the real-mic numbers can only be measured on your PC.
+
+## Live subtitles (5 min, your PC)
+
+```powershell
+cd jarvis
+.\run.ps1 -Mode wake
+```
+
+1. **Expected at start:** `Captions on: movie-style subtitles at the bottom of the screen`. The first run downloads tiny.en (~75 MB); `Live words off (...)` means the download failed and you only get final captions.
+2. Say "hey jarvis, what time is it". **Expected:** your words appear in white as you talk (greyed words = Whisper unsure), then Jarvis's reply in light blue while he speaks, then the bar fades about 4 s later.
+3. Click on the bar. **Expected:** the click goes to the window behind it (click-through).
+4. Tray icon > "Show captions" off. **Expected:** the bar stays hidden; on again brings it back, no restart.
+5. Let Jarvis speak a long answer. **Expected:** the bar never shows his reply as "your words".
+6. If the taskbar covers the bar, set `CAPTION_BOTTOM_PX=140` in `.env`. If your CPU struggles, set `CAPTION_PARTIALS=0`.
+
+Tested in the cloud: the caption model, fading, line wrapping, tray toggle and hooks with fakes. Needs your PC: the real window, click-through, colours, tiny.en speed.

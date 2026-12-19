@@ -9,7 +9,7 @@ from .streaming import Interrupted
 from .voiceloop import VoiceLoop
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -196,13 +196,14 @@ def text_loop(brain, speaker, dashboard=None):
         reply(brain, text, speaker)
 
 
-def voice_loop(brain, speaker, dashboard=None):
+def voice_loop(brain, speaker, dashboard=None, captions=None):
     # Imported here so text mode works even without the audio packages installed.
     from .audio import record_while_held
     from .stt import Transcriber
 
     print("Loading Whisper (first run downloads ~500MB)...")
     stt = Transcriber()
+    stt.want_words = captions is not None  # word confidences, to grey the words it was unsure of
     warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Hold F9 to talk, release to send. Ctrl+C to quit.")
     # For yes/no questions you also answer by holding F9
@@ -225,17 +226,23 @@ def voice_loop(brain, speaker, dashboard=None):
             print("(heard nothing)")
             continue
         print(f"You: {text}")
+        if captions:
+            captions.heard(text, stt.caption_words())
+            captions.reply_begin()
         reply(brain, text, speaker, turn)
 
 
-def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None):
+def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, captions=None):
     from .wake import WakeListener
     from .stt import Transcriber
 
     print("Loading wake word + Whisper (first run downloads models)...")
     listener = WakeListener()
     stt = Transcriber()
-    share_mic(listener, stt, barge)
+    mic = share_mic(listener, stt, barge)
+    if captions:
+        stt.want_words = True
+        captions.attach_mic(mic)  # live words while you talk
     warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     if barge:
@@ -250,7 +257,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None):
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
-              on_window_open=window_beep(speaker)).run()
+              on_window_open=window_beep(speaker), captions=captions).run()
 
 
 def share_mic(listener, stt, barge=None):
@@ -269,6 +276,20 @@ def share_mic(listener, stt, barge=None):
                 lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
                 boost=lambda chunk: listener._boost(chunk, speech=False))
     return mic
+
+
+def start_captions(speaker, argv):
+    """The subtitle bar: wake and voice modes only (text mode already shows everything on screen).
+    --no-captions skips it for this run; otherwise it opens and the .env / tray switch decides whether it shows."""
+    if "--no-captions" in argv or not ("--wake" in argv or "--voice" in argv):
+        return None
+    from . import captions
+    bar = captions.start()
+    if bar and speaker is not None:
+        speaker.on_sentence_start = bar.reply_sentence  # his words appear as each sentence starts playing
+    if "--captions" in argv:
+        captions.set_enabled(True)  # --captions = show them this time and from now on
+    return bar
 
 
 def window_beep(speaker):
@@ -327,6 +348,8 @@ def main():
             sys.exit(f"{flag} only works together with --wake (the mic is open all the time there).")
     if "--barge-in" in sys.argv and "--no-barge-in" in sys.argv:
         sys.exit("Pick one: --barge-in or --no-barge-in.")
+    if "--captions" in sys.argv and "--no-captions" in sys.argv:
+        sys.exit("Pick one: --captions or --no-captions.")
     global _instance_lock
     if not ("--mute" in sys.argv and "--voice" not in sys.argv and "--wake" not in sys.argv):
         _instance_lock = single_instance()  # before the slow model loading; text mode with --mute makes no sound, so it may share
@@ -345,6 +368,7 @@ def main():
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)
+    captions = start_captions(speaker, sys.argv)
     if "--wake" in sys.argv:
         barge = None
         if barge_wanted(sys.argv):
@@ -361,9 +385,9 @@ def main():
             else:
                 from .backchannel import Backchannel
                 backchannel = Backchannel(speaker)
-        wake_loop(brain, speaker, barge, backchannel, dashboard)
+        wake_loop(brain, speaker, barge, backchannel, dashboard, captions)
     elif "--voice" in sys.argv:
-        voice_loop(brain, speaker, dashboard)
+        voice_loop(brain, speaker, dashboard, captions)
     else:
         text_loop(brain, speaker, dashboard)
     print("Goodbye.")

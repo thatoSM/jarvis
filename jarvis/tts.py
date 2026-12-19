@@ -24,6 +24,7 @@ class Speaker:
             voice, engine = voices.build_voice()
         self.voice = voice  # tests pass a fake voice
         self.engine = engine or "custom"  # "kokoro" or "piper"; goes into the latency log
+        self.on_sentence_start = None  # captions set this: called as (sentence, seconds) when a sentence starts playing
         self.cues = None  # main.py sets this: the thinking hum must stop the moment the first word plays
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
@@ -162,6 +163,11 @@ class Speaker:
                     self._played.append(sentence)
                     self._playing = (audio, rate, time.perf_counter())
                     sd.play(audio, rate)
+                    if self.on_sentence_start:
+                        try:
+                            self.on_sentence_start(sentence, len(audio) / rate)
+                        except Exception:
+                            pass  # a subtitle problem must never silence the voice
                 sd.wait()  # outside the lock, or interrupt() could never get in
             except Exception as err:
                 print(f"(Audio playback error: {err})")

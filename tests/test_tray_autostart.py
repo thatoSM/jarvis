@@ -131,11 +131,11 @@ class TrayTests(unittest.TestCase):
 
         fake = types.SimpleNamespace(
             Icon=Icon, Menu=lambda *a: list(a),
-            MenuItem=lambda text, action: items.append(text) or (text, action))
+            MenuItem=lambda text, action, checked=None: items.append(text) or (text, action))
         sup = mock.Mock()
         opened = []
         autostart.run_tray(sup, pystray=fake, image_factory=lambda status="running": status, opener=lambda: opened.append(1))
-        self.assertEqual(items, ["Open log", "Restart Jarvis", "Quit"])
+        self.assertEqual(items, ["Open log", "Restart Jarvis", "Show captions", "Quit"])
         sup.start.assert_called_once()
 
     def test_menu_actions_call_the_supervisor(self):
@@ -153,7 +153,7 @@ class TrayTests(unittest.TestCase):
             def stop(self):
                 menu["stopped"] = True
 
-        fake = types.SimpleNamespace(Icon=Icon, Menu=lambda *a: dict(a), MenuItem=lambda t, a: (t, a))
+        fake = types.SimpleNamespace(Icon=Icon, Menu=lambda *a: dict(a), MenuItem=lambda t, a, checked=None: (t, a))
         sup, opened = mock.Mock(), []
         autostart.run_tray(sup, pystray=fake, image_factory=lambda status="running": status, opener=lambda: opened.append(1))
         actions = icons[0].menu

@@ -63,6 +63,17 @@ FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_BEEP = _flag("FOLLOWUP_BEEP", True)  # a short beep when the follow-up window opens = "talk now"
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
+# Live subtitles (a click-through bar at the bottom of the screen; CPU only). The tray menu "Show captions" overrides CAPTIONS.
+CAPTIONS = _flag("CAPTIONS", True)
+CAPTION_PARTIALS = _flag("CAPTION_PARTIALS", True)  # show your words while you are still talking (tiny Whisper on the CPU); 0 = only when you finish
+CAPTION_MODEL = os.getenv("CAPTION_MODEL", "tiny.en")  # about 75 MB, downloaded the first time
+CAPTION_EVERY = float(os.getenv("CAPTION_EVERY", "1.2"))  # seconds between live updates
+CAPTION_FADE = float(os.getenv("CAPTION_FADE", "4"))  # seconds after the last words before the bar fades out
+CAPTION_LINES = int(os.getenv("CAPTION_LINES", "2"))
+CAPTION_LINE_CHARS = int(os.getenv("CAPTION_LINE_CHARS", "60"))  # characters per line before wrapping
+CAPTION_LOW_CONF = float(os.getenv("CAPTION_LOW_CONF", "0.5"))  # words Whisper is less sure of than this are greyed
+CAPTION_FONT_SIZE = int(os.getenv("CAPTION_FONT_SIZE", "22"))
+CAPTION_BOTTOM_PX = int(os.getenv("CAPTION_BOTTOM_PX", "90"))  # gap above the screen bottom (clears the taskbar)
 # Startup summary: "urgent" = speak only urgent items (drive under 10 GB, graphics card over 80 C, a service down) and stay
 # silent when all is well; "off" = never speak it. Everything else only when you ask "system status".
 DASHBOARD_STARTUP = os.getenv("DASHBOARD_STARTUP", "urgent").strip().lower()

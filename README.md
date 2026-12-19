@@ -247,3 +247,12 @@ Try: "Search StudyStash for derivatives". If the server is asleep you will see `
 - **Actions are read back**: before opening an app, deleting a note, forgetting a fact, clearing history or changing the PC he says `I heard: "open notepad". Open Notepad? Say yes or no.` and waits for a clear short "yes". Silence, a long ramble or anything unclear is a no. Questions and chat need no confirmation. Saving a note or fact is not confirmed (it is easy to undo).
 - **Old topics do not leak**: after `CONTEXT_IDLE_SECONDS` (120) without a question the chat context is forgotten. Saved facts and notes stay.
 - **Why did he stop?** Every reply adds a line to `data/interruptions.jsonl`: finished / interrupted / error, and for an interruption what triggered it (wake word score, mic level, speaker level, seconds into the reply). `data/wake-triggers.csv` has every wake.
+
+## Live subtitles (captions)
+
+A small, always-on-top, click-through bar at the bottom of the screen, like movie subtitles: white text on a dark translucent background, at most 2 lines, fading 4 s after the last words. It shows what Jarvis **heard** (live while you talk, then the final text), then **his reply** in a different colour (light blue) as he speaks. Words Whisper was unsure of are **greyed**, so you can see a mishearing at once.
+
+- On by default. Switch off or on from the tray menu ("Show captions") or with `CAPTIONS=0` in `.env`. It uses tkinter, which ships with Python, and the CPU only (never the GPU).
+- Live words use the small `tiny.en` Whisper model: a **~75 MB download the first time**. `CAPTION_PARTIALS=0` skips it; you then get captions when you finish speaking.
+- The bar only watches. It listens to the mic only while Jarvis listens to you, so it never captions his own voice as yours (the echo guard and cooldown still apply).
+- Settings: `CAPTION_FADE`, `CAPTION_FONT_SIZE`, `CAPTION_BOTTOM_PX`, `CAPTION_LOW_CONF` (see `.env.example`).
