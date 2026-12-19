@@ -11,6 +11,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 # Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")  # small (about 270 MB), runs on Ollama for local notes search
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM; 4096 fits the tools + chat
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
 PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
@@ -61,9 +62,10 @@ VOICES_DIR = ROOT / "voices"
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
-    "Use your tools when they help: the time, opening an app, searching the web, "
+    "Use your tools when they help: the time, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
+    "If a Wikipedia answer says it is unverified or offline, tell the user that. "
     "To delete a note, find its number with list_notes or search_notes first. "
     "Tools that open apps or delete things ask the user for a yes/no themselves, "
     "so never ask for confirmation yourself: just call the tool. "

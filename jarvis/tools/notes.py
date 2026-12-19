@@ -1,6 +1,6 @@
 """StudyStash notes tool (first guess: simple notes grouped by subject).
 Stored in the same SQLite file as the rest of Jarvis's memory."""
-from .. import memory
+from .. import memory, ollama_api, rag
 from ..confirm import destructive
 
 
@@ -30,14 +30,28 @@ def list_notes(subject: str = "") -> str:
     return _format(rows)
 
 
-def search_notes(query: str) -> str:
-    """Search study notes by a word in the note text or subject. Returns the 10 newest matches."""
-    rows = memory.db().execute(
+def _search_words(query: str):
+    return memory.db().execute(
         "SELECT id, subject, text, created FROM notes "
         "WHERE text LIKE ? ESCAPE '\\' OR subject LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 10",
         (memory.like(query), memory.like(query)),
     ).fetchall()
-    return _format(rows)
+
+
+def search_notes(query: str) -> str:
+    """Search study notes by meaning (works offline through Ollama) or, if that is unavailable, by a
+    word in the note text or subject."""
+    try:
+        rows = rag.search(query)
+    except ollama_api.OllamaUnavailable:
+        rows = None
+    if rows:
+        return "(Matched by meaning, using the local model.)\n" + _format(rows)
+    words = _search_words(query)
+    found = _format(words)
+    if rows is None and words:
+        return "(Ollama is not running, so this is a plain word search.)\n" + found
+    return found
 
 
 def _find_note(note_id: int):

@@ -70,7 +70,7 @@ def _format(items: list) -> str:
 
 
 def _fallback(query: str, why: str) -> str:
-    return f"(StudyStash unavailable: {why}. Showing local notes instead.)\n{search_notes(query)}"
+    return f"(StudyStash unavailable: {why}. Showing your local notes instead, searched offline.)\n{search_notes(query)}"
 
 
 def _try(base: str, query: str, token: str, timeout: float) -> dict:
