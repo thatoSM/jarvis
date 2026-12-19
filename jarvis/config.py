@@ -10,7 +10,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 # Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")  # 3B = small enough to share the 6GB GPU safely; bigger models are opt-in via .env
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "60s")  # Ollama frees the VRAM this long after the last question
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")  # small (about 270 MB), runs on Ollama for local notes search
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM; 4096 fits the tools + chat
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
@@ -25,6 +26,8 @@ BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # yo
 BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum seconds between two of them
 BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu").strip().lower()  # "cpu" (default, int8, no heat) or "cuda" (opt-in, faster but warms the GPU)
+GPU_WARN_C = int(os.getenv("GPU_WARN_C", "80"))  # doctor warns at this GPU temperature (degrees C)
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
 
 

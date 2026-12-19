@@ -7,7 +7,6 @@ import urllib.request
 
 from . import config
 
-KEEP_ALIVE = "60s"  # free the 6 GB GPU a minute after the last request
 _down_until = 0.0  # after a failed call, skip Ollama for a while so tools stay fast offline
 
 
@@ -38,7 +37,7 @@ def _call(path: str, body: dict, timeout: float) -> dict:
 
 def embed(texts: list[str]) -> list[list[float]]:
     """One vector per text, from the embedding model (nomic-embed-text by default)."""
-    data = _call("/api/embed", {"model": config.EMBED_MODEL, "input": texts, "keep_alive": KEEP_ALIVE}, 30)
+    data = _call("/api/embed", {"model": config.EMBED_MODEL, "input": texts, "keep_alive": config.OLLAMA_KEEP_ALIVE}, 30)
     vectors = data.get("embeddings") or []
     if len(vectors) != len(texts):
         raise OllamaUnavailable("Ollama returned the wrong number of embeddings")
@@ -49,7 +48,7 @@ def answer(prompt: str, system: str = "") -> str:
     """One short answer from the local chat model (llama3.2:3b is the intended small default)."""
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     data = _call("/api/chat", {"model": config.OLLAMA_MODEL, "messages": messages, "stream": False,
-                               "keep_alive": KEEP_ALIVE,
+                               "keep_alive": config.OLLAMA_KEEP_ALIVE,
                                "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}},
                  config.OLLAMA_TIMEOUT)
     return (data.get("message", {}).get("content") or "").strip()

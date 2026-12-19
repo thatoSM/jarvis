@@ -1,10 +1,10 @@
-"""Speech-to-text: faster-whisper on the GPU, falling back to CPU."""
+"""Speech-to-text: faster-whisper on the CPU (int8) by default; the GPU is opt-in (WHISPER_DEVICE=cuda)."""
 import os
 import sys
 
 import numpy as np
 
-from .config import WHISPER_MODEL
+from .config import WHISPER_DEVICE, WHISPER_MODEL
 
 
 def _add_nvidia_dll_dirs():
@@ -26,6 +26,11 @@ class Transcriber:
     def __init__(self):
         from faster_whisper import WhisperModel
 
+        if WHISPER_DEVICE != "cuda":
+            # CPU int8 is the default: no GPU heat in an airflow-limited case, and small.en is still fast enough
+            self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+            self.device = "CPU"
+            return
         _add_nvidia_dll_dirs()
         silence = np.zeros(16000, dtype=np.float32)
         try:
