@@ -13,6 +13,8 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once: venv, packages, v
 ```
 
 See `TESTING.md` for what to check on your PC.
+**New to the code? Read [LEARN.md](LEARN.md)**: it follows one spoken request from the microphone to the speaker, with a small exercise after each section (answers in `LEARN_ANSWERS.md`).
+
 
 ## Manual setup (what setup.ps1 does)
 
