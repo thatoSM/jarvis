@@ -36,6 +36,7 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File .\setup.ps1
       # Kokoro is opt-in, so setup.ps1 does not install it; install it here so the smoke test still covers it
       - name: Install the optional Kokoro voice
+        continue-on-error: true  # opt-in voice: an upstream torch/kokoro break must not block unrelated PRs
         shell: cmd
         run: .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt
       - name: Check the real libraries

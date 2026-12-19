@@ -16,12 +16,16 @@ FAILED = []
 STATE = {}
 
 
-def check(name):
+def check(name, optional=False):
+    """optional=True: a failure only prints WARN (the feature is opt-in and has a fallback), it does not fail CI."""
     def wrap(fn):
         try:
             result = fn()
             print(f"PASS {name}" + (f": {result}" if result else ""), flush=True)
         except Exception:
+            if optional:
+                print(f"WARN {name} (optional, not failing CI)\n{traceback.format_exc()}", flush=True)
+                return fn
             FAILED.append(name)
             print(f"FAIL {name}\n{traceback.format_exc()}", flush=True)
         return fn
@@ -71,7 +75,7 @@ def _():
     return f"{len(audio) / rate:.1f}s at {rate} Hz"
 
 
-@check("Kokoro (optional voice) loads, speaks British English at 24 kHz, and Speaker plays it")
+@check("Kokoro (optional voice) loads, speaks British English at 24 kHz, and Speaker plays it", optional=True)
 def _():
     from jarvis import voices
     from jarvis.tts import Speaker
