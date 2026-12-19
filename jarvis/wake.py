@@ -5,14 +5,14 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
-from . import bargein, config, followup
+from . import bargein, config, followup, wakelog
 from .gain import AutoGain
 
 SAMPLE_RATE = 16000
 WAKE_BLOCK = 1280  # openWakeWord wants 80 ms chunks (1280 samples at 16 kHz)
 VAD_BLOCK = 512  # silero-vad judges 32 ms windows at 16 kHz
 SPEECH_PROB = 0.5
-SILENCE_END = 0.8  # seconds of quiet that mean "finished talking"
+SILENCE_END = config.ENDPOINT_SILENCE  # seconds of quiet that mean "finished talking" (.env: ENDPOINT_SILENCE)
 NO_SPEECH_TIMEOUT = 5.0  # give up if you say nothing after the wake word
 MAX_SECONDS = 15.0
 PRE_ROLL_FRAMES = 3  # ~100 ms kept from before the first voiced frame of a phrase
@@ -71,6 +71,7 @@ class WakeListener:
         self.last_score, self.woke_by, self.wake_prefix, self.wake_text = 0.0, None, [], ""
         end = None if timeout is None else time.monotonic() + timeout
         shown = 0.0
+        streak = 0  # how many 80 ms blocks in a row scored above the threshold
         pending = np.zeros(0, dtype=np.int16)
         phrase, voiced, quiet = [], 0, 0
         before = deque(maxlen=PRE_ROLL_FRAMES)  # the start of a word is soft: keep a little audio from before it
@@ -90,8 +91,10 @@ class WakeListener:
                     if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
                         shown = score  # near misses explain "I said it and nothing happened"
                         self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={self._gain_now():.1f}")
-                    if score >= config.WAKE_THRESHOLD:
+                    streak = streak + 1 if score >= config.WAKE_THRESHOLD else 0
+                    if streak >= config.WAKE_FRAMES:  # one lone spike (a click, a TV word) is not enough
                         self.woke_by = "model"
+                        wakelog.log_trigger("model", self.last_score, config.WAKE_THRESHOLD, streak, self._gain_now())
                         self._debug_result()
                         return True
                 if not use_words:
@@ -110,6 +113,7 @@ class WakeListener:
                 if phrase and (quiet >= WORDS_PAUSE_FRAMES or len(phrase) >= WORDS_MAX_FRAMES):
                     if voiced >= WORDS_MIN_FRAMES and self._phrase_has_wake(phrase):
                         self.woke_by = "words"
+                        wakelog.log_trigger("words", self.last_score, config.WAKE_THRESHOLD, 0, self._gain_now(), self.wake_text)
                         self._debug_result()
                         return True
                     phrase, voiced, quiet = [], 0, 0

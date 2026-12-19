@@ -1,7 +1,9 @@
 import sys
 import time
 
-from . import config, confirm, latency, runtime
+import numpy as np
+
+from . import config, confirm, interruptlog, latency, runtime, status
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -12,6 +14,7 @@ KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline",
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     turn = turn or latency.Turn()
+    interruptlog.next_turn()
     cues = getattr(speaker, "cues", None)
     turn.tts = getattr(speaker, "engine", None)
     spoken = []  # sentences a streaming brain already handed to the speaker
@@ -43,11 +46,13 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             if not spoken and not (barge and barge.interrupted):  # nothing streamed (e.g. a tool-only answer): speak it all now
                 speaker.speak(answer)
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
+            announce_mode(brain, speaker)  # "I'm offline..." only right after an answer, never over one
             turn.set("first_speech", speaker.first_speech_seconds())
     except Interrupted:
         pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
+        interruptlog.log("error", trigger=f"{type(err).__name__}: {err}", heard=text, sentences_spoken=len(spoken))
         return None
     finally:
         if cues:
@@ -55,16 +60,40 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         if barge:
             barge.stop()
     first_audio = speaker.first_audio_time() if speaker and hasattr(speaker, "first_audio_time") else None
+    if first_audio is not None:
+        turn.mark("first_audio", first_audio)
     if wake_at is not None and first_audio is not None:
         turn.set("wake_to_first_audio", first_audio - wake_at)  # "hey jarvis" heard -> first sound of the reply
+    cut = bool(barge and barge.interrupted)
+    why = (getattr(barge, "last_trigger", None) or {}) if cut else {}
+    interruptlog.log("interrupted" if cut else "finished", trigger=why.get("kind") or ("unknown" if cut else None), details=why or None,
+                     heard=text, sentences_spoken=len(spoken), sentences_heard=len(getattr(speaker, "_played", []) or []) if speaker else None)
     if barge and barge.interrupted:
         print("(interrupted)")
         brain.mark_interrupted(text, speaker.played_text())
         turn.set("barge_in_stop", barge.stop_seconds)
     turn.save(text)
+    line = turn.stage_line()
+    if line and not (barge and barge.interrupted):
+        print(line)
     if barge and barge.interrupted:
         return None
     return answer  # the wake loop uses it to spot his own echo in a follow-up
+
+
+def warm_up(stt, speaker):
+    """Say one word to ourselves at start-up. The first Piper synthesis and the first real Whisper run are slower
+    than every later one (loading, caches), so they happen now instead of during your first question."""
+    try:
+        if speaker is not None:
+            chunks = list(speaker.voice.synthesize("Ready."))
+            audio = np.concatenate([c.audio_int16_array for c in chunks]).astype(np.float32) / 32768
+            n = int(len(audio) * SAMPLE_RATE / chunks[0].sample_rate)
+            stt.transcribe(np.interp(np.linspace(0, len(audio), n, endpoint=False), np.arange(len(audio)), audio).astype(np.float32))
+        else:
+            stt.warm()
+    except Exception as err:  # a warm-up is only an optimisation
+        print(f"(Warm-up skipped: {err})")
 
 
 def start_dashboard_scan():
@@ -78,12 +107,19 @@ def start_dashboard_scan():
 
 
 def announce_dashboard(future, speaker):
-    """Say the short system summary once. Any problem is one printed line: the dashboard must never stop Jarvis starting."""
-    if future is None:
+    """At startup, say ONLY urgent news (see checks.urgent), once, before the first question. Nothing urgent = silence.
+    Any problem is one printed line: the dashboard must never stop Jarvis starting."""
+    if future is None or config.DASHBOARD_STARTUP == "off":
         return
     try:
-        from .dashboard import checks
-        text = checks.spoken_summary(future.result(timeout=config.DASHBOARD_WAIT))
+        from .dashboard import checks, announced
+        text = checks.urgent_summary(future.result(timeout=config.DASHBOARD_WAIT), config.DASHBOARD_WATCH_SERVICES)
+        if text is None:
+            print("(System check: nothing urgent)")
+            return
+        if not announced.should_speak(text, config.DASHBOARD_REPEAT_HOURS):
+            print(f"(System check, already told you: {text})")
+            return
     except Exception as err:
         print(f"(System check skipped: {err or 'the scan took too long'})")
         return
@@ -91,6 +127,28 @@ def announce_dashboard(future, speaker):
     if speaker:
         speaker.speak(text)
         speaker.wait()  # finish before the wake word starts listening, or the mic hears him
+
+
+def announce_mode(brain, speaker):
+    """Say once when Jarvis goes offline (what still works, what does not) or comes back online."""
+    note = brain.take_notice() if hasattr(brain, "take_notice") else None
+    if not isinstance(note, str):
+        return
+    print(f"Jarvis: {note}")
+    if speaker:
+        speaker.speak(note)
+        speaker.wait()
+
+
+def timer_notifier(speaker):
+    """When a timer ends: print it, and say it as soon as Jarvis is not in the middle of talking."""
+    def ring(text):
+        print(f"Jarvis: {text}")
+        if speaker:
+            while speaker.is_speaking():
+                time.sleep(0.5)
+            speaker.speak(text)
+    return ring
 
 
 def text_confirmer(question):
@@ -109,10 +167,12 @@ def voice_confirmer(listen, stt, speaker, barge=None):
             speaker.wait()
             prefix = barge.take_answer_prefix() if barge else []
             if not prefix:
-                time.sleep(config.FOLLOWUP_SETTLE)  # his "...say yes or no" still rings in the room: don't hear it as your answer
+                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his "...say yes or no" still rings in the room: don't hear it as your answer
         else:
             prefix = []
+        status.publish("listening")  # tray goes green: your yes/no is wanted now
         audio = listen(prefix) if len(prefix) else listen()
+        status.publish("thinking")
         text = stt.transcribe(audio) if len(audio) else ""
         print(f"You: {text or '(heard nothing)'}")
         return confirm.is_yes(text)  # silence counts as no
@@ -122,6 +182,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
 def text_loop(brain, speaker, dashboard=None):
     print("Jarvis online. Type 'quit' to exit.")
     announce_dashboard(dashboard, speaker)
+    announce_mode(brain, speaker)
     confirm.set_confirmer(text_confirmer)
     while True:
         try:
@@ -143,10 +204,12 @@ def voice_loop(brain, speaker, dashboard=None, captions=None):
     print("Loading Whisper (first run downloads ~500MB)...")
     stt = Transcriber()
     stt.want_words = captions is not None  # word confidences, to grey the words it was unsure of
+    warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Hold F9 to talk, release to send. Ctrl+C to quit.")
     # For yes/no questions you also answer by holding F9
     confirm.set_confirmer(voice_confirmer(record_while_held, stt, speaker))
     announce_dashboard(dashboard, speaker)
+    announce_mode(brain, speaker)
     while True:
         try:
             audio = record_while_held()
@@ -155,6 +218,7 @@ def voice_loop(brain, speaker, dashboard=None, captions=None):
         if len(audio) == 0:
             continue
         turn = latency.Turn()
+        turn.mark("vad_end")  # releasing F9 is the end of your speech: no endpoint wait in this mode
         turn.set("record", len(audio) / SAMPLE_RATE)  # length of your speech; the wait for the key isn't "latency"
         with turn.step("transcribe"):
             text = stt.transcribe(audio)
@@ -179,6 +243,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     if captions:
         stt.want_words = True
         captions.attach_mic(mic)  # live words while you talk
+    warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     if barge:
         print("Barge-in on: talk over Jarvis to stop him (headphones work best).")
@@ -189,6 +254,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
+    announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
               on_window_open=window_beep(speaker), captions=captions).run()
@@ -203,6 +269,12 @@ def share_mic(listener, stt, barge=None):
     listener.transcribe = stt.transcribe
     if barge is not None:
         barge._open_stream = mic.stream
+        if barge.mode == "wake" and getattr(listener, "wake", None) is not None:
+            from .bargein import WakeInterrupt
+            # The wake model is idle while he speaks, so the interrupt detector borrows it (reset at every start).
+            barge.interrupt_detector = WakeInterrupt(
+                lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
+                boost=lambda chunk: listener._boost(chunk, speech=False))
     return mic
 
 
@@ -291,6 +363,8 @@ def main():
                   check_online=connectivity.reachable if "--offline" not in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
+    from .tools import timers
+    timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)

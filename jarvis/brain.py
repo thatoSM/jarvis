@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, memory
+from . import config, confirm, connectivity, intent, memory, offline
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -63,6 +63,10 @@ class Brain:
     """prefer="gemini" (default): Gemini first, Ollama if there is no key, no network or a quota error.
     prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
 
+    last_activity = None  # when the last question was asked (class default: tests build a Brain without __init__)
+    # class-level defaults so a Brain built without __init__ (tests) simply never reports a mode change
+    offline, pending_notice, probe = False, None, None
+
     DOWN_SECONDS = 60  # after a backend fails, go straight to the other one for this long (no waiting for a timeout every question)
 
     def __init__(self, fresh: bool = False, prefer: str = None, check_online=None):
@@ -70,6 +74,7 @@ class Brain:
         if fresh:
             memory.clear_messages()
         self.backends = []
+        memory.start_context(config.CONTEXT_IDLE_SECONDS)  # a session started after a long break does not replay the old chat
         for name in dict.fromkeys([prefer, "gemini", "ollama"]):  # preferred first, then the other one
             if name == "ollama":
                 self.backends.append(OllamaBrain())
@@ -82,7 +87,11 @@ class Brain:
         self.saved_last_turn = False  # was the last question's answer written to the database?
         self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
         self.clock = time.monotonic
+        self.last_activity = None  # when the last question was asked (for the idle context reset)
         self._down = {}  # backend name -> time when we try it again
+        self.pending_notice = None  # one spoken line about going offline / back online; main says it after the answer, then clears it
+        self.offline = False
+        self.probe = check_online or connectivity.reachable  # "is there internet?" (a 2 s TCP connect; tests replace it)
         self.notice = print  # where "using the offline model" messages go (autostart sends stdout to its log)
         # check_online: a function that says whether Gemini can be reached (main passes connectivity.reachable).
         # No internet at start = begin with Ollama, and try Gemini again after DOWN_SECONDS.
@@ -90,6 +99,26 @@ class Brain:
             self.mark_down("gemini")
             self.active = "ollama"
             self.notice("(Jarvis: no connection to Gemini, starting with the offline model - answers may be weaker)")
+        self._refresh_mode()
+
+    def _refresh_mode(self):
+        """Offline = running on the local model AND there is no internet. Says so once when that changes."""
+        if self.probe is None:
+            return
+        if self.active == "ollama":
+            if self.offline:
+                return  # already told; stay offline until Gemini answers again
+            now_offline = not self.probe()
+        else:
+            now_offline = False
+        if now_offline != self.offline:
+            self.offline = now_offline
+            offline.set_offline(now_offline)
+            self.pending_notice = offline.SPOKEN_OFFLINE if now_offline else offline.SPOKEN_BACK
+
+    def take_notice(self):
+        notice, self.pending_notice = self.pending_notice, None
+        return notice
 
     def has(self, name):
         return any(b.name == name for b in self.backends)
@@ -100,12 +129,28 @@ class Brain:
     def _is_down(self, name):
         return self._down.get(name, 0) > self.clock()
 
+    def reset_if_idle(self):
+        """After CONTEXT_IDLE_SECONDS without a question the old topic is forgotten, so "what about the other one?" can't
+        be answered from a chat nobody remembers. Saved facts and notes are not touched (they live outside the chat)."""
+        now = self.clock()
+        idle = self.last_activity is not None and now - self.last_activity > config.CONTEXT_IDLE_SECONDS
+        self.last_activity = now
+        if idle:
+            memory.reset_context()
+            for backend in self.backends:
+                backend.load_history()
+            self.notice("(context reset after being idle: old topics forgotten)")
+        return idle
+
     def ask(self, text: str, on_sentence=None) -> str:
         errors = []
-        confirm.begin_turn()  # yes/no questions are only allowed while answering THIS utterance
+        self.reset_if_idle()
+        confirm.begin_turn(text)  # yes/no questions are only allowed while answering THIS utterance
+        intent.set_user_text(text)  # PC-report tools only answer when this question is about the PC
         try:
             return self._ask(text, on_sentence, errors)
         finally:
+            intent.set_user_text(None)
             self.asked_last_turn = confirm.end_turn()
 
     def _ask(self, text, on_sentence, errors):
@@ -137,6 +182,7 @@ class Brain:
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
             self.active = backend.name
+            self._refresh_mode()
             # Saved only after success, so a failed call never leaves a lone user turn
             action = confirm.turn_asked()
             memory.save_message("user", text, action)
@@ -144,6 +190,12 @@ class Brain:
             self.saved_last_turn = True
             return answer
         raise RuntimeError("; ".join(errors))
+
+    def warm(self):
+        """Called at "hey jarvis". Only a local model needs it (Gemini has nothing to load)."""
+        order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
+        if order and hasattr(order[0], "warm"):
+            order[0].warm()
 
     def mark_interrupted(self, user_text: str, heard: str) -> None:
         """Keep only what the user actually heard in the history, as a plain (shorter) reply.

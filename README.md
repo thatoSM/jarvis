@@ -94,7 +94,9 @@ Free parts: `pystray`, `pillow` (tray icon, drawn in code) and `psutil` (all pip
 
 ## System dashboard ("how is my PC doing?")
 
-On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the background while the models load, runs quick health checks and says a short summary, for example: "Quick system check. One thing needs attention: drive C is getting full, 13 gigabytes free. Memory is 55 percent used, the internet is up, Ollama is running." Then you can ask about it: "what is using my memory?", "which programs start with Windows?", "which projects have unpushed commits?".
+On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the background while the models load. He speaks **only urgent news, once, before the first question**, for example: "Heads up: drive C has only 8.4 gigabytes free; the graphics card is at 84 degrees. Say system status for more." Urgent means a drive under 10 GB free, the graphics card over 80 degrees, or a service down (Ollama, plus any Windows service names in `DASHBOARD_WATCH_SERVICES=Spooler,MyService` in `.env`). If nothing is urgent he says nothing. The same news is not repeated if Jarvis restarts within 6 hours (`DASHBOARD_REPEAT_HOURS`). `DASHBOARD_STARTUP=off` silences it completely.
+
+Everything else (memory, startup programs, projects, ordinary warnings) is only reported when you ask, for example "system status", "how is my computer doing?". WHY it cannot pop up mid-conversation: the report tools (`system_check`, `system_details`) refuse to answer unless your own words are about the computer (`jarvis/intent.py`), and the prompt tells the model never to mention PC health on its own. You can ask about it: "what is using my memory?", "which programs start with Windows?", "which projects have unpushed commits?".
 
 ```powershell
 .\run.ps1 -Mode dashboard     # print the whole report (no key, mic or speakers needed)
@@ -103,9 +105,35 @@ On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the backg
 
 - **Nothing is hard-coded.** `jarvis/dashboard/probes.py` asks Windows what exists: installed apps (registry), services, startup items (Run keys, Startup folders, logon tasks), drives, RAM and the biggest programs, the NVIDIA card (`nvidia-smi`: temperature and video memory), network and Wi-Fi, Python/Ollama/WSL/git, and every git project it finds under your home folder and next to the Jarvis folder (add folders with `DASHBOARD_REPO_ROOTS=D:\code;E:\work` in `.env`). Git state is read locally (no fetch), so it works offline.
 - **CPU temperature:** Windows does not give it to normal programs. Jarvis says so, and reads it automatically if you run the free LibreHardwareMonitor with Options > Remote Web Server on (port 8085). The graphics card temperature is always available.
-- **Health thresholds** (`jarvis/dashboard/checks.py`): drive under 15 GB free (almost full under 5 GB), RAM over 85%, graphics card 80 degrees or more, Ollama not running, no internet.
+- **Health thresholds** (`jarvis/dashboard/checks.py`), shown when you ask "system status": drive under 15 GB free (almost full under 5 GB), RAM over 85%, graphics card 80 degrees or more, Ollama not running, no internet. The much shorter **urgent** list (`checks.urgent`) is the only thing spoken at startup.
 - **Every answer says how old it is** ("scanned 2 minutes ago"); scans younger than 5 minutes are reused, and the last one is saved in `data/dashboard.json`.
 - **Actions** go through ONE tool, `system_action`, and only these names work: `close_program`, `unload_ollama_models`, `clean_temp_files`, `disable_startup_item` / `enable_startup_item`, `open_folder`. The target must be something the scan found (a big program of yours, a startup item of yours, a project or drive). Each one asks a spoken yes/no first with the facts in the question ("Delete 212 files (840 megabytes) from your temp folder older than 7 days?"). Protected programs (Explorer, system services, PowerShell, Ollama itself) and anything not owned by you are refused without even asking. No shell is ever run.
+
+## What works with no internet
+
+When Jarvis is on the local model **and** there is no internet, he says it once, right after the answer you are getting (never over it): "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search, Wikipedia and StudyStash search." When Gemini answers again he says "Back online." Ask "what works offline?" any time (`offline_help` tool).
+
+| Works offline | Does not work offline |
+|---|---|
+| Chat (local Ollama model, weaker than Gemini) | Web search (says it needs the internet) |
+| Notes search (by meaning if Ollama runs, else by words) | Wikipedia (you get an answer from the local model, labelled UNVERIFIED) |
+| PC actions (open apps, with yes/no) | StudyStash search (searches your local notes instead and says so) |
+| Timers: "set a 10 minute timer for pasta" (forgotten if Jarvis restarts) | |
+| System status | |
+
+`tests/test_offline_notice.py` blocks the network and runs every "works" row, so this table cannot quietly become untrue.
+
+### "What's on my screen?" (optional, off by default)
+
+A small local vision model, **moondream** (1.7 GB on the Ollama library page, so under the 2 GB limit; it is not downloaded for you). To turn it on:
+
+```powershell
+ollama pull moondream          # 1.7 GB download, only if you want this
+# then add this line to .env:
+# SCREEN_VISION=1
+```
+
+Then ask "what's on my screen?". The screenshot is sent only to your own Ollama, kept in memory, never saved, and only taken when you ask. It is small and can be wrong, and it uses video memory only for `OLLAMA_KEEP_ALIVE` seconds.
 
 ## Offline mode results
 
@@ -153,14 +181,14 @@ Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU 
 - Default voice is Piper `en_GB-alan-medium`. Kokoro-82M (Apache 2.0, British male `bm_george`) is opt-in: `TTS_ENGINE=kokoro` in `.env` and `pip install -r requirements-kokoro.txt` (on the author's PC it sounded more robotic than Piper and paused at full stops). If Kokoro fails, Jarvis prints a warning and uses Piper. It runs on the CPU by default.
 - Kokoro only: install espeak-ng (`winget install eSpeak-NG.eSpeak-NG`); `.\run.ps1 -Mode doctor` checks it.
 - Piper voice files live in `voices/` (git-ignored). Switch Piper voice with `PIPER_VOICE=...` in `.env`.
-- Wake mode plays a short chime when it hears "hey jarvis" and a soft hum while Jarvis thinks (`WAKE_CHIME=0` / `THINKING_SOUND=0` turn them off).
+- Wake mode plays a soft hum while Jarvis thinks (`THINKING_SOUND=0` turns it off). The wake chime is **off** by default: the tray icon shows the state instead (grey idle, green listening, blue thinking, orange speaking). `WAKE_CHIME=1` brings the ding (and the follow-up beep) back.
 - If the voice file is missing, Jarvis prints a warning and carries on in text-only mode.
 
 ## Wake word notes
 
 - First `--wake` run downloads the small openWakeWord models (a few MB) automatically.
 - The mic is closed while Jarvis speaks, so he never triggers on his own voice.
-- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.30, set from your real scores). Never triggers? Lower it to 0.3. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores. If the wake model misses, a backup catches it: when you pause after a short phrase, Whisper checks it for "jarvis" (`WAKE_WORDS=0` turns that off). One microphone stream is opened at start and shared by everything that listens.
+- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.50; two 80 ms blocks in a row must reach it, `WAKE_FRAMES`). Never triggers? Lower it to 0.35. Every wake is written to `data/wake-triggers.csv` (time, how, score, text): open it to see which wakes were false. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores. If the wake model misses, a backup catches it: when you pause after a short phrase, Whisper checks it for "jarvis" (`WAKE_WORDS=0` turns that off). One microphone stream is opened at start and shared by everything that listens.
 - Only one Jarvis can run at a time (a lock on `data\\jarvis.lock`, freed by the system even after a crash).
 - `.\run.ps1 -Mode selftest` walks through every real-life situation out loud and saves a log to paste back. How the loop works: `docs/VOICE_LOOP.md`.
 - After "hey jarvis", say your request; Jarvis stops recording after about 0.8s of silence.
@@ -194,6 +222,7 @@ Remove-Item Env:JARVIS_LIVE
 
 - Every answered request appends a line to `data/latency.log`: `record` (seconds of speech captured), `transcribe`, `gemini`, `confirm` (time you took to answer yes/no, kept out of the others), `first_speech` (time until Jarvis starts talking) and `to_first_word` (transcribe + gemini + first_speech = how long you wait after you stop talking).
 - `python -m jarvis --latency` prints average, median, p95 and max per step. Typed mode logs only `gemini`.
+- Each spoken answer also prints a `[latency]` line (wake, end of speech, Whisper, first token, first sound). For a faster but less accurate setup see "Speed" in TESTING.md (`WHISPER_MODEL=base.en`, `ENDPOINT_SILENCE=0.6`, both opt-in).
 
 ## StudyStash search (optional)
 Add these to your `.env` (never commit it):
@@ -209,3 +238,12 @@ Try: "Search StudyStash for derivatives". If the server is asleep you will see `
 - "Look up Alan Turing on Wikipedia": uses the free Wikipedia API (no download, no key). With Wi-Fi off, Jarvis says it is offline and answers from the local Ollama model, labelled **UNVERIFIED**.
 - Notes search is by meaning: Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running it says so and does a plain word search.
 - `.env` options: `EMBED_MODEL` (default `nomic-embed-text`). Ollama is asked to unload models 60 seconds after use, so the GPU is free again.
+
+
+## Reliability: echo guard, mishearing filter, read-back (read this if he cuts off, answers nothing you said, or acts on a mishearing)
+
+- **While he speaks, only "hey jarvis" can stop him** (`BARGE_MODE=wake`, default). His own voice, the TV and other people cannot, because the wake word must score above `INTERRUPT_THRESHOLD` (0.70) twice in a row. After he finishes, the mic is ignored for `SPEAK_COOLDOWN` seconds (0.8) so the room echo dies. The old "any loud voice stops him" rule is `BARGE_MODE=voice`.
+- **Mishearing filter** (`jarvis/guard.py`): Whisper output is believed only if the recording had at least `MIN_SPEECH_SECONDS` of voice, was louder than `MIN_PEAK_LEVEL`, and each segment passes Whisper's own confidence numbers (`NO_SPEECH_MAX`, `LOGPROB_MIN`, `COMPRESSION_MAX`). Known phantom phrases ("thank you for watching", "subtitles by...") are dropped. Silence and phantoms get **no reply**; real speech he is unsure of gets one "Sorry, say that again?".
+- **Actions are read back**: before opening an app, deleting a note, forgetting a fact, clearing history or changing the PC he says `I heard: "open notepad". Open Notepad? Say yes or no.` and waits for a clear short "yes". Silence, a long ramble or anything unclear is a no. Questions and chat need no confirmation. Saving a note or fact is not confirmed (it is easy to undo).
+- **Old topics do not leak**: after `CONTEXT_IDLE_SECONDS` (120) without a question the chat context is forgotten. Saved facts and notes stay.
+- **Why did he stop?** Every reply adds a line to `data/interruptions.jsonl`: finished / interrupted / error, and for an interruption what triggered it (wake word score, mic level, speaker level, seconds into the reply). `data/wake-triggers.csv` has every wake.

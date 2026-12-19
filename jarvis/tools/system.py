@@ -1,5 +1,6 @@
 """System dashboard tools. Two read-only tools and ONE action tool that only accepts names from a fixed list
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
+from .. import intent
 from ..confirm import destructive
 from ..dashboard import CACHE, actions, checks, host as hostmod
 
@@ -7,12 +8,14 @@ HOST = hostmod.Host()  # tests replace this with a fake PC
 
 
 def system_check(refresh: bool = False) -> str:
-    """Quick health check of this PC: disks, memory, graphics card heat, internet, Ollama, git projects. Use it when the
-    user asks how the computer is doing, or for a system check.
+    """Quick health check of this PC: disks, memory, graphics card heat, internet, Ollama, git projects. Use it ONLY when the
+    user asks how the computer is doing, or for a system check / system status.
 
     Args:
         refresh: True to scan again now, False to reuse a scan from the last 5 minutes.
     """
+    if not intent.asked_about_pc():
+        return intent.NOT_ASKED
     return checks.spoken_summary(CACHE.get(refresh=bool(refresh)))
 
 
@@ -24,6 +27,8 @@ def system_details(topic: str, filter: str = "") -> str:
         topic: One of health, apps, services, startup, disks, memory, gpu, temperatures, network, tools, repos.
         filter: Optional word that the name must contain, e.g. 'chrome' for apps.
     """
+    if not intent.asked_about_pc():
+        return intent.NOT_ASKED
     return checks.details(CACHE.get(), topic, filter)
 
 

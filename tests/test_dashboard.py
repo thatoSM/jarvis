@@ -14,7 +14,7 @@ try:
 except ImportError:
     from tests import test_commands  # noqa: F401
 
-from jarvis import confirm, main  # noqa: E402
+from jarvis import config, confirm, intent, main  # noqa: E402
 from jarvis.dashboard import actions, checks, host as hostmod, probes, scanner  # noqa: E402
 from jarvis.tool_schema import to_ollama_tool  # noqa: E402
 from jarvis.tools import ALL_TOOLS, DESTRUCTIVE, system as system_tools  # noqa: E402
@@ -273,6 +273,54 @@ class HealthTests(unittest.TestCase):
         self.assertIn("Quick system check", text)
 
 
+class UrgentTests(unittest.TestCase):
+    def urgent(self, host, **kw):
+        return checks.urgent(scan_with(host), **kw)
+
+    def test_thresholds_are_10_gb_and_over_80_degrees(self):
+        host = FakeHost()
+        host.disk_free, host.hot = 10 * GB, 80.0
+        self.assertEqual(self.urgent(host), [])
+        host.disk_free, host.hot = 9.5 * GB, 81.0
+        self.assertEqual(len(self.urgent(host)), 2)
+
+    def test_a_watched_windows_service_that_is_down_is_urgent(self):
+        host = FakeHost()
+        self.assertIn("the BarSvc service is down", self.urgent(host, watch_services=["barsvc"]))
+        self.assertEqual(self.urgent(host, watch_services=["FooSvc", "no-such-service"]), [])  # running or unknown: silent
+        self.assertEqual(self.urgent(host), [])  # nothing is watched by default
+
+    def test_summary_is_none_when_nothing_is_urgent_and_short_when_it_is(self):
+        host = FakeHost()
+        self.assertIsNone(checks.urgent_summary(scan_with(host)))
+        host.disk_free, host.hot, host.ollama_up = 1 * GB, 95.0, False
+        text = checks.urgent_summary(scan_with(host))
+        self.assertTrue(text.startswith("Heads up"))
+        self.assertIn("system status", text)
+
+
+class QuietToolTests(unittest.TestCase):
+    """The model must not volunteer PC news: the report tools only answer when the user's words are about the PC."""
+    def tearDown(self):
+        intent.set_user_text(None)
+
+    def test_other_questions_get_a_refusal_not_the_report(self):
+        from jarvis.tools import system as tools
+        for text in ["what time is it", "tell me a joke", "who wrote Dune", "open notepad", "remind me about milk"]:
+            intent.set_user_text(text)
+            self.assertEqual(tools.system_check(), intent.NOT_ASKED, text)
+            self.assertEqual(tools.system_details("disks"), intent.NOT_ASKED, text)
+
+    def test_questions_about_the_pc_are_answered(self):
+        for text in ["system status", "how is my computer doing", "how much disk space is left", "is my GPU hot",
+                     "which programs start with windows", "any unpushed projects"]:
+            intent.set_user_text(text)
+            self.assertTrue(intent.asked_about_pc(), text)
+
+    def test_the_prompt_forbids_volunteering_it(self):
+        self.assertIn("Never bring up the computer's health", config.SYSTEM_PROMPT)
+
+
 class DetailsTests(unittest.TestCase):
     def setUp(self):
         self.snap = scan_with(FakeHost())
@@ -422,16 +470,60 @@ class ToolTests(unittest.TestCase):
 
 
 class StartupSummaryTests(unittest.TestCase):
-    def test_summary_is_spoken_once_and_printed(self):
-        speaker = mock.Mock()
-        done = mock.Mock()
-        done.result.return_value = scan_with(FakeHost())
+    def setUp(self):
+        from jarvis.dashboard import announced
+        self.announced = announced
+        patch = mock.patch.object(announced, "PATH", pathlib.Path(tempfile.mkdtemp()) / "a.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_announce(self, host):
+        speaker, done = mock.Mock(), mock.Mock()
+        done.result.return_value = scan_with(host)
         with mock.patch("builtins.print") as shown:
             main.announce_dashboard(done, speaker)
+        return speaker, shown
+
+    def test_a_healthy_pc_is_silent_at_startup(self):
+        speaker, shown = self.run_announce(FakeHost())
+        speaker.speak.assert_not_called()
+        self.assertTrue(any("nothing urgent" in str(c) for c in shown.call_args_list))
+
+    def test_ordinary_warnings_are_not_spoken_at_startup(self):
+        host = FakeHost()
+        host.disk_free, host.ram_used_percent, host.net_up = 12 * GB, 91.0, False  # all "system status" news, none urgent
+        speaker, _ = self.run_announce(host)
+        speaker.speak.assert_not_called()
+
+    def test_urgent_news_is_spoken_once_and_printed(self):
+        host = FakeHost()
+        host.disk_free, host.hot, host.ollama_up = 4 * GB, 85.0, False
+        speaker, shown = self.run_announce(host)
         spoken = speaker.speak.call_args[0][0]
-        self.assertIn("Quick system check", spoken)
+        self.assertIn("gigabytes free", spoken)
+        self.assertIn("85 degrees", spoken)
+        self.assertIn("Ollama is not running", spoken)
+        self.assertNotIn("Memory", spoken)
         speaker.wait.assert_called_once()
-        self.assertTrue(any("Quick system check" in str(c) for c in shown.call_args_list))
+        self.assertTrue(any("Heads up" in str(c) for c in shown.call_args_list))
+
+    def test_a_restart_does_not_repeat_the_same_news(self):
+        host = FakeHost()
+        host.hot = 85.0
+        first, _ = self.run_announce(host)
+        second, _ = self.run_announce(host)
+        first.speak.assert_called_once()
+        second.speak.assert_not_called()
+        host.hot = 90.0  # different news is spoken
+        third, _ = self.run_announce(host)
+        third.speak.assert_called_once()
+
+    def test_the_startup_summary_can_be_turned_off(self):
+        host = FakeHost()
+        host.hot = 90.0
+        with mock.patch.object(main.config, "DASHBOARD_STARTUP", "off"):
+            speaker, _ = self.run_announce(host)
+        speaker.speak.assert_not_called()
 
     def test_a_slow_or_broken_scan_is_one_printed_line_and_never_stops_jarvis(self):
         speaker = mock.Mock()

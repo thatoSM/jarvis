@@ -237,8 +237,13 @@ class SoundTests(unittest.TestCase):
         cues.start_thinking()
         self.assertEqual((sd.played, sd.streams), ([], []))
 
-    def test_env_toggles_default_on(self):
-        self.assertTrue(config.WAKE_CHIME and config.THINKING_SOUND)
+    def test_wake_chime_is_off_by_default_and_the_hum_on(self):
+        # the wake chime was unwanted: off unless WAKE_CHIME=1 in .env (the tray colour shows "listening" instead)
+        self.assertFalse(config.WAKE_CHIME)
+        self.assertTrue(config.THINKING_SOUND)
+        with mock.patch.dict(os.environ, {"WAKE_CHIME": "1", "X_ON": "yes"}):
+            self.assertTrue(config._flag("WAKE_CHIME", False))
+            self.assertTrue(config._flag("X_ON", False))
         with mock.patch.dict(os.environ, {"WAKE_CHIME": "0", "X_ON": "yes"}):
             self.assertFalse(config._flag("WAKE_CHIME", True))
             self.assertTrue(config._flag("X_ON", False))
@@ -423,7 +428,7 @@ class BargeDebugTests(unittest.TestCase):
                     return frames[0].reshape(-1, 1), False
                 return frames[Stream.n - 1].reshape(-1, 1), False
 
-        barge = bargein.MicBarge(vad=mock.Mock(process=lambda f: 0.3), open_stream=Stream, debug=debug, log=logs.append)
+        barge = bargein.MicBarge(vad=mock.Mock(process=lambda f: 0.3), open_stream=Stream, debug=debug, log=logs.append, mode="voice")
         barge.vad.reset = lambda: None
         barge._watch(speaker)
         return logs

@@ -11,6 +11,7 @@ on:
       - "requirements*.txt"
       - "jarvis/**"
       - "tests/windows_smoke.py"
+      - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"
       - "install-autostart.ps1"
@@ -45,6 +46,10 @@ jobs:
       - name: Check the real libraries
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_smoke.py
+      # Real Whisper + Piper timings (no model server, so the LLM step is left out and said so in the output)
+      - name: Measure the speech-to-first-sound parts
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\latency_smoke.py
       - name: Offline tests through run.ps1
         shell: cmd
         run: powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode tests

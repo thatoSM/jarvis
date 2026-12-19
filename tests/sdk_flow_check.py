@@ -16,6 +16,23 @@ os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log
 os.environ["GEMINI_API_KEY"] = "fake-key"
 
 REQUESTS = []
+GATE = threading.Event()  # opened by the client once it has received the first sentence
+HELD = []  # per "slow" request: True if the client got the first sentence while the server was still holding back
+
+
+def send_slowly(handler):
+    """Server-sent events with NO Content-Length: sends sentence one, flushes, waits for the client to confirm it
+    arrived, only then sends sentence two. A client that buffers the whole answer never opens the gate."""
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.end_headers()
+
+    def event(text):
+        handler.wfile.write(f"data: {json.dumps(_reply([{'text': text}]))}\r\n\r\n".encode())
+        handler.wfile.flush()
+    event("First sentence. ")
+    HELD.append(GATE.wait(5))
+    event("Second sentence.")
 
 
 def _reply(parts):
@@ -27,6 +44,8 @@ class FakeGemini(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(body)
         last = body["contents"][-1]["parts"][0]
+        if last.get("text") == "stream slowly":
+            return send_slowly(self)
         if "functionResponse" in last:  # the SDK ran our tool and sent the result back
             out = _reply([{"text": "Done: " + json.dumps(last["functionResponse"]["response"])}])
         else:
@@ -113,6 +132,17 @@ def main():
     with mock.patch("jarvis.tools.apps.subprocess.Popen") as popen:
         answer = brain.backends[0].ask("open notepad once more", on_sentence=sentences.append, timings={})
     assert not popen.called and "said no" in answer, answer
+    # The real SDK must hand over sentence one while the server is still holding back sentence two
+    got = []
+
+    def first_sentence(sentence):
+        got.append((sentence, GATE.is_set()))
+        GATE.set()
+    confirm.begin_turn()
+    answer = brain.backends[0].ask("stream slowly", on_sentence=first_sentence, timings={})
+    assert HELD == [True], "Gemini's first sentence did not arrive while the server was still writing (not streaming)"
+    assert got[0] == ("First sentence.", False), got
+    assert answer == "First sentence. Second sentence.", answer
     print("sdk flow ok")
 
 

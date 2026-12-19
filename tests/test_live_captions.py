@@ -480,21 +480,21 @@ class SttWordsTests(unittest.TestCase):
     def test_word_probabilities_are_collected_only_when_asked(self):
         from jarvis import stt
         word = types.SimpleNamespace(word=" hello", probability=0.42)
-        seg = types.SimpleNamespace(text=" hello", words=[word])
+        seg = types.SimpleNamespace(text=" hello", words=[word], avg_logprob=-0.2, no_speech_prob=0.01, compression_ratio=1.0)
         seen = {}
 
         class Model:
             def transcribe(self, audio, **kw):
                 seen.update(kw)
-                return [seg], None
+                return [seg], types.SimpleNamespace(duration_after_vad=1.0)
 
         t = object.__new__(stt.Transcriber)
         t.model = Model()
-        self.assertEqual(t.transcribe(np.zeros(10, dtype=np.float32)), "hello")
+        self.assertEqual(t.transcribe((np.ones(16000, dtype=np.float32) * 0.1)), "hello")
         self.assertFalse(seen["word_timestamps"])
         self.assertEqual(t.caption_words(), None)
         t.want_words = True
-        t.transcribe(np.zeros(10, dtype=np.float32))
+        t.transcribe((np.ones(16000, dtype=np.float32) * 0.1))
         self.assertTrue(seen["word_timestamps"])
         self.assertEqual([(w.text, w.prob) for w in t.caption_words()], [("hello", 0.42)])
 

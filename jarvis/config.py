@@ -29,6 +29,9 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu").strip().lower()  # "cpu" (default, int8, no heat) or "cuda" (opt-in, faster but warms the GPU)
 GPU_WARN_C = int(os.getenv("GPU_WARN_C", "80"))  # doctor warns at this GPU temperature (degrees C)
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
+WHISPER_BEAM = int(os.getenv("WHISPER_BEAM", "1"))  # 1 = greedy decoding: clearly faster than the library's default of 5, same words for clear speech
+ENDPOINT_SILENCE = float(os.getenv("ENDPOINT_SILENCE", "0.8"))  # seconds of quiet that mean "finished talking"; every request waits this long before Whisper starts
+LATENCY_TARGETS = {"gemini": 2.0, "ollama": 3.0}  # seconds from the end of your speech to the first sound of the reply
 
 
 def _flag(name, default):
@@ -43,14 +46,15 @@ KOKORO_VOICE = os.getenv("KOKORO_VOICE", "bm_george")  # British male: bm_george
 KOKORO_SPEED = float(os.getenv("KOKORO_SPEED", "1.0"))
 KOKORO_DEVICE = os.getenv("KOKORO_DEVICE", "cpu")  # "cpu" keeps the 6GB GPU free for Whisper/Ollama; "cuda" needs a CUDA build of torch
 # Little sounds (made in code, nothing to download)
-WAKE_CHIME = _flag("WAKE_CHIME", True)  # a short "ding" when "hey jarvis" is heard
+WAKE_CHIME = _flag("WAKE_CHIME", False)  # a short "ding" when "hey jarvis" is heard. Off by default: the tray icon turns green instead. WAKE_CHIME=1 in .env turns it back on (it also gates the follow-up beep)
 THINKING_SOUND = _flag("THINKING_SOUND", True)  # a soft hum from the end of your sentence until he starts talking
 # Barge-in is on by default now (it worked on the PC's speakers). BARGE_IN_DEFAULT=0 in .env or --no-barge-in (run.ps1 -NoBargeIn) turns it off.
 BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", True)
 # Wake word: "auto" lifts a quiet mic before the model hears it (a number like 3 = fixed gain, 1 = off).
 _wake_gain = os.getenv("WAKE_GAIN", "auto").strip().lower()
 WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
-WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.30"))  # real "hey jarvis" scores on the PC (10 tries): 0.33 0.37 0.38 0.39 0.45 0.50 0.55 0.58 0.83 0.94
+WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.50"))  # real "hey jarvis" scores on the PC (10 tries): 0.33 0.37 0.38 0.39 0.45 0.50 0.55 0.58 0.83 0.94. 0.50 trades a few missed wakes for fewer false ones; lower it if he ignores you (see data/wake-triggers.csv)
+WAKE_FRAMES = int(os.getenv("WAKE_FRAMES", "2"))  # this many 80 ms blocks IN A ROW must score above the threshold (one loud click is not a wake)
 WAKE_WORDS = _flag("WAKE_WORDS", True)  # also wake when Whisper hears "jarvis" in a short phrase (backup for the wake model)
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
@@ -70,17 +74,40 @@ CAPTION_LINE_CHARS = int(os.getenv("CAPTION_LINE_CHARS", "60"))  # characters pe
 CAPTION_LOW_CONF = float(os.getenv("CAPTION_LOW_CONF", "0.5"))  # words Whisper is less sure of than this are greyed
 CAPTION_FONT_SIZE = int(os.getenv("CAPTION_FONT_SIZE", "22"))
 CAPTION_BOTTOM_PX = int(os.getenv("CAPTION_BOTTOM_PX", "90"))  # gap above the screen bottom (clears the taskbar)
+# Startup summary: "urgent" = speak only urgent items (drive under 10 GB, graphics card over 80 C, a service down) and stay
+# silent when all is well; "off" = never speak it. Everything else only when you ask "system status".
+DASHBOARD_STARTUP = os.getenv("DASHBOARD_STARTUP", "urgent").strip().lower()
+DASHBOARD_WATCH_SERVICES = [n.strip() for n in os.getenv("DASHBOARD_WATCH_SERVICES", "").split(",") if n.strip()]  # Windows service names that count as "down" (Ollama is always watched)
+DASHBOARD_REPEAT_HOURS = float(os.getenv("DASHBOARD_REPEAT_HOURS", "6"))  # the same urgent news is not repeated after a restart within this time
 DASHBOARD_WAIT = float(os.getenv("DASHBOARD_WAIT", "20"))  # seconds to wait for the startup system scan before skipping the summary
+# ---- reliability: echo guard, transcript filter, context ----
+BARGE_MODE = os.getenv("BARGE_MODE", "wake").strip().lower()  # "wake" (default): while he speaks only the wake word stops him. "voice": old rule, any loud voice stops him
+INTERRUPT_THRESHOLD = float(os.getenv("INTERRUPT_THRESHOLD", "0.70"))  # wake score needed to interrupt him: higher than a normal wake, because his own voice is in the mic
+INTERRUPT_FRAMES = int(os.getenv("INTERRUPT_FRAMES", "2"))
+SPEAK_COOLDOWN = float(os.getenv("SPEAK_COOLDOWN", "0.8"))  # seconds the mic stays ignored after he finishes talking (room echo dies away)
+MIN_SPEECH_SECONDS = float(os.getenv("MIN_SPEECH_SECONDS", "0.3"))  # less voiced audio than this is a click or cough, never a request
+MIN_PEAK_LEVEL = float(os.getenv("MIN_PEAK_LEVEL", "0.002"))  # a recording whose loudest moment is quieter than this is room noise
+NO_SPEECH_MAX = float(os.getenv("NO_SPEECH_MAX", "0.6"))  # Whisper segment dropped if it thinks "no speech" this strongly...
+LOGPROB_MIN = float(os.getenv("LOGPROB_MIN", "-1.0"))  # ...or its average log-probability is lower than this (Whisper's own "unsure" mark)
+COMPRESSION_MAX = float(os.getenv("COMPRESSION_MAX", "2.4"))  # repetitive text ("you you you you") compresses too well: Whisper's loop sign
+CONTEXT_IDLE_SECONDS = float(os.getenv("CONTEXT_IDLE_SECONDS", "120"))  # after this much quiet the chat context is forgotten (facts and notes stay)
+WAKE_LOG = _flag("WAKE_LOG", True)  # one line per wake in data/wake-triggers.csv, to tune false wakes
+# Screen questions ("what's on my screen?") with a small local vision model. OFF by default: it is a 1.7 GB download.
+# Turn on in .env:  SCREEN_VISION=1  after  ollama pull moondream  (1.7 GB on the Ollama library page). The screenshot goes
+# only to your own Ollama, is never saved, and nothing is looked at unless you ask.
+SCREEN_VISION = os.getenv("SCREEN_VISION", "0").strip().lower() in {"1", "true", "yes", "on"}
+VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
-    "Use your tools when they help: the time, opening an app, searching the web, looking things up on Wikipedia, "
+    "Use your tools when they help: the time, timers, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
-    "For questions about the computer itself (health, disks, memory, startup programs, projects) use system_check and "
-    "system_details, and system_action to change something. "
+    "Only when the user asks about the computer itself (system status, health, disks, memory, startup programs, projects) "
+    "use system_check and system_details, and system_action to change something. "
+    "Never bring up the computer's health, disks, temperatures or services on your own, and never add such news to another answer. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
     "If a Wikipedia answer says it is unverified or offline, tell the user that. "
     "To delete a note, find its number with list_notes or search_notes first. "
@@ -94,8 +121,9 @@ HISTORY_LIMIT = 20  # how many past messages to reload at startup
 
 def system_prompt() -> str:
     """Base prompt plus saved facts, so Jarvis knows the user from the first message."""
-    from . import memory  # imported here to avoid loading sqlite until needed
+    from . import memory, offline  # imported here to avoid loading sqlite until needed
+    base = SYSTEM_PROMPT + offline.prompt_extra()  # tells the small local model what it cannot do without internet
     facts = memory.all_facts()
     if not facts:
-        return SYSTEM_PROMPT
-    return SYSTEM_PROMPT + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+        return base
+    return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)

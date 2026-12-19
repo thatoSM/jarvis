@@ -2,6 +2,7 @@
 registry as Gemini, so the @destructive yes/no guard still applies to every tool call.
 Only the standard library is used (urllib), so there is nothing extra to install."""
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,7 @@ class OllamaBrain:
     def __init__(self, host=None, model=None):
         self.host = (host or config.OLLAMA_URL).rstrip("/")
         self.model = model or config.OLLAMA_MODEL
+        self._touched = None  # monotonic time of the last question or warm-up
         self.tools = {f.__name__: f for f in ALL_TOOLS}
         self.schemas = [to_ollama_tool(f) for f in ALL_TOOLS]
         self.load_history()
@@ -34,7 +36,28 @@ class OllamaBrain:
             for role, text in memory.recent_messages(config.HISTORY_LIMIT)
         ]
 
+    WARM_AFTER = 30  # seconds: Ollama unloads the model OLLAMA_KEEP_ALIVE after the last use, so ask again only after a pause
+
+    def warm(self):
+        """Load the model into memory in the background (an empty request). Called when "hey jarvis" is heard:
+        loading takes seconds on a 3B model and happens while you are still talking, instead of after."""
+        now = time.monotonic()
+        if self._touched is not None and now - self._touched < self.WARM_AFTER:
+            return False  # used a moment ago: still loaded
+        self._touched = now
+
+        def load():
+            try:
+                body = {"model": self.model, "keep_alive": config.OLLAMA_KEEP_ALIVE, "prompt": ""}
+                request = urllib.request.Request(self.host + "/api/generate", json.dumps(body).encode(), {"Content-Type": "application/json"})
+                urllib.request.urlopen(request, timeout=config.OLLAMA_TIMEOUT).close()
+            except Exception:
+                pass  # not running or no such model: the real question will say so, with the fix
+        threading.Thread(target=load, daemon=True).start()
+        return True
+
     def ask(self, text: str, on_sentence=None, timings=None) -> str:
+        self._touched = time.monotonic()
         timings = timings if timings is not None else {}
         start = time.perf_counter()
         messages = [{"role": "system", "content": config.system_prompt()}, *self.history,

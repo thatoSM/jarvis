@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import runtime
+from . import runtime, status
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG_PATH = Path(os.getenv("JARVIS_AUTOSTART_LOG") or ROOT / "logs" / "autostart.log")
@@ -176,6 +176,7 @@ class Supervisor:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         out = open(self.log_path, "ab")  # the child's prints and errors go into the same log file
         cmd = child_command()
+        status.clear()  # an old colour from the previous run must not show on the new one
         flags = CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
             self.child = self.popen(cmd, cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
@@ -226,6 +227,8 @@ class Supervisor:
 
 
 # ---------- tray icon ----------
+# What Jarvis is doing while he runs (read from data/state.txt, see jarvis/status.py)
+STATE_COLORS = {"idle": (139, 148, 158), "listening": (46, 160, 67), "thinking": (47, 129, 247), "speaking": (240, 136, 62)}
 COLORS = {"running": (46, 160, 67), "starting": (210, 153, 34), "waiting": (210, 153, 34),
           "stopped": (139, 148, 158), "blocked": (218, 54, 51)}
 
@@ -235,7 +238,8 @@ def make_icon_image(status="running", size=64):
     from PIL import Image, ImageDraw
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    draw.ellipse((2, 2, size - 2, size - 2), fill=COLORS.get(status, COLORS["stopped"]) + (255,))
+    color = STATE_COLORS.get(status) or COLORS.get(status, COLORS["stopped"])
+    draw.ellipse((2, 2, size - 2, size - 2), fill=color + (255,))
     draw.text((size * 0.38, size * 0.25), "J", fill=(255, 255, 255, 255))
     return image
 
@@ -274,8 +278,27 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
         pystray.MenuItem("Quit", quit_it),
     )
     supervisor.on_status = refresh
+    stop_poll = threading.Event()
+
+    def poll_state():
+        """While Jarvis runs, colour the icon by what he is doing: grey idle, green listening, blue thinking, orange speaking."""
+        shown = None
+        while not stop_poll.wait(0.4):
+            if supervisor.status != "running":
+                shown = None
+                continue
+            state = status.read() or "idle"
+            if state != shown:
+                shown = state
+                icon.icon = image_factory(state)
+                icon.title = f"Jarvis: {state}"
+
     supervisor.start()
-    icon.run()
+    threading.Thread(target=poll_state, daemon=True, name="tray-state").start()
+    try:
+        icon.run()
+    finally:
+        stop_poll.set()
 
 
 # ---------- command line ----------
