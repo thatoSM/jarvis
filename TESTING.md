@@ -300,3 +300,20 @@ If it fails: open your StudyStash URL in a browser first to wake it, then retry.
 1. Say "hey jarvis, open notepad", answer "yes". Notepad opens. Press Ctrl+C to quit.
 2. Run `.\run.ps1` (no options: wake word is the default), say "hey jarvis, how are you doing today?". **Expected:** a normal chatty answer, NO "Open notepad?" question.
 3. Say "hey jarvis, open the calculator", answer "no". **Expected:** it does not ask a second time in the same request.
+
+## Autostart and tray icon (10 min, your PC)
+
+1. Make sure no Jarvis window is open, then install and start it:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow
+   ```
+   **Expected:** green text `Installed. Jarvis will start 30 seconds after you log in.` then `Started now`. In about 10-30 s a round green icon with a J appears bottom-right (click the `^` arrow if hidden). No console window.
+2. Hover the icon: `Jarvis: running`. Right-click, **Open log**: Notepad shows `logs\autostart.log` with `Started Jarvis (process id ...)` and Jarvis's own lines (`Brain: ...`, `Voice: ...`). Say "hey jarvis, what time is it" to check he answers.
+3. Right-click, **Restart Jarvis**: the log shows `Restarting Jarvis` then `Started Jarvis` with a new process id. In Task Manager only one pythonw/python pair for Jarvis exists.
+4. Single instance: run `.\run.ps1` in PowerShell. **Expected:** "Jarvis is already running (process id ...)" and it stops. Start the same command a second time while the tray one is running: same message.
+5. Turn Wi-Fi OFF, right-click **Restart Jarvis**. **Expected in the log:** `no connection to Gemini, starting with the offline model`. Ask something: Ollama answers (Ollama must be running: open the Ollama app first). Turn Wi-Fi on and wait 1-2 minutes: the next answers come from Gemini again (the log line `Brain` is not repeated; ask "hey jarvis, how are you" and check `python -m jarvis --latency` shows `gemini`).
+6. **Quit** in the tray menu: the icon disappears and both Jarvis processes end (check Task Manager).
+7. The real test: sign out of Windows and back in. **Expected:** about 30 s after login the icon appears and Jarvis answers.
+8. Remove it: `powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1`. **Expected:** `Removed the 'Jarvis autostart' task.` and the icon is gone.
+
+If something fails: open `logs\autostart.log` first, and paste its last 30 lines. If Windows says "Access denied" while installing, run the same command in a PowerShell opened with "Run as administrator".

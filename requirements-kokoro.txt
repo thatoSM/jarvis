@@ -2,3 +2,6 @@
 # Pulls torch: on Windows pip installs the ~130MB CPU build. Install with:
 #   .\venv\Scripts\python.exe -m pip install -r requirements-kokoro.txt
 kokoro>=0.9.4
+# torch 2.16 removed torch.jit.script, which kokoro's dependency curated-transformers still calls at import time
+torch<2.16
+

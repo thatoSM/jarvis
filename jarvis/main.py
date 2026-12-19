@@ -233,7 +233,9 @@ def main():
         from . import selftest
         sys.exit(selftest.main(sys.argv))
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
-    brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None)  # --new forgets chat history (facts and notes stay)
+    from . import connectivity
+    brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None,
+                  check_online=connectivity.reachable if "--offline" not in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
