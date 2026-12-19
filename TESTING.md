@@ -56,7 +56,7 @@ Hold **F9**, say "what time is it", release.
 **Expected:** `Whisper ready on GPU`, then `You: what time is it` and a reply.
 
 If it fails:
-- `Whisper ready on CPU` or a CUDA / `cublas64_12.dll` message: the GPU did not load. It still works, just slower. Make sure your NVIDIA driver is current, and re-run `setup.ps1` (it installs the CUDA libraries). For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
+- `Whisper ready on CPU` is now the normal default (int8, no GPU heat). To opt in to the GPU add `WHISPER_DEVICE=cuda` to `.env`; if you then see a CUDA / `cublas64_12.dll` message, the GPU did not load and Jarvis falls back to the CPU. For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
 - `(heard nothing)`: wrong microphone. Windows Settings > System > Sound > Input: pick your mic, make it the default, check the level bar moves when you talk.
 - F9 does nothing: click the PowerShell window first; some laptops need Fn+F9.
 
@@ -130,7 +130,7 @@ Remove-Item Env:JARVIS_LIVE
 .\setup.ps1 -Offline
 ```
 
-**Expected:** `Model ready: qwen3:4b-instruct-2507-q4_K_M`. If it stops, the red message says what to install. `.\run.ps1 -Mode doctor` should show no Ollama warning.
+**Expected:** `Model ready: llama3.2:3b`. If it stops, the red message says what to install. `.\run.ps1 -Mode doctor` should show no Ollama warning.
 
 2. Unplug the internet (or leave `GEMINI_API_KEY` empty) and run:
 
@@ -147,7 +147,7 @@ Remove-Item Env:JARVIS_LIVE
 .\run.ps1 -Mode bench
 ```
 
-**Expected:** a table with a row for `ollama` and one for `gemini`. Target: `total` under 1 s. If `ollama` is much slower, the first prompt of each run is a warm-up and is not counted; try `OLLAMA_MODEL=llama3.2:3b` in `.env`.
+**Expected:** a table with a row for `ollama` and one for `gemini`. Target: `total` under 1 s. If `ollama` is much slower, the first prompt of each run is a warm-up and is not counted; the model stays in memory only 60 s after the last question (`OLLAMA_KEEP_ALIVE`), so the first prompt after a pause reloads it.
 
 ## Streaming speech (2 min)
 
