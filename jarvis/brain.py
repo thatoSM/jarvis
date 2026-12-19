@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, memory
+from . import config, confirm, intent, memory
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -120,9 +120,11 @@ class Brain:
         errors = []
         self.reset_if_idle()
         confirm.begin_turn(text)  # yes/no questions are only allowed while answering THIS utterance
+        intent.set_user_text(text)  # PC-report tools only answer when this question is about the PC
         try:
             return self._ask(text, on_sentence, errors)
         finally:
+            intent.set_user_text(None)
             self.asked_last_turn = confirm.end_turn()
 
     def _ask(self, text, on_sentence, errors):

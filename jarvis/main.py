@@ -84,12 +84,19 @@ def start_dashboard_scan():
 
 
 def announce_dashboard(future, speaker):
-    """Say the short system summary once. Any problem is one printed line: the dashboard must never stop Jarvis starting."""
-    if future is None:
+    """At startup, say ONLY urgent news (see checks.urgent), once, before the first question. Nothing urgent = silence.
+    Any problem is one printed line: the dashboard must never stop Jarvis starting."""
+    if future is None or config.DASHBOARD_STARTUP == "off":
         return
     try:
-        from .dashboard import checks
-        text = checks.spoken_summary(future.result(timeout=config.DASHBOARD_WAIT))
+        from .dashboard import checks, announced
+        text = checks.urgent_summary(future.result(timeout=config.DASHBOARD_WAIT), config.DASHBOARD_WATCH_SERVICES)
+        if text is None:
+            print("(System check: nothing urgent)")
+            return
+        if not announced.should_speak(text, config.DASHBOARD_REPEAT_HOURS):
+            print(f"(System check, already told you: {text})")
+            return
     except Exception as err:
         print(f"(System check skipped: {err or 'the scan took too long'})")
         return

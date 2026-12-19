@@ -60,6 +60,11 @@ FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_BEEP = _flag("FOLLOWUP_BEEP", True)  # a short beep when the follow-up window opens = "talk now"
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
+# Startup summary: "urgent" = speak only urgent items (drive under 10 GB, graphics card over 80 C, a service down) and stay
+# silent when all is well; "off" = never speak it. Everything else only when you ask "system status".
+DASHBOARD_STARTUP = os.getenv("DASHBOARD_STARTUP", "urgent").strip().lower()
+DASHBOARD_WATCH_SERVICES = [n.strip() for n in os.getenv("DASHBOARD_WATCH_SERVICES", "").split(",") if n.strip()]  # Windows service names that count as "down" (Ollama is always watched)
+DASHBOARD_REPEAT_HOURS = float(os.getenv("DASHBOARD_REPEAT_HOURS", "6"))  # the same urgent news is not repeated after a restart within this time
 DASHBOARD_WAIT = float(os.getenv("DASHBOARD_WAIT", "20"))  # seconds to wait for the startup system scan before skipping the summary
 # ---- reliability: echo guard, transcript filter, context ----
 BARGE_MODE = os.getenv("BARGE_MODE", "wake").strip().lower()  # "wake" (default): while he speaks only the wake word stops him. "voice": old rule, any loud voice stops him
@@ -81,8 +86,9 @@ SYSTEM_PROMPT = (
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
     "Use your tools when they help: the time, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
-    "For questions about the computer itself (health, disks, memory, startup programs, projects) use system_check and "
-    "system_details, and system_action to change something. "
+    "Only when the user asks about the computer itself (system status, health, disks, memory, startup programs, projects) "
+    "use system_check and system_details, and system_action to change something. "
+    "Never bring up the computer's health, disks, temperatures or services on your own, and never add such news to another answer. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
     "If a Wikipedia answer says it is unverified or offline, tell the user that. "
     "To delete a note, find its number with list_notes or search_notes first. "
