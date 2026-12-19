@@ -106,7 +106,7 @@ def evaluate(rec) -> Result:
     for s in rec.said:
         if s["kind"] in ("speech",) and not s["wake"]:
             text = " ".join(h for t, h in rec.heard if s["start"] <= t <= s["end"] + 6)
-            r.wer.append(audio.wer(s["text"], text))
+            r.wer.append((sc.bed, audio.wer(s["text"], text)))
     for e in rec.errors:
         r.problems.append(f"error: {e}")
     r.ok = not r.problems
@@ -139,7 +139,8 @@ def summarize(results, noise=None):
         false_wakes_conv=sum(r.false_wakes for r in counted),
         near_miss_trials=sum(1 for r in counted if r.category == "false_wake"),
         near_miss_woke=sum(r.false_wakes for r in counted if r.category == "false_wake"),
-        wers=[w for r in counted for w in r.wer],
+        wers=[w for r in counted for bed, w in r.wer if bed == "silence"],
+        wers_noisy=[w for r in counted for bed, w in r.wer if bed != "silence"],
         noise=noise,
     )
     m["wake_rate"] = m["wake_hits"] / m["wake_trials"] if m["wake_trials"] else 0.0
@@ -186,7 +187,8 @@ def markdown(results, m, setup, judged=None):
     lines += [f"| {a} | {b} | {c} | **{d}** |" for a, b, c, d in target_rows(m)]
     lines += ["", f"Scenarios: {m['passed']} passed, {m['failed']} failed, of {m['scenarios']}. "
               f"Near-miss phrases that woke him: {m['near_miss_woke']}/{m['near_miss_trials']}. "
-              + (f"Mean word error rate of what Whisper heard: {sum(m['wers']) / len(m['wers']):.0%} ({len(m['wers'])} clips)." if m["wers"] else ""),
+              + (f"Mean word error rate of what Whisper heard (0% = perfect): {sum(m['wers']) / len(m['wers']):.0%} in a quiet room ({len(m['wers'])} clips)" if m["wers"] else "")
+              + (f", {sum(m['wers_noisy']) / len(m['wers_noisy']):.0%} with TV, music or kitchen noise ({len(m['wers_noisy'])} clips)." if m["wers_noisy"] else "."),
               "", "### How this was measured", *[f"- {s}" for s in setup], "", "### Every scenario", "",
               "| Scenario | Result | Seconds | What went wrong |", "|---|---|---|---|"]
     for r in results:

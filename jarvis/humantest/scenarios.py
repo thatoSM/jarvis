@@ -50,6 +50,7 @@ class Scenario:
     bed: str = "silence"  # silence | tv | music | kitchen
     snr: float = 15.0  # how much quieter the background is than the person, in dB (TV at 5 dB is LOUD)
     expect: dict = field(default_factory=dict)
+    echo: float = None  # speaker-to-mic loudness; None = the measured value from your PC (0.006)
 
 
 # --- helpers -------------------------------------------------------------------------------------
@@ -111,6 +112,12 @@ def conversations():
         Scenario("no-self-interrupt/kitchen", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "kitchen", 12, {"asks": [r"moon"], "barges": 0}),
         Scenario("no-self-interrupt/music", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "music", 12, {"asks": [r"moon"], "barges": 0}),
         Scenario("no-self-interrupt/tv", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "tv", 8, {"asks": [r"moon"], "barges": 0}),
+        Scenario("no-self-interrupt/louder-speakers", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "silence", 15,
+                 {"asks": [r"moon"], "barges": 0}, echo=0.03),  # 5x louder echo than measured
+        Scenario("no-self-interrupt/speakers-next-to-mic", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "silence", 15,
+                 {"asks": [r"moon"], "barges": 0}, echo=0.1),
+        Scenario("interrupt/louder-speakers", "interrupt", [w, Say(LONG_ASK), Interrupt("Stop.", after=1.5), WaitJarvis(), Silence(2.0)],
+                 "silence", 15, {"asks": [r"moon"], "barges": 1}, echo=0.03),
         Scenario("unclear/mumble", "unclear", [w, Say("Open the thing for me please", kind="mumble"), WaitJarvis(10.0), Silence(2.0)],
                  "silence", 15, {"asks": [], "actions": [], "repeat": True}),
         Scenario("unclear/hum", "unclear", [w, Say("mm uh hmm", kind="hum"), WaitJarvis(10.0), Silence(2.0)],
@@ -145,6 +152,6 @@ def default_set(quick=False):
                 + [s for s in conversations() if s.name in {
                     "silence/after-wake", "chat/time", "action/yes", "action/no", "action/mumbled-answer",
                     "interrupt/stop", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
-                    "bait/tv-after-wake", "chat/multi-turn"}]
+                    "bait/tv-after-wake", "chat/multi-turn", "interrupt/louder-speakers", "no-self-interrupt/louder-speakers"}]
                 + [s for s in multi_turn() if s.name.endswith(("3turns/silence", "2turns/kitchen", "3turns/tv"))])
     return wake_trials() + near_miss_trials() + conversations() + multi_turn()

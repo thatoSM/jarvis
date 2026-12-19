@@ -86,7 +86,10 @@ class LazyBed:
 
 
 class Room:
-    def __init__(self, bed=None, speed=1.0, echo_gain=0.25, echo_delay=0.05, floor=0.0008, seed=1):
+    """echo_gain 0.006 is MEASURED on Thato's PC (tests/barge_log_fixture.txt: mic 0.0005 while the speaker plays at 0.09).
+    Louder speakers or a mic closer to them are tested by scenarios that raise it (Scenario.echo)."""
+
+    def __init__(self, bed=None, speed=1.0, echo_gain=0.006, echo_delay=0.05, floor=0.0008, seed=1):
         self.rng = np.random.default_rng(seed)
         self.bed, self.bed_origin = bed, 0
         self.echo_gain, self.echo_delay = echo_gain, int(echo_delay * audio.RATE)

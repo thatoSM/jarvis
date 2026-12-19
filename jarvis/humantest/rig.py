@@ -206,6 +206,9 @@ class Rig:
         self.beds_used.append(bed)
         rec = Record(scenario, t0=room.now)
         self.rec = rec
+        saved_echo = room.echo_gain
+        if scenario.echo is not None:
+            room.echo_gain = scenario.echo
         try:
             for step in scenario.steps:
                 if isinstance(step, Say):
@@ -231,6 +234,7 @@ class Rig:
             self.wait_idle()
         except Exception as err:
             rec.errors.append(f"{type(err).__name__}: {err}")
+        room.echo_gain = saved_echo
         rec.t1 = room.now
         self.rec = None
         if self.error:

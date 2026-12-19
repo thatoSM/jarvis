@@ -25,6 +25,7 @@ def parse(argv):
     p.add_argument("--out", default=str(ROOT / "data" / "humantest"))
     p.add_argument("--only", default="")
     p.add_argument("--minutes", type=float, default=10.0)
+    p.add_argument("--echo-gain", type=float, default=0.006)
     p.add_argument("--voices", type=int, default=4)
     return p.parse_args(argv)
 
@@ -106,7 +107,7 @@ def humantest(args):
     import numpy as np
 
     people = audio.People(out / "voices", audio.PEOPLE_VOICES[:args.voices])
-    room = Room(speed=1.0)
+    room = Room(speed=1.0, echo_gain=args.echo_gain)
     parts = build_parts(args, args.brain)
     rig = Rig(room, people, parts).build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps)
     seed_notes()
@@ -166,7 +167,7 @@ def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
         f"Brain: {'REAL (Gemini/Ollama)' if args.brain == 'real' else 'a pretend model that needs no key (it calls the real tools, so the real yes/no guard is tested, but it cannot tell whether a real LLM understands people)'}.",
         f"Wake word, voice detector, Whisper ({parts['stt'].device}), Piper, the voice loop and barge-in are the real ones.",
         f"People: {args.voices} Piper voices at 3 speed/pitch styles, talking at a mic level of about 0.008 (your quiet mic). Backgrounds are made by code (TV speech, music, kitchen): nothing downloaded.",
-        f"His own voice is played back into the mic at {room.echo_gain:.0%} loudness after 50 ms, like speakers in a room.",
+        f"His own voice is played back into the mic at {room.echo_gain:g} x his loudness after 50 ms (0.006 = measured on your PC; three scenarios use louder speakers).",
         f"Noise run: {noise['seconds'] / 60:.0f} min at {args.noise_speed:g}x speed." if noise else "Noise run: skipped.",
         f"Background made too slowly for {sum(getattr(b, 'starved', 0) for b in rig_beds)} microphone frames (quiet instead of noisy; 0 is what you want).",
         f"Total time {(time.time() - started) / 60:.0f} min. The judge: {judged['by'] if judged else 'not used (needs --brain real)'}.",
