@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from .config import WHISPER_DEVICE, WHISPER_MODEL
+from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
 def _add_nvidia_dll_dirs():
@@ -46,5 +46,15 @@ class Transcriber:
 
     def transcribe(self, audio: np.ndarray) -> str:
         # vad_filter drops silence so Whisper doesn't hallucinate text from quiet audio
-        segments, _ = self.model.transcribe(audio, language="en", vad_filter=True)
+        # WHY beam 1 and no timestamps: the default (beam 5) tries five candidate sentences, which is the slowest part of
+        # the wait on a CPU. Timestamps and "previous text" are never used here.
+        segments, _ = self.model.transcribe(audio, language="en", vad_filter=True, beam_size=WHISPER_BEAM,
+                                            without_timestamps=True, condition_on_previous_text=False)
         return " ".join(s.text.strip() for s in segments).strip()
+
+    def warm(self):
+        """Run once on silence at start-up: the first real request is otherwise slower than all later ones."""
+        try:
+            self.transcribe(np.zeros(16000, dtype=np.float32))
+        except Exception as err:
+            print(f"(Whisper warm-up skipped: {err})")
