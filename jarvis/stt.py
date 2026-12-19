@@ -44,7 +44,18 @@ class Transcriber:
             self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
             self.device = "CPU"
 
+    # main.py sets want_words=True when live captions are on: Whisper then also reports how sure it was of each word
+    want_words = False
+    last_words = ()  # [(word, probability)] of the last transcribe(); empty unless want_words
+
     def transcribe(self, audio: np.ndarray) -> str:
         # vad_filter drops silence so Whisper doesn't hallucinate text from quiet audio
-        segments, _ = self.model.transcribe(audio, language="en", vad_filter=True)
+        segments, _ = self.model.transcribe(audio, language="en", vad_filter=True, word_timestamps=self.want_words)
+        segments = list(segments)
+        self.last_words = [(w.word, w.probability) for s in segments for w in (s.words or [])] if self.want_words else []
         return " ".join(s.text.strip() for s in segments).strip()
+
+    def caption_words(self):
+        """last_words as caption Words (each with its confidence), or None when we have none."""
+        from .captions import words_from_pairs
+        return words_from_pairs(self.last_words) or None

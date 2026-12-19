@@ -28,12 +28,13 @@ def state_line(message):
 
 class VoiceLoop:
     def __init__(self, brain, speaker, listener, stt, reply_fn, barge=None, backchannel=None,
-                 sleep=time.sleep, clock=time.perf_counter, say=state_line, on_window_open=None):
+                 sleep=time.sleep, clock=time.perf_counter, say=state_line, on_window_open=None, captions=None):
         self.brain, self.speaker, self.listener, self.stt = brain, speaker, listener, stt
         self.reply_fn, self.barge, self.backchannel = reply_fn, barge, backchannel
         self.cues = getattr(speaker, "cues", None)
         self.sleep, self.clock, self.say = sleep, clock, say
         self.on_window_open = on_window_open  # called when the follow-up window opens: main.py beeps "talk now"
+        self.captions = captions  # live subtitles (optional); they only watch, they never change what the loop does
         self.state = None
         self.trace = []  # (state, reason) for every change: the tests read it, and so can you when debugging
         self.prefix = None  # audio of the words that interrupted him: they start the next request
@@ -59,6 +60,13 @@ class VoiceLoop:
             self.say(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
             if self.on_window_open:
                 self.on_window_open()
+        if self.captions:
+            if state in (State.LISTENING, State.FOLLOWUP):
+                self.captions.listening()  # live words while you talk (CPU, tiny model)
+            else:
+                self.captions.stopped_listening()  # before Whisper starts: the two never compete for the CPU
+            if state is State.REPLYING:
+                self.captions.reply_begin()
 
     def run(self):
         self._enter(State.IDLE, "start")
@@ -131,6 +139,8 @@ class VoiceLoop:
                 self.cues.stop_thinking()
             raise
         self.say(f"heard {heard!r}" + (f" (peak level {followup.peak_level(audio):.4f})" if in_window else ""))  # in the selftest log: what Whisper made of it
+        if self.captions and heard:
+            self.captions.heard(heard, getattr(self.stt, "caption_words", lambda: None)())  # final words, mishearings greyed
         text, had_wake = followup.strip_wake(heard) if heard else ("", False)
         if had_wake and not text:
             # "hey jarvis" said inside the window or right after a reply: it is a wake word, not a request

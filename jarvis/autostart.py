@@ -250,10 +250,12 @@ def open_log(path=LOG_PATH):
         subprocess.Popen(["xdg-open", str(path)])
 
 
-def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=open_log):
+def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=open_log, captions=None):
     """Show the tray icon and block until Quit. pystray's `icon.run()` must be on the main thread on Windows."""
     if pystray is None:
         import pystray
+    if captions is None:
+        from . import captions  # light import: tkinter is only loaded when the bar opens
     icon = pystray.Icon("jarvis", image_factory("starting"), "Jarvis: starting")
 
     def refresh(status, text):
@@ -267,6 +269,8 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
     icon.menu = pystray.Menu(
         pystray.MenuItem("Open log", lambda icon_, item=None: opener()),
         pystray.MenuItem("Restart Jarvis", lambda icon_, item=None: supervisor.restart()),
+        # Jarvis is a separate process, so the choice travels in a small file that the caption bar re-reads (no restart)
+        pystray.MenuItem("Show captions", lambda icon_, item=None: captions.toggle(), checked=lambda item: captions.is_enabled()),
         pystray.MenuItem("Quit", quit_it),
     )
     supervisor.on_status = refresh
