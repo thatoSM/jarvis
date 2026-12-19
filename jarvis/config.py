@@ -78,13 +78,18 @@ LOGPROB_MIN = float(os.getenv("LOGPROB_MIN", "-1.0"))  # ...or its average log-p
 COMPRESSION_MAX = float(os.getenv("COMPRESSION_MAX", "2.4"))  # repetitive text ("you you you you") compresses too well: Whisper's loop sign
 CONTEXT_IDLE_SECONDS = float(os.getenv("CONTEXT_IDLE_SECONDS", "120"))  # after this much quiet the chat context is forgotten (facts and notes stay)
 WAKE_LOG = _flag("WAKE_LOG", True)  # one line per wake in data/wake-triggers.csv, to tune false wakes
+# Screen questions ("what's on my screen?") with a small local vision model. OFF by default: it is a 1.7 GB download.
+# Turn on in .env:  SCREEN_VISION=1  after  ollama pull moondream  (1.7 GB on the Ollama library page). The screenshot goes
+# only to your own Ollama, is never saved, and nothing is looked at unless you ask.
+SCREEN_VISION = os.getenv("SCREEN_VISION", "0").strip().lower() in {"1", "true", "yes", "on"}
+VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
-    "Use your tools when they help: the time, opening an app, searching the web, looking things up on Wikipedia, "
+    "Use your tools when they help: the time, timers, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
     "Only when the user asks about the computer itself (system status, health, disks, memory, startup programs, projects) "
     "use system_check and system_details, and system_action to change something. "
@@ -102,8 +107,9 @@ HISTORY_LIMIT = 20  # how many past messages to reload at startup
 
 def system_prompt() -> str:
     """Base prompt plus saved facts, so Jarvis knows the user from the first message."""
-    from . import memory  # imported here to avoid loading sqlite until needed
+    from . import memory, offline  # imported here to avoid loading sqlite until needed
+    base = SYSTEM_PROMPT + offline.prompt_extra()  # tells the small local model what it cannot do without internet
     facts = memory.all_facts()
     if not facts:
-        return SYSTEM_PROMPT
-    return SYSTEM_PROMPT + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+        return base
+    return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)

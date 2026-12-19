@@ -1,6 +1,7 @@
 """Tool registry. To add a tool: write a function with type hints + docstring,
 import it here and add it to ALL_TOOLS. Gemini reads the hints/docstring to
 learn what the tool does, so keep them accurate."""
+from .. import config, offline
 from .apps import open_app
 from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
@@ -8,7 +9,14 @@ from .search import web_search
 from .studystash import search_studystash
 from .system import system_action, system_check, system_details
 from .time_tool import get_time
+from .timers import cancel_timer, list_timers, set_timer
 from .wikipedia import wikipedia_lookup
+
+
+def offline_help() -> str:
+    """Say what works with no internet and what does not. Use when the user asks what you can do offline."""
+    return offline.CAPABILITIES
+
 
 ALL_TOOLS = [
     get_time, open_app, web_search, wikipedia_lookup,
@@ -16,6 +24,10 @@ ALL_TOOLS = [
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
+    set_timer, list_timers, cancel_timer, offline_help,
 ]
+if config.SCREEN_VISION:  # opt-in, needs `ollama pull moondream`
+    from .vision import describe_screen
+    ALL_TOOLS.append(describe_screen)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)
 DESTRUCTIVE = [f.__name__ for f in ALL_TOOLS if getattr(f, "destructive", False)]

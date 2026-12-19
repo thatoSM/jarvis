@@ -44,6 +44,7 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             if not spoken and not (barge and barge.interrupted):  # nothing streamed (e.g. a tool-only answer): speak it all now
                 speaker.speak(answer)
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
+            announce_mode(brain, speaker)  # "I'm offline..." only right after an answer, never over one
             turn.set("first_speech", speaker.first_speech_seconds())
     except Interrupted:
         pass  # handled below
@@ -106,6 +107,28 @@ def announce_dashboard(future, speaker):
         speaker.wait()  # finish before the wake word starts listening, or the mic hears him
 
 
+def announce_mode(brain, speaker):
+    """Say once when Jarvis goes offline (what still works, what does not) or comes back online."""
+    note = brain.take_notice() if hasattr(brain, "take_notice") else None
+    if not isinstance(note, str):
+        return
+    print(f"Jarvis: {note}")
+    if speaker:
+        speaker.speak(note)
+        speaker.wait()
+
+
+def timer_notifier(speaker):
+    """When a timer ends: print it, and say it as soon as Jarvis is not in the middle of talking."""
+    def ring(text):
+        print(f"Jarvis: {text}")
+        if speaker:
+            while speaker.is_speaking():
+                time.sleep(0.5)
+            speaker.speak(text)
+    return ring
+
+
 def text_confirmer(question):
     return confirm.is_yes(input(f"Jarvis: {question} (yes/no) "))
 
@@ -137,6 +160,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
 def text_loop(brain, speaker, dashboard=None):
     print("Jarvis online. Type 'quit' to exit.")
     announce_dashboard(dashboard, speaker)
+    announce_mode(brain, speaker)
     confirm.set_confirmer(text_confirmer)
     while True:
         try:
@@ -161,6 +185,7 @@ def voice_loop(brain, speaker, dashboard=None):
     # For yes/no questions you also answer by holding F9
     confirm.set_confirmer(voice_confirmer(record_while_held, stt, speaker))
     announce_dashboard(dashboard, speaker)
+    announce_mode(brain, speaker)
     while True:
         try:
             audio = record_while_held()
@@ -197,6 +222,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None):
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
+    announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
               on_window_open=window_beep(speaker)).run()
@@ -289,6 +315,8 @@ def main():
                   check_online=connectivity.reachable if "--offline" not in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
+    from .tools import timers
+    timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)

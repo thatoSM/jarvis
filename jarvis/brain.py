@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, intent, memory
+from . import config, confirm, connectivity, intent, memory, offline
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -64,6 +64,9 @@ class Brain:
     prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
 
     last_activity = None  # when the last question was asked (class default: tests build a Brain without __init__)
+    # class-level defaults so a Brain built without __init__ (tests) simply never reports a mode change
+    offline, pending_notice, probe = False, None, None
+
     DOWN_SECONDS = 60  # after a backend fails, go straight to the other one for this long (no waiting for a timeout every question)
 
     def __init__(self, fresh: bool = False, prefer: str = None, check_online=None):
@@ -86,6 +89,9 @@ class Brain:
         self.clock = time.monotonic
         self.last_activity = None  # when the last question was asked (for the idle context reset)
         self._down = {}  # backend name -> time when we try it again
+        self.pending_notice = None  # one spoken line about going offline / back online; main says it after the answer, then clears it
+        self.offline = False
+        self.probe = check_online or connectivity.reachable  # "is there internet?" (a 2 s TCP connect; tests replace it)
         self.notice = print  # where "using the offline model" messages go (autostart sends stdout to its log)
         # check_online: a function that says whether Gemini can be reached (main passes connectivity.reachable).
         # No internet at start = begin with Ollama, and try Gemini again after DOWN_SECONDS.
@@ -93,6 +99,26 @@ class Brain:
             self.mark_down("gemini")
             self.active = "ollama"
             self.notice("(Jarvis: no connection to Gemini, starting with the offline model - answers may be weaker)")
+        self._refresh_mode()
+
+    def _refresh_mode(self):
+        """Offline = running on the local model AND there is no internet. Says so once when that changes."""
+        if self.probe is None:
+            return
+        if self.active == "ollama":
+            if self.offline:
+                return  # already told; stay offline until Gemini answers again
+            now_offline = not self.probe()
+        else:
+            now_offline = False
+        if now_offline != self.offline:
+            self.offline = now_offline
+            offline.set_offline(now_offline)
+            self.pending_notice = offline.SPOKEN_OFFLINE if now_offline else offline.SPOKEN_BACK
+
+    def take_notice(self):
+        notice, self.pending_notice = self.pending_notice, None
+        return notice
 
     def has(self, name):
         return any(b.name == name for b in self.backends)
@@ -156,6 +182,7 @@ class Brain:
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
             self.active = backend.name
+            self._refresh_mode()
             # Saved only after success, so a failed call never leaves a lone user turn
             action = confirm.turn_asked()
             memory.save_message("user", text, action)
