@@ -30,6 +30,7 @@ class Result:
     wer: list = field(default_factory=list)
     problems: list = field(default_factory=list)
     detail: str = ""
+    interruptions: list = field(default_factory=list)  # (outcome, trigger, numbers) from Jarvis's own interruption log
     seconds: float = 0.0
     bed: str = ""
 
@@ -41,7 +42,8 @@ def evaluate(rec) -> Result:
     windows = [(s["start"] - 0.2, s["end"] + WAKE_SLACK) for s in rec.said if s["wake"]]
     r.wakes_expected = exp.get("wakes", len(windows))
     r.wakes_hit = sum(any(a <= t <= b for t in wake_events) for a, b in windows)
-    r.false_wakes = sum(not any(a <= t <= b for a, b in windows) for t in wake_events)
+    deliberate_windows = windows + [(d - 0.2, d + BARGE_AFTER + 2) for d in rec.interrupts]  # "hey jarvis, stop" is a wake on purpose
+    r.false_wakes = sum(not any(a <= t <= b for a, b in deliberate_windows) for t in wake_events)
     if r.wakes_hit < r.wakes_expected:
         r.problems.append(f"missed the wake phrase ({r.wakes_hit}/{r.wakes_expected})")
     if r.false_wakes:
@@ -97,7 +99,7 @@ def evaluate(rec) -> Result:
         said = len([1 for _t, text in rec.spoken if "yes or no" not in text])
         if said < exp["spoken_sentences"]:
             r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
-            r.cut_off = True
+            r.cut_off = r.wakes_hit >= r.wakes_expected  # a missed wake is counted as a missed wake, not as a cut-off
     if exp.get("repeat"):
         r.repeat_ok = any(REPEAT.search(text) for _t, text in rec.spoken)
         if not r.repeat_ok:
@@ -105,14 +107,16 @@ def evaluate(rec) -> Result:
 
     for s in rec.said:
         if s["kind"] in ("speech",) and not s["wake"]:
-            text = " ".join(h for t, h in rec.heard if s["start"] <= t <= s["end"] + 6)
+            text = " ".join(h for t, h in rec.heard if s["start"] <= t <= s["end"] + 6 and not h.startswith("["))
             r.wer.append((sc.bed, audio.wer(s["text"], text)))
+    r.interruptions = [(row.get("outcome"), row.get("trigger"), row.get("details") or {}) for row in rec.interruptions]
     for e in rec.errors:
         r.problems.append(f"error: {e}")
     r.ok = not r.problems
     r.detail = "; ".join(f"{k}={v}" for k, v in (
         ("states", [(round(t), s, why) for t, s, why in rec.states][:12]), ("heard", [h for _, h in rec.heard]),
-        ("spoken", [t for _, t in rec.spoken][:4])) if v)
+        ("spoken", [t for _, t in rec.spoken][:4]),
+        ("how replies ended (Jarvis's own log)", r.interruptions)) if v)
     return r
 
 
@@ -198,6 +202,13 @@ def markdown(results, m, setup, judged=None):
     if failing:
         lines += ["", "### Failure details", ""]
         lines += [f"- **{r.name}**: {'; '.join(r.problems)}\n  - {r.detail}" for r in failing]
+    cut = [(r.name, i) for r in results for i in r.interruptions if i[0] != "finished"]
+    lines += ["", "### What cut a reply short (from Jarvis's own interruption log, data/humantest/interruptions.jsonl)", ""]
+    if cut:
+        lines += ["| Scenario | Outcome | Trigger | Numbers |", "|---|---|---|---|"]
+        lines += [f"| {n} | {o} | {t} | {d} |" for n, (o, t, d) in cut]
+    else:
+        lines += ["No reply was cut short, or this version of Jarvis has no interruption log."]
     if judged:
         lines += ["", "### LLM judge", "", f"{judged['n']} conversations judged by {judged['by']}: "
                   f"on topic {judged['on_topic']}/{judged['n']}, correct action {judged['action']}, asked to repeat when unclear {judged['repeat']}."]

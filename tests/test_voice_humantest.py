@@ -119,6 +119,8 @@ class Plumbing(unittest.TestCase):
             next(iter(ToneVoice().synthesize(text))).audio_int16_array.astype(np.float32) / 32768 * 0.6, 1.0)
         from jarvis import config
         cls.addClassCleanup(setattr, config, 'FOLLOWUP_SETTLE', config.FOLLOWUP_SETTLE)
+        cls.addClassCleanup(setattr, config, 'SPEAK_COOLDOWN', config.SPEAK_COOLDOWN)
+        config.SPEAK_COOLDOWN = 0.1  # wall seconds, like FOLLOWUP_SETTLE just below
         config.FOLLOWUP_SETTLE = 0.2  # wall seconds: at 2x speed that is 0.4 s of room time, enough for his echo to die
         room = Room(speed=2.0)
         speaker = tts.Speaker(voice=ToneVoice(), engine="fake")

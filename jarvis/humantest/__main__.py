@@ -35,6 +35,9 @@ def prepare_env(out):
     out.mkdir(parents=True, exist_ok=True)
     os.environ["JARVIS_DB"] = str(out / "test.db")
     os.environ["JARVIS_LATENCY_LOG"] = str(out / "latency.log")
+    os.environ["JARVIS_INTERRUPT_LOG"] = str(out / "interruptions.jsonl")  # newer Jarvis: why a reply was cut off
+    os.environ["JARVIS_WAKE_LOG"] = str(out / "wake-triggers.csv")
+    os.environ["JARVIS_STATE_FILE"] = str(out / "state.txt")  # the tray colour file: not the real one
     os.environ.setdefault("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
     sys.path.insert(0, str(ROOT))
 

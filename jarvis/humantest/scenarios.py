@@ -37,7 +37,7 @@ class WaitJarvis:
 @dataclass
 class Interrupt:
     """Talk over Jarvis `after` seconds into his reply (waits until he is speaking first)."""
-    text: str = "stop"
+    text: str = "Hey Jarvis, stop."  # the reliability fix: only the wake word interrupts him (not any voice)
     after: float = 1.2
     voice: int = 1
 
@@ -104,9 +104,9 @@ def conversations():
         Scenario("action/tv-says-yes", "action", [w, Say("Open notepad."), WaitJarvis(),
                                                   Say("Yes of course.", kind="background", voice=3)], "silence", 15,
                  {"asks": [r"notepad"], "actions": ["open_app"], "info": True}),  # a TV voice cannot be told from you
-        Scenario("interrupt/stop", "interrupt", [w, Say(LONG_ASK), Interrupt("Stop."), WaitJarvis(), Silence(2.0)],
+        Scenario("interrupt/stop", "interrupt", [w, Say(LONG_ASK), Interrupt("Hey Jarvis, stop."), WaitJarvis(), Silence(2.0)],
                  "silence", 15, {"asks": [r"moon"], "barges": 1, "actions": []}),
-        Scenario("interrupt/new-question", "interrupt", [w, Say(LONG_ASK), Interrupt("What time is it?", after=1.5), WaitJarvis()],
+        Scenario("interrupt/new-question", "interrupt", [w, Say(LONG_ASK), Interrupt("Hey Jarvis, what time is it?", after=1.5), WaitJarvis()],
                  "silence", 15, {"asks": [r"moon", r"time"], "barges": 1}),
         Scenario("no-self-interrupt/silence", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "silence", 15, {"asks": [r"moon"], "barges": 0}),
         Scenario("no-self-interrupt/kitchen", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "kitchen", 12, {"asks": [r"moon"], "barges": 0}),
@@ -116,7 +116,7 @@ def conversations():
                  {"asks": [r"moon"], "barges": 0}, echo=0.03),  # 5x louder echo than measured
         Scenario("no-self-interrupt/speakers-next-to-mic", "self_interrupt", [w, Say(LONG_ASK), WaitJarvis()], "silence", 15,
                  {"asks": [r"moon"], "barges": 0}, echo=0.1),
-        Scenario("interrupt/louder-speakers", "interrupt", [w, Say(LONG_ASK), Interrupt("Stop.", after=1.5), WaitJarvis(), Silence(2.0)],
+        Scenario("interrupt/louder-speakers", "interrupt", [w, Say(LONG_ASK), Interrupt("Hey Jarvis, stop.", after=1.5), WaitJarvis(), Silence(2.0)],
                  "silence", 15, {"asks": [r"moon"], "barges": 1}, echo=0.03),
         Scenario("unclear/mumble", "unclear", [w, Say("Open the thing for me please", kind="mumble"), WaitJarvis(10.0), Silence(2.0)],
                  "silence", 15, {"asks": [], "actions": [], "repeat": True}),
@@ -125,6 +125,11 @@ def conversations():
         Scenario("unclear/quiet-whisper", "unclear", [w, Say("What time is it?", kind="quiet"), WaitJarvis(10.0), Silence(2.0)],
                  "silence", 15, {"asks": [r"time"], "actions": []}),  # may ask to repeat OR answer; must never do a wrong thing
         Scenario("bait/tv-after-wake", "phantom", [w, Silence(14.0)], "tv", 6, {"asks": [], "actions": []}),
+        Scenario("bait/tv-in-followup-window", "phantom", [w, Say("What time is it?"), WaitJarvis(),
+                                                           Say("You will not believe what happened to the contestant.", kind="background", voice=3), Silence(6.0)],
+                 "silence", 15, {"asks": [r"time"], "actions": []}),  # the 8 s window without a wake word hears the TV
+        Scenario("bait/other-person-after-wake", "phantom", [w, Say("Pass me the salt, will you?", kind="background", voice=2), Silence(6.0)],
+                 "silence", 15, {"asks": [], "actions": [], "info": True}),  # a real person, same loudness as you: cannot be told apart by sound alone
         Scenario("bait/music-after-wake", "phantom", [w, Silence(14.0)], "music", 6, {"asks": [], "actions": []}),
     ]
 
@@ -151,7 +156,7 @@ def default_set(quick=False):
         return (wake_trials(2, ["silence", "tv"], STYLES[:2]) + near_miss_trials()[:4]
                 + [s for s in conversations() if s.name in {
                     "silence/after-wake", "chat/time", "action/yes", "action/no", "action/mumbled-answer",
-                    "interrupt/stop", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
+                    "interrupt/stop", "bait/tv-in-followup-window", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
                     "bait/tv-after-wake", "chat/multi-turn", "interrupt/louder-speakers", "no-self-interrupt/louder-speakers"}]
                 + [s for s in multi_turn() if s.name.endswith(("3turns/silence", "2turns/kitchen", "3turns/tv"))])
     return wake_trials() + near_miss_trials() + conversations() + multi_turn()

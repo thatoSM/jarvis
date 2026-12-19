@@ -17,8 +17,8 @@ on:
       noise_minutes:
         description: "Minutes of background noise for the false-wake count"
         default: "10"
-      ref_note:
-        description: "Free text for the run name (e.g. before or after)"
+      old_jarvis_ref:
+        description: "Commit to take Jarvis itself from (e.g. main before the reliability fix) while keeping this branch's test harness: gives the honest BEFORE numbers with the same test"
         default: ""
 
 jobs:
@@ -29,6 +29,16 @@ jobs:
       JARVIS_SKIP_MODEL_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Use older Jarvis code under the same test (only when asked)
+        if: ${{ github.event.inputs.old_jarvis_ref != '' }}
+        shell: bash
+        run: |
+          git checkout "${{ github.event.inputs.old_jarvis_ref }}" -- jarvis requirements.txt setup.ps1 run.ps1
+          git checkout HEAD -- jarvis/humantest run.ps1
+          git status --short | head -20
+          git log -1 --format='old Jarvis code from %h %s' "${{ github.event.inputs.old_jarvis_ref }}"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

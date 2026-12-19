@@ -1,11 +1,14 @@
 """Builds the REAL Jarvis pipeline on top of a fake room and runs scenarios through it, recording everything that
 happens (with room time) so report.py can judge it. Nothing here changes Jarvis's own code: parts are plugged in
 from outside (the microphone, `sounddevice`, the brain)."""
+import json
+import os
 import re
 import threading
 import types
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -14,6 +17,7 @@ from .room import FakeSd, Room
 from .scenarios import Interrupt, Say, Scenario, Silence, WaitJarvis
 
 USER_RMS = 0.008  # your voice on your real mic is 0.005-0.009: test with a quiet mic, not a perfect one
+REACTION = 1.0  # seconds a person waits after he stops talking before answering (people do not answer inside 0.5 s)
 IDLE_WAIT = 14.0  # seconds a scenario may take to return to "waiting for hey jarvis" at its end
 
 
@@ -60,6 +64,36 @@ class StubBrain:
         pass
 
 
+# ------------------------------------------------------------------ Jarvis's own logs (they exist only in newer versions)
+
+LOGS = {}
+
+
+def watch_logs():
+    """Find the interruption and wake logs Jarvis writes (JARVIS_INTERRUPT_LOG / JARVIS_WAKE_LOG, set by prepare_env)."""
+    for key, env in (("interruptions", "JARVIS_INTERRUPT_LOG"), ("wake", "JARVIS_WAKE_LOG")):
+        if os.environ.get(env):
+            LOGS[key] = Path(os.environ[env])
+
+
+def _size(path):
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _new_rows(key, marks):
+    path = LOGS.get(key)
+    if not path or not path.exists():
+        return []
+    with open(path, "rb") as f:
+        f.seek(marks.get(key, 0))
+        text = f.read().decode("utf-8", "replace")
+    rows = [line for line in text.splitlines() if line.strip()]
+    return [json.loads(r) for r in rows if r.startswith("{")] if key == "interruptions" else rows
+
+
 # ------------------------------------------------------------------ recording
 @dataclass
 class Record:
@@ -72,7 +106,9 @@ class Record:
     states: list = field(default_factory=list)  # (t, state, reason)
     asks: list = field(default_factory=list)  # (t, text) that reached the brain
     spoken: list = field(default_factory=list)  # (t, text) Jarvis said
-    heard: list = field(default_factory=list)  # (t, text) Whisper wrote
+    heard: list = field(default_factory=list)  # (t, text) Whisper wrote; "[reason] text" = the guard dropped it
+    interruptions: list = field(default_factory=list)  # rows of data/humantest/interruptions.jsonl written during the scenario
+    wake_rows: list = field(default_factory=list)  # lines of wake-triggers.csv written during the scenario
     confirms: list = field(default_factory=list)  # (t, question, answered_yes)
     actions: list = field(default_factory=list)  # (t, name) things that really ran
     errors: list = field(default_factory=list)
@@ -83,6 +119,7 @@ class Rig:
 
     def __init__(self, room: Room, people, parts, state_probe=None, log=print):
         self.room, self.people, self.parts, self.log = room, people, parts, log
+        watch_logs()
         self.rec = None  # the Record of the scenario running now
         self.loop = None
         self.thread = None
@@ -101,9 +138,19 @@ class Rig:
             text = raw(a)
             self._note("heard", text)
             return text
-        stt.transcribe = transcribe
+        if hasattr(stt, "transcribe_checked"):
+            # newer Jarvis: the voice loop asks transcribe_checked() (text + why it was or was not trusted); log that one
+            raw_checked = stt.transcribe_checked
+
+            def checked(a):
+                heard = raw_checked(a)
+                self._note("heard", heard.text if heard.ok else f"[{heard.reason}] {heard.text}")
+                return heard
+            stt.transcribe_checked = checked
+        else:
+            stt.transcribe = transcribe
         mic = (shared_mic_class() if real_audio else shared_mic_class(open_stream=room.stream)).start()
-        p["listener"].mic, p["listener"].transcribe = mic, transcribe
+        p["listener"].mic, p["listener"].transcribe = mic, stt.transcribe
         if p.get("barge") is not None:
             p["barge"]._open_stream = mic.stream
         speaker, brain = p["speaker"], p["brain"]
@@ -185,13 +232,13 @@ class Rig:
                 quiet_since = None
             elif quiet_since is None:
                 quiet_since = room.now
-            elif room.now - quiet_since > 0.8:  # silent for a moment = he is done (or is waiting for your answer)
+            elif room.now - quiet_since > REACTION:  # silent for a moment = he is done (or is waiting for your answer)
                 return True
         return True
 
-    def wait_idle(self):
+    def wait_idle(self, limit=IDLE_WAIT):
         start = self.room.now
-        while self.room.now - start < IDLE_WAIT:
+        while self.room.now - start < limit:
             self.room.sleep(0.25)
             if self.loop.state is not None and self.loop.state.value == "idle" and not self.room.jarvis_active():
                 return True
@@ -199,6 +246,13 @@ class Rig:
 
     def run(self, scenario: Scenario, bed_factory, rng) -> Record:
         room = self.room
+        # Start every scenario from the same place: quiet room, Jarvis waiting for "hey jarvis". Without this a TV phrase
+        # from the last scenario can still be "in progress" (Whisper working, a follow-up window open) and blame this one.
+        room.set_bed(None)
+        for _ in range(3):
+            if self.wait_idle(30.0):
+                break
+        room.sleep(1.0)
         bed = bed_factory(scenario.bed, scenario.snr)
         if hasattr(bed, "warm"):
             bed.warm(2)  # made before the scenario starts: making TV speech takes seconds
@@ -206,6 +260,7 @@ class Rig:
         self.beds_used.append(bed)
         rec = Record(scenario, t0=room.now)
         self.rec = rec
+        marks = {k: _size(p) for k, p in LOGS.items()}
         saved_echo = room.echo_gain
         if scenario.echo is not None:
             room.echo_gain = scenario.echo
@@ -235,6 +290,7 @@ class Rig:
         except Exception as err:
             rec.errors.append(f"{type(err).__name__}: {err}")
         room.echo_gain = saved_echo
+        rec.interruptions, rec.wake_rows = _new_rows("interruptions", marks), _new_rows("wake", marks)
         rec.t1 = room.now
         self.rec = None
         if self.error:
