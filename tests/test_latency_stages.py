@@ -76,10 +76,11 @@ class WhisperSettingsTests(unittest.TestCase):
         class Model:
             def transcribe(self, audio, **kwargs):
                 seen.update(kwargs)
-                return [types.SimpleNamespace(text=" hello ")], None
+                seg = types.SimpleNamespace(text=" hello ", avg_logprob=-0.2, no_speech_prob=0.01, compression_ratio=1.0)
+                return [seg], types.SimpleNamespace(duration_after_vad=1.5)
         transcriber = stt.Transcriber.__new__(stt.Transcriber)
         transcriber.model = Model()
-        self.assertEqual(transcriber.transcribe(np.zeros(16000, dtype=np.float32)), "hello")
+        self.assertEqual(transcriber.transcribe(np.full(16000, 0.2, dtype=np.float32)), "hello")  # loud enough to pass the too-quiet check
         self.assertEqual(seen["beam_size"], config.WHISPER_BEAM)
         self.assertEqual(config.WHISPER_BEAM, 1)
         self.assertTrue(seen["without_timestamps"])

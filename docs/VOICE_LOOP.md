@@ -69,6 +69,21 @@ table below says "stream opened/closed" it now means "tuned in/out": the device 
 The one place that does the cleanup common to all of these is `VoiceLoop._enter()` (hum off, watcher stopped, backchannel reset,
 stale prefix dropped, settle delay). The wake/VAD reset lives in `WakeListener.rearm()` so it cannot be forgotten by a caller.
 
+## Reliability layer (added with the echo guard)
+
+| Rule | Where | What it does |
+|---|---|---|
+| Echo guard | `bargein.WakeInterrupt`, `MicBarge(mode="wake")` | while REPLYING only the wake word (score >= `INTERRUPT_THRESHOLD`, `INTERRUPT_FRAMES` blocks in a row) may stop him. It borrows the wake model (reset at every `start`), boosted by the gain learned from your last "hey jarvis". `captured` stays empty: the wake word is not part of your request. `BARGE_MODE=voice` restores the voice rule. |
+| Cooldown | `VoiceLoop` | `SPEAK_COOLDOWN` seconds of ignoring the mic after he finishes (before FOLLOWUP, IDLE, and a yes/no answer). |
+| Transcript trust | `guard.py`, `Transcriber.transcribe_checked` | too quiet / too short / low confidence / phantom phrase -> nothing reaches the model. Only "unclear" real speech gets `Sorry, say that again?` (once per wake, LISTENING only; follow-up windows stay silent). |
+| Wake | `WakeListener.wait_for_wake_word` | `WAKE_FRAMES` blocks in a row >= `WAKE_THRESHOLD`; each wake is logged to `data/wake-triggers.csv`. |
+| Read-back | `confirm.ask` | every `@destructive` question starts with `I heard: "<transcript>".`; a yes must be <= 6 words with no "no". |
+| Idle reset | `Brain.reset_if_idle`, `memory.reset_context` | after `CONTEXT_IDLE_SECONDS` the chat context is cleared (rows stay in the database). |
+| State colour | `status.py` -> `data/state.txt` -> tray poller | `_enter()` publishes idle/listening/thinking; the Speaker publishes speaking. |
+| Interruption log | `interruptlog.py` | one JSON line per reply with outcome and trigger numbers. |
+
+**"2nd answer cut off" - what is known.** Not reproduced with mocks: five replies in a row on one loop with the real echo log are never cut off, in either mode, and no state leaks between turns that I could find. The old voice rule could fire on his own echo (it depends on room and volume, so it varies from turn to turn: that matches "sometimes 3 in a row work"), and that whole class is removed by the wake-word-only default. Whether it was the real cause is **unproven**; `data/interruptions.jsonl` will show the trigger of the next cut-off.
+
 ## Threads
 
 | Thread | Started by | Does | Must never |

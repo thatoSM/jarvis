@@ -52,3 +52,11 @@ def answer(prompt: str, system: str = "") -> str:
                                "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}},
                  config.OLLAMA_TIMEOUT)
     return (data.get("message", {}).get("content") or "").strip()
+
+
+def see(question: str, image_b64: str) -> str:
+    """Ask the local vision model (moondream) about one picture. Opt-in: see config.SCREEN_VISION."""
+    data = _call("/api/chat", {"model": config.VISION_MODEL, "stream": False, "keep_alive": config.OLLAMA_KEEP_ALIVE,
+                               "messages": [{"role": "user", "content": question, "images": [image_b64]}]},
+                 config.OLLAMA_TIMEOUT)
+    return (data.get("message", {}).get("content") or "").strip()

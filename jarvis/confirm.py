@@ -10,11 +10,15 @@ _confirmer = None  # set by main.py: a function(question) -> bool for text or vo
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
 _turn_open = False  # True only while one user utterance is being answered
 _turn_asked = False  # did this utterance trigger a yes/no question?
+_heard = ""  # what the speech-to-text wrote for this utterance: read back before any action
 _declined = set()  # questions already answered "no" in this utterance
 _waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
 NO = {"no", "nope", "nah", "cancel", "stop", "dont", "don't", "negative", "never"}
+
+
+MAX_ANSWER_WORDS = 6  # "yes please do it" fits; a whole sentence does not
 
 
 def set_confirmer(fn) -> None:
@@ -23,15 +27,19 @@ def set_confirmer(fn) -> None:
 
 
 def is_yes(text: str) -> bool:
-    words = set(re.findall(r"[a-z']+", text.lower()))
+    found = re.findall(r"[a-z']+", text.lower())
+    if len(found) > MAX_ANSWER_WORDS:
+        return False  # a long ramble (TV, other people) is not an answer to "yes or no?"
+    words = set(found)
     # Any "no" word wins, so "yes... actually no" is a no. Anything unclear is a no too.
     return bool(words & YES) and not (words & NO)
 
 
-def begin_turn() -> None:
-    """Called when a new user utterance starts. Nothing carries over from earlier ones."""
-    global _turn_open, _turn_asked
-    _turn_open, _turn_asked = True, False
+def begin_turn(heard: str = "") -> None:
+    """Called when a new user utterance starts. Nothing carries over from earlier ones.
+    `heard` is the words as the computer understood them: it is read back with every action question."""
+    global _turn_open, _turn_asked, _heard
+    _turn_open, _turn_asked, _heard = True, False, heard.strip()
     _declined.clear()
 
 
@@ -61,7 +69,9 @@ def ask(question: str) -> bool:
     start = time.perf_counter()
     _asking = True
     try:
-        ok = bool(_confirmer(question))
+        # Read back what was heard, then the action: a mishearing is caught here, before anything runs
+        spoken = f'I heard: "{_heard}". {question}' if _heard else question
+        ok = bool(_confirmer(spoken))
         if not ok:
             _declined.add(question)
         return ok

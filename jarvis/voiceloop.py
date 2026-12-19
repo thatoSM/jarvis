@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import config, followup, latency
+from . import config, followup, guard, latency, status
 
 
 class State(Enum):
@@ -39,11 +39,15 @@ class VoiceLoop:
         self.prefix = None  # audio of the words that interrupted him: they start the next request
         self.last_answer = ""  # what he just said, to tell his own echo from a real follow-up
         self.wake_at = None
+        self.asked_again = False  # "Sorry, say that again?" is asked once per wake, then he gives up quietly
 
     # ---- the one place where states change ----
     def _enter(self, state, reason=""):
         self.trace.append((state, reason))
         self.state = state
+        # tray icon colour: grey idle, green listening, blue thinking (speaking, orange, is published by the Speaker)
+        status.publish({State.IDLE: "idle", State.LISTENING: "listening", State.FOLLOWUP: "listening",
+                        State.THINKING: "thinking", State.REPLYING: "thinking"}[state])
         if self.cues:
             self.cues.stop_thinking()  # the hum belongs to THINKING only; it must never leak into a state with an open mic
         if self.barge and state in (State.IDLE, State.LISTENING, State.FOLLOWUP):
@@ -55,6 +59,7 @@ class VoiceLoop:
             self.wake_at = None
         elif state is State.FOLLOWUP:
             self.wake_at = None
+            self.sleep(config.SPEAK_COOLDOWN)  # echo guard: the mic stays ignored a moment after he stops, so his own tail is not "you"
             self.sleep(config.FOLLOWUP_SETTLE)  # he has stopped; let the room echo die before the mic opens
             self.say(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
             if self.on_window_open:
@@ -90,6 +95,7 @@ class VoiceLoop:
 
     def _woken(self, reason):
         self.wake_at = self.clock()
+        self.asked_again = False
         warm = getattr(self.brain, "warm", None)
         if warm:
             warm()  # Ollama only: loads the model while you speak, so the first word of the answer is not waiting for it
@@ -98,6 +104,16 @@ class VoiceLoop:
             (getattr(self.cues, "chime_async", None) or self.cues.chime)()
         print("(listening...)")
         self._enter(State.LISTENING, reason)
+
+    def _say_again(self):
+        """Whisper heard speech but is not sure what it was. Say so out loud once, then listen again (no wake word needed)."""
+        self.asked_again = True
+        print(f"Jarvis: {guard.SORRY}")
+        if self.speaker:
+            self.speaker.speak(guard.SORRY)
+            self.speaker.wait()
+        self.sleep(config.SPEAK_COOLDOWN)
+        self._enter(State.LISTENING, "unclear, asked again")
 
     # ---- LISTENING / FOLLOWUP ----
     def _record_and_answer(self):
@@ -115,7 +131,7 @@ class VoiceLoop:
         turn.endpoint = config.ENDPOINT_SILENCE  # ...plus the quiet it waited for before it was sure
         if self.wake_at is not None and self.clock is time.perf_counter:
             turn.mark("wake", self.wake_at)  # same clock as wake_at: VoiceLoop's clock is time.perf_counter
-        if len(audio) == 0:
+        if len(audio) == 0:  # (nothing said: no "say that again", only a dropped request)
             if in_window:
                 self.say("follow-up window closed: silence")
             else:
@@ -132,12 +148,16 @@ class VoiceLoop:
             self.cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
         try:
             with turn.step("transcribe"):
-                heard = self.stt.transcribe(audio)
+                verdict = guard.transcribe_checked(self.stt, audio)  # Whisper's own confidence + the hallucination list
+                heard = verdict.text if verdict.ok else ""
         except Exception:
             if self.cues:
                 self.cues.stop_thinking()
             raise
-        self.say(f"heard {heard!r}" + (f" (peak level {followup.peak_level(audio):.4f})" if in_window else ""))  # in the selftest log: what Whisper made of it
+        self.say(f"heard {heard!r}" + (f" (peak level {followup.peak_level(audio):.4f})" if in_window else "")
+                 + ("" if verdict.ok else f" [dropped: {verdict.reason}{' ' + repr(verdict.text) if verdict.text else ''}]"))  # in the selftest log: what Whisper made of it
+        if verdict.unclear and not in_window and not self.asked_again:
+            return self._say_again()  # real speech we could not read: ask, never guess
         text, had_wake = followup.strip_wake(heard) if heard else ("", False)
         if had_wake and not text:
             # "hey jarvis" said inside the window or right after a reply: it is a wake word, not a request
@@ -170,4 +190,5 @@ class VoiceLoop:
             self.last_answer = answer
             self._enter(State.FOLLOWUP, "reply finished")  # the mic stayed closed until reply() returned, so he never heard himself
         else:
+            self.sleep(config.SPEAK_COOLDOWN)  # same echo guard before the wake word listens again
             self._enter(State.IDLE, "reply finished" if answer else "reply failed")
