@@ -63,6 +63,7 @@ class Brain:
     """prefer="gemini" (default): Gemini first, Ollama if there is no key, no network or a quota error.
     prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
 
+    last_activity = None  # when the last question was asked (class default: tests build a Brain without __init__)
     DOWN_SECONDS = 60  # after a backend fails, go straight to the other one for this long (no waiting for a timeout every question)
 
     def __init__(self, fresh: bool = False, prefer: str = None, check_online=None):
@@ -70,6 +71,7 @@ class Brain:
         if fresh:
             memory.clear_messages()
         self.backends = []
+        memory.start_context(config.CONTEXT_IDLE_SECONDS)  # a session started after a long break does not replay the old chat
         for name in dict.fromkeys([prefer, "gemini", "ollama"]):  # preferred first, then the other one
             if name == "ollama":
                 self.backends.append(OllamaBrain())
@@ -82,6 +84,7 @@ class Brain:
         self.saved_last_turn = False  # was the last question's answer written to the database?
         self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
         self.clock = time.monotonic
+        self.last_activity = None  # when the last question was asked (for the idle context reset)
         self._down = {}  # backend name -> time when we try it again
         self.notice = print  # where "using the offline model" messages go (autostart sends stdout to its log)
         # check_online: a function that says whether Gemini can be reached (main passes connectivity.reachable).
@@ -100,9 +103,23 @@ class Brain:
     def _is_down(self, name):
         return self._down.get(name, 0) > self.clock()
 
+    def reset_if_idle(self):
+        """After CONTEXT_IDLE_SECONDS without a question the old topic is forgotten, so "what about the other one?" can't
+        be answered from a chat nobody remembers. Saved facts and notes are not touched (they live outside the chat)."""
+        now = self.clock()
+        idle = self.last_activity is not None and now - self.last_activity > config.CONTEXT_IDLE_SECONDS
+        self.last_activity = now
+        if idle:
+            memory.reset_context()
+            for backend in self.backends:
+                backend.load_history()
+            self.notice("(context reset after being idle: old topics forgotten)")
+        return idle
+
     def ask(self, text: str, on_sentence=None) -> str:
         errors = []
-        confirm.begin_turn()  # yes/no questions are only allowed while answering THIS utterance
+        self.reset_if_idle()
+        confirm.begin_turn(text)  # yes/no questions are only allowed while answering THIS utterance
         try:
             return self._ask(text, on_sentence, errors)
         finally:

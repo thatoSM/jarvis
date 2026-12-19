@@ -7,7 +7,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from . import voices
+from . import status, voices
 
 BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -46,6 +46,7 @@ class Speaker:
     def speak(self, text):
         """Returns immediately; audio plays in the background."""
         self._begin()
+        status.publish("speaking")
         for sentence in split_sentences(text):
             self._text_q.put((self._generation, sentence))
 
@@ -54,6 +55,7 @@ class Speaker:
         if not self._streaming:
             self._begin()
             self._streaming = True
+        status.publish("speaking")
         for sentence in split_sentences(text):
             self._text_q.put((self._generation, sentence))
 

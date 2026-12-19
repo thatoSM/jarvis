@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 
+from . import config, followup, guard
 from .config import WHISPER_DEVICE, WHISPER_MODEL
 
 
@@ -23,6 +24,8 @@ def _add_nvidia_dll_dirs():
 
 
 class Transcriber:
+    last = None  # the Heard of the most recent call
+
     def __init__(self):
         from faster_whisper import WhisperModel
 
@@ -44,7 +47,25 @@ class Transcriber:
             self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
             self.device = "CPU"
 
+    def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
+        """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /
+        compression numbers Whisper gives each segment decide whether to believe it."""
+        peak = followup.peak_level(audio) if len(audio) else 0.0
+        if len(audio) == 0 or peak < config.MIN_PEAK_LEVEL:
+            self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
+            return self.last
+        segments, info = self.model.transcribe(
+            audio, language="en", vad_filter=True, condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
+            no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN)
+        segs = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
+                 "compression_ratio": s.compression_ratio} for s in segments]
+        voiced = getattr(info, "duration_after_vad", None)
+        self.last = guard.judge(segs, speech_seconds=voiced, peak_level=peak)
+        if not self.last.ok and self.last.reason not in ("empty", "too_quiet"):
+            print(f"[hear] dropped ({self.last.reason}): {self.last.text!r}")  # visible so you can see what the filter caught
+        return self.last
+
     def transcribe(self, audio: np.ndarray) -> str:
-        # vad_filter drops silence so Whisper doesn't hallucinate text from quiet audio
-        segments, _ = self.model.transcribe(audio, language="en", vad_filter=True)
-        return " ".join(s.text.strip() for s in segments).strip()
+        """Text only; "" when the guard rejected it (see transcribe_checked for why)."""
+        heard = self.transcribe_checked(audio)
+        return heard.text if heard.ok else ""

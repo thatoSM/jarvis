@@ -1,7 +1,7 @@
 import sys
 import time
 
-from . import config, confirm, latency, runtime
+from . import config, confirm, interruptlog, latency, runtime, status
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -12,6 +12,7 @@ KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline",
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     turn = turn or latency.Turn()
+    interruptlog.next_turn()
     cues = getattr(speaker, "cues", None)
     turn.tts = getattr(speaker, "engine", None)
     spoken = []  # sentences a streaming brain already handed to the speaker
@@ -48,6 +49,7 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
+        interruptlog.log("error", trigger=f"{type(err).__name__}: {err}", heard=text, sentences_spoken=len(spoken))
         return None
     finally:
         if cues:
@@ -57,6 +59,10 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     first_audio = speaker.first_audio_time() if speaker and hasattr(speaker, "first_audio_time") else None
     if wake_at is not None and first_audio is not None:
         turn.set("wake_to_first_audio", first_audio - wake_at)  # "hey jarvis" heard -> first sound of the reply
+    cut = bool(barge and barge.interrupted)
+    why = (getattr(barge, "last_trigger", None) or {}) if cut else {}
+    interruptlog.log("interrupted" if cut else "finished", trigger=why.get("kind") or ("unknown" if cut else None), details=why or None,
+                     heard=text, sentences_spoken=len(spoken), sentences_heard=len(getattr(speaker, "_played", []) or []) if speaker else None)
     if barge and barge.interrupted:
         print("(interrupted)")
         brain.mark_interrupted(text, speaker.played_text())
@@ -109,10 +115,12 @@ def voice_confirmer(listen, stt, speaker, barge=None):
             speaker.wait()
             prefix = barge.take_answer_prefix() if barge else []
             if not prefix:
-                time.sleep(config.FOLLOWUP_SETTLE)  # his "...say yes or no" still rings in the room: don't hear it as your answer
+                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his "...say yes or no" still rings in the room: don't hear it as your answer
         else:
             prefix = []
+        status.publish("listening")  # tray goes green: your yes/no is wanted now
         audio = listen(prefix) if len(prefix) else listen()
+        status.publish("thinking")
         text = stt.transcribe(audio) if len(audio) else ""
         print(f"You: {text or '(heard nothing)'}")
         return confirm.is_yes(text)  # silence counts as no
@@ -196,6 +204,12 @@ def share_mic(listener, stt, barge=None):
     listener.transcribe = stt.transcribe
     if barge is not None:
         barge._open_stream = mic.stream
+        if barge.mode == "wake" and getattr(listener, "wake", None) is not None:
+            from .bargein import WakeInterrupt
+            # The wake model is idle while he speaks, so the interrupt detector borrows it (reset at every start).
+            barge.interrupt_detector = WakeInterrupt(
+                lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
+                boost=lambda chunk: listener._boost(chunk, speech=False))
     return mic
 
 

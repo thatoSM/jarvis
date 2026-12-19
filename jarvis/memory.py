@@ -56,10 +56,29 @@ def save_message(role: str, text: str, action: bool = False) -> None:
 _LEGACY_ACTION = re.compile(r"\b(open|launch|start|run|delete|remove|forget|clear|erase)\b", re.I)
 
 
+_floor_id = 0  # messages with an id up to this are "old topics": not replayed into a chat context
+_floor_created = None  # same idea by clock (minute resolution): set at start so a restart after a long break begins fresh
+
+
+def start_context(idle_seconds: float) -> None:
+    """New session: only messages from the last `idle_seconds` count as context (a restart within 2 minutes keeps it)."""
+    global _floor_created, _floor_id
+    _floor_id = 0
+    from datetime import timedelta
+    _floor_created = (datetime.now() - timedelta(seconds=idle_seconds)).strftime("%Y-%m-%d %H:%M")
+
+
+def reset_context() -> None:
+    """Forget the chat context from here on. Nothing is deleted: facts, notes and the saved history stay."""
+    global _floor_id
+    _floor_id = db().execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0]
+
+
 def recent_messages(limit: int = 20) -> list[tuple[str, str]]:
     """Plain text of past chats for a new session. Turns that triggered an action are left out:
     replaying "open notepad" made the model do it again on an unrelated question."""
-    rows = db().execute("SELECT role, text, action FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    rows = db().execute("SELECT role, text, action FROM messages WHERE id > ? AND created >= ? ORDER BY id DESC LIMIT ?",
+                        (_floor_id, _floor_created or "", limit)).fetchall()
     rows.reverse()
     kept, skip_reply = [], False
     for role, text, action in rows:
@@ -81,6 +100,8 @@ def replace_last_message(text: str) -> None:
 
 
 def clear_messages() -> None:
+    global _floor_id
+    _floor_id = 0
     with db():
         db().execute("DELETE FROM messages")
 
