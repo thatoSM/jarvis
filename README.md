@@ -61,6 +61,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by meaning via Ollama, plain word search if Ollama is off)
 - `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`); `jarvis/tools/wikipedia.py` - `wikipedia_lookup`
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
+- `jarvis/autostart.py` - tray icon + supervisor that starts and restarts Jarvis at logon (`install-autostart.ps1`)
 - `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
 - `jarvis/latency.py` - timing log (`data/latency.log`) + summary
 - `tests/` - memory, latency and doctor tests, the 20-command table (`test_commands.py`), a real-Gemini-library flow test (`test_sdk_flow.py`), and `windows_smoke.py` (real Piper/Whisper/wake-word checks, run by Windows CI)
@@ -76,6 +77,19 @@ Setup (free): install Ollama from https://ollama.com/download, then `ollama pull
 **Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env` (the default is now `llama3.2:3b`, kept small for GPU safety; the text below explains the earlier `qwen3` choice). I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
 
 Speed: replies (Gemini and Ollama) are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer.
+
+## Start with Windows (autostart + tray icon)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow   # install and start it now
+powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1           # remove it again
+```
+
+What it does: one Task Scheduler entry called "Jarvis autostart" starts `venv\Scripts\pythonw.exe -m jarvis.autostart` 30 seconds after you log in (no console window, your user only, no admin rights). That small "supervisor" shows a tray icon (green = running, orange = starting, grey = stopped, red = another Jarvis already runs) with **Open log / Restart Jarvis / Quit**, and starts `python -m jarvis --wake` as a child. A crashed Jarvis is started again (5, 10, 20, 40, 60 s apart; it gives up after 5 fast crashes in a row and says so in the log). Everything is written to `logs\autostart.log` (3 files of at most 512 KB). Only one supervisor and one Jarvis can run: a second start exits quietly, and if you started Jarvis by hand the tray turns red instead of starting a second voice.
+
+**No internet?** At start Jarvis checks whether Gemini can be reached. If not, he begins with the local Ollama model and says so in the log (`no connection to Gemini, starting with the offline model`). If Gemini fails in the middle of a chat he switches to Ollama for 60 s (no waiting for a timeout on every question) and then tries Gemini again.
+
+Free parts: `pystray`, `pillow` (tray icon, drawn in code) and `psutil` (all pip packages, a few MB).
 
 ## Offline mode results
 
