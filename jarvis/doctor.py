@@ -164,16 +164,20 @@ def _ollama():
 
 
 def _gpu():
-    try:
-        from .stt import _add_nvidia_dll_dirs
-        _add_nvidia_dll_dirs()
-        import ctranslate2
-        if ctranslate2.get_cuda_device_count() == 0:
-            raise RuntimeError("no CUDA device")
-    except Exception:
-        yield "WARN", "No usable NVIDIA GPU: Whisper will run on the CPU (slower, still works)", (
-            "Update your NVIDIA driver (https://www.nvidia.com/drivers), then run .\\setup.ps1 again. "
-            "Or set WHISPER_MODEL=base.en in .env to speed up the CPU")
+    """GPU info comes from nvidia-smi (ships with the driver). Whisper uses the CPU unless WHISPER_DEVICE=cuda."""
+    from . import gpu
+    info = gpu.read()
+    if info is None:
+        if config.WHISPER_DEVICE == "cuda":
+            yield "WARN", "WHISPER_DEVICE=cuda but nvidia-smi found no NVIDIA GPU: Whisper will fall back to the CPU", (
+                "Update your NVIDIA driver (https://www.nvidia.com/drivers), or remove WHISPER_DEVICE from .env")
+        else:
+            print("[info] No NVIDIA GPU found by nvidia-smi (fine: Whisper runs on the CPU by default)")
+        return
+    print(f"[info] GPU {info.name}: {info.temp_c} C, VRAM {info.used_mb}/{info.total_mb} MB used. Whisper runs on the {'GPU (WHISPER_DEVICE=cuda)' if config.WHISPER_DEVICE == 'cuda' else 'CPU (default; WHISPER_DEVICE=cuda to opt in)'}")
+    if info.temp_c >= config.GPU_WARN_C:
+        yield "WARN", f"GPU is at {info.temp_c} C (limit {config.GPU_WARN_C} C)", (
+            "Close games or other GPU programs, check case airflow, and keep GPU features off (remove WHISPER_DEVICE=cuda from .env)")
 
 
 def _audio():

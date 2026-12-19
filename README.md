@@ -70,9 +70,9 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
 
-Setup (free): install Ollama from https://ollama.com/download, then `ollama pull qwen3:4b-instruct-2507-q4_K_M` (2.5GB) and run `python -m jarvis --offline`.
+Setup (free): install Ollama from https://ollama.com/download, then `ollama pull llama3.2:3b` (2.0GB) and run `python -m jarvis --offline`.
 
-**Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env`. I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
+**Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env` (the default is now `llama3.2:3b`, kept small for GPU safety; the text below explains the earlier `qwen3` choice). I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
 
 Speed: replies (Gemini and Ollama) are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer.
 
@@ -84,7 +84,7 @@ Target: under **1 second** from the end of your speech to the first sound (`tran
 
 | backend | transcribe median (s) | llm_first_token median (s) | llm_first_sentence median (s) | first_speech median (s) | total median (s) | p95 total (s) | under target? |
 |---|---|---|---|---|---|---|---|
-| ollama (qwen3:4b-instruct-2507-q4_K_M) | | | | | | | |
+| ollama (llama3.2:3b) | | | | | | | |
 | gemini (gemini-3.5-flash-lite) | | | | | | | |
 
 If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3b`), a shorter system prompt, and `OLLAMA_NUM_CTX=2048`.
@@ -110,8 +110,12 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 ## Voice notes
 
 - First `--voice` run downloads the Whisper `small.en` model (~500MB).
-- If the GPU fails, Jarvis prints why and falls back to CPU automatically.
+- Whisper runs on the CPU in int8 by default, so the GPU stays cool. Opt in to the GPU with `WHISPER_DEVICE=cuda` in `.env`; if it fails, Jarvis prints why and falls back to CPU.
 - Change the model with `WHISPER_MODEL=base.en` in `.env` if CPU is too slow.
+
+## GPU-safe defaults
+
+Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU (int8), the offline model is `llama3.2:3b` (nothing over 4B by default), Ollama frees the model 60 s after the last question (`OLLAMA_KEEP_ALIVE`), and the avatar only opens with `--avatar`. `.\run.ps1 -Mode doctor` prints the GPU temperature and VRAM (read with `nvidia-smi`) and warns at 80 C (`GPU_WARN_C`).
 
 ## Speech notes
 

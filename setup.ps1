@@ -113,7 +113,7 @@ if (-not $hasKey) {
 
 if ($Offline) {
     Step "Optional: offline mode (Ollama + local model)"
-    $model = if ($env:OLLAMA_MODEL) { $env:OLLAMA_MODEL } else { "qwen3:4b-instruct-2507-q4_K_M" }
+    $model = if ($env:OLLAMA_MODEL) { $env:OLLAMA_MODEL } else { "llama3.2:3b" }
     $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     if (-not $ollama -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
     if (-not $ollama) {
