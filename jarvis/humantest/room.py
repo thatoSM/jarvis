@@ -28,22 +28,58 @@ class ArrayBed:
 
 class LazyBed:
     """A background made one segment at a time (so an hour of noise never sits in memory).
-    `make(index) -> float32 array` of segment_seconds; every segment is different (the seed is its index)."""
+    `make(index) -> float32 array` of segment_seconds; every segment is different (the seed is its index).
+    Making TV speech takes real time, and the microphone thread must never wait for it (the voice loop would see
+    "no audio for 2 seconds"), so segments are made by a helper thread a few segments ahead. If it ever falls behind,
+    that stretch is quiet and `starved` counts it (the report says so: it would make the noise run too easy)."""
+
+    AHEAD = 3
 
     def __init__(self, make, segment_seconds=30.0):
-        self.make, self.size, self.segments = make, int(segment_seconds * audio.RATE), {}
+        self.make, self.size, self.segments, self.starved = make, int(segment_seconds * audio.RATE), {}, 0
+        self.lock = threading.Lock()
+        self.wanted = set()
+        self.thread = None
+
+    def _worker(self):
+        while True:
+            with self.lock:
+                todo = sorted(i for i in self.wanted if i not in self.segments)
+                if not todo:
+                    self.thread = None
+                    return
+                index = todo[0]
+            seg = self.make(index)
+            with self.lock:
+                self.segments[index] = seg
+                self.wanted.discard(index)
+                for old in [k for k in self.segments if k < index - 3]:
+                    del self.segments[old]
+
+    def want(self, index, count):
+        with self.lock:
+            self.wanted.update(i for i in range(index, index + count) if i not in self.segments)
+            if self.wanted and self.thread is None:
+                self.thread = threading.Thread(target=self._worker, daemon=True, name="bed-maker")
+                self.thread.start()
+
+    def warm(self, count=2):
+        """Make the first segments now, before the scenario starts (nobody is waiting on the microphone yet)."""
+        for i in range(count):
+            if i not in self.segments:
+                self.segments[i] = self.make(i)
 
     def get(self, start, n):
         out = np.zeros(n, dtype=np.float32)
         pos = 0
         while pos < n:
             index, offset = divmod(start + pos, self.size)
-            if index not in self.segments:
-                self.segments.pop(index - 3, None)
-                self.segments[index] = self.make(index)
             take = min(n - pos, self.size - offset)
-            seg = self.segments[index]
-            if len(seg) >= offset + take:
+            self.want(index, self.AHEAD)
+            seg = self.segments.get(index)
+            if seg is None:
+                self.starved += 1
+            elif len(seg) >= offset + take:
                 out[pos:pos + take] = seg[offset:offset + take]
             pos += take
         return out

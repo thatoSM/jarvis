@@ -223,8 +223,9 @@ class Sound(unittest.TestCase):
             y = make(3, rng, 0.01)
             self.assertAlmostEqual(float(np.sqrt(np.mean(y ** 2))), 0.01, places=3)
 
-    def test_lazy_bed_is_continuous_and_loops_are_not_used(self):
+    def test_lazy_bed_is_continuous_and_never_blocks(self):
         bed = LazyBed(lambda i: np.full(16000 * 30, i + 1, dtype=np.float32))
+        bed.warm(2)
         a = bed.get(16000 * 30 - 2, 4)
         self.assertEqual(list(a), [1.0, 1.0, 2.0, 2.0])
 

@@ -87,6 +87,7 @@ class Rig:
         self.loop = None
         self.thread = None
         self.error = None
+        self.beds_used = []
 
     # ---- wiring (everything goes through wrappers that note the room time) ----
     def build(self, loop_class, reply_fn, set_confirmer, voice_confirmer, shared_mic_class, tts_module, confirm_module, apps_module, real_audio=False):
@@ -198,7 +199,11 @@ class Rig:
 
     def run(self, scenario: Scenario, bed_factory, rng) -> Record:
         room = self.room
-        room.set_bed(bed_factory(scenario.bed, scenario.snr))
+        bed = bed_factory(scenario.bed, scenario.snr)
+        if hasattr(bed, "warm"):
+            bed.warm(2)  # made before the scenario starts: making TV speech takes seconds
+        room.set_bed(bed)
+        self.beds_used.append(bed)
         rec = Record(scenario, t0=room.now)
         self.rec = rec
         try:

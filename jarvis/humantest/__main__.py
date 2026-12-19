@@ -20,7 +20,7 @@ def parse(argv):
     p.add_argument("mode", nargs="?", default="humantest", choices=["humantest", "roomtest"])
     p.add_argument("--quick", action="store_true")
     p.add_argument("--noise-minutes", type=float, default=10.0)
-    p.add_argument("--noise-speed", type=float, default=4.0)
+    p.add_argument("--noise-speed", type=float, default=2.0)
     p.add_argument("--brain", choices=["stub", "real"], default="stub")
     p.add_argument("--out", default=str(ROOT / "data" / "humantest"))
     p.add_argument("--only", default="")
@@ -69,7 +69,10 @@ def run_noise(rig, minutes, speed, bed_factory, log=print):
     from .rig import Record
     from .scenarios import Scenario
     room = rig.room
-    room.set_bed(bed_factory("mix", 8.0))  # TV and music about as loud as a person on a quiet mic
+    bed = bed_factory("mix", 8.0)  # TV and music about as loud as a person on a quiet mic
+    bed.warm(2)
+    room.set_bed(bed)
+    rig.beds_used.append(bed)
     rec = Record(Scenario("noise", "noise", []), t0=room.now)
     rig.rec = rec
     room.set_speed(speed)
@@ -127,7 +130,7 @@ def humantest(args):
         noise = run_noise(rig, args.noise_minutes, args.noise_speed, beds)
     m = report.summarize(results, noise)
     judged = judge_all(records, results, args) if args.brain == "real" else None
-    setup = describe_setup(args, room, parts, noise, started, judged)
+    setup = describe_setup(args, room, parts, noise, started, judged, rig.beds_used)
     text = report.markdown(results, m, setup, judged)
     path = out / "report.md"
     path.write_text(text, encoding="utf-8")
@@ -158,13 +161,14 @@ def judge_all(records, results, args):
     return dict(n=n, by=judge.used or "nobody", on_topic=on_topic, action=f"{action[0]}/{action[1]}", repeat=f"{repeat[0]}/{repeat[1]}") if n else None
 
 
-def describe_setup(args, room, parts, noise, started, judged):
+def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
     return [
         f"Brain: {'REAL (Gemini/Ollama)' if args.brain == 'real' else 'a pretend model that needs no key (it calls the real tools, so the real yes/no guard is tested, but it cannot tell whether a real LLM understands people)'}.",
         f"Wake word, voice detector, Whisper ({parts['stt'].device}), Piper, the voice loop and barge-in are the real ones.",
         f"People: {args.voices} Piper voices at 3 speed/pitch styles, talking at a mic level of about 0.008 (your quiet mic). Backgrounds are made by code (TV speech, music, kitchen): nothing downloaded.",
         f"His own voice is played back into the mic at {room.echo_gain:.0%} loudness after 50 ms, like speakers in a room.",
         f"Noise run: {noise['seconds'] / 60:.0f} min at {args.noise_speed:g}x speed." if noise else "Noise run: skipped.",
+        f"Background made too slowly for {sum(getattr(b, 'starved', 0) for b in rig_beds)} microphone frames (quiet instead of noisy; 0 is what you want).",
         f"Total time {(time.time() - started) / 60:.0f} min. The judge: {judged['by'] if judged else 'not used (needs --brain real)'}.",
         "A synthetic room is not your room: passing here is necessary, not sufficient. `roomtest` plays through your real speakers.",
     ]
