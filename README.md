@@ -258,3 +258,7 @@ A small, always-on-top, click-through bar at the bottom of the screen, like movi
 - Live words use the small `tiny.en` Whisper model: a **~75 MB download the first time**. `CAPTION_PARTIALS=0` skips it; you then get captions when you finish speaking.
 - The bar only watches. It listens to the mic only while Jarvis listens to you, so it never captions his own voice as yours (the echo guard and cooldown still apply).
 - Settings: `CAPTION_FADE`, `CAPTION_FONT_SIZE`, `CAPTION_BOTTOM_PX`, `CAPTION_LOW_CONF` (see `.env.example`).
+
+## Human-like tests (`humantest` and `roomtest`)
+`.\run.ps1 -Mode humantest` runs made-up people (Piper voices) with generated TV, music and kitchen noise through the real wake word, voice detector, Whisper and voice loop from audio files, and scores it: correct wakes, false wakes, replies to things nobody said, actions without a spoken yes, self-interruptions, and cut-off answers in 2nd and 3rd turns. `.\run.ps1 -Mode roomtest` does a 10-minute version through your real speakers and microphone. The honest results, with before and after the reliability fixes, are in [HUMANTEST.md](HUMANTEST.md); how to run them is in [TESTING.md](TESTING.md). Code: `jarvis/humantest/` (delete it and `data/humantest` and the feature is gone; Jarvis never imports it).
+

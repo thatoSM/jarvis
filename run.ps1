@@ -10,13 +10,15 @@
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
 #   .\run.ps1 -Dashboard        speak the short system summary once, when Jarvis is ready (autostart does this)
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
+#   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
+#   .\run.ps1 -Mode roomtest   plays test clips through YOUR speakers while Jarvis listens on YOUR mic (about 10 minutes, plays sound)
 # Add -Mute for no speech, -New to forget the saved chat history,
 # Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
 # -Backchannel (with -Mode wake) for a quiet "mm-hm" while you talk for a long time,
 # -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -26,7 +28,11 @@ param(
     [switch]$NoBargeIn,
     [switch]$Backchannel,
     [switch]$Avatar,
-    [switch]$Dashboard
+    [switch]$Dashboard,
+    [switch]$Quick,
+    [switch]$NoiseOnly,
+    [double]$NoiseMinutes = 10,
+    [ValidateSet("stub", "real")][string]$Brain = "stub"
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -75,6 +81,15 @@ if ($Mode -eq "bench") {
 
 if ($Mode -eq "dashboard") {
     & $py -m jarvis.dashboard
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
+    # Own throw-away database and logs in data\humantest (delete the folder any time). Needs no key with -Brain stub.
+    $ht = @($Mode, "--brain", $Brain, "--noise-minutes", $NoiseMinutes)
+    if ($Quick) { $ht += "--quick" }
+    if ($NoiseOnly) { $ht += "--noise-only" }
+    & $py -m jarvis.humantest @ht
     exit $LASTEXITCODE
 }
 

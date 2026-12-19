@@ -408,3 +408,31 @@ cd jarvis
 6. If the taskbar covers the bar, set `CAPTION_BOTTOM_PX=140` in `.env`. If your CPU struggles, set `CAPTION_PARTIALS=0`.
 
 Tested in the cloud: the caption model, fading, line wrapping, tray toggle and hooks with fakes. Needs your PC: the real window, click-through, colours, tiny.en speed.
+
+## Human-like test: made-up people talk to the real pipeline (15 min to 1 hour, your PC or GitHub Actions)
+
+`humantest` plays Piper voices (different people, speeds and pitches) and generated TV, music and kitchen noise into the REAL wake word, voice detector, Whisper, voice loop and Piper, through a fake microphone that reads audio, so it needs no mic or speakers. Results and what still fails are in [HUMANTEST.md](HUMANTEST.md).
+
+```powershell
+cd $HOME\jarvis        # or wherever you cloned it
+git pull
+.\setup.ps1            # only if you have not run it since the last pull
+.\run.ps1 -Mode humantest -Quick -NoiseMinutes 10
+```
+
+What you should see:
+- The first run downloads 4 more Piper voices, about 60 MB each (about 240 MB in total, in `data\humantest\voices`). Nothing else is downloaded: the noise is made by code.
+- Lines like `[7/35] ok   wake/silence/v1/s1.0p1.0 (7s)` or `FAIL ... - replied to something never said: [...]`. It runs in real time (Whisper really runs), so `-Quick` takes about 25 minutes and the full set about an hour. You can leave it alone: it plays no sound and uses the CPU only.
+- At the end a table of the five targets plus every scenario, and `data\humantest\report.md`. A failing target is a result, not a crash: the exit code is 1 only so that scripts notice.
+
+Useful options: `-Brain real` (use Gemini/Ollama instead of the pretend model; then the answers are judged by Gemini, Ollama if offline), `-NoiseMinutes 60` and `-NoiseOnly` (the honest false-wakes-per-hour number: one hour of TV, music and kitchen noise with nobody talking), no `-Quick` for the full set (102 scenarios).
+
+Delete `data\humantest` any time: it holds only generated audio, its own throw-away database and its own logs, never yours.
+
+### Room test: through your real speakers (10 min, mic and speakers, quiet room)
+
+```powershell
+.\run.ps1 -Mode roomtest
+```
+
+Jarvis will talk, and the test plays "people" and TV through your speakers while he listens on your real microphone. Set your speakers to the volume you normally use and keep the room quiet. It plays about 10 minutes of clips, then prints a report and saves `data\humantest\roomtest-report.md`. This is the only test that includes your room's real echo. Paste the report if something fails. A real window is never opened: "open notepad" is only noted as "would have run".

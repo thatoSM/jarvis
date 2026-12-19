@@ -22,7 +22,7 @@ HALLUCINATION_PHRASES = {
 }
 # Fragments that are never a request, wherever they appear ("Subtitles by the Amara.org community").
 HALLUCINATION_FRAGMENTS = (
-    "subtitles by", "subtitles made by", "subtitled by", "captions by", "amara.org", "transcribed by", "translated by",
+    "subtitles by", "by the community", "titled by", "subtitles made by", "subtitled by", "captions by", "amara.org", "transcribed by", "translated by",
     "thank you for watching", "thanks for watching", "please subscribe", "like and subscribe", "www.", ".com",
     "copyright", "all rights reserved", "mbc", "[music]", "(music)", "[applause]", "♪",
 )
