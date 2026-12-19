@@ -110,12 +110,13 @@ def mix_into(base, clip, at_sample):
     return base
 
 
-def muffle(x, rng, snr_db=4.0):
-    """Mumbled, far-away, half-heard speech: dark, smeared and buried in noise."""
-    x = lowpass(x, 900)
-    x = np.convolve(x, np.exp(-np.arange(1200) / 250.0) * rng.standard_normal(1200), mode="same").astype(np.float32)
-    x = set_rms(x, 0.004)
-    return x + shaped_noise(len(x) / RATE, rng, 0.8, 50, 4000)[:len(x)] * (0.004 / 10 ** (snr_db / 20))
+def muffle(x, rng, snr_db=6.0, level=0.006):
+    """Mumbled, half-heard speech: dark, smeared by a room, and noisy. Loud enough for a voice detector to call it speech
+    (otherwise it is just silence, which is a much easier case)."""
+    x = lowpass(x, 1400)
+    x = np.convolve(x, np.exp(-np.arange(600) / 120.0) * rng.standard_normal(600), mode="same").astype(np.float32)
+    x = set_rms(x, level)
+    return x + shaped_noise(len(x) / RATE, rng, 0.8, 50, 4000)[:len(x)] * (level / 10 ** (snr_db / 20))
 
 
 # ------------------------------------------------------------------ people (Piper)

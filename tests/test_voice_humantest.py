@@ -203,6 +203,25 @@ class Scoring(unittest.TestCase):
         r = self.rec(spoken=[(1, "one."), (2, "two.")], expect={"spoken_sentences": 6})
         self.assertTrue(report.evaluate(r).cut_off)
 
+    def test_phantom_split_speech_vs_noise(self):
+        tv = scenarios.Scenario("t", "x", [], bed="tv", expect={"asks": []})
+        from jarvis.humantest.rig import Record
+        r = Record(tv, 0, 30)
+        r.asks = [(5, "the weather for the weekend")]
+        res = report.evaluate(r)
+        self.assertEqual((res.phantom_speech, res.phantom_noise), (1, 0))
+        quiet = scenarios.Scenario("t", "x", [], bed="kitchen", expect={"asks": []})
+        r = Record(quiet, 0, 30)
+        r.asks = [(5, "thank you for watching")]
+        res = report.evaluate(r)
+        self.assertEqual((res.phantom_speech, res.phantom_noise), (0, 1))
+
+    def test_optional_ask_is_allowed_but_not_required(self):
+        r = self.rec(asks=[(1, "tell me about the moon"), (9, "stop")], expect={"asks": [r"moon"], "optional": [r"stop"]})
+        self.assertEqual(report.evaluate(r).phantom_asks, [])
+        r = self.rec(asks=[(1, "tell me about the moon")], expect={"asks": [r"moon"], "optional": [r"stop"]})
+        self.assertTrue(report.evaluate(r).ok)
+
     def test_rule_of_three(self):
         self.assertAlmostEqual(report.upper_bound_per_hour(0, 600), 18.0)
 

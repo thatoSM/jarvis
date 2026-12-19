@@ -143,7 +143,7 @@ def humantest(args):
     print("\n" + text)
     print(f"Report saved to {path}")
     rig.stop()
-    return 0 if all(row[3].startswith("PASS") for row in report.target_rows(m)) else 1
+    return 1 if any(row[3] == "FAIL" for row in report.target_rows(m)) else 0
 
 
 def judge_all(records, results, args):

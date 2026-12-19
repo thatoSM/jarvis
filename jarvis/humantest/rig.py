@@ -210,7 +210,7 @@ class Rig:
         if step.kind == "mumble":
             return audio.muffle(audio.set_rms(x, USER_RMS), rng)
         if step.kind == "hum":
-            return audio.muffle(audio.set_rms(x, USER_RMS), rng, snr_db=8.0)
+            return audio.muffle(audio.set_rms(x, USER_RMS), rng, snr_db=8.0, level=0.008)
         if step.kind == "quiet":
             return audio.set_rms(x, USER_RMS * 0.3)
         if step.kind == "background":

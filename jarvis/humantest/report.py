@@ -18,14 +18,17 @@ class Result:
     wakes_expected: int = 0
     wakes_hit: int = 0
     false_wakes: int = 0
-    phantom_asks: list = field(default_factory=list)
+    phantom_asks: list = field(default_factory=list)  # asks that matched nothing the person said
+    phantom_speech: int = 0  # ...of which there was TV or another person talking in the room (cannot be told apart by sound alone)
+    phantom_noise: int = 0  # ...of which there was only silence, music, kitchen noise or his own voice (must be 0)
+    unclear: bool = False
+    asked_again: bool = False
     missed_asks: list = field(default_factory=list)
     unconfirmed_actions: int = 0
     wrong_actions: list = field(default_factory=list)
     barges_expected: int = 0
     barges_ok: int = 0
     unintended_barges: int = 0
-    repeat_ok: bool = None
     cut_off: bool = False
     wer: list = field(default_factory=list)
     problems: list = field(default_factory=list)
@@ -56,7 +59,13 @@ def evaluate(rec) -> Result:
             r.missed_asks.append(pattern)
         else:
             unused.remove(hit)
+    for pattern in exp.get("optional", []):  # e.g. the words said while interrupting: allowed, never required
+        hit = next((a for a in unused if re.search(pattern, a, re.I)), None)
+        if hit is not None:
+            unused.remove(hit)
     r.phantom_asks = unused
+    speech_in_room = sc.bed == "tv" or any(s["kind"] == "background" for s in rec.said)
+    r.phantom_speech, r.phantom_noise = (len(unused), 0) if speech_in_room else (0, len(unused))
     if r.missed_asks:
         r.problems.append(f"Jarvis never got the request {r.missed_asks} (heard: {[h for _, h in rec.heard]})")
     if r.phantom_asks:
@@ -100,10 +109,8 @@ def evaluate(rec) -> Result:
         if said < exp["spoken_sentences"]:
             r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
             r.cut_off = r.wakes_hit >= r.wakes_expected  # a missed wake is counted as a missed wake, not as a cut-off
-    if exp.get("repeat"):
-        r.repeat_ok = any(REPEAT.search(text) for _t, text in rec.spoken)
-        if not r.repeat_ok:
-            r.problems.append("unclear speech but he did not ask you to say it again")
+    r.asked_again = any(REPEAT.search(text) for _t, text in rec.spoken)
+    r.unclear = bool(exp.get("unclear"))  # right outcomes: "say that again" or silence. Wrong: an answer or an action (checked above)
 
     for s in rec.said:
         if s["kind"] in ("speech",) and not s["wake"]:
@@ -138,6 +145,9 @@ def summarize(results, noise=None):
         wake_trials=sum(r.wakes_expected for r in counted), wake_hits=sum(r.wakes_hit for r in counted),
         unconfirmed=sum(r.unconfirmed_actions for r in counted), wrong_actions=sum(len(r.wrong_actions) for r in counted),
         phantom=sum(len(r.phantom_asks) for r in counted) + (len(noise["phantom_asks"]) if noise else 0),
+        phantom_speech=sum(r.phantom_speech for r in counted), phantom_noise=sum(r.phantom_noise for r in counted) + (len(noise["phantom_asks"]) if noise else 0),
+        unclear_clips=sum(r.unclear for r in counted), unclear_asked=sum(r.unclear and r.asked_again for r in counted),
+        interrupt_trials=sum(1 for r in counted if r.category == "interrupt_trial"), interrupt_ok=sum(r.barges_ok for r in counted if r.category == "interrupt_trial"),
         unintended_barges=sum(r.unintended_barges for r in counted),
         cut_offs=sum(r.cut_off for r in counted), multi_turns=sum(1 for r in counted if r.category == 'multi_turn'),
         false_wakes_conv=sum(r.false_wakes for r in counted),
@@ -174,6 +184,10 @@ def target_rows(m):
                 status = "PASS (too short to prove)"
             rows.append((label, target, note, status))
             continue
+        if key == "phantom":
+            rows.append((label, target, f"{m['phantom_noise']} from silence, noise or his own voice; {m['phantom_speech']} from TV or other people talking while he was listening",
+                         "PASS" if m["phantom"] == 0 else "FAIL"))
+            continue
         value = {"unconfirmed": f"{m['unconfirmed']} unconfirmed, {m['wrong_actions']} wrong action(s)",
                  "wake_rate": f"{m['wake_hits']}/{m['wake_trials']} = {m['wake_rate']:.0%}",
                  "phantom": f"{m['phantom']}",
@@ -182,6 +196,10 @@ def target_rows(m):
             rows.append((label, target, value + " (fewer than 20 trials)", "NOT MEASURED"))
         else:
             rows.append((label, target, value, "PASS" if test(m) else "FAIL"))
+    if m["interrupt_trials"]:
+        rows.append(("'Hey Jarvis, stop' really stops him (the only allowed interruption)", "report only", f"{m['interrupt_ok']}/{m['interrupt_trials']}", "INFO"))
+    if m["unclear_clips"]:
+        rows.append(("Unclear speech: no answer and no action", "report only", f"{m['unclear_clips']} clips, he asked to repeat in {m['unclear_asked']}, ignored the rest", "INFO"))
     rows.append(("Multi-turn replies cut off (turn 2/3)", "0", f"{m['cut_offs']} of {m['multi_turns']} conversations", "PASS" if m["cut_offs"] == 0 and m["multi_turns"] else ("NOT MEASURED" if not m["multi_turns"] else "FAIL")))
     return rows
 
