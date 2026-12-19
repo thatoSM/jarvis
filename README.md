@@ -153,14 +153,14 @@ Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU 
 - Default voice is Piper `en_GB-alan-medium`. Kokoro-82M (Apache 2.0, British male `bm_george`) is opt-in: `TTS_ENGINE=kokoro` in `.env` and `pip install -r requirements-kokoro.txt` (on the author's PC it sounded more robotic than Piper and paused at full stops). If Kokoro fails, Jarvis prints a warning and uses Piper. It runs on the CPU by default.
 - Kokoro only: install espeak-ng (`winget install eSpeak-NG.eSpeak-NG`); `.\run.ps1 -Mode doctor` checks it.
 - Piper voice files live in `voices/` (git-ignored). Switch Piper voice with `PIPER_VOICE=...` in `.env`.
-- Wake mode plays a short chime when it hears "hey jarvis" and a soft hum while Jarvis thinks (`WAKE_CHIME=0` / `THINKING_SOUND=0` turn them off).
+- Wake mode plays a soft hum while Jarvis thinks (`THINKING_SOUND=0` turns it off). The wake chime is **off** by default: the tray icon shows the state instead (grey idle, green listening, blue thinking, orange speaking). `WAKE_CHIME=1` brings the ding (and the follow-up beep) back.
 - If the voice file is missing, Jarvis prints a warning and carries on in text-only mode.
 
 ## Wake word notes
 
 - First `--wake` run downloads the small openWakeWord models (a few MB) automatically.
 - The mic is closed while Jarvis speaks, so he never triggers on his own voice.
-- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.30, set from your real scores). Never triggers? Lower it to 0.3. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores. If the wake model misses, a backup catches it: when you pause after a short phrase, Whisper checks it for "jarvis" (`WAKE_WORDS=0` turns that off). One microphone stream is opened at start and shared by everything that listens.
+- Triggers by accident? Raise `WAKE_THRESHOLD` in `.env` (default 0.50; two 80 ms blocks in a row must reach it, `WAKE_FRAMES`). Never triggers? Lower it to 0.35. Every wake is written to `data/wake-triggers.csv` (time, how, score, text): open it to see which wakes were false. A quiet mic is lifted automatically before the model hears it (`WAKE_GAIN=auto`; a number such as `3` fixes it, `1` turns it off). `WAKE_DEBUG=1` prints near-miss scores. If the wake model misses, a backup catches it: when you pause after a short phrase, Whisper checks it for "jarvis" (`WAKE_WORDS=0` turns that off). One microphone stream is opened at start and shared by everything that listens.
 - Only one Jarvis can run at a time (a lock on `data\\jarvis.lock`, freed by the system even after a crash).
 - `.\run.ps1 -Mode selftest` walks through every real-life situation out loud and saves a log to paste back. How the loop works: `docs/VOICE_LOOP.md`.
 - After "hey jarvis", say your request; Jarvis stops recording after about 0.8s of silence.
@@ -209,3 +209,12 @@ Try: "Search StudyStash for derivatives". If the server is asleep you will see `
 - "Look up Alan Turing on Wikipedia": uses the free Wikipedia API (no download, no key). With Wi-Fi off, Jarvis says it is offline and answers from the local Ollama model, labelled **UNVERIFIED**.
 - Notes search is by meaning: Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running it says so and does a plain word search.
 - `.env` options: `EMBED_MODEL` (default `nomic-embed-text`). Ollama is asked to unload models 60 seconds after use, so the GPU is free again.
+
+
+## Reliability: echo guard, mishearing filter, read-back (read this if he cuts off, answers nothing you said, or acts on a mishearing)
+
+- **While he speaks, only "hey jarvis" can stop him** (`BARGE_MODE=wake`, default). His own voice, the TV and other people cannot, because the wake word must score above `INTERRUPT_THRESHOLD` (0.70) twice in a row. After he finishes, the mic is ignored for `SPEAK_COOLDOWN` seconds (0.8) so the room echo dies. The old "any loud voice stops him" rule is `BARGE_MODE=voice`.
+- **Mishearing filter** (`jarvis/guard.py`): Whisper output is believed only if the recording had at least `MIN_SPEECH_SECONDS` of voice, was louder than `MIN_PEAK_LEVEL`, and each segment passes Whisper's own confidence numbers (`NO_SPEECH_MAX`, `LOGPROB_MIN`, `COMPRESSION_MAX`). Known phantom phrases ("thank you for watching", "subtitles by...") are dropped. Silence and phantoms get **no reply**; real speech he is unsure of gets one "Sorry, say that again?".
+- **Actions are read back**: before opening an app, deleting a note, forgetting a fact, clearing history or changing the PC he says `I heard: "open notepad". Open Notepad? Say yes or no.` and waits for a clear short "yes". Silence, a long ramble or anything unclear is a no. Questions and chat need no confirmation. Saving a note or fact is not confirmed (it is easy to undo).
+- **Old topics do not leak**: after `CONTEXT_IDLE_SECONDS` (120) without a question the chat context is forgotten. Saved facts and notes stay.
+- **Why did he stop?** Every reply adds a line to `data/interruptions.jsonl`: finished / interrupted / error, and for an interruption what triggered it (wake word score, mic level, speaker level, seconds into the reply). `data/wake-triggers.csv` has every wake.

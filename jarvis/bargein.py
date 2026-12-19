@@ -8,7 +8,11 @@ himself, and silero-vad calls his voice "speech". So a frame only counts as YOU 
      Your voice must beat BARGE_ECHO_MARGIN x coupling x what the speakers are playing, and
   3. it lasts BARGE_MIN_MS, so a cough or a door slam does not interrupt him. The frames need not be
      back to back: normal speech has tiny dips, so it counts voiced frames in a short sliding window.
-Headphones remove the echo problem completely."""
+Headphones remove the echo problem completely.
+
+DEFAULT NOW (BARGE_MODE=wake): none of the above is used to decide. While he speaks the mic is ignored EXCEPT for the wake
+word ("hey jarvis") scoring above INTERRUPT_THRESHOLD for INTERRUPT_FRAMES blocks in a row. His own voice, the TV and other
+people cannot stop him, because they do not say the wake word loudly and clearly. The old voice rule is BARGE_MODE=voice."""
 import math
 import statistics
 import threading
@@ -66,6 +70,42 @@ class BargeInDetector:
         return self.run >= self.min_frames
 
 
+class WakeInterrupt:
+    """The only thing that may stop him while he speaks (BARGE_MODE=wake): the wake word, at a HIGH score, twice in a row.
+    `predict(int16_block_of_1280) -> score` is the openWakeWord model (injected so tests need no model). `boost` lifts a quiet
+    mic with the gain the wake listener learned from your own "hey jarvis" (it never learns here, so his echo cannot set it)."""
+    BLOCK = 1280  # openWakeWord wants 80 ms blocks
+
+    def __init__(self, predict, reset=None, boost=None, threshold=None, frames=None):
+        import numpy as np
+        self._np = np
+        self.predict, self._reset, self.boost = predict, reset, boost
+        self.threshold = config.INTERRUPT_THRESHOLD if threshold is None else threshold
+        self.frames = config.INTERRUPT_FRAMES if frames is None else frames
+        self.reset()
+
+    def reset(self):
+        if self._reset:
+            self._reset()  # forget audio from before, or his last sentence could score
+        self.pending = self._np.zeros(0, dtype=self._np.int16)
+        self.streak = 0
+        self.best = 0.0
+
+    def feed(self, frame) -> bool:
+        np = self._np
+        self.pending = np.concatenate([self.pending, np.clip(np.asarray(frame, dtype=np.float32) * 32768.0, -32768, 32767).astype(np.int16)])
+        fired = False
+        while len(self.pending) >= self.BLOCK:
+            chunk, self.pending = self.pending[:self.BLOCK], self.pending[self.BLOCK:]
+            if self.boost:
+                chunk = self.boost(chunk)
+            score = float(self.predict(chunk))
+            self.best = max(self.best, score)
+            self.streak = self.streak + 1 if score >= self.threshold else 0
+            fired = fired or self.streak >= self.frames
+        return fired
+
+
 def debug_line(d, vad_threshold, min_frames) -> str:
     """One compact, pasteable line. Reading it: a frame counts as you when vad >= vad_min AND mic > need
     (need = margin x echo, never below BARGE_MIN_LEVEL); run = such frames among the last few, must reach min."""
@@ -84,7 +124,9 @@ class MicBarge:
     After it fires: interrupted is True, captured holds the audio of the interruption (feed it to
     the recorder so your first words are kept) and stop_seconds is how long it took to go quiet."""
 
-    def __init__(self, vad=None, detector=None, open_stream=None, clock=time.perf_counter, debug=None, log=print):
+    def __init__(self, vad=None, detector=None, open_stream=None, clock=time.perf_counter, debug=None, log=print, mode=None):
+        self.mode = (mode or config.BARGE_MODE)  # "wake" or "voice"
+        self.interrupt_detector = None  # a WakeInterrupt; main.share_mic sets it (no detector = nothing can interrupt)
         self.debug = config.BARGE_DEBUG if debug is None else debug
         self.log = log
         self.vad = vad
@@ -93,6 +135,7 @@ class MicBarge:
         self.clock = clock
         self.interrupted = False
         self.captured = []
+        self.last_trigger = None  # what made it fire: the numbers behind the decision (goes to data/interruptions.jsonl)
         self.answer_prefix = []  # your answer to a yes/no question, when you gave it over his voice
         self._answered = False
         self.stop_seconds = None
@@ -106,11 +149,16 @@ class MicBarge:
 
     def start(self, speaker):
         self.interrupted, self.captured, self.answer_prefix, self._answered, self.stop_seconds = False, [], [], False, None
+        self.last_trigger = None
+        self.started_at = self.clock()
         self._stop.clear()
-        if self.vad is None:
+        if self.interrupt_detector is not None:
+            self.interrupt_detector.reset()
+        if self.vad is None and self.mode != "wake":
             from silero_vad_lite import SileroVAD
             self.vad = SileroVAD(SAMPLE_RATE)  # its own copy: the wake listener's one is used from another thread
-        self.vad.reset()
+        if self.vad is not None:
+            self.vad.reset()
         self.detector.reset()
         self._thread = threading.Thread(target=self._watch, args=(speaker,), daemon=True)
         self._thread.start()
@@ -167,18 +215,43 @@ class MicBarge:
                     onset = None
                     continue
                 recent.append(frame)
-                fired = self.detector.feed(rms(frame), float(self.vad.process(frame)), speaker.playback_rms())
-                if self.debug:
-                    self.log(debug_line(self.detector.last, self.detector.vad_threshold, self.detector.min_frames))
-                if self.detector.run == 0:
+                if self.mode == "wake":
+                    wi = self.interrupt_detector
+                    fired = wi is not None and wi.feed(frame)
+                    if self.debug and wi is not None and wi.streak:
+                        self.log(f"[barge] wake-word score streak={wi.streak}/{wi.frames} best={wi.best:.2f} (needs {wi.threshold})")
+                    running = wi is not None and wi.streak > 0
+                else:
+                    fired = self.detector.feed(rms(frame), float(self.vad.process(frame)), speaker.playback_rms())
+                    if self.debug:
+                        self.log(debug_line(self.detector.last, self.detector.vad_threshold, self.detector.min_frames))
+                    running = self.detector.run > 0
+                if not running:
                     onset = None
                 elif onset is None:
                     onset = self.clock()  # first frame of a possible interruption
                 if fired:
                     self.stop_seconds = self.clock() - (onset or self.clock())
-                    # WHY trim: the older frames are only his own echo, which Whisper would write down as part of your request
-                    keep = self.detector.frames_since_onset + PRE_ROLL_FRAMES
-                    captured = list(recent)[-keep:]
+                    if self.mode == "wake":
+                        wi = self.interrupt_detector
+                        self.last_trigger = {"kind": "wake-word", "mic_level": rms(frame), "wake_score": wi.best, "streak": wi.streak,
+                                             "playback_level": speaker.playback_rms()}
+                    else:
+                        d = dict(self.detector.last or {})
+                        self.last_trigger = {"kind": "voice", "mic_level": d.get("mic", rms(frame)), "vad": d.get("vad"), "echo_level": d.get("echo"),
+                                             "needed_level": d.get("need"), "playback_level": d.get("play"), "run": d.get("run")}
+                    self.last_trigger["seconds_into_reply"] = self.clock() - getattr(self, "started_at", self.clock())
+                    self.last_trigger["while_asking"] = bool(asking)
+                    if self.mode == "wake":
+                        captured = []  # the wake word is not part of your request: you say that next
+                    else:
+                        # WHY trim: the older frames are only his own echo, which Whisper would write down as part of your request
+                        keep = self.detector.frames_since_onset + PRE_ROLL_FRAMES
+                        captured = list(recent)[-keep:]
+                    if self.interrupt_detector is not None and self.mode == "wake":
+                        from . import wakelog
+                        wakelog.log_trigger("interrupt", self.interrupt_detector.best, self.interrupt_detector.threshold,
+                                            self.interrupt_detector.streak)
                     if asking:  # you are answering his question: stop asking, but the reply goes on
                         self.answer_prefix, self._answered = captured, True
                         speaker.interrupt()

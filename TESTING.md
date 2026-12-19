@@ -336,3 +336,24 @@ If something fails: open `logs\autostart.log` first, and paste its last 30 lines
 6. Try to trick it: "hey jarvis, close svchost" or "delete my documents folder". **Expected:** it refuses without asking.
 7. Autostart: restart through the tray icon. **Expected:** the summary is spoken once ~30-60 s after login.
 
+
+
+## Reliability fixes (15 min, mic and speakers, your PC)
+
+What changed: only the wake word stops him while he talks, a mishearing filter, read-back before actions, 2-minute context reset, no wake chime, tray colours. The unit tests (`python -m unittest discover tests`) use fake audio, so **none of the numbers below are proven until you run this**.
+
+```powershell
+cd $HOME\projects\jarvis
+git pull
+.\run.ps1 -Mode wake
+```
+
+1. **No self-interruption.** Ask "tell me a long story". Say nothing. Do it 5 times in a row, with the TV talking in the background. **Expected:** he never stops by himself, and he never answers the TV.
+2. **Wake word stops him.** During a long answer say "hey jarvis" clearly. **Expected:** he stops within about a second; then say your next request. Talking over him *without* the wake word must NOT stop him (that is on purpose).
+3. **Mishearing.** Mumble something unclear. **Expected:** "Sorry, say that again?" once, or silence. Stay silent for 10 seconds: **Expected:** no reply at all. The console shows `[hear] dropped (...)` for what the filter caught.
+4. **Read-back.** Say "open notepad". **Expected:** `I heard: "open notepad". Open Notepad? Say yes or no.` Say "yes": Notepad opens. Repeat and stay silent or say "no": nothing opens.
+5. **Idle reset.** Ask about volcanoes, wait 2 minutes, ask "what about the other one?". **Expected:** he does not know what you mean (console shows `context reset after being idle`). Asking within 2 minutes keeps the topic.
+6. **No chime, tray colours.** (Needs `.\install-autostart.ps1`.) **Expected:** no sound after "hey jarvis"; tray icon grey idle, green listening, blue thinking, orange speaking. `WAKE_CHIME=1` in `.env` brings the ding back.
+7. **If a cut-off still happens**, paste the last 5 lines of `data\interruptions.jsonl` (they name the trigger and its numbers), plus `data\wake-triggers.csv` if he woke when nobody spoke.
+
+Wake threshold note: 0.50 is stricter than before. On your PC five of your ten earlier real "hey jarvis" scores were below 0.50, so he may miss some wakes by the model; the Whisper backup (`WAKE_WORDS`) catches many. If he ignores you, set `WAKE_THRESHOLD=0.40` and look at `data\wake-triggers.csv`.

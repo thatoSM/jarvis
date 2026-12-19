@@ -229,14 +229,17 @@ class SelfTest:
     def barge_in_long_answer(self):
         """Talk over a long answer: he must stop at once, with follow-ups on."""
         from .main import reply
-        self.say("Next I will talk for a long time. Interrupt me by saying stop, any time you like.")
+        if self.barge.mode == "wake":
+            self.say("Next I will talk for a long time. Interrupt me by saying hey jarvis, clearly, any time you like.")
+        else:
+            self.say("Next I will talk for a long time. Interrupt me by saying stop, any time you like.")
         brain = ScriptBrain([LONG_ANSWER])
         reply(brain, "selftest long answer", self.speaker, barge=self.barge)
         interrupted = self.barge.interrupted
         seconds = self.barge.stop_seconds
         self.report.log(f"barge interrupted={interrupted} stop_seconds={seconds}")
         if not interrupted:
-            return FAIL, "he did not stop. Paste the [barge] lines above: they show why (vad, mic, need)"
+            return FAIL, "he did not stop. Paste the [barge] lines above: they show why (wake-word score streak, or vad/mic/need in voice mode)"
         stopped_clean = self.ask_yes_no("Did I stop talking at once, with no second voice?")
         return (PASS if stopped_clean else FAIL), f"interrupted in {seconds:.2f}s; heard clean stop: {stopped_clean}"
 
@@ -246,7 +249,8 @@ class SelfTest:
         answers = []
         confirm.set_confirmer(voice_confirmer(self.listener.record_request, self.stt, self.speaker, self.barge))
         brain = ScriptBrain(["Checking."], during=lambda: answers.append(confirm.ask("Should I pretend to open Notepad?")))
-        self.say("Next, a yes or no question. Answer yes while I am still asking.")
+        self.say("Next, a yes or no question. Wait until I finish asking, then answer yes." if self.barge.mode == "wake"
+                 else "Next, a yes or no question. Answer yes while I am still asking.")
         reply(brain, "selftest confirmation", self.speaker, barge=self.barge)
         confirm.set_confirmer(None)
         self.report.log(f"confirmation answers={answers} barge_interrupted={self.barge.interrupted}")
@@ -378,8 +382,8 @@ def _build(report):
     print("Loading Jarvis parts for the self test (first run can take a minute)...")
     speaker = load_speaker()
     cues = None
-    if speaker is not None and (config.WAKE_CHIME or config.THINKING_SOUND):
-        cues = speaker.cues = Cues()
+    if speaker is not None:
+        cues = speaker.cues = Cues(chime=True)  # the test needs the ding and the "talk now" beep even though WAKE_CHIME is off by default
     listener = WakeListener()
     listener.log = report.log  # near-miss wake scores go to the log
     config.WAKE_DEBUG = True

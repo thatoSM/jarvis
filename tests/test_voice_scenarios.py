@@ -196,7 +196,7 @@ class Rig:
             p.start()
         self.speaker = tts.Speaker(voice=FakeVoice(), engine="fake")
         self.speaker.cues = cues
-        self.barge = bargein.MicBarge(vad=FakeVad(self.room), open_stream=self.room.stream, debug=False)
+        self.barge = bargein.MicBarge(vad=FakeVad(self.room), open_stream=self.room.stream, debug=False, mode="voice")
 
     def close(self):
         self.barge.stop()
@@ -540,14 +540,27 @@ class RealWakeListenerTests(unittest.TestCase):
         wake, listener = self.make(gain=1.0)
         self.assertFalse(self.run_wait(wake, listener, 1000))  # this is the "say it twice" situation
 
-    def test_the_miss_from_the_real_selftest_now_wakes(self):
+    def test_a_weak_real_score_no_longer_wakes_by_the_model_alone(self):
+        # The user asked for fewer false wakes, so the threshold went 0.30 -> 0.50. His real best scores on the PC were
+        # 0.83 0.55 0.94 0.50 0.38 0.39 0.45 0.33 0.58 0.37: five of ten were BELOW 0.50. That is the price; Whisper hearing
+        # "jarvis" (WAKE_WORDS) is the backup for those, and data/wake-triggers.csv shows whether to lower it again.
         wake, listener = self.make(gain=1.0)
-        listener.wake.predict = lambda block: {"hey_jarvis": 0.38}  # the user's real near-miss score (it needed 0.5)
-        self.assertTrue(self.run_wait(wake, listener, 1000))
-        self.assertLessEqual(config.WAKE_THRESHOLD, 0.38)
-        # every real "hey jarvis" the user has said so far (selftests 1 and 2), best score per attempt
+        listener.wake.predict = lambda block: {"hey_jarvis": 0.38}
+        self.assertFalse(self.run_wait(wake, listener, 1000))
+        self.assertEqual(config.WAKE_THRESHOLD, 0.50)
         real = [0.83, 0.55, 0.94, 0.50, 0.38, 0.39, 0.45, 0.33, 0.58, 0.37]
-        self.assertTrue(all(score >= config.WAKE_THRESHOLD for score in real))
+        self.assertEqual(sum(score >= config.WAKE_THRESHOLD for score in real), 5)
+
+    def test_a_lone_spike_is_not_a_wake_but_two_blocks_in_a_row_are(self):
+        wake, listener = self.make(gain=1.0)
+        import itertools
+        scores = itertools.cycle([0.9, 0.1])
+        listener.wake.predict = lambda block: {"hey_jarvis": next(scores)}
+        self.assertFalse(self.run_wait(wake, listener, 1000))  # spikes never touch twice in a row
+        wake, listener = self.make(gain=1.0)
+        scores = itertools.chain([0.1, 0.9, 0.9], itertools.repeat(0.0))
+        listener.wake.predict = lambda block: {"hey_jarvis": next(scores)}
+        self.assertTrue(self.run_wait(wake, listener, 1000))
 
     def test_every_wait_re_arms_the_model_and_the_voice_detector(self):
         wake, listener = self.make(gain=None)
@@ -690,7 +703,7 @@ class MemoryRestoreScenario(Base):
 class DetectorResetRules(unittest.TestCase):
     def test_a_new_reply_starts_with_a_clean_echo_estimate(self):
         room = Room()
-        barge = bargein.MicBarge(vad=FakeVad(room), open_stream=room.stream, debug=False)
+        barge = bargein.MicBarge(vad=FakeVad(room), open_stream=room.stream, debug=False, mode="voice")
         for _ in range(20):
             barge.detector.feed(0.03, 0.2, 0.1)  # a previous reply learned a loud echo
         self.assertGreater(len(barge.detector.ratios), 0)
@@ -703,7 +716,7 @@ class DetectorResetRules(unittest.TestCase):
 
     def test_silence_between_sentences_forgets_the_echo_estimate(self):
         room = Room()
-        barge = bargein.MicBarge(vad=FakeVad(room), open_stream=room.stream, debug=False)
+        barge = bargein.MicBarge(vad=FakeVad(room), open_stream=room.stream, debug=False, mode="voice")
         state = {"speaking": True}
         speaker = types.SimpleNamespace(is_speaking=lambda: state["speaking"], playback_rms=lambda: 0.1)
         barge.start(speaker)

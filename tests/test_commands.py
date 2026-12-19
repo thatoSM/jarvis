@@ -20,6 +20,8 @@ from unittest import mock
 LIVE = os.getenv("JARVIS_LIVE") == "1"
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "commands.db")
 os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log")
+for _name, _file in (("JARVIS_INTERRUPT_LOG", "interruptions.jsonl"), ("JARVIS_WAKE_LOG", "wake.csv"), ("JARVIS_STATE_FILE", "state.txt")):
+    os.environ[_name] = os.path.join(tempfile.mkdtemp(), _file)  # tests must never write into the real data/ folder
 
 
 def _install_fake_gemini():
