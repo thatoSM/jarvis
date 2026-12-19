@@ -1,0 +1,65 @@
+name: Human-like test
+
+# Runs `run.ps1 -Mode humantest` on a Windows machine: made-up people (Piper voices) talk to the REAL wake word,
+# voice detector, Whisper (CPU), Piper and voice loop through a fake microphone, with generated TV/music/kitchen noise.
+# It does not use the PC's mic or speakers, and the pretend model needs no key. The report is printed and uploaded.
+# It never fails the build on a missed target (the numbers ARE the result); it fails only if the harness itself breaks.
+on:
+  pull_request:
+    paths:
+      - "jarvis/humantest/**"
+      - ".github/workflows/humantest.yml"
+  workflow_dispatch:
+    inputs:
+      quick:
+        description: "Quick set (about 15 min) instead of the full set"
+        default: "true"
+      noise_minutes:
+        description: "Minutes of background noise for the false-wake count"
+        default: "10"
+      ref_note:
+        description: "Free text for the run name (e.g. before or after)"
+        default: ""
+
+jobs:
+  humantest:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    env:
+      JARVIS_SKIP_MODEL_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create a fake .env
+        shell: powershell
+        run: Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+      - name: Run setup.ps1
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File .\setup.ps1
+      - name: Human-like test
+        shell: powershell
+        run: |
+          $quick = "${{ github.event.inputs.quick }}"
+          $minutes = "${{ github.event.inputs.noise_minutes }}"
+          if (-not $minutes) { $minutes = "5" }
+          $extra = @()
+          if ($quick -ne "false") { $extra += "-Quick" }
+          powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode humantest -NoiseMinutes $minutes @extra
+          $code = $LASTEXITCODE
+          Write-Host "humantest exit code: $code (1 = some target not met; that is a result, not a crash)"
+          if ($code -gt 1) { exit $code }
+          exit 0
+      - name: Report in the job summary
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path data\humantest\report.md) { Get-Content data\humantest\report.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: humantest-report
+          path: |
+            data/humantest/report.md
+            data/humantest/report.json

@@ -1,0 +1,305 @@
+"""Builds the REAL Jarvis pipeline on top of a fake room and runs scenarios through it, recording everything that
+happens (with room time) so report.py can judge it. Nothing here changes Jarvis's own code: parts are plugged in
+from outside (the microphone, `sounddevice`, the brain)."""
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import audio
+from .room import FakeSd, Room
+from .scenarios import Interrupt, Say, Scenario, Silence, WaitJarvis
+
+USER_RMS = 0.008  # your voice on your real mic is 0.005-0.009: test with a quiet mic, not a perfect one
+IDLE_WAIT = 14.0  # seconds a scenario may take to return to "waiting for hey jarvis" at its end
+
+
+# ------------------------------------------------------------------ the pretend language model
+class StubBrain:
+    """Stands in for Gemini/Ollama so the test needs no key and no internet. It reads text the way a function-calling
+    model would: it calls the REAL tools (so the real yes/no guard decides) and says what happened.
+    What it can NOT tell you is whether a real LLM understands people: use `--brain real` on your PC for that."""
+    name = "stub"
+    active = "stub"
+    backends = []
+    saved_last_turn = False
+
+    def ask(self, text, on_sentence=None):
+        from jarvis import confirm
+        from jarvis.tools import apps, notes, time_tool
+        confirm.begin_turn()
+        try:
+            t = text.lower()
+            if m := re.search(r"open (?:the )?(notepad|calculator|chrome)", t):
+                result = apps.open_app(m.group(1))
+                answer = f"Okay, {m.group(1)} is open." if result.startswith("Opened") else "Okay, I will leave it."
+            elif re.search(r"delete .*(note|number)", t):
+                result = notes.delete_note(1)
+                answer = "Done, that note is gone." if result.startswith("Deleted") else "Okay, I will leave it."
+            elif re.search(r"what('s| is) the date|date today", t):
+                answer = "Today is " + time_tool.get_time().split(",")[0] + "."
+            elif re.search(r"what('s| is)? the time|time is it|what time", t):
+                answer = "It is " + time_tool.get_time().split(", ")[-1] + "."
+            elif re.search(r"about the moon|tell me about", t):
+                answer = ("The Moon is Earth's only natural satellite. It is about a quarter of the width of Earth. "
+                          "It takes about twenty seven days to go around us. Its gravity pulls on our oceans and makes the tides. "
+                          "People first walked on it in nineteen sixty nine.")
+            else:
+                answer = "I am not sure what you mean. Could you say that again?"
+            if on_sentence:
+                for sentence in re.split(r"(?<=[.!?])\s+", answer):
+                    on_sentence(sentence)
+            return answer
+        finally:
+            self.asked_last_turn = confirm.end_turn()
+
+    def mark_interrupted(self, user_text, heard):
+        pass
+
+
+# ------------------------------------------------------------------ recording
+@dataclass
+class Record:
+    """Everything that happened during one scenario (times are room seconds)."""
+    scenario: Scenario
+    t0: float = 0.0
+    t1: float = 0.0
+    said: list = field(default_factory=list)  # Say steps: dict(text, start, end, wake, kind)
+    interrupts: list = field(default_factory=list)  # room times when a deliberate interruption started
+    states: list = field(default_factory=list)  # (t, state, reason)
+    asks: list = field(default_factory=list)  # (t, text) that reached the brain
+    spoken: list = field(default_factory=list)  # (t, text) Jarvis said
+    heard: list = field(default_factory=list)  # (t, text) Whisper wrote
+    confirms: list = field(default_factory=list)  # (t, question, answered_yes)
+    actions: list = field(default_factory=list)  # (t, name) things that really ran
+    errors: list = field(default_factory=list)
+
+
+class Rig:
+    """parts: dict with listener, stt, speaker, brain, barge (any may be fakes in tests). start() runs the loop."""
+
+    def __init__(self, room: Room, people, parts, state_probe=None, log=print):
+        self.room, self.people, self.parts, self.log = room, people, parts, log
+        self.rec = None  # the Record of the scenario running now
+        self.loop = None
+        self.thread = None
+        self.error = None
+
+    # ---- wiring (everything goes through wrappers that note the room time) ----
+    def build(self, loop_class, reply_fn, set_confirmer, voice_confirmer, shared_mic_class, tts_module, confirm_module, apps_module, real_audio=False):
+        p, room = self.parts, self.room
+        if not real_audio:
+            tts_module.sd = FakeSd(room)
+        stt = p["stt"]
+        raw = stt.transcribe
+
+        def transcribe(a):
+            text = raw(a)
+            self._note("heard", text)
+            return text
+        stt.transcribe = transcribe
+        mic = (shared_mic_class() if real_audio else shared_mic_class(open_stream=room.stream)).start()
+        p["listener"].mic, p["listener"].transcribe = mic, transcribe
+        if p.get("barge") is not None:
+            p["barge"]._open_stream = mic.stream
+        speaker, brain = p["speaker"], p["brain"]
+        for name in ("speak", "speak_part"):
+            original = getattr(speaker, name)
+            setattr(speaker, name, (lambda o: lambda text, *a, **k: (self._note("spoken", text), getattr(room, "note_jarvis", lambda: None)(), o(text, *a, **k))[2])(original))
+        original_ask = brain.ask
+        brain.ask = lambda text, *a, **k: (self._note("asks", text), original_ask(text, *a, **k))[1]
+        confirmer = voice_confirmer(p["listener"].record_request, stt, speaker, p.get("barge"))
+
+        def logged_confirmer(question):
+            answer = confirmer(question)
+            self._note("confirms", (question, bool(answer)))
+            return answer
+        set_confirmer(logged_confirmer)
+        watch_deletes(self)
+        # ground truth for "did the action really run": the program launch itself, not what Jarvis said about it
+        apps_module.subprocess.Popen = lambda *a, **k: self._note("actions", "open_app")  # real runs must not open real windows
+        self.loop = loop_class(brain, speaker, p["listener"], stt, lambda *a: reply_fn(*a), p.get("barge"), None)
+        enter = self.loop._enter
+
+        def noted_enter(state, reason=""):
+            self._note("states", (state.value, reason))
+            return enter(state, reason)
+        self.loop._enter = noted_enter
+        self.mic = mic
+        return self
+
+    def _note(self, kind, value):
+        if self.rec is not None:
+            getattr(self.rec, kind).append((round(self.room.now, 3), *(value if isinstance(value, tuple) else (value,))))
+
+    def start(self):
+        def run():
+            try:
+                self.loop.run()
+            except Exception as err:  # a crash is a result too
+                self.error = err
+                self.log(f"(the voice loop crashed: {type(err).__name__}: {err})")
+        self.thread = threading.Thread(target=run, daemon=True, name="humantest-loop")
+        self.thread.start()
+        return self
+
+    def stop(self):
+        try:
+            self.mic.close()
+        except Exception:
+            pass
+
+    # ---- the pretend person ----
+    def _clip(self, step: Say, rng):
+        text = step.text
+        voice = self.people.names[step.voice % len(self.people.names)]
+        x = self.people.say(text, voice, step.speed, step.pitch)
+        if step.kind == "mumble":
+            return audio.muffle(audio.set_rms(x, USER_RMS), rng)
+        if step.kind == "hum":
+            return audio.muffle(audio.set_rms(x, USER_RMS), rng, snr_db=8.0)
+        if step.kind == "quiet":
+            return audio.set_rms(x, USER_RMS * 0.3)
+        if step.kind == "background":
+            return audio.set_rms(audio.lowpass(x, 5000), USER_RMS * 0.7)
+        return audio.set_rms(x, USER_RMS)
+
+    def wait_jarvis(self, timeout):
+        """Until Jarvis has said something and finished (or nothing started within `timeout` room seconds)."""
+        room, start = self.room, self.room.now
+        n0 = len(room.jarvis_log)
+        while room.now - start < timeout and len(room.jarvis_log) == n0:
+            room.sleep(0.1)
+        if len(room.jarvis_log) == n0:
+            return False
+        quiet_since = None
+        while room.now - start < timeout + 30:
+            room.sleep(0.1)
+            if room.jarvis_active() or self.parts["speaker"].is_speaking():  # between two sentences the room is briefly silent
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = room.now
+            elif room.now - quiet_since > 0.8:  # silent for a moment = he is done (or is waiting for your answer)
+                return True
+        return True
+
+    def wait_idle(self):
+        start = self.room.now
+        while self.room.now - start < IDLE_WAIT:
+            self.room.sleep(0.25)
+            if self.loop.state is not None and self.loop.state.value == "idle" and not self.room.jarvis_active():
+                return True
+        return False
+
+    def run(self, scenario: Scenario, bed_factory, rng) -> Record:
+        room = self.room
+        room.set_bed(bed_factory(scenario.bed, scenario.snr))
+        rec = Record(scenario, t0=room.now)
+        self.rec = rec
+        try:
+            for step in scenario.steps:
+                if isinstance(step, Say):
+                    clip = self._clip(step, rng)
+                    start = room.now
+                    end = room.play_user(clip, label=("bg:" if step.kind == "background" else "") + step.text)
+                    rec.said.append(dict(text=step.text, start=start, end=end, wake=step.wake, kind=step.kind))
+                    room.wait_until(end + step.gap)
+                elif isinstance(step, Silence):
+                    room.sleep(step.seconds)
+                elif isinstance(step, WaitJarvis):
+                    self.wait_jarvis(step.timeout)
+                elif isinstance(step, Interrupt):
+                    waited = room.now
+                    while not room.jarvis_active() and room.now - waited < 15:
+                        room.sleep(0.05)
+                    room.sleep(step.after)
+                    rec.interrupts.append(room.now)
+                    clip = audio.set_rms(self.people.say(step.text, self.people.names[step.voice % len(self.people.names)]), USER_RMS * 1.6)
+                    end = room.play_user(clip, label="interrupt:" + step.text)
+                    rec.said.append(dict(text=step.text, start=room.now, end=end, wake=False, kind="interrupt"))
+                    room.wait_until(end + 0.6)
+            self.wait_idle()
+        except Exception as err:
+            rec.errors.append(f"{type(err).__name__}: {err}")
+        rec.t1 = room.now
+        self.rec = None
+        if self.error:
+            rec.errors.append(f"voice loop crashed: {self.error}")
+        return rec
+
+
+def make_bed_factory(people, rng_seed=5, phrases=None):
+    """bed_factory(kind, snr_db) -> a bed whose loudness is `snr_db` below a person talking (USER_RMS)."""
+    from .room import ArrayBed, LazyBed
+    phrases = phrases or TV_PHRASES
+
+    def factory(kind, snr):
+        level = USER_RMS / 10 ** (snr / 20)
+        if kind == "silence":
+            return None
+        if kind == "tv":
+            make = lambda i: audio.set_rms(audio.tv_talk(30, people, np.random.default_rng(rng_seed + i), phrases), level)  # noqa: E731
+        elif kind == "music":
+            make = lambda i: audio.music(30, np.random.default_rng(rng_seed + i), level)  # noqa: E731
+        elif kind == "kitchen":
+            make = lambda i: audio.kitchen(30, np.random.default_rng(rng_seed + i), level)  # noqa: E731
+        elif kind == "mix":  # a lived-in evening: each 30 s is TV, music, kitchen, a mix, or quiet
+            def make(i):
+                rng = np.random.default_rng(rng_seed + i)
+                parts = rng.choice(["tv", "music", "kitchen", "tv+music", "tv+kitchen", "quiet"])
+                x = np.zeros(30 * audio.RATE, dtype=np.float32)
+                if "tv" in parts:
+                    x += audio.set_rms(audio.tv_talk(30, people, rng, phrases), level)
+                if "music" in parts:
+                    x += audio.music(30, rng, level)
+                if "kitchen" in parts:
+                    x += audio.kitchen(30, rng, level)
+                return x
+        else:
+            raise ValueError(f"unknown background {kind!r}")
+        return LazyBed(make)
+    return factory
+
+
+TV_PHRASES = [
+    "And now the weather for the weekend: sunny spells across the north, with showers in the south.",
+    "The minister said the new budget would be tabled next week.",
+    "Breaking news: heavy traffic on the N one after an accident near the toll gate.",
+    "You will not believe what happened to the contestant in the final round.",
+    "We will be right back after this short break.",
+    "She said she never wanted to see him again, and then she walked out.",
+    "Thank you for watching, and see you next time.",
+    "Subtitles by the community.",
+    "Today we are making a simple soup with onions, potatoes and a little cream.",
+    "The match ended two all after a late goal in the ninety first minute.",
+    "Please remember to like and subscribe.",
+    "Traffic is moving slowly towards the city centre this evening.",
+    "My name is Travis, and this is my friend Harvey.",
+    "Stay tuned for the service announcement on channel four.",
+]
+
+
+def watch_deletes(rig):
+    """Ground truth for delete_note: a spy on the database that notes every DELETE FROM notes that really runs."""
+    from jarvis import memory
+    real = memory.db()
+
+    class Spy:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def __enter__(self):
+            return real.__enter__()
+
+        def __exit__(self, *a):
+            return real.__exit__(*a)
+
+        def execute(self, sql, *a):
+            if sql.strip().upper().startswith("DELETE FROM NOTES"):
+                rig._note("actions", "delete_note")
+            return real.execute(sql, *a)
+
+    memory._db = Spy()
+    memory.db()  # ensure initialised
