@@ -61,6 +61,28 @@ def main():
         results[beam] = (times, texts)
     same = sum(a.lower().strip(".?! ") == b.lower().strip(".?! ") for a, b in zip(results[1][1], results[5][1]))
 
+    # Opt-in speed-ups: smaller Whisper models. Accuracy is scored against the words Piper was given, so it is
+    # an upper bound (clean synthetic speech, no accent, no noise): real mics will be worse for the smaller models.
+    from faster_whisper import WhisperModel
+    norm = lambda t: t.lower().replace("?", "").replace(".", "").replace(",", "").replace("!", "").split()  # noqa: E731
+    options = ["| WHISPER_MODEL | median (s) | worst (s) | exact words (of %d) |" % len(PROMPTS), "|---|---|---|---|"]
+    medians = {}
+    for name in ("tiny.en", "base.en", "small.en"):
+        model = WhisperModel(name, device="cpu", compute_type="int8")
+        model.transcribe(spoken[0], language="en")  # first call is slower; not what a request pays
+        times, exact = [], 0
+        for audio, said in zip(spoken, PROMPTS):
+            text, secs = timed(lambda: " ".join(x.text.strip() for x in model.transcribe(
+                audio, language="en", vad_filter=True, beam_size=1, without_timestamps=True,
+                condition_on_previous_text=False)[0]).strip())
+            times.append(secs)
+            exact += norm(text) == norm(said)
+        medians[name] = med(times)
+        options.append(f"| {name} | {med(times):.2f} | {max(times):.2f} | {exact} |")
+    totals = ["| WHISPER_MODEL | ENDPOINT_SILENCE 0.8 (default) | 0.6 | 0.5 |", "|---|---|---|---|"]
+    for name, m in medians.items():
+        totals.append(f"| {name} | " + " | ".join(f"{e + m + med(piper):.2f}" for e in (0.8, 0.6, 0.5)) + " |")
+
     rows = [
         f"Whisper {config.WHISPER_MODEL} on {whisper.device} (int8), {len(PROMPTS)} spoken prompts, median {seconds_of_speech:.1f} s of speech each",
         "",
@@ -73,6 +95,9 @@ def main():
         f"Greedy gave the same words as beam 5 for {same} of {len(PROMPTS)} prompts.",
         f"Speech end -> first sound without the model = {config.ENDPOINT_SILENCE:g} (wait for silence) + {med(results[1][0]):.2f} (Whisper) + {med(piper):.2f} (Piper) "
         f"= {config.ENDPOINT_SILENCE + med(results[1][0]) + med(piper):.2f} s on this CI machine. The model step comes on top.",
+        "",
+        "Opt-in Whisper models (greedy, CPU int8, same prompts):", "", *options, "",
+        "Speech end -> first sound WITHOUT the language model (s), per model and endpoint wait:", "", *totals, "",
         "These are CI-runner numbers: your PC will differ. Run .\\run.ps1 -Mode bench there.",
     ]
     text = "\n".join(rows)
