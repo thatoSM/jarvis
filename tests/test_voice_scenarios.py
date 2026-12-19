@@ -597,6 +597,7 @@ def make_brain(*backends):
     b.backends, b.active = list(backends), backends[0].name
     b.asked_last_turn = b.saved_last_turn = False
     b.timings = {}
+    b.clock, b._down, b.notice = time.monotonic, {}, print  # what Brain.__init__ sets up
     return b
 
 

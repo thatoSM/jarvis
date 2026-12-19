@@ -63,7 +63,9 @@ class Brain:
     """prefer="gemini" (default): Gemini first, Ollama if there is no key, no network or a quota error.
     prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
 
-    def __init__(self, fresh: bool = False, prefer: str = None):
+    DOWN_SECONDS = 60  # after a backend fails, go straight to the other one for this long (no waiting for a timeout every question)
+
+    def __init__(self, fresh: bool = False, prefer: str = None, check_online=None):
         prefer = prefer or config.PREFER_BACKEND
         if fresh:
             memory.clear_messages()
@@ -79,6 +81,24 @@ class Brain:
         self.asked_last_turn = False
         self.saved_last_turn = False  # was the last question's answer written to the database?
         self.timings = {}  # seconds to first token / first sentence of the last answer (Ollama only)
+        self.clock = time.monotonic
+        self._down = {}  # backend name -> time when we try it again
+        self.notice = print  # where "using the offline model" messages go (autostart sends stdout to its log)
+        # check_online: a function that says whether Gemini can be reached (main passes connectivity.reachable).
+        # No internet at start = begin with Ollama, and try Gemini again after DOWN_SECONDS.
+        if check_online is not None and self.has("gemini") and self.has("ollama") and not check_online():
+            self.mark_down("gemini")
+            self.active = "ollama"
+            self.notice("(Jarvis: no connection to Gemini, starting with the offline model - answers may be weaker)")
+
+    def has(self, name):
+        return any(b.name == name for b in self.backends)
+
+    def mark_down(self, name):
+        self._down[name] = self.clock() + self.DOWN_SECONDS
+
+    def _is_down(self, name):
+        return self._down.get(name, 0) > self.clock()
 
     def ask(self, text: str, on_sentence=None) -> str:
         errors = []
@@ -95,7 +115,9 @@ class Brain:
             spoken.append(sentence)
             on_sentence(sentence)
 
-        for backend in self.backends:
+        # A backend that just failed is skipped for a while, unless that would leave nothing to try
+        order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
+        for backend in order:
             self.timings = {}
             try:
                 if backend.name != self.active:
@@ -110,8 +132,9 @@ class Brain:
                     # answer again from the top, so you would hear two answers glued together.
                     raise RuntimeError(f"{backend.name} stopped half-way through the answer: {err}") from None
                 errors.append(f"{backend.name}: {err}")
-                if len(errors) < len(self.backends):
-                    print(f"(Jarvis: {backend.name} failed, trying {self.backends[len(errors)].name}: {err})")
+                self.mark_down(backend.name)
+                if len(errors) < len(order):
+                    self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
             self.active = backend.name
             # Saved only after success, so a failed call never leaves a lone user turn

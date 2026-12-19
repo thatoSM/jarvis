@@ -12,6 +12,8 @@ on:
       - "jarvis/**"
       - "tests/windows_smoke.py"
       - "tests/test_doctor.py"
+      - "install-autostart.ps1"
+      - "uninstall-autostart.ps1"
   push:
     branches: [main]
   workflow_dispatch:
@@ -88,3 +90,19 @@ jobs:
           if ($out -notmatch "Ollama is not installed") { throw "setup gave no clear message about Ollama" }
           if ($out -notmatch "HOW TO FIX") { throw "setup did not say how to fix it" }
           exit 0
+      # The autostart task is only worth anything if Windows really accepts it: register it, read it back, remove it
+      - name: Autostart installs a logon task with a 30 s delay, and uninstalls cleanly
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1
+          if ($LASTEXITCODE -ne 0) { throw "install-autostart.ps1 failed" }
+          $task = Get-ScheduledTask -TaskName "Jarvis autostart"
+          $action = $task.Actions[0]
+          Write-Host "Execute: $($action.Execute)  Arguments: $($action.Arguments)  Delay: $($task.Triggers[0].Delay)"
+          if ($action.Execute -notmatch "venv\\Scripts\\pythonw\.exe$") { throw "task does not use the venv pythonw.exe" }
+          if ($action.Arguments -ne "-m jarvis.autostart") { throw "wrong arguments" }
+          if ($task.Triggers[0].CimClass.CimClassName -ne "MSFT_TaskLogonTrigger") { throw "not a logon trigger" }
+          if ($task.Triggers[0].Delay -ne "PT30S") { throw "delay is not 30 seconds" }
+          powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
+          if ($LASTEXITCODE -ne 0) { throw "uninstall-autostart.ps1 failed" }
+          if (Get-ScheduledTask -TaskName "Jarvis autostart" -ErrorAction SilentlyContinue) { throw "task is still there after uninstall" }

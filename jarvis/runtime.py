@@ -71,6 +71,16 @@ def single_instance(path=None):
     return handle
 
 
+def lock_holder(path=None):
+    """Who holds this lock right now? Returns the process id (as text, "" if unknown) or None when nobody does.
+    Used by autostart to tell "already running" from "free" and to find the process to stop."""
+    try:
+        single_instance(path).close()  # we got it, so nobody else had it; closing hands it straight back
+        return None
+    except AlreadyRunning as other:
+        return str(other)
+
+
 def exit_if_already_running(path=None):
     """What main() calls: the second Jarvis prints one clear warning and stops."""
     try:

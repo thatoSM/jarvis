@@ -12,3 +12,7 @@ silero-vad-lite
 # CUDA 12 libraries for GPU Whisper (Windows pip wheels)
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
+# system tray icon for autostart (jarvis/autostart.py) and system information (psutil)
+pystray
+pillow
+psutil
