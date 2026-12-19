@@ -260,11 +260,11 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
               on_window_open=window_beep(speaker), captions=captions).run()
 
 
-def share_mic(listener, stt, barge=None):
+def share_mic(listener, stt, barge=None, mic=None):
     """ONE mic stream for wake word, recorder, follow-up window and barge-in, opened now and never reopened.
     Also lets the wake listener use Whisper as a second way to hear "jarvis"."""
     from .mic import SharedMic
-    mic = SharedMic().start()
+    mic = (mic or SharedMic()).start()  # `mic` is given only by the human-like test (a microphone that plays audio files)
     listener.mic = mic
     listener.transcribe = stt.transcribe
     if barge is not None:

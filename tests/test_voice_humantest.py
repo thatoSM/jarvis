@@ -126,7 +126,7 @@ class Plumbing(unittest.TestCase):
         speaker = tts.Speaker(voice=ToneVoice(), engine="fake")
         parts = dict(listener=FakeListener(), stt=FakeStt(), speaker=speaker, brain=StubBrain(), barge=None)
         cls.rig = Rig(room, people, parts).build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer,
-                                                 SharedMic, tts, confirm, apps)
+                                                 SharedMic, tts, confirm, apps, share_mic=main.share_mic)
         from jarvis.tools import notes
         notes.add_note("test", "x")
         cls.rig.start()

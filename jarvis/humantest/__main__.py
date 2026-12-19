@@ -23,6 +23,7 @@ def parse(argv):
     p.add_argument("--noise-speed", type=float, default=2.0)
     p.add_argument("--brain", choices=["stub", "real"], default="stub")
     p.add_argument("--out", default=str(ROOT / "data" / "humantest"))
+    p.add_argument("--noise-only", action="store_true", help="skip the conversations: only the long noise run")
     p.add_argument("--only", default="")
     p.add_argument("--minutes", type=float, default=10.0)
     p.add_argument("--echo-gain", type=float, default=0.006)
@@ -112,11 +113,12 @@ def humantest(args):
     people = audio.People(out / "voices", audio.PEOPLE_VOICES[:args.voices])
     room = Room(speed=1.0, echo_gain=args.echo_gain)
     parts = build_parts(args, args.brain)
-    rig = Rig(room, people, parts).build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps)
+    rig = Rig(room, people, parts).build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps,
+                                         share_mic=main.share_mic)
     seed_notes()
     rig.start()
     beds = make_bed_factory(people)
-    scenarios = [s for s in default_set(args.quick) if args.only in s.name]
+    scenarios = [] if args.noise_only else [s for s in default_set(args.quick) if args.only in s.name]
     rng = np.random.default_rng(7)
     print(f"{len(scenarios)} scenarios. Real time: this takes a while (Whisper really runs). Safe to leave alone.", flush=True)
     results, records, started = [], [], time.time()
@@ -129,7 +131,7 @@ def humantest(args):
         print(f"[{i}/{len(scenarios)}] {'ok  ' if res.ok else 'FAIL'} {sc.name} ({res.seconds:.0f}s){'' if res.ok else ' - ' + '; '.join(res.problems)}", flush=True)
         room.sleep(1.5)
     noise = None
-    if args.noise_minutes > 0 and not args.only:
+    if args.noise_minutes > 0 and (args.noise_only or not args.only):
         print(f"Noise run: {args.noise_minutes:g} min of TV, music and kitchen, nobody talking to him.", flush=True)
         noise = run_noise(rig, args.noise_minutes, args.noise_speed, beds)
     m = report.summarize(results, noise)

@@ -127,7 +127,7 @@ class Rig:
         self.beds_used = []
 
     # ---- wiring (everything goes through wrappers that note the room time) ----
-    def build(self, loop_class, reply_fn, set_confirmer, voice_confirmer, shared_mic_class, tts_module, confirm_module, apps_module, real_audio=False):
+    def build(self, loop_class, reply_fn, set_confirmer, voice_confirmer, shared_mic_class, tts_module, confirm_module, apps_module, real_audio=False, share_mic=None):
         p, room = self.parts, self.room
         if not real_audio:
             tts_module.sd = FakeSd(room)
@@ -149,10 +149,9 @@ class Rig:
             stt.transcribe_checked = checked
         else:
             stt.transcribe = transcribe
-        mic = (shared_mic_class() if real_audio else shared_mic_class(open_stream=room.stream)).start()
-        p["listener"].mic, p["listener"].transcribe = mic, stt.transcribe
-        if p.get("barge") is not None:
-            p["barge"]._open_stream = mic.stream
+        mic = shared_mic_class() if real_audio else shared_mic_class(open_stream=room.stream)
+        self.mic = mic
+        wire_mic(share_mic, mic, p["listener"], stt, p.get("barge"))
         speaker, brain = p["speaker"], p["brain"]
         for name in ("speak", "speak_part"):
             original = getattr(speaker, name)
@@ -178,7 +177,6 @@ class Rig:
             self._note("states", (state.value, reason))
             return enter(state, reason)
         self.loop._enter = noted_enter
-        self.mic = mic
         return self
 
     def _note(self, kind, value):
@@ -347,6 +345,19 @@ TV_PHRASES = [
     "My name is Travis, and this is my friend Harvey.",
     "Stay tuned for the service announcement on channel four.",
 ]
+
+
+def wire_mic(share_mic, mic, listener, stt, barge):
+    """Connect the test's microphone exactly the way Jarvis connects its real one (main.share_mic), so wake word, recorder,
+    barge-in and the wake-word interrupt all behave as they do on your PC. Older Jarvis has no `mic=` argument."""
+    import inspect
+    if share_mic is not None and "mic" in inspect.signature(share_mic).parameters:
+        share_mic(listener, stt, barge, mic=mic)
+        return
+    mic.start()
+    listener.mic, listener.transcribe = mic, stt.transcribe
+    if barge is not None:
+        barge._open_stream = mic.stream
 
 
 def watch_deletes(rig):

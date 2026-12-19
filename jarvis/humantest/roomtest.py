@@ -98,7 +98,8 @@ def roomtest(args):
     parts = build_parts(args, args.brain)
     room = RealRoom(parts["speaker"])
     rig = Rig(room, people, parts)
-    rig.build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps, real_audio=True)
+    rig.build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps, real_audio=True,
+              share_mic=main.share_mic)
     seed_notes()
     rig.start()
     beds = make_bed_factory(people)

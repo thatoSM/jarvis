@@ -17,6 +17,9 @@ on:
       noise_minutes:
         description: "Minutes of background noise for the false-wake count"
         default: "10"
+      noise_only:
+        description: "Only the long noise run (use with noise_minutes 60 for the false-wakes-per-hour number)"
+        default: "false"
       old_jarvis_ref:
         description: "Commit to take Jarvis itself from (e.g. main before the reliability fix) while keeping this branch's test harness: gives the honest BEFORE numbers with the same test"
         default: ""
@@ -56,6 +59,7 @@ jobs:
           if (-not $minutes) { $minutes = "5" }
           $extra = @()
           if ($quick -ne "false") { $extra += "-Quick" }
+          if ("${{ github.event.inputs.noise_only }}" -eq "true") { $extra += "-NoiseOnly" }
           powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode humantest -NoiseMinutes $minutes @extra
           $code = $LASTEXITCODE
           Write-Host "humantest exit code: $code (1 = some target not met; that is a result, not a crash)"

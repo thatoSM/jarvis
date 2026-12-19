@@ -30,6 +30,7 @@ param(
     [switch]$Avatar,
     [switch]$Dashboard,
     [switch]$Quick,
+    [switch]$NoiseOnly,
     [double]$NoiseMinutes = 10,
     [ValidateSet("stub", "real")][string]$Brain = "stub"
 )
@@ -87,6 +88,7 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
     # Own throw-away database and logs in data\humantest (delete the folder any time). Needs no key with -Brain stub.
     $ht = @($Mode, "--brain", $Brain, "--noise-minutes", $NoiseMinutes)
     if ($Quick) { $ht += "--quick" }
+    if ($NoiseOnly) { $ht += "--noise-only" }
     & $py -m jarvis.humantest @ht
     exit $LASTEXITCODE
 }
