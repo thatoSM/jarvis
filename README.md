@@ -58,7 +58,8 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
-- `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes`
+- `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by meaning via Ollama, plain word search if Ollama is off)
+- `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`); `jarvis/tools/wikipedia.py` - `wikipedia_lookup`
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/confirm.py` - `@destructive` yes/no guard for risky tools
 - `jarvis/latency.py` - timing log (`data/latency.log`) + summary
@@ -168,4 +169,9 @@ STUDYSTASH_EMAIL=you@example.com
 STUDYSTASH_PASSWORD=your-studystash-password
 ```
 Jarvis logs in by itself because StudyStash access tokens expire after 15 minutes. You can put an access token in `STUDYSTASH_TOKEN` instead, but it will stop working quickly.
-Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis searches your local notes instead.
+Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis says so and searches your local notes instead, by meaning when Ollama is running.
+
+## Wikipedia and notes search
+- "Look up Alan Turing on Wikipedia": uses the free Wikipedia API (no download, no key). With Wi-Fi off, Jarvis says it is offline and answers from the local Ollama model, labelled **UNVERIFIED**.
+- Notes search is by meaning: Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running it says so and does a plain word search.
+- `.env` options: `EMBED_MODEL` (default `nomic-embed-text`). Ollama is asked to unload models 60 seconds after use, so the GPU is free again.
