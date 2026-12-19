@@ -94,7 +94,9 @@ Free parts: `pystray`, `pillow` (tray icon, drawn in code) and `psutil` (all pip
 
 ## System dashboard ("how is my PC doing?")
 
-On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the background while the models load, runs quick health checks and says a short summary, for example: "Quick system check. One thing needs attention: drive C is getting full, 13 gigabytes free. Memory is 55 percent used, the internet is up, Ollama is running." Then you can ask about it: "what is using my memory?", "which programs start with Windows?", "which projects have unpushed commits?".
+On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the background while the models load. He speaks **only urgent news, once, before the first question**, for example: "Heads up: drive C has only 8.4 gigabytes free; the graphics card is at 84 degrees. Say system status for more." Urgent means a drive under 10 GB free, the graphics card over 80 degrees, or a service down (Ollama, plus any Windows service names in `DASHBOARD_WATCH_SERVICES=Spooler,MyService` in `.env`). If nothing is urgent he says nothing. The same news is not repeated if Jarvis restarts within 6 hours (`DASHBOARD_REPEAT_HOURS`). `DASHBOARD_STARTUP=off` silences it completely.
+
+Everything else (memory, startup programs, projects, ordinary warnings) is only reported when you ask, for example "system status", "how is my computer doing?". WHY it cannot pop up mid-conversation: the report tools (`system_check`, `system_details`) refuse to answer unless your own words are about the computer (`jarvis/intent.py`), and the prompt tells the model never to mention PC health on its own. You can ask about it: "what is using my memory?", "which programs start with Windows?", "which projects have unpushed commits?".
 
 ```powershell
 .\run.ps1 -Mode dashboard     # print the whole report (no key, mic or speakers needed)
@@ -103,9 +105,35 @@ On start (`--dashboard`, which autostart adds) Jarvis scans this PC in the backg
 
 - **Nothing is hard-coded.** `jarvis/dashboard/probes.py` asks Windows what exists: installed apps (registry), services, startup items (Run keys, Startup folders, logon tasks), drives, RAM and the biggest programs, the NVIDIA card (`nvidia-smi`: temperature and video memory), network and Wi-Fi, Python/Ollama/WSL/git, and every git project it finds under your home folder and next to the Jarvis folder (add folders with `DASHBOARD_REPO_ROOTS=D:\code;E:\work` in `.env`). Git state is read locally (no fetch), so it works offline.
 - **CPU temperature:** Windows does not give it to normal programs. Jarvis says so, and reads it automatically if you run the free LibreHardwareMonitor with Options > Remote Web Server on (port 8085). The graphics card temperature is always available.
-- **Health thresholds** (`jarvis/dashboard/checks.py`): drive under 15 GB free (almost full under 5 GB), RAM over 85%, graphics card 80 degrees or more, Ollama not running, no internet.
+- **Health thresholds** (`jarvis/dashboard/checks.py`), shown when you ask "system status": drive under 15 GB free (almost full under 5 GB), RAM over 85%, graphics card 80 degrees or more, Ollama not running, no internet. The much shorter **urgent** list (`checks.urgent`) is the only thing spoken at startup.
 - **Every answer says how old it is** ("scanned 2 minutes ago"); scans younger than 5 minutes are reused, and the last one is saved in `data/dashboard.json`.
 - **Actions** go through ONE tool, `system_action`, and only these names work: `close_program`, `unload_ollama_models`, `clean_temp_files`, `disable_startup_item` / `enable_startup_item`, `open_folder`. The target must be something the scan found (a big program of yours, a startup item of yours, a project or drive). Each one asks a spoken yes/no first with the facts in the question ("Delete 212 files (840 megabytes) from your temp folder older than 7 days?"). Protected programs (Explorer, system services, PowerShell, Ollama itself) and anything not owned by you are refused without even asking. No shell is ever run.
+
+## What works with no internet
+
+When Jarvis is on the local model **and** there is no internet, he says it once, right after the answer you are getting (never over it): "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search, Wikipedia and StudyStash search." When Gemini answers again he says "Back online." Ask "what works offline?" any time (`offline_help` tool).
+
+| Works offline | Does not work offline |
+|---|---|
+| Chat (local Ollama model, weaker than Gemini) | Web search (says it needs the internet) |
+| Notes search (by meaning if Ollama runs, else by words) | Wikipedia (you get an answer from the local model, labelled UNVERIFIED) |
+| PC actions (open apps, with yes/no) | StudyStash search (searches your local notes instead and says so) |
+| Timers: "set a 10 minute timer for pasta" (forgotten if Jarvis restarts) | |
+| System status | |
+
+`tests/test_offline_notice.py` blocks the network and runs every "works" row, so this table cannot quietly become untrue.
+
+### "What's on my screen?" (optional, off by default)
+
+A small local vision model, **moondream** (1.7 GB on the Ollama library page, so under the 2 GB limit; it is not downloaded for you). To turn it on:
+
+```powershell
+ollama pull moondream          # 1.7 GB download, only if you want this
+# then add this line to .env:
+# SCREEN_VISION=1
+```
+
+Then ask "what's on my screen?". The screenshot is sent only to your own Ollama, kept in memory, never saved, and only taken when you ask. It is small and can be wrong, and it uses video memory only for `OLLAMA_KEEP_ALIVE` seconds.
 
 ## Offline mode results
 

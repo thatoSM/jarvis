@@ -326,7 +326,8 @@ If something fails: open `logs\autostart.log` first, and paste its last 30 lines
    ```
    **Expected:** after a few seconds a first paragraph starting `Quick system check.`, then sections `health`, `disks`, `memory`, `gpu`, `temperatures`, `network`, `tools`, `startup`, `apps`, `services`, `repos`, and `Scanned in N s`. Check against what you know: your real drives and free space, your GTX 1660 SUPER with its temperature, Ollama and its loaded model, your project folders with branch and changed-file counts. Tell me anything wrong or missing (a project not found, an app listed twice).
 2. CPU temperature says "unavailable" unless LibreHardwareMonitor's web server is on: that is expected, not a bug.
-3. Spoken summary: `.\run.ps1 -Dashboard`. **Expected:** after "Whisper ready", Jarvis says the summary (about 15 seconds), then answers "hey jarvis" as usual.
+3. Startup summary: `.\run.ps1 -Dashboard`. **Expected on a healthy PC:** silence, and the line `(System check: nothing urgent)` in the window. To hear it, add `DASHBOARD_WATCH_SERVICES=<a Windows service you can stop>` to `.env`, stop that service, restart Jarvis: he says "Heads up: the ... service is down. Say system status for more." once. Restart again within 6 hours: silence (already told you). Then say "hey jarvis, system status": the long report.
+   **Quiet check:** chat for a few turns about anything else ("what time is it", "tell me a joke"). Expected: he never mentions disks, temperatures or the PC.
 4. Ask: "hey jarvis, which programs use the most memory?", "which of my projects have uncommitted changes?", "how is the graphics card?", "which programs start with Windows?". Each answer ends with how old the scan is.
 5. Actions (each must ask yes/no first; say **no** once to see nothing happens):
    - "hey jarvis, close <a program from the memory list, e.g. a browser>" (save your work first; it really closes).
@@ -357,3 +358,11 @@ git pull
 7. **If a cut-off still happens**, paste the last 5 lines of `data\interruptions.jsonl` (they name the trigger and its numbers), plus `data\wake-triggers.csv` if he woke when nobody spoke.
 
 Wake threshold note: 0.50 is stricter than before. On your PC five of your ten earlier real "hey jarvis" scores were below 0.50, so he may miss some wakes by the model; the Whisper backup (`WAKE_WORDS`) catches many. If he ignores you, set `WAKE_THRESHOLD=0.40` and look at `data\wake-triggers.csv`.
+
+## Offline notice, timers, screen vision (10 min, your PC)
+
+1. Turn Wi-Fi off, then `.\run.ps1`. **Expected:** the log says `no connection to Gemini, starting with the offline model`, and after the first answer he says: "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search, Wikipedia and StudyStash search." Said once, not on every answer.
+2. Still offline, try each: "hey jarvis, set a one minute timer called tea" (expected: he confirms, and about a minute later says "Your tea timer is done."), "search my notes for <a word in one of your notes>", "open notepad" (asks yes/no), "system status". Then "search the web for the weather" and "tell me about Alan Turing from Wikipedia". **Expected:** he says web search needs the internet, and the Wikipedia answer is labelled unverified.
+3. Turn Wi-Fi on and ask a question. **Expected:** once Gemini answers (it can take up to a minute after the last failure) he says "Back online."
+4. Timer ring: set a 30 second timer, then keep talking to him. **Expected:** the timer waits until he stops talking, then speaks. If the mic hears the ring as speech, tell me.
+5. Optional vision (only if you want it): `ollama pull moondream` (1.7 GB), add `SCREEN_VISION=1` to `.env`, restart, ask "what's on my screen?". **Expected:** a short description starting "(Local vision model, may be wrong.)". Without that line in `.env` the tool does not exist.

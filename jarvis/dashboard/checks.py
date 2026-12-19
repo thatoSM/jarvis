@@ -70,6 +70,39 @@ def health(snapshot):
     return sorted(out, key=lambda c: rank[c[0]])
 
 
+URGENT_DISK_GB, URGENT_GPU_C = 10, 80  # the only things worth interrupting your day for
+
+
+def urgent(snapshot, watch_services=()):
+    """Only what needs you NOW: a drive under 10 GB free, the graphics card over 80 degrees, or a service that is down
+    (Ollama, plus any Windows service named in `watch_services`). Everything else waits until you ask "system status"."""
+    data, out = snapshot["data"], []
+    for d in data.get("disks", {}).get("items", []):
+        if d["free"] / GB < URGENT_DISK_GB:
+            name = d["mount"].rstrip("\\/") or d["mount"]
+            out.append(f"drive {name} has only {_gb(d['free'])} gigabytes free")
+    for g in data.get("gpu", {}).get("gpus", []):
+        if g["temp_c"] > URGENT_GPU_C:  # strictly over: exactly 80 is the warning line shown in "system status"
+            out.append(f"the graphics card is at {g['temp_c']:.0f} degrees")
+    tools = data.get("tools")
+    if tools and not tools["ollama"]["running"]:
+        out.append("Ollama is not running")
+    wanted = {w.strip().lower() for w in watch_services if w.strip()}
+    if wanted:
+        for s in data.get("services", {}).get("items", []):
+            if s["name"].lower() in wanted and s["status"] != "running":
+                out.append(f"the {s['name']} service is down")
+    return out
+
+
+def urgent_summary(snapshot, watch_services=()):
+    """One short spoken line, or None when nothing is urgent (then Jarvis says nothing at startup)."""
+    items = urgent(snapshot, watch_services)
+    if not items:
+        return None
+    return "Heads up: " + "; ".join(items[:3]) + ("." if len(items) <= 3 else f"; plus {len(items) - 3} more.") + " Say system status for more."
+
+
 def spoken_summary(snapshot, now=None):
     """A short summary for the voice: problems first, then the good news in one sentence."""
     data = snapshot["data"]

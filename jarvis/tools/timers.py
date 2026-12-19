@@ -1,0 +1,78 @@
+"""Timers that work with no internet. They live in memory (a thread each), so they are lost if Jarvis restarts:
+the answer says so. When one ends, `_notify` is called; main replaces it with "print it and say it out loud"."""
+import threading
+import time
+
+MAX_SECONDS = 24 * 3600
+_timers = {}  # number -> {"label", "ends", "timer"}
+_lock = threading.Lock()
+_next = [1]
+_notify = print
+
+
+def set_notifier(fn) -> None:
+    global _notify
+    _notify = fn
+
+
+def _fire(number):
+    with _lock:
+        entry = _timers.pop(number, None)
+    if entry:
+        _notify(f"Your {entry['label']} timer is done." if entry["label"] else "Your timer is done.")
+
+
+def _say_duration(seconds):
+    seconds = int(round(seconds))
+    minutes, secs = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((hours, "hour"), (minutes, "minute"), (secs, "second")) if n]
+    return " ".join(parts) or "0 seconds"
+
+
+def set_timer(minutes: float = 0, seconds: float = 0, label: str = "") -> str:
+    """Start a countdown timer. Jarvis says out loud when it ends. Works without internet.
+
+    Args:
+        minutes: How many minutes (can be a fraction, e.g. 0.5).
+        seconds: How many extra seconds.
+        label: Optional name such as 'pasta'.
+    """
+    total = float(minutes) * 60 + float(seconds)
+    if total < 1:
+        return "Tell me how long, for example 10 minutes."
+    if total > MAX_SECONDS:
+        return "Timers can be at most 24 hours."
+    with _lock:
+        number = _next[0]
+        _next[0] += 1
+        timer = threading.Timer(total, _fire, args=(number,))
+        timer.daemon = True  # never keeps Jarvis alive at exit
+        _timers[number] = {"label": label.strip(), "ends": time.time() + total, "timer": timer}
+    timer.start()
+    name = f" called {label.strip()}" if label.strip() else ""
+    return f"Timer{name} set for {_say_duration(total)}. (Timers are forgotten if Jarvis restarts.)"
+
+
+def list_timers() -> str:
+    """List the running timers and how long each has left."""
+    with _lock:
+        entries = sorted(_timers.items())
+    if not entries:
+        return "No timers are running."
+    return "; ".join(f"{e['label'] or 'timer ' + str(n)}: {_say_duration(max(0, e['ends'] - time.time()))} left" for n, e in entries)
+
+
+def cancel_timer(label: str = "") -> str:
+    """Cancel a timer by its label, or the only running timer if there is just one.
+
+    Args:
+        label: The timer's name (or leave empty if only one is running).
+    """
+    with _lock:
+        matches = [n for n, e in _timers.items() if label.strip().lower() in e["label"].lower()] if label.strip() else list(_timers)
+        if len(matches) != 1:
+            return "No timers are running." if not _timers else "Which timer? " + list_timers()
+        entry = _timers.pop(matches[0])
+    entry["timer"].cancel()
+    return f"Cancelled the {entry['label'] or 'timer'}."
