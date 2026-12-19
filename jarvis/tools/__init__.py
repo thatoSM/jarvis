@@ -7,9 +7,10 @@ from .notes import add_note, delete_note, list_notes, search_notes
 from .search import web_search
 from .studystash import search_studystash
 from .time_tool import get_time
+from .wikipedia import wikipedia_lookup
 
 ALL_TOOLS = [
-    get_time, open_app, web_search,
+    get_time, open_app, web_search, wikipedia_lookup,
     remember_fact, recall_facts,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,

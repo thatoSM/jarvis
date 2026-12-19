@@ -282,6 +282,15 @@ Send me: the stage number, the exact command, and the red error text (copy it fr
 
 If it fails: open your StudyStash URL in a browser first to wake it, then retry. Make sure the URL has no trailing path like `/api`.
 
+## Wikipedia and notes search (5 min, needs Ollama running)
+
+1. `ollama list` shows `nomic-embed-text` and your chat model. If Ollama is not running, open the Ollama app.
+2. `.\run.ps1 -Mode text -Mute`, then type `Look up Alan Turing on Wikipedia`. **Expected:** a short summary starting `Alan Turing (Wikipedia):`.
+3. Type `Add a note under physics: Newton's second law says force equals mass times acceleration`, then `Search my notes for how things speed up`. **Expected:** the line `(Matched by meaning, using the local model.)` followed by your physics note. The first search embeds your notes, so it takes a few seconds.
+4. Turn Wi-Fi off, then type `Look up Alan Turing on Wikipedia`. **Expected:** `(Offline, so I cannot reach Wikipedia ...)` and `UNVERIFIED answer from the local model`. The notes search from step 3 should still work.
+5. Quit Ollama and search notes again. **Expected:** `(Ollama is not running, so this is a plain word search.)` and only exact word matches.
+6. Run `nvidia-smi` about a minute after your last question. **Expected:** no Ollama model using VRAM.
+
 ## Replayed action bug (3 min, wake word)
 
 ```powershell
