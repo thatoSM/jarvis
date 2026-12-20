@@ -109,6 +109,14 @@ def evaluate(rec) -> Result:
     if r.barges_ok < r.barges_expected:
         r.problems.append(f"deliberate interruption not noticed ({r.barges_ok}/{r.barges_expected})")
 
+    spoken_text = " ".join(text for _t, text in rec.spoken)
+    for pattern in exp.get("says", []):  # words Jarvis MUST say (e.g. "PC control needs internet")
+        if not re.search(pattern, spoken_text, re.I):
+            r.problems.append(f"Jarvis never said {pattern!r} (said: {spoken_text[:120]!r})")
+    for pattern in exp.get("never_says", []):  # words he must NEVER say (a raw tool name, or a claim about an action that never ran)
+        if re.search(pattern, spoken_text, re.I):
+            r.problems.append(f"Jarvis said {pattern!r}: {spoken_text[:160]!r}")
+
     if "spoken_sentences" in exp:
         said = len([1 for _t, text in rec.spoken if "yes or no" not in text])
         if said < exp["spoken_sentences"]:

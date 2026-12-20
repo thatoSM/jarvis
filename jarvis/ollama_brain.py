@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, memory
+from . import config, memory, speechclean
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -26,8 +26,11 @@ class OllamaBrain:
         self.host = (host or config.OLLAMA_URL).rstrip("/")
         self.model = model or config.OLLAMA_MODEL
         self._touched = None  # monotonic time of the last question or warm-up
-        self.tools = {f.__name__: f for f in ALL_TOOLS}
-        self.schemas = [to_ollama_tool(f) for f in ALL_TOOLS]
+        # WHY no pc_*: llama3.2:3b answered "pc_look ... the channel is now visible" without running anything.
+        # A tool it does not have cannot be faked as a real action.
+        local_tools = [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")]
+        self.tools = {f.__name__: f for f in local_tools}
+        self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
 
     def load_history(self):
@@ -60,7 +63,7 @@ class OllamaBrain:
         self._touched = time.monotonic()
         timings = timings if timings is not None else {}
         start = time.perf_counter()
-        messages = [{"role": "system", "content": config.system_prompt()}, *self.history,
+        messages = [{"role": "system", "content": config.system_prompt(local=True)}, *self.history,
                     {"role": "user", "content": text}]
         answer = ""
         for _ in range(MAX_TOOL_ROUNDS):
@@ -82,13 +85,27 @@ class OllamaBrain:
         return answer
 
     def _one_round(self, messages, on_sentence, timings, start):
-        streamer, calls = SentenceStreamer(on_sentence, timings, start), []
+        fake = []  # set once the model writes a tool name as text: everything after it is invented
+
+        def guarded(sentence):
+            if fake or speechclean.mentions_tool(sentence):
+                fake.append(sentence)  # dropped: never spoken
+            elif on_sentence:
+                on_sentence(sentence)
+
+        streamer, calls = SentenceStreamer(guarded, timings, start), []
         for chunk in self._stream(messages):
             message = chunk.get("message", {})
             streamer.feed(message.get("content") or "")
             calls += message.get("tool_calls") or []
         streamer.flush()
-        return streamer.text.strip(), calls
+        if fake and not calls:
+            # It described an action it never ran. Say the truth instead.
+            if on_sentence:
+                on_sentence(config.PC_NEEDS_INTERNET)
+            return config.PC_NEEDS_INTERNET, []
+        text = streamer.text.strip()
+        return (speechclean.scrub(text) if speechclean.mentions_tool(text) else text), calls
 
     def _run_tool(self, name, arguments) -> str:
         tool = self.tools.get(name)

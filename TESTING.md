@@ -560,3 +560,8 @@ git pull
 1. `.\run.ps1 -Mode doctor` — the Gemini model line must be OK for `gemini-3.5-flash`. If it fails with a quota or "not available" error, add `GEMINI_MODEL=gemini-3.5-flash-lite` to `.env` (the lighter fallback).
 2. `.\run.ps1`, then type: `my name is Travis, remember it`. Jarvis must say it will not save that and keep calling you Thato.
 3. Ask `what is my name?` — the answer must be Thato.
+
+## Gemini 503, Ollama honesty, logs (PC check)
+1. `.\run.ps1 -Mode doctor` - look for the new `[info] Whisper at last start` line (GPU large-v3-turbo or CPU small.en and why), and WARNs about a too-quiet mic (auto-gain 12x or more) or a missing voiceprint (`.\run.ps1 -Mode enrol`).
+2. Restart Jarvis from the tray, then open `logs\autostart.log`: you should see `[whisper] ...` and every later line from Jarvis. Restart again and check lines still arrive.
+3. Offline fake-action check: set `JARVIS_BACKEND=ollama` in `.env`, say "Hey Jarvis, look at my screen". He must say "PC control needs internet." and never read out a tool name.

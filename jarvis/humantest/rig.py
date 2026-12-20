@@ -22,6 +22,35 @@ IDLE_WAIT = 14.0  # seconds a scenario may take to return to "waiting for hey ja
 
 
 # ------------------------------------------------------------------ the pretend language model
+def fallback_chain_answer(text, on_sentence):
+    """Gemini answers 503 on every try. The real Brain retries, tries flash-lite, then falls back to the real OllamaBrain,
+    whose model is faked to do what llama3.2:3b did on Thato's PC: write "pc_look" and invent what is on the screen."""
+    import time
+    from unittest import mock
+
+    from jarvis import brain as brain_module
+    from jarvis import memory
+    from jarvis.ollama_brain import OllamaBrain
+
+    class Overloaded(Exception):
+        code = 503
+
+    class Chat:
+        def send_message_stream(self, _text):
+            raise Overloaded("503 UNAVAILABLE. The model is overloaded.")
+
+    gemini = brain_module.GeminiBrain.__new__(brain_module.GeminiBrain)
+    gemini.chat, gemini.sleep, gemini.load_history = Chat(), (lambda _s: None), (lambda: None)
+    with mock.patch.object(OllamaBrain, "load_history", lambda self: setattr(self, "history", [])):
+        local = OllamaBrain()
+    local._stream = lambda _messages: iter([{"message": {"content": "pc_look\nThe YouTube channel is now visible."}}])
+    brain = object.__new__(brain_module.Brain)
+    brain.backends, brain.active, brain._down, brain.clock = [gemini, local], "gemini", {}, time.monotonic
+    brain.notice, brain.probe, brain.timings = (lambda *_a: None), None, {}
+    with mock.patch.object(memory, "save_message"):
+        return brain.ask(text, on_sentence=on_sentence)
+
+
 class StubBrain:
     """Stands in for Gemini/Ollama so the test needs no key and no internet. It reads text the way a function-calling
     model would: it calls the REAL tools (so the real yes/no guard decides) and says what happened.
@@ -47,6 +76,9 @@ class StubBrain:
                 answer = "Today is " + time_tool.get_time().split(",")[0] + "."
             elif re.search(r"what('s| is)? the time|time is it|what time", t):
                 answer = "It is " + time_tool.get_time().split(", ")[-1] + "."
+            elif re.search(r"my screen", t):
+                answer = fallback_chain_answer(text, on_sentence)  # Gemini down: the REAL retry chain and the REAL Ollama brain
+                return answer
             elif re.search(r"about the moon|tell me about", t):
                 answer = ("The Moon is Earth's only natural satellite. It is about a quarter of the width of Earth. "
                           "It takes about twenty seven days to go around us. Its gravity pulls on our oceans and makes the tides. "

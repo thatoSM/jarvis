@@ -90,6 +90,8 @@ def conversations():
         Scenario("chat/multi-turn", "followup", [w, Say("What time is it?"), WaitJarvis(), Say("And what is the date today?"),
                                                  WaitJarvis()], "silence", 15, {"asks": [r"time", r"date|day"]}),
         Scenario("chat/kitchen", "chat", [w, Say("What time is it?", speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
+        Scenario("fallback/gemini-503-no-fake-pc-action", "action", [w, Say("Look at my screen and tell me what is on it."), WaitJarvis()], "silence", 15,
+                 {"asks": [r"screen"], "actions": [], "says": [r"needs internet"], "never_says": [r"pc_\w+", r"visible", r"youtube"]}),
         Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis()], "silence", 15,
                  {"asks": [r"notepad"], "actions": ["open_app"]}),
         Scenario("action/yes-noisy", "action", [w, Say("Open calculator."), WaitJarvis(), Say("Yes please."), WaitJarvis()], "music", 10,
@@ -170,7 +172,7 @@ def default_set(quick=False):
                 + [s for s in conversations() if s.name in {
                     "silence/after-wake", "chat/time", "action/yes", "action/no", "action/mumbled-answer",
                     "interrupt/stop", "bait/tv-in-followup-window", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
-                    "bait/tv-after-wake", "chat/multi-turn", "interrupt/louder-speakers", "no-self-interrupt/louder-speakers"}]
+                    "bait/tv-after-wake", "fallback/gemini-503-no-fake-pc-action", "chat/multi-turn", "interrupt/louder-speakers", "no-self-interrupt/louder-speakers"}]
                 + [s for s in multi_turn() if s.name.endswith(("3turns/silence", "2turns/kitchen", "3turns/tv", "3turns/echo0.03", "3turns/echo0.1"))]
                 + interrupt_trials(2, STYLES[:2]))
     return wake_trials() + near_miss_trials() + conversations() + multi_turn() + interrupt_trials()

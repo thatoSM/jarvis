@@ -217,7 +217,7 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 ## Voice notes
 
 - First `--voice` run downloads the Whisper `small.en` model (~500MB).
-- Whisper is `large-v3-turbo` on the GPU (int8_float16, beam 5) and is told your words (`WHISPER_HOTWORDS`: Jarvis, Thato, StudyStash, HoloLab) so "Hey Travis" becomes "Hey Jarvis". It needs about 2 GB of free VRAM (a one-time 1.6 GB download).
+- Whisper is `large-v3-turbo` on the GPU (int8_float16, beam 5) and is told your words (`WHISPER_HOTWORDS`: Jarvis, Thato, StudyStash, HoloLab, Sebokeng, YouTube, Chrome, Google) so "Hey Travis" becomes "Hey Jarvis". It needs about 2 GB of free VRAM (a one-time 1.6 GB download).
 - If the GPU is missing, has less than `WHISPER_VRAM_MB` free, is at `GPU_WARN_C` degrees or hotter, or CUDA fails to load, Jarvis prints why and uses `small.en` on the CPU. A GPU that heats up while Jarvis runs is checked every 20 s and Jarvis moves to the CPU until it has cooled by 5 degrees.
 - `WHISPER_DEVICE=cpu` in `.env` never touches the GPU (then `WHISPER_MODEL=base.en` is the fast option).
 
