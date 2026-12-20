@@ -41,8 +41,11 @@ def make(fake, device="auto", gpu_info=None):
     import importlib
     sys.modules.pop("jarvis.stt", None)  # other tests swap in a fake jarvis.stt; load the real one fresh
     stt = importlib.import_module("jarvis.stt")
-    with mock.patch.dict(sys.modules, {"faster_whisper": fake.module}), mock.patch.object(stt, "WHISPER_DEVICE", device), \
-            mock.patch.object(gpu, "read", return_value=gpu_info), mock.patch.object(stt, "_add_nvidia_dll_dirs"):
+    # CI sets WHISPER_DEVICE=cpu / WHISPER_MODEL=small.en for the real-model jobs: pin the defaults under test (module is fresh, so this leaks nowhere)
+    stt.WHISPER_MODEL, stt.WHISPER_BEAM, stt.WHISPER_DEVICE = "large-v3-turbo", 5, device
+    with mock.patch.dict(sys.modules, {"faster_whisper": fake.module}), \
+            mock.patch.object(gpu, "read", return_value=gpu_info), mock.patch.object(stt, "_add_nvidia_dll_dirs"), \
+            mock.patch.object(config, "WHISPER_BEAM", 5), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"):
         return stt.Transcriber()
 
 
