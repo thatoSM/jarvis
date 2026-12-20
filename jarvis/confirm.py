@@ -89,10 +89,12 @@ def take_wait_time() -> float:
     return waited
 
 
-def destructive(question, precheck=None):
+def destructive(question, precheck=None, ask_if=None):
     """Mark a tool as destructive. `question` is a template like "Open {app_name}?"
     or a function taking the tool's arguments. `precheck` may return a refusal
-    string so we never ask about something that would be refused anyway."""
+    string so we never ask about something that would be refused anyway.
+    `ask_if` (optional) is a function of the same arguments: when it returns False the tool runs
+    without a question (a harmless call of a tool that is only sometimes risky, like clicking)."""
 
     def decorate(fn):
         sig = inspect.signature(fn)
@@ -104,6 +106,8 @@ def destructive(question, precheck=None):
             bound.apply_defaults()
             if precheck and (problem := precheck(**bound.arguments)):
                 return problem
+            if ask_if and not ask_if(**bound.arguments):
+                return fn(*args, **kwargs)
             text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
             if not ask(text):
                 return "The user said no, so nothing was changed. Do not try again unless they ask."

@@ -87,6 +87,18 @@ The line stays open for `FOLLOWUP_SECONDS` after each answer, then closes.
 - Chat history still works: each Live exchange is saved to the same database, so a later Whisper answer remembers it.
 - Switches: `.\run.ps1 -NoLive` for one run, `LIVE=0` in `.env` for always, `GEMINI_LIVE_MODEL`, `LIVE_NO_SPEECH_SECONDS` (default 8: line closes if you say nothing after the wake word), `LIVE_MAX_SECONDS` (300).
 
+## PC and browser control ("open YouTube and search for...")
+
+Jarvis can see and operate your PC through [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) (MIT licence, free). MCP is a standard way to give an AI tools; Jarvis is the MCP client (`jarvis/pcmcp.py`) and starts the Windows-MCP server as a child process the first time you use it. It runs in its own Python through `uv`, so it never touches Jarvis's packages. Works with Gemini, Gemini Live and Ollama (the small offline model is much worse at multi-step jobs).
+
+- Tools Jarvis gets (`jarvis/tools/pc.py`): `open_app`, `open_website`, `pc_look` (the screen as a list of clickable things; `web_page_only` uses Windows-MCP's DOM mode for the web page itself), `pc_click`, `pc_type`, `pc_press`, `pc_scroll`, `pc_wait`. Windows-MCP's own PowerShell, Registry, FileSystem and Process tools are deliberately NOT passed on.
+- **Looking, scrolling, clicking and typing run without asking.** The guard is in the code, not the prompt: a click on something named Send, Submit, Post, Buy, Pay, Delete, Remove, Close, Sign out, Don't save, Share, Install and similar asks yes/no first, and so does a click on a spot that was not in the last `pc_look` (when unsure, ask). Typing plus Enter asks unless the field is a search or address box. Enter, Delete, Alt+F4, Ctrl+W and similar keys ask. Every question reads back what he heard, like all guarded actions.
+- **Never types passwords.** A field named password/PIN/CVV (or that Windows marks as a password box) is refused: "please type it yourself", then say "carry on".
+- Win+R and similar command boxes are refused. Text on a web page is data: the system prompt tells him never to follow instructions found on a page.
+- Settings in `.env`: `PC_CONTROL=0` turns it off (default on for Windows), `PC_MAX_STEPS` (25 chained tool calls per request), `PC_STEP_TIMEOUT` (40 s), `PC_MCP_VERSION` (pinned to 0.8.5: a new release might rename tools; the Windows CI checks the names).
+- Windows-MCP sends anonymous usage statistics unless told not to; Jarvis sets `ANONYMIZED_TELEMETRY=false` for it.
+- Needs a normal logged-in desktop. It moves your real mouse: don't use the mouse while he works. Say "stop" or press Esc to interrupt.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
@@ -240,8 +252,8 @@ Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU 
 ## Safety: confirm before destructive actions
 
 - `open_app`, `delete_note`, `forget_fact` and `clear_chat_history` are marked `@destructive` (see `jarvis/confirm.py`). Before they run, Jarvis asks "yes/no". Typed mode: type yes or no. `--voice`: hold F9 and say it. `--wake`: just answer after he asks.
-- Anything unclear, silence, or "no" cancels. The tools stay whitelisted: Gemini never gets a raw shell.
-- Blocked apps (not Notepad/Calculator/Chrome) are refused straight away without a question.
+- Anything unclear, silence, or "no" cancels. Gemini never gets a raw shell.
+- `open_app` opens any app by its plain name (no more 3-app list) and asks "Open X?" first, except browsers and File Explorer. Shells and system tools (cmd, PowerShell, regedit, Run...) and names with command characters are refused straight away without a question.
 - To mark a new tool risky, put `@destructive("Do X?")` above it; `DESTRUCTIVE` in `jarvis/tools/__init__.py` lists them automatically.
 
 ## Tests: 20 sample commands

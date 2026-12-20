@@ -100,6 +100,15 @@ Check "Downloading the wake word model" $noNet
 & $py -c "from jarvis import speakerid; print('Speaker model ready:', speakerid.ensure_model())"
 if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: the speaker model (26MB, for the speaker lock) did not download. Jarvis still works but answers any voice. Check the internet (it comes from github.com) and run .\setup.ps1 again." -ForegroundColor Yellow }
 
+# PC and browser control: Windows-MCP (MIT) runs in its own Python through uv (about 100MB, once). Optional: without it Jarvis only loses the pc_* tools.
+Write-Host "Preparing PC control (Windows-MCP)..."
+& $py -c "from jarvis import config; import sys; sys.exit(0 if config.PC_CONTROL else 3)"
+if ($LASTEXITCODE -eq 0) {
+    $ver = & $py -c "from jarvis import config; print(config.PC_MCP_VERSION)"
+    & $py -m uv tool run "windows-mcp==$ver" --help | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: could not prepare Windows-MCP (PC control). Jarvis still works without it. Check the internet and run .\setup.ps1 again, or set PC_CONTROL=0 in .env." -ForegroundColor Yellow } else { Write-Host "PC control ready." }
+}
+
 Step "6/7 Checking your .env file"
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"

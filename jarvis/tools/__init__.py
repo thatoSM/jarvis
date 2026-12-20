@@ -2,7 +2,7 @@
 import it here and add it to ALL_TOOLS. Gemini reads the hints/docstring to
 learn what the tool does, so keep them accurate."""
 from .. import config, offline
-from .apps import open_app
+from .apps import open_app, open_website
 from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .search import web_search
@@ -19,13 +19,16 @@ def offline_help() -> str:
 
 
 ALL_TOOLS = [
-    get_time, open_app, web_search, wikipedia_lookup,
+    get_time, open_app, open_website, web_search, wikipedia_lookup,
     remember_fact, recall_facts,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
     set_timer, list_timers, cancel_timer, offline_help,
 ]
+if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
+    from .pc import PC_TOOLS
+    ALL_TOOLS.extend(PC_TOOLS)
 if config.SCREEN_VISION:  # opt-in, needs `ollama pull moondream`
     from .vision import describe_screen
     ALL_TOOLS.append(describe_screen)

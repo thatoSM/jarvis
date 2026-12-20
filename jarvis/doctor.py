@@ -201,6 +201,23 @@ def _speaker():
         yield "WARN", "Nobody has enrolled: Jarvis answers any voice, including the TV", r"Run:  .\run.ps1 -Mode enrol   (8 sentences, about 2 minutes)"
 
 
+def _pc_control():
+    """PC control is optional: every problem is a WARN, Jarvis then simply has no pc_* tools that work."""
+    if not config.PC_CONTROL:
+        return
+    try:
+        import mcp  # noqa: F401
+    except ImportError:
+        yield "WARN", "The 'mcp' package is missing, so PC control cannot start", r"Run .\setup.ps1 again (it installs the packages in requirements.txt)"
+        return
+    if config.PC_MCP_COMMAND:
+        return  # your own command: nothing we can check without starting it
+    try:
+        import uv  # noqa: F401
+    except ImportError:
+        yield "WARN", "The 'uv' package is missing, so PC control cannot start Windows-MCP", r"Run .\setup.ps1 again (it installs the packages in requirements.txt)"
+
+
 def _ollama():
     from .ollama_brain import status
     running, installed = status()
@@ -254,7 +271,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _speaker, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _speaker, _pc_control, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

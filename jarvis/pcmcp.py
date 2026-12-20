@@ -1,0 +1,140 @@
+"""A tiny MCP client: starts the Windows-MCP server (https://github.com/CursorTouch/Windows-MCP, MIT licence)
+as a child process and lets the rest of Jarvis call its tools like normal Python functions.
+
+MCP (Model Context Protocol) is a standard way for a program to offer tools to an AI. Here Jarvis is the
+client and Windows-MCP is the server that really moves the mouse and types. They talk over the child
+process's stdin/stdout. The server is started the first time a PC tool is used, not when Jarvis starts."""
+import asyncio
+import atexit
+import os
+import shlex
+import sys
+import threading
+
+from . import config
+
+
+class PcError(RuntimeError):
+    """The PC-control server is missing, crashed, timed out or reported an error. The message is safe to say aloud."""
+
+
+def default_command() -> list:
+    """How to start Windows-MCP. PC_MCP_COMMAND in .env wins (also used by the tests to start a fake server)."""
+    if config.PC_MCP_COMMAND:
+        return shlex.split(config.PC_MCP_COMMAND, posix=os.name != "nt")
+    # `uv tool run` downloads Windows-MCP into uv's own cache once and keeps it away from Jarvis's packages
+    # (it needs a different Python and heavy Windows-only dependencies). setup.ps1 installs uv and warms the cache.
+    return [sys.executable, "-m", "uv", "tool", "run", f"windows-mcp=={config.PC_MCP_VERSION}", "serve"]
+
+
+class McpClient:
+    """One server process, one background thread that owns its asyncio loop. call() is a normal blocking function."""
+
+    def __init__(self, command=None, env=None):
+        self.command = command or default_command()
+        self.env = env
+        self.tool_names = []
+        self._loop = None
+        self._thread = None
+        self._session = None
+        self._ready = threading.Event()
+        self._stop = None
+        self._start_error = None
+        self._lock = threading.Lock()  # one tool at a time: the mouse and keyboard are shared
+
+    # ----- lifecycle -----
+    def start(self, timeout=None) -> None:
+        with self._lock:
+            if self._session is not None:
+                return
+            self._ready.clear()
+            self._start_error = None
+            self._thread = threading.Thread(target=self._run, name="pc-mcp", daemon=True)
+            self._thread.start()
+            # first start can download Windows-MCP (about 100 MB), so this wait is long
+            if not self._ready.wait(timeout or config.PC_START_TIMEOUT):
+                self.close()
+                raise PcError("The PC control server took too long to start.")
+            if self._start_error:
+                raise PcError(f"The PC control server could not start: {self._start_error}")
+
+    def _run(self):
+        self._loop = asyncio.new_event_loop()
+        try:
+            self._loop.run_until_complete(self._main())
+        except BaseException as err:  # noqa: BLE001 - reported to the caller through start()
+            self._start_error = self._start_error or f"{type(err).__name__}: {str(err)[:200]}"
+        finally:
+            self._session = None
+            self._ready.set()
+            self._loop.close()
+
+    async def _main(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        env = dict(os.environ)
+        env["ANONYMIZED_TELEMETRY"] = "false"  # Windows-MCP sends usage statistics unless told not to
+        env.update(self.env or {})
+        params = StdioServerParameters(command=self.command[0], args=self.command[1:], env=env)
+        self._stop = asyncio.Event()
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            self.tool_names = [t.name for t in (await session.list_tools()).tools]
+            self._session = session
+            self._ready.set()
+            await self._stop.wait()
+
+    def close(self) -> None:
+        loop, stop = self._loop, self._stop
+        if loop is not None and stop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(stop.set)
+            except RuntimeError:
+                pass
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(5)
+        self._session = None
+
+    # ----- calls -----
+    def call(self, name: str, arguments: dict = None, timeout: float = None) -> str:
+        """Run one server tool and return its text. Raises PcError on any failure."""
+        if self._session is None:
+            self.start()
+        if self._session is None:
+            raise PcError("The PC control server is not running.")
+        if self.tool_names and name not in self.tool_names:
+            raise PcError(f"The PC control server has no tool called {name}.")
+        timeout = timeout or config.PC_STEP_TIMEOUT
+        with self._lock:
+            future = asyncio.run_coroutine_threadsafe(self._session.call_tool(name, arguments or {}), self._loop)
+            try:
+                result = future.result(timeout)
+            except TimeoutError:
+                future.cancel()
+                raise PcError(f"{name} took longer than {int(timeout)} seconds.") from None
+            except Exception as err:
+                raise PcError(f"{name} failed: {str(err)[:200]}") from None
+        text = "\n".join(c.text for c in result.content if getattr(c, "type", "") == "text")
+        if result.isError:
+            raise PcError(text[:300] or f"{name} reported an error.")
+        return text
+
+
+_client = None
+_client_lock = threading.Lock()
+
+
+def client() -> McpClient:
+    """The shared client (created on first use). Tests replace it with install()."""
+    global _client
+    with _client_lock:
+        if _client is None:
+            _client = McpClient()
+            atexit.register(_client.close)
+        return _client
+
+
+def install(new_client) -> None:
+    global _client
+    _client = new_client

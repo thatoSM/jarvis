@@ -1,34 +1,69 @@
+import re
 import subprocess
+import webbrowser
 
 from ..confirm import destructive
 
-# Whitelist: the model can only pick a KEY from this dict. It never supplies a
-# command, so it can't run anything else on your PC.
-ALLOWED_APPS = {
-    "notepad": "notepad",
-    "calculator": "calc",
-    "chrome": "chrome",
+# Any app can be opened now, but the model never supplies a command line: only a plain app NAME that
+# Windows' own "start" resolves (Start Menu / App Paths). Shells and system editors stay blocked.
+BLOCKED_APPS = {
+    "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "terminal", "windows terminal", "wt", "wt.exe",
+    "command prompt", "regedit", "regedit.exe", "registry editor", "mmc", "diskpart", "run", "bash", "wsl", "wsl.exe",
+    "msiexec", "mshta", "wscript", "cscript", "rundll32", "schtasks", "taskschd.msc", "gpedit.msc",
 }
+# Browsers and the file explorer open without asking (PC control starts from them). Every other app asks "Open X?" first, as before.
+EASY_APPS = {
+    "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge", "firefox": "firefox",
+    "brave": "brave", "file explorer": "explorer", "explorer": "explorer",
+}
+# Names that Start Menu search understands but are not their program name
+ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "word": "winword", "excel": "excel",
+           "powerpoint": "powerpnt", "visual studio code": "code", "vs code": "code", "settings": "ms-settings:"}
+_PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or path tricks: cmd would treat them as commands
 
 
 def _check_app(app_name: str):
-    if app_name.strip().lower() not in ALLOWED_APPS:
-        return f"I'm not allowed to open '{app_name}'. Allowed: {', '.join(ALLOWED_APPS)}."
+    key = app_name.strip().lower()
+    if key in BLOCKED_APPS or key.removesuffix(".exe") in BLOCKED_APPS:
+        return f"I won't open '{app_name}': command lines and system tools stay closed to me."
+    if not _PLAIN_NAME.match(app_name.strip()):
+        return f"'{app_name}' is not a plain app name, so I won't open it."
 
 
-# precheck: refuse non-whitelisted apps without bothering the user with a question
-@destructive("Open {app_name}?", precheck=_check_app)
+def _needs_question(app_name: str) -> bool:
+    return app_name.strip().lower() not in EASY_APPS
+
+
+@destructive("Open {app_name}?", precheck=_check_app, ask_if=_needs_question)
 def open_app(app_name: str) -> str:
-    """Open an application on the user's PC.
+    """Open an application on the user's PC by its name, like 'notepad', 'chrome', 'spotify' or 'word'.
 
     Args:
-        app_name: One of 'notepad', 'calculator' or 'chrome'.
+        app_name: The plain name of the app, as it appears in the Start Menu.
     """
     key = app_name.strip().lower()
+    target = EASY_APPS.get(key) or ALIASES.get(key) or app_name.strip()
     try:
-        # 'start' (via cmd) finds apps on the Windows PATH/App Paths; no shell=True,
-        # and the only variable part comes from the whitelist above.
-        subprocess.Popen(["cmd", "/c", "start", "", ALLOWED_APPS[key]])
+        # 'start' (via cmd) finds apps on the Windows PATH/App Paths/Start Menu; no shell=True, and the name
+        # was checked above to contain no characters that cmd treats as commands.
+        subprocess.Popen(["cmd", "/c", "start", "", target])
     except OSError as err:
         return f"Couldn't open {key}: {err}"
     return f"Opened {key}."
+
+
+def _check_url(url: str):
+    if not re.match(r"^https?://[^\s]+$", url.strip(), re.I):
+        return "I can only open web addresses that start with http:// or https://."
+
+
+def open_website(url: str) -> str:
+    """Open a web address in the user's normal browser. Use this to go to a site, then pc_look to see the page.
+
+    Args:
+        url: The full address, starting with https://
+    """
+    if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
+        return problem
+    webbrowser.open(url.strip())
+    return f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look."

@@ -17,3 +17,5 @@ pystray
 pillow
 psutil
 sherpa-onnx  # speaker lock: small neural network that tells voices apart (no PyTorch)
+mcp<2  # PC control: talks to the Windows-MCP server (v2 changed the API)
+uv  # runs Windows-MCP in its own Python (jarvis/pcmcp.py)
