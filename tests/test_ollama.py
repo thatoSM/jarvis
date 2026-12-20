@@ -87,7 +87,7 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in ALL_TOOLS})
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in ALL_TOOLS if not f.__name__.startswith("pc_")}  # Ollama never gets the pc_* tools)
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"
