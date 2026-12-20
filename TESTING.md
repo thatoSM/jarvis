@@ -466,3 +466,23 @@ git pull
 6. `.\run.ps1 -NoLive` goes back to Whisper only.
 
 If it fails, paste the console lines starting with `(live`. Then `git pull` is the only thing to run again.
+
+## Speaker lock: only your voice is answered (10 min, mic, speakers, TV or a phone playing a video, your PC)
+
+```powershell
+git pull
+.\setup.ps1                   # installs sherpa-onnx, downloads the 26 MB speaker model
+.\run.ps1 -Mode enrol         # read the 8 sentences when it says "Speak now" (about 2 minutes, normal voice, normal distance)
+.\run.ps1 -Mode doctor        # the "Speaker lock" line must not show a WARN
+.\run.ps1                     # the first lines must say: Speaker lock: ON (8 voice samples, threshold 0.4x-0.5x)
+```
+
+1. Say "hey jarvis, what time is it". Expected: answered. The console shows no `ignored: not your voice`.
+2. Play a news video on your phone at normal TV volume, say "hey jarvis", and stay silent. Expected: `ignored: not your voice (not_you, score 0.1-0.3 ...)` and no answer, or `(heard nothing)`.
+3. Ask something, then let the TV talk in the follow-up window. Expected: no reply to the TV. Then ask the next question yourself in the window: answered.
+4. Say "hey jarvis, open notepad", and let the TV say "yes". Expected: it counts as no, nothing opens. Then say "yes" yourself: opens.
+5. Ask a friend or family member to say "hey jarvis, what time is it" (you can say the wake word, they speak the request). Expected: ignored.
+6. Look at `data\speaker-scores.csv` (open in Excel or Notepad). Your lines should score clearly higher than the TV's. If you are often dropped, enrol again closer to the mic; if the TV passes, set `SPEAKER_THRESHOLD=0.55` in `.env`. Paste the CSV back if something is off.
+7. Gemini Live: the same checks with `.\run.ps1` (Live on). Expected: the TV is not answered. Your first words arrive about a second late; that is the cost.
+
+`.\run.ps1 -Mode humantest` enrols the first made-up person and counts "Replies to TV or other people talking": target 0 (`-NoSpeakerLock` is not a run.ps1 switch; add `--no-speaker-lock` to `python -m jarvis.humantest` for the "before" number).

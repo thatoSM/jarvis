@@ -4,3 +4,4 @@ numpy
 ddgs
 python-dotenv
 psutil
+sherpa-onnx

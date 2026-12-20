@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import config, followup, guard, latency, status
+from . import config, followup, guard, latency, speakerid, status
 
 
 class State(Enum):
@@ -151,6 +151,14 @@ class VoiceLoop:
             if level < config.FOLLOWUP_MIN_LEVEL:  # skip Whisper entirely: it would turn noise into words like "you"
                 self.say(f"follow-up window closed: too quiet to be you (level {level:.4f} < {config.FOLLOWUP_MIN_LEVEL})")
                 return self._enter(State.IDLE, "too quiet")
+        verifier = speakerid.current()
+        if verifier is not None:  # speaker lock: TV and other people are dropped here, before Whisper or the brain ever see them
+            who = verifier.check(audio, "follow-up" if in_window else "request")
+            if not who.ok:
+                self.say(f"ignored: not your voice ({who.reason}, score {who.score:.2f}, {who.voiced:.1f}s of speech)")
+                if not in_window:
+                    print("(heard nothing)")
+                return self._enter(State.IDLE, "not your voice")
         self._enter(State.THINKING, "recorded")
         if self.cues:
             self.cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)

@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from . import config, confirm, intent, memory, status
+from . import config, confirm, intent, memory, speakerid, status
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -242,9 +242,17 @@ class LiveSession:
             return (convo.tool_running or player.busy() or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
 
         source = self._source_factory(mic, muted) if self._source_factory else MicSource(mic, muted)
-        source.start(lambda b: loop.call_soon_threadsafe(outq.put_nowait, b))
+        verifier = speakerid.current()
+        gate = speakerid.StreamGate(verifier, self.clock, say=say) if verifier is not None else None  # speaker lock: see StreamGate
+
+        def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
+            for out in (gate.feed(chunk) if gate else [chunk]):
+                loop.call_soon_threadsafe(outq.put_nowait, out)
+
         for frame in prefix:  # words said in the same breath as "hey jarvis"
-            outq.put_nowait(self._pcm(frame))
+            for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
+                outq.put_nowait(out)
+        source.start(to_gemini)
         status.publish("listening")
         sender = asyncio.create_task(self._send(session, types, outq, convo))
         receiver = asyncio.create_task(self._receive(session, types, player, convo, say))

@@ -174,7 +174,7 @@ def tv_talk(seconds, people, rng, phrases, voices=None):
     """People talking on a TV: phrases in several voices with gaps, a bit muffled, with a low murmur under them."""
     n = int(seconds * RATE)
     out = np.zeros(n, dtype=np.float32)
-    voices = voices or people.names
+    voices = voices or people.names[1:] or people.names  # the first person is YOU: a TV never has your voice
     t = int(rng.uniform(0, 3) * RATE)
     while t < n:
         clip = people.say(str(rng.choice(phrases)), str(rng.choice(voices)), float(rng.uniform(0.9, 1.15)), float(rng.uniform(0.9, 1.1)))
