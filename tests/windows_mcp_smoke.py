@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 from jarvis import pcmcp
 from jarvis.tools import pc
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the CI console is cp1252; the screen text has box-drawing characters
 client = pcmcp.McpClient()
 print("starting:", " ".join(client.command))
 client.start(timeout=600)  # the first start downloads Windows-MCP
