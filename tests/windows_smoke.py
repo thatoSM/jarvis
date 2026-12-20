@@ -136,6 +136,22 @@ def _():
     return f"speech {speech:.2f}, silence {silence:.2f}"
 
 
+@check("speaker lock: the real model gives a 256-number voiceprint, the same voice matches itself, and level does not matter")
+def _():
+    from jarvis import speakerid
+    emb = speakerid.Embedder()
+    speech = STATE["speech"]
+    half = len(speech) // 2
+    first, second = emb.embed(speech[:half]), emb.embed(speech[half:])
+    assert first is not None and second is not None and first.shape == (256,)
+    quiet = emb.embed(speech * 0.05)
+    assert float(emb.embed(speech) @ quiet) > 0.97, "a quiet mic must give the same voiceprint"
+    noise = emb.embed(np.random.default_rng(0).standard_normal(len(speech)).astype(np.float32) * 0.05)
+    same = float(first @ second)
+    assert same > float(first @ noise), (same, float(first @ noise))
+    return f"same voice, two halves: {same:.2f}; voice vs noise: {float(first @ noise):.2f}"
+
+
 @check("web_search reaches the internet (a block by DuckDuckGo only warns)")
 def _():
     from jarvis.tools.search import web_search

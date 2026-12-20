@@ -16,3 +16,4 @@ nvidia-cudnn-cu12==9.*
 pystray
 pillow
 psutil
+sherpa-onnx  # speaker lock: small neural network that tells voices apart (no PyTorch)

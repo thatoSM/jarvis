@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -28,6 +30,7 @@ def parse(argv):
     p.add_argument("--minutes", type=float, default=10.0)
     p.add_argument("--echo-gain", type=float, default=0.006)
     p.add_argument("--voices", type=int, default=4)
+    p.add_argument("--no-speaker-lock", action="store_true", help="measure Jarvis without the speaker lock (the 'before' numbers)")
     return p.parse_args(argv)
 
 
@@ -62,6 +65,31 @@ def build_parts(args, brain_kind, log=print):
         from .rig import StubBrain
         brain = StubBrain()
     return dict(listener=listener, stt=stt, speaker=speaker, brain=brain, barge=barge)
+
+
+def enrol_person(people, out, log=print):
+    """Teach the speaker lock the first person (the "user") from clean clips of their voice at the three speed/pitch styles,
+    like you reading the enrol sentences. The sentences are not the ones the scenarios use. Returns the Verifier."""
+    from jarvis import enrol, speakerid
+    from .rig import USER_RMS
+    from .scenarios import STYLES
+    embedder = speakerid.Embedder()
+    vectors = []
+    for text in enrol.PHRASES[:6]:
+        for speed, pitch in STYLES:
+            clip = audio_mod().set_rms(people.say(text, people.names[0], speed, pitch), USER_RMS)
+            vec = embedder.embed(clip)
+            if vec is not None:
+                vectors.append(vec)
+    emb = np.stack(vectors)
+    threshold = speakerid.choose_threshold(emb)
+    log(f"Speaker lock: enrolled the first person from {len(emb)} clips, threshold {threshold:.2f}")
+    return speakerid.Verifier(embedder, emb, threshold, log_path=out / "speaker-scores.csv")
+
+
+def audio_mod():
+    from . import audio
+    return audio
 
 
 def seed_notes():
@@ -117,6 +145,13 @@ def humantest(args):
     people = audio.People(out / "voices", audio.PEOPLE_VOICES[:args.voices])
     room = Room(speed=1.0, echo_gain=args.echo_gain)
     parts = build_parts(args, args.brain)
+    from jarvis import speakerid
+    (out / "speaker-scores.csv").unlink(missing_ok=True)
+    try:
+        speakerid.install(None if args.no_speaker_lock else enrol_person(people, out))
+    except Exception as err:  # an older Jarvis without the lock, or the model could not be downloaded: measure without it, and say so
+        print(f"(speaker lock not used: {type(err).__name__}: {err})")
+        speakerid.install(None)
     rig = Rig(room, people, parts).build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps,
                                          share_mic=main.share_mic)
     seed_notes()
@@ -171,11 +206,28 @@ def judge_all(records, results, args):
     return dict(n=n, by=judge.used or "nobody", on_topic=on_topic, action=f"{action[0]}/{action[1]}", repeat=f"{repeat[0]}/{repeat[1]}") if n else None
 
 
+def speaker_line():
+    from jarvis import speakerid
+    v = speakerid.current(lambda m: None)
+    if v is None:
+        return "Speaker lock: OFF (every voice is answered)."
+    rows = []
+    try:
+        import csv
+        rows = list(csv.DictReader(open(v.log_path, encoding="utf-8")))
+    except OSError:
+        pass
+    ok = sum(r["accepted"] == "1" for r in rows)
+    return (f"Speaker lock: ON (the first person is 'you', enrolled from synthetic clips; threshold {v.threshold:.2f}). "
+            f"{len(rows)} checks: {ok} accepted, {len(rows) - ok} dropped as not you.")
+
+
 def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
     return [
         f"Brain: {'REAL (Gemini/Ollama)' if args.brain == 'real' else 'a pretend model that needs no key (it calls the real tools, so the real yes/no guard is tested, but it cannot tell whether a real LLM understands people)'}.",
         f"Wake word, voice detector, Whisper ({parts['stt'].device}), Piper, the voice loop and barge-in are the real ones.",
         f"People: {args.voices} Piper voices at 3 speed/pitch styles, talking at a mic level of about 0.008 (your quiet mic). Backgrounds are made by code (TV speech, music, kitchen): nothing downloaded.",
+        speaker_line(),
         f"His own voice is played back into the mic at {room.echo_gain:g} x his loudness after 50 ms (0.006 = measured on your PC; three scenarios use louder speakers).",
         (f"Noise run: {noise['seconds'] / 60:.0f} min at {args.noise_speed:g}x speed; the mishearing filter dropped {sum(noise['guard_drops'].values())} phrases Whisper wrote from the noise {noise['guard_drops']}; "
          f"{len(noise['phantom_asks'])} reached the model.") if noise else "Noise run: skipped.",

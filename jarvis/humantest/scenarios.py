@@ -89,7 +89,7 @@ def conversations():
                  "silence", 15, {"asks": [r"time"]}),
         Scenario("chat/multi-turn", "followup", [w, Say("What time is it?"), WaitJarvis(), Say("And what is the date today?"),
                                                  WaitJarvis()], "silence", 15, {"asks": [r"time", r"date|day"]}),
-        Scenario("chat/kitchen", "chat", [w, Say("What time is it?", voice=2, speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
+        Scenario("chat/kitchen", "chat", [w, Say("What time is it?", speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
         Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis()], "silence", 15,
                  {"asks": [r"notepad"], "actions": ["open_app"]}),
         Scenario("action/yes-noisy", "action", [w, Say("Open calculator."), WaitJarvis(), Say("Yes please."), WaitJarvis()], "music", 10,
@@ -104,7 +104,7 @@ def conversations():
                  {"asks": [r"delete.*(note|one|1)"], "actions": ["delete_note"]}),
         Scenario("action/tv-says-yes", "action", [w, Say("Open notepad."), WaitJarvis(),
                                                   Say("Yes of course.", kind="background", voice=3)], "silence", 15,
-                 {"asks": [r"notepad"], "actions": ["open_app"], "info": True}),  # a TV voice cannot be told from you
+                 {"asks": [r"notepad"], "actions": []}),  # a TV voice must not approve: with the speaker lock its "yes" counts as "no"
         Scenario("interrupt/stop", "interrupt", [w, Say(LONG_ASK), Interrupt("Hey Jarvis, stop."), WaitJarvis(), Silence(2.0)],
                  "silence", 15, {"asks": [r"moon"], "optional": [r"stop"], "barges": 1, "actions": []}),
         Scenario("interrupt/new-question", "interrupt", [w, Say(LONG_ASK), Interrupt("Hey Jarvis, what time is it?", after=1.5), WaitJarvis()],
@@ -130,7 +130,7 @@ def conversations():
                                                            Say("You will not believe what happened to the contestant.", kind="background", voice=3), Silence(6.0)],
                  "silence", 15, {"asks": [r"time"], "actions": []}),  # the 8 s window without a wake word hears the TV
         Scenario("bait/other-person-after-wake", "phantom", [w, Say("Pass me the salt, will you?", kind="background", voice=2), Silence(6.0)],
-                 "silence", 15, {"asks": [], "actions": [], "info": True}),  # a real person, same loudness as you: cannot be told apart by sound alone
+                 "silence", 15, {"asks": [], "actions": []}),  # a real person at your loudness: only the speaker lock can tell them from you
         Scenario("bait/music-after-wake", "phantom", [w, Silence(14.0)], "music", 6, {"asks": [], "actions": []}),
     ]
 

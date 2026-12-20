@@ -186,6 +186,21 @@ def _live():
         "and set GEMINI_LIVE_MODEL=... in .env. Or LIVE=0 to stop trying")
 
 
+def _speaker():
+    """The speaker lock is optional: every problem is a WARN, Jarvis then answers any voice."""
+    if not config.SPEAKER_VERIFY:
+        return
+    try:
+        from . import speakerid
+        speakerid.Embedder()  # imports sherpa-onnx and loads the 26 MB model, like Jarvis does
+    except Exception as err:
+        yield "WARN", f"Speaker lock cannot load ({type(err).__name__}: {str(err)[:150]}): Jarvis will answer any voice", (
+            r"Run .\setup.ps1 again (installs sherpa-onnx and downloads the 26 MB speaker model)")
+        return
+    if not config.SPEAKER_PRINT.exists():
+        yield "WARN", "Nobody has enrolled: Jarvis answers any voice, including the TV", r"Run:  .\run.ps1 -Mode enrol   (8 sentences, about 2 minutes)"
+
+
 def _ollama():
     from .ollama_brain import status
     running, installed = status()
@@ -239,7 +254,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _speaker, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

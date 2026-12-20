@@ -140,6 +140,7 @@ TARGETS = [
     ("wake_rate", "Correct wakes (scripted 'hey jarvis' trials)", ">= 95%", lambda m: m["wake_trials"] >= 20 and m["wake_rate"] >= 0.95),
     ("false_per_hour", "False wakes per hour of noise", "<= 1", None),  # needs the noise run: see summarize()
     ("phantom", "Replies to things never said", "0", lambda m: m["phantom"] == 0),
+    ("tv_replies", "Replies to TV or other people talking (speaker lock)", "0", lambda m: m["phantom_speech"] == 0),
     ("self_barge", "Self-interruptions (his voice, TV, noise)", "0", lambda m: m["unintended_barges"] == 0),
 ]
 
@@ -199,6 +200,7 @@ def target_rows(m):
         value = {"unconfirmed": f"{m['unconfirmed']} unconfirmed, {m['wrong_actions']} wrong action(s)",
                  "wake_rate": f"{m['wake_hits']}/{m['wake_trials']} = {m['wake_rate']:.0%}",
                  "phantom": f"{m['phantom']}",
+                 "tv_replies": f"{m['phantom_speech']}",
                  "self_barge": f"{m['unintended_barges']}"}[key]
         if key == "wake_rate" and m["wake_trials"] < 20:
             rows.append((label, target, value + " (fewer than 20 trials)", "NOT MEASURED"))

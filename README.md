@@ -87,6 +87,24 @@ The line stays open for `FOLLOWUP_SECONDS` after each answer, then closes.
 - Chat history still works: each Live exchange is saved to the same database, so a later Whisper answer remembers it.
 - Switches: `.\run.ps1 -NoLive` for one run, `LIVE=0` in `.env` for always, `GEMINI_LIVE_MODEL`, `LIVE_NO_SPEECH_SECONDS` (default 8: line closes if you say nothing after the wake word), `LIVE_MAX_SECONDS` (300).
 
+## Speaker lock (only YOUR voice is answered)
+
+The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
+and your yes/no to "open notepad?") is compared with your voice before Whisper or Gemini sees it, and dropped if it is someone else (`jarvis/speakerid.py`).
+
+```powershell
+git pull
+.\setup.ps1                  # installs sherpa-onnx and downloads the 26 MB speaker model (once)
+.\run.ps1 -Mode enrol        # you read 8 sentences, about 2 minutes. Nothing leaves the PC.
+.\run.ps1                    # starts with "Speaker lock: ON ..."
+```
+
+- **How**: a small neural network (WeSpeaker ResNet34 through `sherpa-onnx`, ONNX on the CPU, no PyTorch, about 30 ms per request) turns a recording into 256 numbers that describe how a voice sounds. Your enrolment gives 8 such voiceprints (`data/voiceprint.npz`, never committed). A request must be at least `threshold` similar to one of them (cosine similarity, 1 = identical). Your mic is quiet, so the recording is cut down to its voiced parts and lifted to a standard loudness first.
+- **Threshold**: chosen at enrolment from how well your own 8 clips match each other (between 0.40 and 0.55). Short answers like "yes" are judged `SPEAKER_SHORT_MARGIN` (0.08) more gently. Every check is a line in `data/speaker-scores.csv` (`time, where, score, voiced_seconds, threshold, accepted`), so you can see what the TV scored and what you scored. Set `SPEAKER_THRESHOLD=0.5` in `.env` to override.
+- **Not enrolled = no lock**: Jarvis says `Speaker lock: OFF` at start-up and answers any voice, as before. `SPEAKER_VERIFY=0` turns it off. Enrol again any time (new microphone, a cold, a new room).
+- **Gemini Live**: the lock also sits in front of the live stream (`StreamGate`). When someone starts talking, their first second is held back, checked, and then either sent (it is you) or replaced by silence (it is not). So your first words reach Gemini about a second later than without the lock. It cannot stop Gemini hearing the TV between your sentences if the TV is quieter than the "voiced" level; the Whisper path has no such gap.
+- **Limits, honestly**: a recording of YOU (a video of you talking) would pass. Two people with very similar voices (siblings) may pass. A sore throat or shouting can lower your score: look in `speaker-scores.csv`, and enrol again if you are often dropped. It was developed with synthetic Piper voices and a file-based test; your real voice on your real mic is what `TESTING.md` asks you to check.
+
 ## Offline mode (Ollama)
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.

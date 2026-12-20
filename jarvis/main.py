@@ -3,7 +3,7 @@ import time
 
 import numpy as np
 
-from . import config, confirm, interruptlog, latency, runtime, status
+from . import config, confirm, interruptlog, latency, runtime, speakerid, status
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -173,6 +173,10 @@ def voice_confirmer(listen, stt, speaker, barge=None):
         status.publish("listening")  # tray goes green: your yes/no is wanted now
         audio = listen(prefix) if len(prefix) else listen()
         status.publish("thinking")
+        verifier = speakerid.current()
+        if verifier is not None and len(audio) and not verifier.check(audio, "confirm").ok:
+            print("You: (not your voice, counts as no)")
+            return False  # a TV saying "yes" must never approve opening an app or deleting a note
         text = stt.transcribe(audio) if len(audio) else ""
         print(f"You: {text or '(heard nothing)'}")
         return confirm.is_yes(text)  # silence counts as no
@@ -245,6 +249,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         captions.attach_mic(mic)  # live words while you talk
     warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
+    speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
         print("Barge-in on: talk over Jarvis to stop him (headphones work best).")
     if backchannel:

@@ -96,6 +96,8 @@ def roomtest(args):
     out = Path(args.out)
     people = audio.People(out / "voices", audio.PEOPLE_VOICES[:args.voices])
     parts = build_parts(args, args.brain)
+    from jarvis import speakerid
+    speakerid.install(None)  # the test "people" are Piper voices, not you: with your real voiceprint loaded they would all be dropped
     room = RealRoom(parts["speaker"])
     rig = Rig(room, people, parts)
     rig.build(VoiceLoop, main.reply, confirm.set_confirmer, main.voice_confirmer, SharedMic, tts, confirm, apps, real_audio=True,

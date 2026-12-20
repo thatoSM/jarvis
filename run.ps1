@@ -9,6 +9,7 @@
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
 #   .\run.ps1 -Dashboard        speak the short system summary once, when Jarvis is ready (autostart does this)
+#   .\run.ps1 -Mode enrol     teach Jarvis your voice (about 2 minutes): afterwards only YOUR voice is answered, not the TV
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
 #   .\run.ps1 -Mode roomtest   plays test clips through YOUR speakers while Jarvis listens on YOUR mic (about 10 minutes, plays sound)
@@ -19,7 +20,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -92,6 +93,12 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
     if ($Quick) { $ht += "--quick" }
     if ($NoiseOnly) { $ht += "--noise-only" }
     & $py -m jarvis.humantest @ht
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "enrol") {
+    # Teaches Jarvis your voice (8 sentences, about 2 minutes) so TV and other people are ignored. Needs the microphone.
+    & $py -m jarvis.enrol
     exit $LASTEXITCODE
 }
 

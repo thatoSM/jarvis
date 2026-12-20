@@ -121,6 +121,16 @@ SCREEN_VISION = os.getenv("SCREEN_VISION", "0").strip().lower() in {"1", "true",
 VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
+DATA_DIR = ROOT / "data"
+# ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
+SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
+SPEAKER_MODEL = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34.onnx"  # 26 MB, downloaded by setup.ps1 / enrol
+SPEAKER_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx"
+SPEAKER_PRINT = Path(os.getenv("JARVIS_VOICEPRINT", str(DATA_DIR / "voiceprint.npz")))  # your voice, as numbers (never leaves the PC, never committed)
+SPEAKER_SCORE_LOG = Path(os.getenv("JARVIS_SPEAKER_LOG", str(DATA_DIR / "speaker-scores.csv")))  # one line per check: tune SPEAKER_THRESHOLD with it
+SPEAKER_THRESHOLD = float(os.getenv("SPEAKER_THRESHOLD", "0")) or None  # cosine similarity needed (0-1). Empty = chosen when you enrol, from your own scores
+SPEAKER_SHORT_MARGIN = float(os.getenv("SPEAKER_SHORT_MARGIN", "0.08"))  # clips under 1 s of speech ("yes", "no") are judged this much more gently
+SPEAKER_MIN_SPEECH = float(os.getenv("SPEAKER_MIN_SPEECH", "0.25"))  # less voiced audio than this cannot be checked, so it is dropped
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
