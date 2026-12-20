@@ -1,6 +1,9 @@
 """Windows CI: start the REAL Windows-MCP server the way Jarvis does and check it still offers every tool jarvis/tools/pc.py calls.
 Not a test of clicking (the CI machine has no one to click for): it catches a renamed tool or a broken install."""
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # run as a script: tests/ is on the path, the repo root is not
 
 from jarvis import pcmcp
 from jarvis.tools import pc
