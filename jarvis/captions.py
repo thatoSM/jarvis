@@ -363,6 +363,7 @@ class Captions:
         self.model = model or CaptionModel()
         self.bar, self.enabled = bar, enabled
         self.partials = None  # a PartialCaptioner, once attach_mic() has been called
+        self.shares_cpu = lambda: True  # True while the real Whisper runs on the CPU too; main.py sets it from the Transcriber
 
     def attach_mic(self, mic, partial_model=None, log=print):
         """Wake mode: also show words while you are still talking. `partial_model` has .words(audio)."""
@@ -384,7 +385,9 @@ class Captions:
 
     def stopped_listening(self):
         if self.partials:
-            self.partials.stop()
+            # WHY: stop() used to wait up to 3 s for an unfinished tiny.en run, and nothing in the latency line counted it.
+            # That wait only protects the real Whisper when both share the CPU; on the GPU it is pure dead time.
+            self.partials.stop(wait=3.0 if self.shares_cpu() else 0.0)
 
     def heard(self, text, words=None):
         if not self.enabled():

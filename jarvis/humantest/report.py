@@ -112,10 +112,12 @@ def evaluate(rec) -> Result:
     if "spoken_sentences" in exp:
         said = len([1 for _t, text in rec.spoken if "yes or no" not in text])
         if said < exp["spoken_sentences"]:
-            r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
-            # only a REAL cut-off: he woke, and heard every question, yet spoke too few sentences. A missed wake or a misheard
-            # question has its own line in `problems`
+            # a REAL cut-off: he woke and heard every question, yet spoke too few sentences. If a question was never heard
+            # (a mishearing, or the speaker lock dropping it) the missing sentences are not a cut-off, and `problems`
+            # already says why. Before this, such runs were reported as "cut off: only 0 of 6", which sent us after a ghost.
             r.cut_off = r.wakes_hit >= r.wakes_expected and not r.missed_asks
+            if r.cut_off:
+                r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
     r.asked_again = any(REPEAT.search(text) for _t, text in rec.spoken)
     r.unclear = bool(exp.get("unclear"))  # right outcomes: "say that again" or silence. Wrong: an answer or an action (checked above)
 

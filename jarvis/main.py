@@ -247,6 +247,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     if captions:
         stt.want_words = True
         captions.attach_mic(mic)  # live words while you talk
+        captions.shares_cpu = lambda: stt.device == "CPU"  # on the GPU the live words must not delay the real transcription
     warm_up(stt, speaker)
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow

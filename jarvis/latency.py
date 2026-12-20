@@ -51,8 +51,10 @@ class Turn:
         if total is None:
             return ""
         thinking = steps.get("llm_first_sentence", steps.get("llm", 0.0))
-        parts = [("wait for silence", steps.get("endpoint", 0.0)), ("Whisper", steps.get("transcribe", 0.0)),
+        parts = [("wait for silence", steps.get("endpoint", 0.0)), ("speaker check", steps.get("speaker_check", 0.0)),
+                 ("captions/mic", steps.get("to_thinking", 0.0)), ("Whisper", steps.get("transcribe", 0.0)),
                  ("model", thinking), ("voice", steps.get("first_speech", 0.0))]
+        parts = [(n, v) for n, v in parts if v or n in ("wait for silence", "Whisper", "model", "voice")]  # only stages that ran
         other = max(total - sum(v for _, v in parts), 0.0)
         text = " + ".join(f"{name} {v:.2f}" for name, v in parts) + (f" + other {other:.2f}" if other >= 0.05 else "")
         target = config.LATENCY_TARGETS.get(self.backend or "")
@@ -98,7 +100,7 @@ def summary(path: Path = None) -> str:
         return "Latency log is empty."
     rows = [f"Latency over {count} requests (seconds)",
             f"{'step':<14}{'n':>4}{'avg':>8}{'median':>8}{'p95':>8}{'max':>8}"]
-    order = ["record", "transcribe", "gemini", "llm", "llm_first_token", "llm_first_sentence", "confirm", "first_speech", "to_first_word", "endpoint", "vad_end_to_first_audio", "speech_end_to_first_audio", "wake_to_vad_end", "wake_to_first_audio", "barge_in_stop", "backchannels"]
+    order = ["record", "speaker_check", "to_thinking", "transcribe", "gemini", "llm", "llm_first_token", "llm_first_sentence", "confirm", "first_speech", "to_first_word", "endpoint", "vad_end_to_first_audio", "speech_end_to_first_audio", "wake_to_vad_end", "wake_to_first_audio", "barge_in_stop", "backchannels"]
     for name in sorted(values, key=lambda n: order.index(n) if n in order else 99):
         v = sorted(values[name])
         p95 = v[min(len(v) - 1, int(len(v) * 0.95))]

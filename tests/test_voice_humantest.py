@@ -227,6 +227,7 @@ class Scoring(unittest.TestCase):
         res = report.evaluate(r)
         self.assertFalse(res.cut_off)
         self.assertTrue(res.missed_asks)
+        self.assertFalse([p for p in res.problems if "cut off" in p])  # the request was never heard: not a cut-off, no ghost line
 
     def test_rule_of_three(self):
         self.assertAlmostEqual(report.upper_bound_per_hour(0, 600), 18.0)
