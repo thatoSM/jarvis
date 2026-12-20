@@ -156,6 +156,36 @@ def _gemini_model():
             "Other errors: check your key and internet")
 
 
+def _live():
+    """Can Gemini Live connect with this key? Tries each model in GEMINI_LIVE_MODEL and says which one worked."""
+    key = config.GEMINI_API_KEY
+    if not config.LIVE_ENABLED or not key or os.getenv("JARVIS_SKIP_MODEL_CHECK"):
+        return
+    try:
+        import asyncio
+        from google import genai
+        from google.genai import types
+    except ImportError:
+        return
+
+    async def try_model(name):
+        client = genai.Client(api_key=key)
+        async with client.aio.live.connect(model=name, config=types.LiveConnectConfig(response_modalities=["AUDIO"])):
+            return True
+
+    errors = []
+    for name in config.LIVE_MODELS:
+        try:
+            asyncio.run(asyncio.wait_for(try_model(name), 20))
+            print(f"[info] Gemini Live connected with {name}")
+            return
+        except Exception as err:
+            errors.append(f"{name}: {str(err)[:100]}")
+    yield "WARN", "Gemini Live did not connect (" + "; ".join(errors) + "): Jarvis will use Whisper for every request", (
+        "Check the key and internet. If it says 404/not found, pick a current Live model from https://ai.google.dev/gemini-api/docs/models "
+        "and set GEMINI_LIVE_MODEL=... in .env. Or LIVE=0 to stop trying")
+
+
 def _ollama():
     from .ollama_brain import status
     running, installed = status()
@@ -209,7 +239,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

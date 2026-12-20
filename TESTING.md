@@ -447,3 +447,22 @@ Needs your PC (GPU). Cloud and CI only run mocked tests, and CI uses `WHISPER_DE
 3. `.\run.ps1 -Mode wake`. The first line should say Whisper large-v3-turbo on GPU. Say "Hey Jarvis, what time is it?" five times: the log must never show "Travis" or "Joes".
 4. In a second window run `nvidia-smi -l 2` while you talk to it and with a question that makes Ollama answer (`-Offline`). If VRAM used climbs above about 5800 MB of 6144, add `WHISPER_VRAM_MB=2800` to `.env`; Jarvis then uses the CPU model whenever space is short. Please paste me the numbers.
 5. Mic level: raising Windows' microphone level only makes the recording louder, so `MIN_PEAK_LEVEL=0.002` still works. After your next session, paste `logs\autostart.log` and I will retune `MIN_PEAK_LEVEL` and the gain from the real peak.
+
+## Online ears: Gemini Live (10 min, mic, speakers, internet, your PC)
+
+Real Gemini Live cannot be tested in the cloud, so this is the first real run. Free tier: Google may use the audio to improve its products.
+
+```powershell
+git pull
+.\run.ps1 -Mode doctor        # the "Gemini Live" line must be OK (it tells you which model connected)
+.\run.ps1                     # starts "Online ears: Gemini Live (...)"
+```
+
+1. Say "hey jarvis", then "what time is it". Expected: Gemini answers in its own voice, and the console shows `You: ...`, `Jarvis: ...` and `[live] first sound X s ...`.
+2. Wait 3 s, then ask "and what day is it?" with no wake word (the line stays open for `FOLLOWUP_SECONDS`). Expected: answered.
+3. Say "hey jarvis, open notepad". Expected: he asks `I heard: "...". Open notepad?` in the Piper voice, you say yes/no. No = nothing opens.
+4. Say "hey jarvis, set a timer for ten seconds", then wait. Expected: the timer rings.
+5. Turn Wi-Fi off, say "hey jarvis, what time is it". Expected: `(live ears unavailable...)` or no Live attempt, and the Whisper path answers. Turn Wi-Fi back on.
+6. `.\run.ps1 -NoLive` goes back to Whisper only.
+
+If it fails, paste the console lines starting with `(live`. Then `git pull` is the only thing to run again.

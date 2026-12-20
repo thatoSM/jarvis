@@ -9,7 +9,7 @@ from .streaming import Interrupted
 from .voiceloop import VoiceLoop
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions", "--no-live"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -256,8 +256,15 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
-    VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
-              on_window_open=window_beep(speaker), captions=captions).run()
+    live = None
+    if config.LIVE_ENABLED and "--no-live" not in sys.argv and "--offline" not in sys.argv and config.GEMINI_API_KEY:
+        from .live import LiveSession, LiveVoiceLoop
+        live = LiveSession()
+        print(f"Online ears: Gemini Live ({config.LIVE_MODELS[0]}) after the wake word; Whisper when offline or if it fails.")
+    loop_cls = LiveVoiceLoop if live else VoiceLoop
+    extra = {"live": live, "mic": mic} if live else {}
+    loop_cls(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
+             on_window_open=window_beep(speaker), captions=captions, **extra).run()
 
 
 def share_mic(listener, stt, barge=None, mic=None):

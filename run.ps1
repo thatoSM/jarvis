@@ -16,6 +16,7 @@
 # Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
 # -Backchannel (with -Mode wake) for a quiet "mm-hm" while you talk for a long time,
 # -Avatar to open the optional face window (HoloLab guide, lip-synced to his voice),
+# -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
     [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest")]
@@ -24,6 +25,7 @@ param(
     [switch]$Mute,
     [switch]$New,
     [switch]$Offline,
+    [switch]$NoLive,
     [switch]$BargeIn,
     [switch]$NoBargeIn,
     [switch]$Backchannel,
@@ -116,6 +118,7 @@ if ($Mode -eq "latency") { $flags += "--latency" }
 if ($Mute) { $flags += "--mute" }
 if ($New) { $flags += "--new" }
 if ($Offline) { $flags += "--offline" }
+if ($NoLive) { $flags += "--no-live" }
 if ($BargeIn -and $NoBargeIn) { Write-Host "Pick one: -BargeIn or -NoBargeIn." -ForegroundColor Yellow; exit 1 }
 if ($BargeIn) { $flags += "--barge-in" }
 if ($NoBargeIn) { $flags += "--no-barge-in" }

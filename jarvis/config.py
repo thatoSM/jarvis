@@ -8,6 +8,12 @@ load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
+# Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
+LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
+LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order; both free of charge on the Gemini API pricing page
+LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
+LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)
 # Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")  # 3B = small enough to share the 6GB GPU safely; bigger models are opt-in via .env
