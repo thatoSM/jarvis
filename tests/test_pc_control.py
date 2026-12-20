@@ -1,0 +1,231 @@
+"""PC control: the MCP client against a fake Windows-MCP server, plus the yes/no and password rules.
+No Windows and no real server are needed. The real server is checked by tests/windows_mcp_smoke.py on Windows CI."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "pc.db")
+os.environ["PC_CONTROL"] = "1"  # the pc_* tools exist even on Linux CI
+
+from jarvis import confirm, pcmcp  # noqa: E402
+from jarvis.tools import ALL_TOOLS, DESTRUCTIVE, apps, pc  # noqa: E402
+
+SCREEN = '''window "Chrome"
+├── (100,50) edit "Address and search bar"  [action: type]
+├── (300,200) edit "Search"  [action: type]
+├── (400,300) edit "Message"  [action: type]
+├── (500,300) edit "Password"  [action: type] password
+├── (600,400) button "Send"  [action: click]
+├── (650,400) button "Open"  [action: click]
+├── (700,450) button "Don't save"  [action: click]
+└── (750,450) button "Sign out"  [action: click]
+'''
+
+
+class FakeConfirm:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def __call__(self, question):
+        self.asked.append(question)
+        return self.answer
+
+
+class PcTools(unittest.TestCase):
+    def setUp(self):
+        self.log = os.path.join(tempfile.mkdtemp(), "calls.jsonl")
+        server = os.path.join(os.path.dirname(__file__), "fake_windows_mcp.py")
+        self.client = pcmcp.McpClient(command=[sys.executable, server], env={"FAKE_MCP_LOG": self.log, "FAKE_MCP_SCREEN": SCREEN})
+        pcmcp.install(self.client)
+        self.addCleanup(self.client.close)
+        self.addCleanup(pcmcp.install, None)
+        self.confirm = FakeConfirm(True)
+        confirm.set_confirmer(self.confirm)
+        confirm.begin_turn("test request")
+        self.addCleanup(confirm.end_turn)
+        self.addCleanup(confirm.set_confirmer, None)
+        pc.forget_screen()
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        return [json.loads(line) for line in open(self.log, encoding="utf-8")]
+
+    def look(self):
+        return pc.pc_look(web_page_only=True)
+
+    # ----- client -----
+    def test_client_lists_server_tools_and_passes_arguments(self):
+        out = self.look()
+        self.assertIn("Send", out)
+        self.assertIn("Snapshot", self.client.tool_names)
+        self.assertEqual(self.calls()[0], {"tool": "Snapshot", "args": {"use_dom": True, "use_vision": False}})
+
+    def test_every_server_tool_we_use_exists(self):
+        self.client.start()
+        self.assertFalse(set(pc.SERVER_TOOLS_USED) - set(self.client.tool_names))
+
+    def test_server_that_cannot_start_gives_a_spoken_error(self):
+        pcmcp.install(pcmcp.McpClient(command=[sys.executable, "-c", "import sys; sys.exit(3)"]))
+        with mock.patch.object(pcmcp.config, "PC_START_TIMEOUT", 20):
+            self.assertIn("PC control failed", pc.pc_look())
+
+    # ----- no asking for safe things -----
+    def test_look_scroll_wait_press_and_safe_click_never_ask(self):
+        self.look()
+        pc.pc_scroll("down", 3)
+        pc.pc_wait(2)
+        pc.pc_press("ctrl+l")
+        pc.pc_click(650, 400)  # "Open"
+        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Scroll", "Wait", "Shortcut", "Click"])
+        self.assertEqual(self.calls()[-1]["args"]["loc"], [650, 400])
+
+    def test_typing_into_a_field_does_not_ask(self):
+        self.look()
+        pc.pc_type("hello", 400, 300)
+        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(self.calls()[-1]["args"]["text"], "hello")
+
+    def test_search_box_with_enter_does_not_ask(self):
+        self.look()
+        pc.pc_type("weather in Sebokeng", 300, 200, press_enter=True)
+        pc.pc_type("example.com", 102, 49, press_enter=True)  # a few pixels off still finds the address bar
+        self.assertEqual(self.confirm.asked, [])
+        self.assertTrue(self.calls()[-1]["args"]["press_enter"])
+
+    # ----- asking -----
+    def test_risky_clicks_ask_and_run_only_on_yes(self):
+        self.look()
+        self.assertNotIn("said no", pc.pc_click(600, 400))
+        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertIn("Send", self.confirm.asked[0])
+        self.assertEqual(self.calls()[-1]["tool"], "Click")
+
+    def test_no_means_nothing_happens(self):
+        confirm.set_confirmer(FakeConfirm(False))
+        self.look()
+        self.assertIn("said no", pc.pc_click(700, 450))
+        self.assertIn("said no", pc.pc_click(750, 450))
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot"])
+
+    def test_click_on_unknown_spot_asks_when_unsure(self):
+        self.look()
+        pc.pc_click(5, 5)
+        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertIn("not sure", self.confirm.asked[0])
+
+    def test_click_before_any_look_asks(self):
+        pc.pc_click(600, 400)
+        self.assertEqual(len(self.confirm.asked), 1)
+
+    def test_enter_in_a_message_field_asks(self):
+        self.look()
+        pc.pc_type("see you at 5", 400, 300, press_enter=True)
+        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertIn("see you at 5", self.confirm.asked[0])
+
+    def test_closing_and_enter_keys_ask(self):
+        for keys in ("alt+f4", "Ctrl+W", "delete", "enter", "ctrl + shift + delete"):
+            pc.pc_press(keys)
+        self.assertEqual(len(self.confirm.asked), 5)
+
+    def test_asking_is_impossible_outside_a_turn(self):
+        confirm.end_turn()
+        self.look()
+        self.assertIn("said no", pc.pc_click(600, 400))  # no open utterance = no permission
+
+    # ----- refusals -----
+    def test_never_types_into_a_password_field(self):
+        self.look()
+        out = pc.pc_type("hunter2", 500, 300)
+        self.assertIn("never type passwords", out)
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot"])
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_run_dialog_is_refused(self):
+        self.assertIn("won't press", pc.pc_press("Win+R"))
+        self.assertEqual(self.calls(), [])
+
+    def test_powershell_of_the_server_is_not_a_jarvis_tool(self):
+        # A fresh interpreter: other test files import jarvis.tools before PC_CONTROL is set here
+        import subprocess
+        code = "import json; from jarvis.tools import ALL_TOOLS, DESTRUCTIVE; print(json.dumps([[f.__name__ for f in ALL_TOOLS], DESTRUCTIVE]))"
+        env = dict(os.environ, PC_CONTROL="1", GEMINI_API_KEY="x", JARVIS_DB=os.path.join(tempfile.mkdtemp(), "t.db"))
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                             cwd=os.path.dirname(os.path.dirname(__file__)), timeout=60)
+        names, destructive_names = json.loads(out.stdout.strip().splitlines()[-1])
+        self.assertTrue({"pc_look", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_wait", "open_website"} <= set(names))
+        self.assertFalse({n for n in names if "power" in n or "shell" in n or "registry" in n})
+        self.assertTrue({"pc_click", "pc_type", "pc_press", "open_app"} <= set(destructive_names))
+        env["PC_CONTROL"] = "0"
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                             cwd=os.path.dirname(os.path.dirname(__file__)), timeout=60)
+        self.assertNotIn("pc_click", out.stdout)
+
+    def test_long_pages_are_cut(self):
+        pc.remember_screen("x")
+        self.assertLess(len(pc._cap("a" * 50000)), 7200)
+
+
+class OpenApps(unittest.TestCase):
+    def setUp(self):
+        confirm.set_confirmer(FakeConfirm(True))
+        confirm.begin_turn("open it")
+        self.addCleanup(confirm.end_turn)
+        self.addCleanup(confirm.set_confirmer, None)
+
+    def test_any_plain_app_name_opens_after_a_question(self):
+        fake = FakeConfirm(True)
+        confirm.set_confirmer(fake)
+        with mock.patch.object(apps.subprocess, "Popen") as popen:
+            self.assertEqual(apps.open_app("Visual Studio Code"), "Opened visual studio code.")
+        self.assertEqual(len(fake.asked), 1)
+        self.assertEqual(popen.call_args[0][0], ["cmd", "/c", "start", "", "code"])
+        self.assertEqual(fake.asked, ["I heard: \"open it\". Open Visual Studio Code?"])
+        with mock.patch.object(apps.subprocess, "Popen") as popen:
+            apps.open_app("Blender")
+        self.assertEqual(popen.call_args[0][0][-1], "Blender")
+
+    def test_browsers_open_without_a_question(self):
+        fake = FakeConfirm(True)
+        confirm.set_confirmer(fake)
+        with mock.patch.object(apps.subprocess, "Popen") as popen:
+            apps.open_app("chrome")
+            apps.open_app("Microsoft Edge")
+        self.assertEqual(fake.asked, [])
+        self.assertEqual(popen.call_count, 2)
+
+    def test_shells_and_command_tricks_are_refused_without_asking(self):
+        fake = FakeConfirm(True)
+        confirm.set_confirmer(fake)
+        with mock.patch.object(apps.subprocess, "Popen") as popen:
+            for name in ("cmd", "PowerShell", "regedit.exe", "notepad & calc", "chrome | del x", 'a"b', "%comspec%"):
+                self.assertIn("won't open" if name in ("cmd", "PowerShell", "regedit.exe") else "not a plain app name", apps.open_app(name))
+        self.assertEqual(fake.asked, [])
+        popen.assert_not_called()
+
+    def test_open_website_only_http(self):
+        with mock.patch.object(apps.webbrowser, "open") as op:
+            self.assertIn("Opened", apps.open_website("https://example.com/a?b=1"))
+            self.assertIn("http", apps.open_website("file:///C:/Windows/System32/cmd.exe"))
+            self.assertIn("http", apps.open_website("javascript:alert(1)"))
+        op.assert_called_once_with("https://example.com/a?b=1")
+
+
+class ToolSchemas(unittest.TestCase):
+    def test_ollama_and_live_can_describe_every_pc_tool(self):
+        from jarvis import live
+        from jarvis.tool_schema import to_ollama_tool
+        for fn in pc.PC_TOOLS + [apps.open_app, apps.open_website]:
+            schema = to_ollama_tool(fn)
+            self.assertTrue(schema["function"]["description"], fn.__name__)
+        names = [d["name"] for d in live.function_declarations(pc.PC_TOOLS)]
+        self.assertEqual(names, [f.__name__ for f in pc.PC_TOOLS])
+
+
+if __name__ == "__main__":
+    unittest.main()

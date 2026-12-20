@@ -1,0 +1,23 @@
+"""Windows CI: start the REAL Windows-MCP server the way Jarvis does and check it still offers every tool jarvis/tools/pc.py calls.
+Not a test of clicking (the CI machine has no one to click for): it catches a renamed tool or a broken install."""
+import sys
+
+from jarvis import pcmcp
+from jarvis.tools import pc
+
+client = pcmcp.McpClient()
+print("starting:", " ".join(client.command))
+client.start(timeout=600)  # the first start downloads Windows-MCP
+print("server tools:", ", ".join(sorted(client.tool_names)))
+missing = set(pc.SERVER_TOOLS_USED) - set(client.tool_names)
+if missing:
+    sys.exit(f"FAIL: Windows-MCP no longer has these tools: {sorted(missing)}. Jarvis's pc_* tools need updating (jarvis/tools/pc.py).")
+print("Wait:", client.call("Wait", {"duration": 1}))
+try:  # a CI runner may have no usable desktop, so looking at it is best effort
+    text = client.call("Snapshot", {"use_dom": False, "use_vision": False}, timeout=90)
+    pc.remember_screen(text)
+    print(f"Snapshot ok: {len(text)} characters, {len(pc._elements)} elements parsed by Jarvis's reader")
+except pcmcp.PcError as err:
+    print("Snapshot not available on this machine (fine on CI):", err)
+client.close()
+print("PC control smoke test passed")

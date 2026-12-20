@@ -5,3 +5,4 @@ ddgs
 python-dotenv
 psutil
 sherpa-onnx
+mcp<2

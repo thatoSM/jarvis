@@ -1,0 +1,55 @@
+"""A pretend Windows-MCP server for the tests: same tool names and arguments as the real one, but it only writes each call
+to the file named in FAKE_MCP_LOG. Started by McpClient over stdio, exactly like the real server."""
+import json
+import os
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("fake-windows-mcp")
+SCREEN = os.getenv("FAKE_MCP_SCREEN", "")
+
+
+def log(name, **args):
+    with open(os.environ["FAKE_MCP_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"tool": name, "args": args}) + "\n")
+    return f"{name} ok"
+
+
+@mcp.tool(name="Snapshot")
+def snapshot(use_dom: bool = False, use_vision: bool = False) -> str:
+    log("Snapshot", use_dom=use_dom, use_vision=use_vision)
+    return SCREEN or "no screen"
+
+
+@mcp.tool(name="Click")
+def click(loc: list[int], button: str = "left", clicks: int = 1) -> str:
+    return log("Click", loc=loc, button=button, clicks=clicks)
+
+
+@mcp.tool(name="Type")
+def type_(text: str, loc: list[int], clear: bool = False, press_enter: bool = False) -> str:
+    return log("Type", text=text, loc=loc, clear=clear, press_enter=press_enter)
+
+
+@mcp.tool(name="Shortcut")
+def shortcut(shortcut: str) -> str:
+    return log("Shortcut", shortcut=shortcut)
+
+
+@mcp.tool(name="Scroll")
+def scroll(direction: str = "down", wheel_times: int = 1, type: str = "vertical", loc: list[int] | None = None) -> str:
+    return log("Scroll", direction=direction, wheel_times=wheel_times, type=type, loc=loc)
+
+
+@mcp.tool(name="Wait")
+def wait(duration: int) -> str:
+    return log("Wait", duration=duration)
+
+
+@mcp.tool(name="PowerShell")
+def powershell(command: str) -> str:
+    return log("PowerShell", command=command)  # must never be reached through Jarvis
+
+
+if __name__ == "__main__":
+    mcp.run()

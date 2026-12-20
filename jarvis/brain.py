@@ -44,6 +44,8 @@ class GeminiBrain:
             config=types.GenerateContentConfig(
                 system_instruction=config.system_prompt(),
                 tools=ALL_TOOLS,
+                # PC control chains many calls (look, click, type, look...); the SDK stops at 10 by default
+                automatic_function_calling={"maximum_remote_calls": config.PC_MAX_STEPS},  # a dict: the SDK turns it into AutomaticFunctionCallingConfig
             ),
         )
 

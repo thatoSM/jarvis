@@ -409,6 +409,20 @@ cd jarvis
 
 Tested in the cloud: the caption model, fading, line wrapping, tray toggle and hooks with fakes. Needs your PC: the real window, click-through, colours, tiny.en speed.
 
+## PC and browser control (15 min, your PC, a quiet desk: he uses your real mouse)
+
+1. `git pull`, then `.\setup.ps1` (installs `mcp` and `uv`, then downloads Windows-MCP once, about 100 MB). `.\run.ps1 -Mode doctor` must not WARN about PC control.
+2. `.\run.ps1` (typed chat is fine). Type: `open example.com in the browser, look at the page and tell me the heading`. Expect: browser opens with no question, he says the page heading. The first call takes up to a minute (server start).
+3. `open notepad and type hello world` -> he asks "Open notepad?" (say yes), then types without asking. Check the text is in Notepad.
+4. `search google for weather in Sebokeng` -> types in the address/search box and presses Enter with NO question.
+5. Open a chat or mail compose box and say `type hi there and press enter in the message box` -> he must ask before Enter. Say no: nothing is sent.
+6. `click the Send button` on a draft -> he must ask first. Say no.
+7. Click into a password box and say `type hunter2 here` -> he refuses and tells you to type it yourself.
+8. Say `press windows r` -> refused. Say `open powershell` -> refused without a question.
+9. `PC_CONTROL=0` in `.env`: he says he cannot control the PC.
+
+Cloud-tested: client against a fake server, the guard rules, tool lists for Gemini/Live/Ollama. The real server start and tool names are checked by the Windows CI job (`tests/windows_mcp_smoke.py`). Needs your PC: real clicks and typing, how well Gemini plans multi-step jobs, Live voice calling these tools.
+
 ## Human-like test: made-up people talk to the real pipeline (15 min to 1 hour, your PC or GitHub Actions)
 
 `humantest` plays Piper voices (different people, speeds and pitches) and generated TV, music and kitchen noise into the REAL wake word, voice detector, Whisper, voice loop and Piper, through a fake microphone that reads audio, so it needs no mic or speakers. Results and what still fails are in [HUMANTEST.md](HUMANTEST.md).
