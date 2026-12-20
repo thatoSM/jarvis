@@ -49,15 +49,31 @@ class Transcriber:
                 list(self.model.transcribe(np.zeros(16000, dtype=np.float32))[0])
                 self.device, self.model_name = "GPU", WHISPER_MODEL
                 self._gpu_model = self.model
+                self._report("GPU loaded", f"{WHISPER_MODEL} on the GPU ({config.WHISPER_COMPUTE})")
                 return
             except Exception as err:
                 why = f"GPU unavailable: {err}"
                 self.model = None
         if why:
             print(f"({why}\n using the CPU model instead, slower but works)")
+        elif WHISPER_DEVICE == "cpu":
+            why = "WHISPER_DEVICE=cpu"
         self.model_name = self._cpu_name()
         self.model = self._cpu_model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
         self.device, self.beam = "CPU", config.WHISPER_CPU_BEAM
+        self._report("CPU fallback", f"{self.model_name} on the CPU because: {why or 'no reason given'}")
+
+    @staticmethod
+    def _report(kind, text):
+        """One line in the log (autostart.log) and in data/whisper-status.txt, so doctor can say what really loaded."""
+        import time
+        line = f"[whisper] {text}"
+        print(line)
+        try:
+            config.WHISPER_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            config.WHISPER_STATUS_FILE.write_text(f"{kind}|{text}|{time.strftime('%Y-%m-%d %H:%M:%S')}\n", encoding="utf-8")
+        except OSError:
+            pass  # a status note must never stop Jarvis starting
 
     @staticmethod
     def _cpu_name():
@@ -101,9 +117,11 @@ class Transcriber:
                     if self._cpu_model is None:
                         self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
                     self.device, self.model_name = "CPU", self._cpu_name()
+                    self._report("CPU fallback", f"{self.model_name} on the CPU because: GPU at {info.temp_c} C")
                 elif not hot and self.device == "CPU":
                     print(f"(GPU cooled to {info.temp_c} C: back to {WHISPER_MODEL} on the GPU)")
                     self.device, self.model_name = "GPU", WHISPER_MODEL
+                    self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU (cooled to {info.temp_c} C)")
         if self.device == "GPU":
             return self._gpu_model, None
         return self._cpu_model, config.WHISPER_CPU_BEAM

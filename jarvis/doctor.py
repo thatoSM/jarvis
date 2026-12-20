@@ -105,6 +105,41 @@ def _whisper_model():
                 "Connect to the internet and run .\\setup.ps1 again (large-v3-turbo is ~1.6GB, small.en ~500MB, once only)")
 
 
+def _whisper_loaded():
+    """What Whisper actually loaded the last time Jarvis started (the downloaded files only say what COULD load)."""
+    try:
+        kind, text, when = config.WHISPER_STATUS_FILE.read_text(encoding="utf-8").strip().split("|")
+    except (OSError, ValueError):
+        print("[info] Whisper: no start recorded yet (start Jarvis once)")
+        return
+    print(f"[info] Whisper at last start ({when}): {text}")
+    if kind == "CPU fallback" and config.WHISPER_DEVICE != "cpu":
+        yield "WARN", f"Whisper is on the weaker CPU model: {text}", (
+            "Close other GPU programs / let the GPU cool, then Restart Jarvis from the tray. Or set WHISPER_DEVICE=cpu to make it deliberate")
+
+
+GAIN_WARN = 12.0  # AutoGain tops out at 16x: sitting at 12x or more means the mic itself is far too quiet
+
+
+def _mic_gain():
+    """Median auto-gain over the last wakes in data/wake-triggers.csv."""
+    import csv
+    from . import wakelog
+    try:
+        with open(wakelog.PATH, newline="", encoding="utf-8") as f:
+            gains = [float(r["gain"]) for r in csv.DictReader(f) if r.get("gain")][-30:]
+    except (OSError, ValueError, KeyError):
+        return  # no wakes recorded yet
+    if len(gains) < 3:
+        return
+    typical = sorted(gains)[len(gains) // 2]
+    print(f"[info] Mic auto-gain over the last {len(gains)} wakes: about {typical:.0f}x")
+    if typical >= GAIN_WARN:
+        yield "WARN", f"The microphone is too quiet: Jarvis boosts it {typical:.0f}x to hear you (limit {GAIN_WARN:.0f}x)", (
+            "Windows Settings > System > Sound > Input > your microphone > Properties > raise Input volume (try 100) "
+            "and turn on Microphone Boost in Additional device properties > Levels; sit closer. Then Restart Jarvis")
+
+
 def _wake_models():
     try:
         import openwakeword
@@ -190,6 +225,8 @@ def _speaker():
     """The speaker lock is optional: every problem is a WARN, Jarvis then answers any voice."""
     if not config.SPEAKER_VERIFY:
         return
+    if not config.SPEAKER_PRINT.exists():
+        yield "WARN", "Nobody has enrolled (no voiceprint.npz): Jarvis answers any voice, including the TV", r"Run:  .\run.ps1 -Mode enrol   (8 sentences, about 2 minutes)"
     try:
         from . import speakerid
         speakerid.Embedder()  # imports sherpa-onnx and loads the 26 MB model, like Jarvis does
@@ -197,8 +234,6 @@ def _speaker():
         yield "WARN", f"Speaker lock cannot load ({type(err).__name__}: {str(err)[:150]}): Jarvis will answer any voice", (
             r"Run .\setup.ps1 again (installs sherpa-onnx and downloads the 26 MB speaker model)")
         return
-    if not config.SPEAKER_PRINT.exists():
-        yield "WARN", "Nobody has enrolled: Jarvis answers any voice, including the TV", r"Run:  .\run.ps1 -Mode enrol   (8 sentences, about 2 minutes)"
 
 
 def _pc_control():
@@ -271,7 +306,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _wake_models, _env_key, _gemini_model, _live, _speaker, _pc_control, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _live, _speaker, _pc_control, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

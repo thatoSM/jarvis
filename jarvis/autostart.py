@@ -174,20 +174,40 @@ class Supervisor:
             self._set("blocked", f"Another Jarvis is already running (process id {holder or '?'}). Close it, then choose Restart.")
             return False
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        out = open(self.log_path, "ab")  # the child's prints and errors go into the same log file
         cmd = child_command()
         status.clear()  # an old colour from the previous run must not show on the new one
         flags = CREATE_NO_WINDOW if os.name == "nt" else 0
+        # WHY a pipe and not the log file: two writers (this supervisor's rotating handler and the child) on one file broke
+        # after the first rotation on Windows, and a child writing to a file buffers its prints for minutes (the log went
+        # silent after a restart). Here ONE writer (this process) logs every line, and the child is told not to buffer.
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
         try:
-            self.child = self.popen(cmd, cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
-                                    stdin=subprocess.DEVNULL, creationflags=flags)
+            self.child = self.popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, creationflags=flags, env=env)
         except OSError as err:
             self._set("stopped", f"Could not start Jarvis: {err}")
             return False
-        finally:
-            out.close()  # the child keeps its own copy of the handle
+        self._pump(self.child)
         self._set("running", f"Started Jarvis (process id {self.child.pid})")
         return True
+
+    @staticmethod
+    def _pump(child):
+        """Copy the child's output into the log, line by line, until it ends."""
+        stream = getattr(child, "stdout", None)
+        if stream is None:
+            return
+
+        def copy():
+            try:
+                for raw in iter(stream.readline, b""):
+                    line = raw.decode("utf-8", "replace").rstrip()
+                    if line:
+                        log.info("%s", line)
+            except (OSError, ValueError):
+                pass  # the pipe closed with the child
+
+        threading.Thread(target=copy, name="jarvis-log-pump", daemon=True).start()
 
     def _run(self):
         while not self._quit:

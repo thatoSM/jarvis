@@ -8,6 +8,10 @@ load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+# Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "2"))  # extra tries on the SAME model after a 503/429, waiting 1 s then 2 s
+GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
@@ -38,7 +42,7 @@ WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8_float16")  # int8 weights, 
 WHISPER_CPU_MODEL = os.getenv("WHISPER_CPU_MODEL", "small.en")  # used when the GPU is hot, full or missing (WHISPER_DEVICE=cpu uses WHISPER_MODEL instead)
 WHISPER_CPU_BEAM = int(os.getenv("WHISPER_CPU_BEAM", "1"))  # greedy on the CPU: beam 5 is too slow there
 WHISPER_VRAM_MB = int(os.getenv("WHISPER_VRAM_MB", "2200"))  # free VRAM needed before the GPU model loads (an estimate, not measured)
-WHISPER_HOTWORDS = os.getenv("WHISPER_HOTWORDS", "Jarvis, Thato, StudyStash, HoloLab")  # words Whisper should lean towards; "" = off
+WHISPER_HOTWORDS = os.getenv("WHISPER_HOTWORDS", "Jarvis, Thato, StudyStash, HoloLab, Sebokeng, YouTube, Chrome, Google")  # words Whisper should lean towards; "" = off
 WHISPER_PROMPT = os.getenv("WHISPER_PROMPT", "")  # optional initial_prompt; off by default because Whisper can parrot it back on silence
 
 
@@ -122,6 +126,7 @@ VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 DATA_DIR = ROOT / "data"
+WHISPER_STATUS_FILE = Path(os.getenv("JARVIS_WHISPER_STATUS", str(DATA_DIR / "whisper-status.txt")))  # what Whisper really loaded last start (written by stt.py, read by doctor)
 # ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
 SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
 SPEAKER_MODEL = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34.onnx"  # 26 MB, downloaded by setup.ps1 / enrol
@@ -165,10 +170,18 @@ PC_PROMPT = (
 HISTORY_LIMIT = 20  # how many past messages to reload at startup
 
 
-def system_prompt() -> str:
-    """Base prompt plus saved facts, so Jarvis knows the user from the first message."""
+PC_NEEDS_INTERNET = "PC control needs internet."  # what the local model says instead of pretending to look at or click the screen
+LOCAL_PC_PROMPT = (" You have no tools to look at the screen, click or type: that needs Gemini and internet. "
+                   f"If asked to, say exactly: {PC_NEEDS_INTERNET} Never claim you saw or did anything on the PC or in the browser, "
+                   "and never write a tool name in your reply.")
+
+
+def system_prompt(local: bool = False) -> str:
+    """Base prompt plus saved facts, so Jarvis knows the user from the first message.
+    local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, offline  # imported here to avoid loading sqlite until needed
-    base = SYSTEM_PROMPT + (PC_PROMPT if PC_CONTROL else "") + offline.prompt_extra()  # tells the small local model what it cannot do without internet
+    pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
+    base = SYSTEM_PROMPT + pc + offline.prompt_extra()  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if not facts:
         return base

@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, intent, memory, offline
+from . import config, confirm, connectivity, intent, memory, offline, speechclean
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -19,8 +19,24 @@ def _text_of(chunk) -> str:
     return "".join(p.text for p in parts if p.text)
 
 
+TRANSIENT_CODES = {429, 500, 502, 503, 504}
+
+
+def is_transient(err) -> bool:
+    """503 "model is overloaded" and friends: worth another try, unlike a bad key or a bad request."""
+    code = getattr(err, "code", None) or getattr(err, "status_code", None)
+    if code in TRANSIENT_CODES:
+        return True
+    text = str(err)
+    return any(w in text for w in ("503", "UNAVAILABLE", "overloaded", "RESOURCE_EXHAUSTED"))
+
+
 class GeminiBrain:
     name = "gemini"
+    sleep = staticmethod(time.sleep)  # tests replace it so backoff does not wait
+    clock = staticmethod(time.monotonic)
+    model = None
+    _fallback_until = 0.0
 
     def __init__(self):
         if not config.GEMINI_API_KEY:
@@ -28,6 +44,7 @@ class GeminiBrain:
         # Kept on self: when a genai Client is garbage-collected it closes its HTTP connection,
         # and the chat would then fail with "client has been closed" on the first message.
         self.client = genai.Client(api_key=config.GEMINI_API_KEY)
+        self.model = config.GEMINI_MODEL
         self.load_history()
 
     def load_history(self):
@@ -39,7 +56,7 @@ class GeminiBrain:
         # Passing plain Python functions turns on automatic function calling:
         # the SDK runs the tool Gemini picks and feeds the result back to it.
         self.chat = self.client.chats.create(
-            model=config.GEMINI_MODEL,
+            model=self.model or config.GEMINI_MODEL,
             history=history,
             config=types.GenerateContentConfig(
                 system_instruction=config.system_prompt(),
@@ -49,7 +66,50 @@ class GeminiBrain:
             ),
         )
 
+    def _use(self, model: str) -> None:
+        if model != self.model:
+            first = self.model is None  # built without __init__ (tests): nothing to reload
+            self.model = model
+            if not first:
+                self.load_history()  # a chat is tied to one model: start the new one with the same history
+
     def ask(self, text: str, on_sentence=None, timings=None) -> str:
+        """Gemini 503 = overloaded. Retry the main model (1 s, 2 s), then the lighter model, then give up so Brain
+        falls back to Ollama. Never retries once a sentence was spoken (the answer would start again from the top)."""
+        spoken = []
+
+        def on_spoken(sentence):
+            spoken.append(sentence)
+            on_sentence(sentence)
+
+        main, light = config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL
+        models = [main] + ([light] if light and light != main else [])
+        if self.clock() < self._fallback_until and len(models) > 1:
+            models = models[1:]  # the main model just failed: go straight to the lighter one for a minute
+        error = None
+        for model in models:
+            self._use(model)
+            for attempt in range(config.GEMINI_RETRIES + 1):
+                try:
+                    answer = self._ask_once(text, on_spoken if on_sentence else None, timings)
+                except Exception as err:
+                    if spoken or not is_transient(err):
+                        raise
+                    error = err
+                    if attempt < config.GEMINI_RETRIES:
+                        self.sleep(2 ** attempt)  # 1 s, then 2 s
+                    continue
+                if model != main:
+                    self._fallback_until = self.clock() + config.GEMINI_FALLBACK_HOLD
+                else:
+                    self._fallback_until = 0.0
+                return answer
+            if model == main:
+                self._fallback_until = self.clock() + config.GEMINI_FALLBACK_HOLD
+        self._use(main)
+        raise error
+
+    def _ask_once(self, text: str, on_sentence=None, timings=None) -> str:
         if on_sentence is None:  # typed chat with no voice: no reason to stream
             return self.chat.send_message(text).text or "(no reply)"
         # Streamed so the voice can start on the first sentence. Tool calls still run inside
@@ -159,6 +219,9 @@ class Brain:
         spoken = []  # sentences already handed to the voice by the backend that is trying
 
         def on_spoken(sentence):
+            sentence = speechclean.scrub(sentence)  # a raw tool name is never read aloud
+            if not sentence:
+                return
             spoken.append(sentence)
             on_sentence(sentence)
 
@@ -183,6 +246,7 @@ class Brain:
                 if len(errors) < len(order):
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
+            answer = speechclean.scrub(answer) or answer
             self.active = backend.name
             self._refresh_mode()
             # Saved only after success, so a failed call never leaves a lone user turn
