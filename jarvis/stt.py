@@ -1,4 +1,4 @@
-"""Speech-to-text: faster-whisper on the CPU (int8) by default; the GPU is opt-in (WHISPER_DEVICE=cuda)."""
+"""Speech-to-text: faster-whisper large-v3-turbo on the GPU (int8_float16); small.en on the CPU when the GPU is missing, full or hot."""
 import os
 import sys
 
@@ -25,27 +25,88 @@ def _add_nvidia_dll_dirs():
 
 class Transcriber:
     last = None  # the Heard of the most recent call
+    model = None  # the model in use (GPU one when the GPU is allowed, else the CPU one)
+    device = "CPU"
+    model_name = ""
+    beam = None  # None = WHISPER_BEAM
+    _cpu_model = None  # the CPU safety-net model, loaded the first time it is needed
+    _gpu_model = None  # kept while the GPU is too hot, so it can come back without reloading
+    _checked_at = 0.0
+    HEAT_CHECK_SECONDS = 20  # nvidia-smi takes ~50 ms: ask at most this often, not on every sentence
+    COOL_MARGIN_C = 5  # the GPU is used again only when this far under the limit (no flip-flopping at 80 C)
 
     def __init__(self):
         from faster_whisper import WhisperModel
 
-        if WHISPER_DEVICE != "cuda":
-            # CPU int8 is the default: no GPU heat in an airflow-limited case, and small.en is still fast enough
-            self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-            self.device = "CPU"
-            return
-        _add_nvidia_dll_dirs()
-        silence = np.zeros(16000, dtype=np.float32)
-        try:
-            # int8_float16 keeps VRAM low on a 6GB card
-            self.model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="int8_float16")
-            # Missing CUDA DLLs often only fail on first use, so test it now.
-            list(self.model.transcribe(silence)[0])
-            self.device = "GPU"
-        except Exception as err:
-            print(f"(GPU unavailable: {err}\n using CPU instead, slower but works)")
-            self.model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-            self.device = "CPU"
+        self._WhisperModel = WhisperModel
+        use_gpu, why = self._gpu_allowed()
+        if use_gpu:
+            _add_nvidia_dll_dirs()
+            try:
+                # int8_float16 keeps VRAM low on a 6GB card
+                self.model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type=config.WHISPER_COMPUTE)
+                # Missing CUDA DLLs often only fail on first use, so test it now.
+                list(self.model.transcribe(np.zeros(16000, dtype=np.float32))[0])
+                self.device, self.model_name = "GPU", WHISPER_MODEL
+                self._gpu_model = self.model
+                return
+            except Exception as err:
+                why = f"GPU unavailable: {err}"
+                self.model = None
+        if why:
+            print(f"({why}\n using the CPU model instead, slower but works)")
+        self.model_name = self._cpu_name()
+        self.model = self._cpu_model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+        self.device, self.beam = "CPU", config.WHISPER_CPU_BEAM
+
+    @staticmethod
+    def _cpu_name():
+        # an explicit WHISPER_DEVICE=cpu keeps honouring WHISPER_MODEL (e.g. base.en); otherwise the small safety-net model
+        return (os.getenv("WHISPER_MODEL") or config.WHISPER_CPU_MODEL) if WHISPER_DEVICE == "cpu" else config.WHISPER_CPU_MODEL
+
+    @staticmethod
+    def _gpu_allowed():
+        """(True, "") if the big model may load on the GPU now, else (False, why) - why is "" when CPU was simply asked for."""
+        if WHISPER_DEVICE == "cpu":
+            return False, ""
+        from . import gpu
+        info = gpu.read()
+        if info is None:
+            # "cuda" keeps the old behaviour (try anyway: nvidia-smi can be missing while CUDA works); "auto" needs a GPU we can see
+            return (True, "") if WHISPER_DEVICE == "cuda" else (False, "No NVIDIA GPU found by nvidia-smi")
+        if info.temp_c >= config.GPU_WARN_C:
+            return False, f"GPU is at {info.temp_c} C, over the {config.GPU_WARN_C} C limit"
+        free = info.total_mb - info.used_mb
+        if free < config.WHISPER_VRAM_MB:
+            return False, f"Only {free} MB of VRAM free, {config.WHISPER_MODEL} needs about {config.WHISPER_VRAM_MB} MB (close other GPU programs)"
+        return True, ""
+
+    def _choose_model(self):
+        """The model for this transcribe call. While on the GPU, re-check the temperature now and then and drop to the
+        CPU model when it is over the limit, then come back once it has cooled."""
+        import time
+
+        if self._gpu_model is None or WHISPER_DEVICE == "cpu":
+            return self.model, self.beam
+        now = time.monotonic()
+        if now - self._checked_at >= self.HEAT_CHECK_SECONDS:
+            self._checked_at = now
+            from . import gpu
+            info = gpu.read()
+            if info is not None:
+                limit = config.GPU_WARN_C - (self.COOL_MARGIN_C if self.device == "CPU" else 0)
+                hot = info.temp_c >= limit
+                if hot and self.device == "GPU":
+                    print(f"(GPU at {info.temp_c} C: using the CPU model {self._cpu_name()} until it cools)")
+                    if self._cpu_model is None:
+                        self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
+                    self.device, self.model_name = "CPU", self._cpu_name()
+                elif not hot and self.device == "CPU":
+                    print(f"(GPU cooled to {info.temp_c} C: back to {WHISPER_MODEL} on the GPU)")
+                    self.device, self.model_name = "GPU", WHISPER_MODEL
+        if self.device == "GPU":
+            return self._gpu_model, None
+        return self._cpu_model, config.WHISPER_CPU_BEAM
 
     # main.py sets want_words=True when live captions are on: Whisper then also reports how sure it was of each word
     want_words = False
@@ -63,10 +124,16 @@ class Transcriber:
         if len(audio) == 0 or peak < config.MIN_PEAK_LEVEL:
             self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
             return self.last
-        segments, info = self.model.transcribe(
-            audio, language="en", vad_filter=True, beam_size=WHISPER_BEAM, without_timestamps=not self.want_words, word_timestamps=self.want_words,  # WHY beam 1: beam 5 is the slowest part of the wait on a CPU
+        model, beam = self._choose_model()
+        extra = {}
+        if config.WHISPER_HOTWORDS:
+            extra["hotwords"] = config.WHISPER_HOTWORDS  # WHY: nudges "Hey Travis" towards "Hey Jarvis" without forcing it
+        if config.WHISPER_PROMPT:
+            extra["initial_prompt"] = config.WHISPER_PROMPT
+        segments, info = model.transcribe(
+            audio, language="en", vad_filter=True, beam_size=beam or WHISPER_BEAM, without_timestamps=not self.want_words, word_timestamps=self.want_words,
             condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
-            no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN)
+            no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN, **extra)
         segments = list(segments)
         self.last_words = [(w.word, w.probability) for s in segments for w in (s.words or [])] if self.want_words else []
         segs = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
@@ -85,6 +152,6 @@ class Transcriber:
     def warm(self):
         """Run once on silence at start-up: the first real request is otherwise slower than all later ones."""
         try:
-            self.model.transcribe(np.zeros(16000, dtype=np.float32), language="en", beam_size=WHISPER_BEAM, without_timestamps=True)
+            self.model.transcribe(np.zeros(16000, dtype=np.float32), language="en", beam_size=self.beam or WHISPER_BEAM, without_timestamps=True)
         except Exception as err:
             print(f"(Whisper warm-up skipped: {err})")

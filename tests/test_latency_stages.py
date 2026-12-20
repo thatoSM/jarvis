@@ -81,8 +81,9 @@ class WhisperSettingsTests(unittest.TestCase):
         transcriber = stt.Transcriber.__new__(stt.Transcriber)
         transcriber.model = Model()
         self.assertEqual(transcriber.transcribe(np.full(16000, 0.2, dtype=np.float32)), "hello")  # loud enough to pass the too-quiet check
-        self.assertEqual(seen["beam_size"], config.WHISPER_BEAM)
-        self.assertEqual(config.WHISPER_BEAM, 1)
+        self.assertEqual(seen["beam_size"], config.WHISPER_BEAM)  # no beam set on the transcriber = the GPU beam
+        self.assertEqual(config.WHISPER_BEAM, 5)
+        self.assertEqual(config.WHISPER_CPU_BEAM, 1)  # the CPU safety net stays greedy
         self.assertTrue(seen["without_timestamps"])
         self.assertFalse(seen["condition_on_previous_text"])
 

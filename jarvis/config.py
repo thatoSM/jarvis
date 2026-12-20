@@ -25,11 +25,27 @@ BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "1.5"))  # your voice m
 BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # you must have spoken this long
 BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum seconds between two of them
 BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small.en")
-WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu").strip().lower()  # "cpu" (default, int8, no heat) or "cuda" (opt-in, faster but warms the GPU)
+# Speech-to-text. Default: the big accurate model on the GPU; small.en on the CPU is the safety net.
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")  # ~1.6 GB download, once; about 1.5-2 GB of VRAM in int8_float16
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto").strip().lower()  # "auto" = GPU if it is cool and has room, else CPU; "cuda" = always try the GPU; "cpu" = never
+WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8_float16")  # int8 weights, fp16 maths: keeps VRAM small on a 6 GB card
+WHISPER_CPU_MODEL = os.getenv("WHISPER_CPU_MODEL", "small.en")  # used when the GPU is hot, full or missing (WHISPER_DEVICE=cpu uses WHISPER_MODEL instead)
+WHISPER_CPU_BEAM = int(os.getenv("WHISPER_CPU_BEAM", "1"))  # greedy on the CPU: beam 5 is too slow there
+WHISPER_VRAM_MB = int(os.getenv("WHISPER_VRAM_MB", "2200"))  # free VRAM needed before the GPU model loads (an estimate, not measured)
+WHISPER_HOTWORDS = os.getenv("WHISPER_HOTWORDS", "Jarvis, Thato, StudyStash, HoloLab")  # words Whisper should lean towards; "" = off
+WHISPER_PROMPT = os.getenv("WHISPER_PROMPT", "")  # optional initial_prompt; off by default because Whisper can parrot it back on silence
+
+
+def whisper_models():
+    """Every Whisper model this setup can load, in order (setup.ps1 and the doctor download/check exactly these)."""
+    if WHISPER_DEVICE == "cpu":
+        return [os.getenv("WHISPER_MODEL") or WHISPER_CPU_MODEL]  # an explicit cpu choice never needs the big model
+    return list(dict.fromkeys([WHISPER_MODEL, WHISPER_CPU_MODEL]))  # the CPU model is the safety net when the GPU is hot or full
+
+
 GPU_WARN_C = int(os.getenv("GPU_WARN_C", "80"))  # doctor warns at this GPU temperature (degrees C)
 PIPER_VOICE = os.getenv("PIPER_VOICE", "en_GB-alan-medium")
-WHISPER_BEAM = int(os.getenv("WHISPER_BEAM", "1"))  # 1 = greedy decoding: clearly faster than the library's default of 5, same words for clear speech
+WHISPER_BEAM = int(os.getenv("WHISPER_BEAM", "5"))  # GPU beam search: more accurate with noise. (CPU uses WHISPER_CPU_BEAM, greedy, because beam 5 gave no gain but cost time there)
 ENDPOINT_SILENCE = float(os.getenv("ENDPOINT_SILENCE", "0.8"))  # seconds of quiet that mean "finished talking"; every request waits this long before Whisper starts
 LATENCY_TARGETS = {"gemini": 2.0, "ollama": 3.0}  # seconds from the end of your speech to the first sound of the reply
 

@@ -56,7 +56,7 @@ Hold **F9**, say "what time is it", release.
 **Expected:** `Whisper ready on GPU`, then `You: what time is it` and a reply.
 
 If it fails:
-- `Whisper ready on CPU` is now the normal default (int8, no GPU heat). To opt in to the GPU add `WHISPER_DEVICE=cuda` to `.env`; if you then see a CUDA / `cublas64_12.dll` message, the GPU did not load and Jarvis falls back to the CPU. For a faster CPU, add `WHISPER_MODEL=base.en` to `.env`.
+- Whisper now starts as `large-v3-turbo` on the GPU. If the start-up line says it is using the CPU model, the line also says why (GPU hot, VRAM short, or a CUDA / `cublas64_12.dll` message). To never use the GPU add `WHISPER_DEVICE=cpu` to `.env`; for a faster CPU add `WHISPER_MODEL=base.en` as well.
 - `(heard nothing)`: wrong microphone. Windows Settings > System > Sound > Input: pick your mic, make it the default, check the level bar moves when you talk.
 - F9 does nothing: click the PowerShell window first; some laptops need Fn+F9.
 
@@ -436,3 +436,14 @@ Delete `data\humantest` any time: it holds only generated audio, its own throw-a
 ```
 
 Jarvis will talk, and the test plays "people" and TV through your speakers while he listens on your real microphone. Set your speakers to the volume you normally use and keep the room quiet. It plays about 10 minutes of clips, then prints a report and saves `data\humantest\roomtest-report.md`. This is the only test that includes your room's real echo. Paste the report if something fails. A real window is never opened: "open notepad" is only noted as "would have run".
+
+
+## Speech accuracy (large-v3-turbo on the GPU)
+
+Needs your PC (GPU). Cloud and CI only run mocked tests, and CI uses `WHISPER_DEVICE=cpu` with `small.en` so it never downloads 1.6 GB.
+
+1. `git pull`, then `.\setup.ps1` (downloads large-v3-turbo about 1.6 GB and small.en about 500 MB, once; run it again if it stops, it resumes).
+2. `.\run.ps1 -Mode doctor`. Look at the `[info] GPU` line: free VRAM must be at least 2200 MB with Ollama idle. If it warns, close GPU programs or wait for `OLLAMA_KEEP_ALIVE` (60 s) to free the llama3.2:3b model.
+3. `.\run.ps1 -Mode wake`. The first line should say Whisper large-v3-turbo on GPU. Say "Hey Jarvis, what time is it?" five times: the log must never show "Travis" or "Joes".
+4. In a second window run `nvidia-smi -l 2` while you talk to it and with a question that makes Ollama answer (`-Offline`). If VRAM used climbs above about 5800 MB of 6144, add `WHISPER_VRAM_MB=2800` to `.env`; Jarvis then uses the CPU model whenever space is short. Please paste me the numbers.
+5. Mic level: raising Windows' microphone level only makes the recording louder, so `MIN_PEAK_LEVEL=0.002` still works. After your next session, paste `logs\autostart.log` and I will retune `MIN_PEAK_LEVEL` and the gain from the real peak.

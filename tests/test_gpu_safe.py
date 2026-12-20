@@ -13,8 +13,8 @@ class Defaults(unittest.TestCase):
     def test_defaults_are_gpu_safe(self):
         self.assertEqual(config.OLLAMA_MODEL, "llama3.2:3b")
         self.assertEqual(config.OLLAMA_KEEP_ALIVE, "60s")
-        self.assertEqual(config.WHISPER_DEVICE, "cpu")
-        self.assertEqual(config.WHISPER_MODEL, "small.en")
+        self.assertEqual(config.WHISPER_DEVICE, "auto")  # GPU only while it is cool and has room (tests/test_stt_accuracy.py)
+        self.assertEqual(config.WHISPER_MODEL, "large-v3-turbo")
         self.assertEqual(config.GPU_WARN_C, 80)
 
     def test_avatar_is_off_unless_asked(self):
@@ -40,7 +40,8 @@ class WhisperDevice(unittest.TestCase):
                 return ([], None)
 
         fake = types.SimpleNamespace(WhisperModel=Model)
-        with mock.patch.dict(sys.modules, {"faster_whisper": fake}), mock.patch("jarvis.stt.WHISPER_DEVICE", device):
+        with mock.patch.dict(sys.modules, {"faster_whisper": fake}), mock.patch("jarvis.stt.WHISPER_DEVICE", device), \
+                mock.patch.object(gpu, "read", return_value=None):
             from jarvis import stt
             t = stt.Transcriber()
         return t, calls
@@ -83,12 +84,22 @@ class GpuInfo(unittest.TestCase):
         self.assertEqual(level, "WARN")
         self.assertIn("80", what)
 
-    def test_no_gpu_is_not_a_warning_by_default(self):
-        with mock.patch.object(gpu, "read", return_value=None), contextlib.redirect_stdout(io.StringIO()):
+    def test_no_gpu_warns_unless_cpu_was_chosen(self):
+        with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", "cpu"), \
+                contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(list(doctor._gpu()), [])
-        with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", "cuda"):
-            (level, _, _), = doctor._gpu()
+        for device in ("auto", "cuda"):
+            with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", device):
+                (level, _, _), = doctor._gpu()
+            self.assertEqual(level, "WARN")
+
+    def test_doctor_warns_when_vram_is_too_full_for_the_big_model(self):
+        info = gpu.GpuInfo("GTX 1660 SUPER", 60, 5000, 6144)
+        with mock.patch.object(gpu, "read", return_value=info), mock.patch.object(config, "WHISPER_DEVICE", "auto"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            (level, what, _), = doctor._gpu()
         self.assertEqual(level, "WARN")
+        self.assertIn("1144 MB", what)
 
 
 if __name__ == "__main__":
