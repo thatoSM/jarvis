@@ -18,6 +18,7 @@ if missing:
 print("Wait:", client.call("Wait", {"duration": 1}))
 try:  # a CI runner may have no usable desktop, so looking at it is best effort
     text = client.call("Snapshot", {"use_dom": False, "use_vision": False}, timeout=90)
+    print("--- Snapshot text (first 2500 characters) ---\n" + text[:2500] + "\n---")
     pc.remember_screen(text)
     print(f"Snapshot ok: {len(text)} characters, {len(pc._elements)} elements parsed by Jarvis's reader")
 except pcmcp.PcError as err:
