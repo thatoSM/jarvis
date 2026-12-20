@@ -1,6 +1,8 @@
 """Gemini Live path with a fake Live session: no network, mic or speakers. Checks the setup, tool calls through the
 yes/no guard, the follow-up window, saving the chat, and the fall-back to Whisper."""
 import os
+import subprocess
+import sys
 import tempfile
 import types as pytypes
 import unittest
@@ -99,6 +101,15 @@ class FakeSource:
         pass
 
 
+class FakeTypes:
+    """Stand-in for google.genai.types: other test files replace the SDK in sys.modules, so the real one is checked in a subprocess."""
+    def __getattr__(self, name):
+        return lambda **kw: pytypes.SimpleNamespace(**kw)
+
+
+live.LiveSession._types = lambda self: FakeTypes()
+
+
 def make(session, fail=None, tools=None, models=None):
     connect = FakeConnect(session, fail)
     s = live.LiveSession(connect=connect, source_factory=FakeSource, player_factory=FakePlayer, tools=tools,
@@ -117,14 +128,20 @@ class LiveTests(unittest.TestCase):
         config.FOLLOWUP_SECONDS, config.LIVE_NO_SPEECH_SECONDS = self._follow, self._ns
         confirm.set_confirmer(None)
 
-    def test_setup_has_audio_transcripts_and_every_tool(self):
-        from google.genai import types
-        cfg = live.live_config(types)
-        self.assertEqual(cfg.response_modalities, ["AUDIO"])
-        self.assertIsNotNone(cfg.input_audio_transcription)
-        names = [d.name for d in cfg.tools[0].function_declarations]
-        self.assertEqual(names, [f.__name__ for f in ALL_TOOLS])
-        self.assertIn("open_app", names)
+    def test_setup_with_the_real_sdk_has_audio_transcripts_and_every_tool(self):
+        code = (
+            "from google.genai import types\n"
+            "from jarvis import live\n"
+            "from jarvis.tools import ALL_TOOLS\n"
+            "cfg = live.live_config(types)\n"
+            "assert cfg.response_modalities == ['AUDIO']\n"
+            "assert cfg.input_audio_transcription is not None and cfg.output_audio_transcription is not None\n"
+            "names = [d.name for d in cfg.tools[0].function_declarations]\n"
+            "assert names == [f.__name__ for f in ALL_TOOLS], names\n"
+            "print('ok')\n")
+        env = dict(os.environ, PYTHONPATH=str(config.ROOT), JARVIS_DB=os.path.join(tempfile.mkdtemp(), "x.db"))
+        out = subprocess.run([sys.executable, "-c", code], cwd=config.ROOT, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.stdout.strip(), "ok", out.stderr[-800:])
 
     def test_one_exchange_is_played_printed_and_saved(self):
         session = FakeSession([[
