@@ -301,7 +301,7 @@ class HubTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertIsNotNone(hub.partials)
         hub.partials.start = lambda: started.append(1)
-        hub.partials.stop = lambda: stopped.append(1)
+        hub.partials.stop = lambda wait=3.0: stopped.append(1)
         hub.listening()
         hub.stopped_listening()
         self.assertEqual((started, stopped), ([1], [1]))

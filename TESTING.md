@@ -393,6 +393,12 @@ ENDPOINT_SILENCE=0.6
 
 **Test on the PC:** run `.\run.ps1 -Mode latency` after 8 spoken requests with the default, then again with the lines above, and compare the `speech_end_to_first_audio` row. Also say a few messy sentences with each and note whether `[hear]` shows the right words. The model first-token time (Gemini or Ollama) and the real-mic numbers can only be measured on your PC.
 
+### The "other 1.97 s" (found, fixed, and now named in the line)
+
+Your log showed `other 1.97`: time between the end of your speech and the first sound that no stage counted. Cause found in the code: when you stop talking, the live-caption helper (tiny.en on the CPU) was **joined for up to 3 s** so it would not compete with the real Whisper. If it was in the middle of a run on your last words, Jarvis sat waiting for it before Whisper even started. That wait only makes sense when Whisper itself is on the CPU; with large-v3-turbo on the GPU it is dead time, so it is now skipped. Also, the line now has its own parts, so nothing can hide in "other" again: `speaker check` (voiceprint) and `captions/mic` (stopping captions, tray, hum) appear next to `Whisper`, `model`, `voice`.
+
+**Test on the PC:** `.\run.ps1 -Mode wake`, ask 5 things, and read the `[latency]` lines. Expected: no `other` bigger than 0.2 s, and `captions/mic` close to 0.00. Then `.\run.ps1 -Mode latency` for the table (the new rows are `speaker_check` and `to_thinking`). Honest outlook, not measured on your GPU yet: 0.8 s endpoint + speaker check 0.1 + turbo Whisper 0.5-0.8 + Gemini first sentence 0.5-0.8 + voice 0.2 is about 2.1-2.7 s, so under 2 s is **not guaranteed** on the defaults. Opt-ins that cost accuracy or cut-in risk (not switched on for you): `ENDPOINT_SILENCE=0.6` (-0.2 s), `WHISPER_MODEL=small.en` (faster, less accurate), `CAPTION_PARTIALS=0` (no live words at all). Online with Gemini Live (`LIVE=1`) the Whisper step is not used.
+
 ## Live subtitles (5 min, your PC)
 
 ```powershell
