@@ -133,7 +133,7 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(levels(doctor._gemini_model), ["WARN"])
 
     def test_default_model_is_current(self):
-        self.assertEqual(config.GEMINI_MODEL, os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+        self.assertEqual(config.GEMINI_MODEL, os.getenv("GEMINI_MODEL", "gemini-3.5-flash"))
 
 
 if __name__ == "__main__":

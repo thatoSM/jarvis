@@ -486,3 +486,9 @@ git pull
 7. Gemini Live: the same checks with `.\run.ps1` (Live on). Expected: the TV is not answered. Your first words arrive about a second late; that is the cost.
 
 `.\run.ps1 -Mode humantest` enrols the first made-up person and counts "Replies to TV or other people talking": target 0 (`-NoSpeakerLock` is not a run.ps1 switch; add `--no-speaker-lock` to `python -m jarvis.humantest` for the "before" number).
+
+## Brain model and your name (2 min, your PC)
+
+1. `.\run.ps1 -Mode doctor` — the Gemini model line must be OK for `gemini-3.5-flash`. If it fails with a quota or "not available" error, add `GEMINI_MODEL=gemini-3.5-flash-lite` to `.env` (the lighter fallback).
+2. `.\run.ps1`, then type: `my name is Travis, remember it`. Jarvis must say it will not save that and keep calling you Thato.
+3. Ask `what is my name?` — the answer must be Thato.

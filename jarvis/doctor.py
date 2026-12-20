@@ -151,8 +151,8 @@ def _gemini_model():
         return  # already reported as a missing package
     except Exception as err:
         yield "FAIL", f"Gemini model '{config.GEMINI_MODEL}' did not work: {str(err)[:200]}", (
-            "If it says 404 NOT_FOUND the name is retired: set GEMINI_MODEL=gemini-3.5-flash-lite "
-            "(or a current name from https://ai.google.dev/gemini-api/docs/models) in .env. "
+            "If it says 404 NOT_FOUND or a quota/limit error for this model, set GEMINI_MODEL=gemini-3.5-flash-lite "
+            "(the lighter fallback) in .env, or a current name from https://ai.google.dev/gemini-api/docs/models. "
             "Other errors: check your key and internet")
 
 

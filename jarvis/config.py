@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
@@ -132,8 +132,14 @@ SPEAKER_THRESHOLD = float(os.getenv("SPEAKER_THRESHOLD", "0")) or None  # cosine
 SPEAKER_SHORT_MARGIN = float(os.getenv("SPEAKER_SHORT_MARGIN", "0.08"))  # clips under 1 s of speech ("yes", "no") are judged this much more gently
 SPEAKER_MIN_SPEECH = float(os.getenv("SPEAKER_MIN_SPEECH", "0.25"))  # less voiced audio than this cannot be checked, so it is dropped
 
+USER_NAME = os.getenv("JARVIS_USER_NAME", "Thato")  # fixed on purpose: speech-to-text mishears names
+
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
+    f"The user is {USER_NAME}. Always call them {USER_NAME}. "
+    # WHY: Whisper mishears "Jarvis" as "Travis" etc; the brain must never adopt a name from the transcript.
+    "Never take the user's name from what you hear: a different name in the transcript is a mishearing "
+    "(or the TV), so ignore it, never use it, and never save it with remember_fact. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
     "Use your tools when they help: the time, timers, opening an app, searching the web, looking things up on Wikipedia, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
@@ -155,7 +161,14 @@ def system_prompt() -> str:
     """Base prompt plus saved facts, so Jarvis knows the user from the first message."""
     from . import memory, offline  # imported here to avoid loading sqlite until needed
     base = SYSTEM_PROMPT + offline.prompt_extra()  # tells the small local model what it cannot do without internet
-    facts = memory.all_facts()
+    facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if not facts:
         return base
     return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+
+
+def is_name_key(key: str) -> bool:
+    """True for fact keys that claim who the user is ("name", "user name", "my name"...)."""
+    k = key.strip().lower()
+    return k in {"name", "user", "username", "user name", "user's name", "my name", "full name", "first name", "called", "nickname"} \
+        or k.endswith(" name") and "user" in k
