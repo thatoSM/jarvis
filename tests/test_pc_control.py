@@ -34,6 +34,33 @@ class FakeConfirm:
         return self.answer
 
 
+REAL_SNAPSHOT = json.dumps(["\n    Cursor Position: (512, 384)\n\n    UI Tree:\n    desktop\n    ├── window \"Chrome\"\n"
+    "    │   ├── (302,77) button \"Close Tab\"  [action: click]\n    │   ├── (360,77) split button \"New Tab\"  [action: click]\n"
+    "    │   ├── (203,77) tab item \"Inbox - Mail\"  [action: click]\n    │   └── (500,200) edit \"Password\"  [action: type]  [password]\n"
+    "    └── window \"Taskbar\"\n        └── (309,744) button \"Start\"  [action: click]  [toggle:off]\n"])
+
+
+class RealFormat(unittest.TestCase):
+    """The text below has the shape Windows-MCP 0.8.5 really returned on the Windows CI machine."""
+
+    def test_reads_json_wrapped_snapshot_with_two_word_control_types(self):
+        pc.remember_screen(REAL_SNAPSHOT)
+        self.assertEqual(pc.element_at(360, 77)[2:4], ("split button", "New Tab"))
+        self.assertEqual(pc.element_at(203, 77)[2:4], ("tab item", "Inbox - Mail"))
+        self.assertEqual(pc.element_at(309, 744)[3], "Start")
+        self.assertIsNotNone(pc.element_at(500, 200))
+        self.assertTrue(pc._is_secret_field(pc.element_at(500, 200)))
+        self.assertIsNone(pc.element_at(1, 1))
+        self.assertNotIn("\\n", pc.plain_text(REAL_SNAPSHOT))
+        self.addCleanup(pc.forget_screen)
+
+    def test_close_tab_is_risky_start_is_not(self):
+        pc.remember_screen(REAL_SNAPSHOT)
+        self.addCleanup(pc.forget_screen)
+        self.assertIsNotNone(pc._click_risk(302, 77))
+        self.assertIsNone(pc._click_risk(309, 744))
+
+
 class PcTools(unittest.TestCase):
     def setUp(self):
         self.log = os.path.join(tempfile.mkdtemp(), "calls.jsonl")

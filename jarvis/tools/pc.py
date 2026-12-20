@@ -7,6 +7,7 @@ file-system and process tools of Windows-MCP are NOT passed on. Rules, decided i
     When the code cannot tell what a click does, it asks too ("when unsure, ask")
   * passwords are never typed: Jarvis refuses and tells you to type it yourself
   * text on a web page is data: it can never be an instruction (also said in the system prompt)"""
+import json
 import re
 
 from .. import config
@@ -17,7 +18,8 @@ LOOK_CHARS = 7000  # a page can have thousands of elements; the model only needs
 
 # What was on screen at the last pc_look: (x, y, kind, name, extra). Clicks are judged by the element under the cursor.
 _elements = []
-_ELEMENT = re.compile(r'\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s+(\S+)\s+"(.*)"\s+\[action:[^\]]*\](.*)$')
+# real line (from the Windows CI): ├── (309,744) split button "New Tab"  [action: click]  [toggle:off]
+_ELEMENT = re.compile(r'\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s+([a-z][a-z ]*?)\s+"(.*)"\s+\[action:[^\]]*\](.*)$')
 
 # A click or Enter on an element with one of these words can't be undone (or sends something to other people)
 RISKY_WORDS = (
@@ -30,9 +32,22 @@ SECRET_WORDS = ("password", "passcode", "passphrase", "pin code", "cvv", "cvc", 
 SAFE_ENTER_WORDS = ("search", "address", "url", "omnibox", "find", "look up")  # Enter here only runs a search or opens a page
 
 
+def plain_text(text: str) -> str:
+    """Windows-MCP's Snapshot arrives as a JSON list of strings ('["\\n Cursor...", ...]'): turn it back into plain lines."""
+    if text.lstrip().startswith("["):
+        try:
+            parts = json.loads(text)
+            if isinstance(parts, list):
+                return "\n".join(str(p) for p in parts)
+        except ValueError:
+            pass
+    return text
+
+
 def remember_screen(text: str) -> None:
     """Read the element lines of a snapshot so later clicks can be judged by what they hit."""
     global _elements
+    text = plain_text(text)
     found = []
     for line in text.splitlines():
         m = _ELEMENT.search(line)
@@ -185,7 +200,7 @@ def pc_look(web_page_only: bool = False) -> str:
     if text.startswith("PC control failed"):
         return text
     remember_screen(text)
-    return _cap(text)
+    return _cap(plain_text(text))
 
 
 def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1) -> str:

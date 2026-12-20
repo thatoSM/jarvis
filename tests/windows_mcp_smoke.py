@@ -21,6 +21,8 @@ try:  # a CI runner may have no usable desktop, so looking at it is best effort
     text = client.call("Snapshot", {"use_dom": False, "use_vision": False}, timeout=90)
     print("--- Snapshot text (first 2500 characters) ---\n" + text[:2500] + "\n---")
     pc.remember_screen(text)
+    if "[action:" in pc.plain_text(text) and not pc._elements:
+        sys.exit("FAIL: the screen has clickable things but Jarvis's reader found none: Windows-MCP changed its text format (jarvis/tools/pc.py _ELEMENT).")
     print(f"Snapshot ok: {len(text)} characters, {len(pc._elements)} elements parsed by Jarvis's reader")
 except pcmcp.PcError as err:
     print("Snapshot not available on this machine (fine on CI):", err)
