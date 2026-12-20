@@ -13,8 +13,7 @@ class Defaults(unittest.TestCase):
     def test_defaults_are_gpu_safe(self):
         self.assertEqual(config.OLLAMA_MODEL, "llama3.2:3b")
         self.assertEqual(config.OLLAMA_KEEP_ALIVE, "60s")
-        self.assertEqual(config.WHISPER_DEVICE, "auto")  # GPU only while it is cool and has room (tests/test_stt_accuracy.py)
-        self.assertEqual(config.WHISPER_MODEL, "large-v3-turbo")
+        # Whisper defaults are checked in tests/test_stt_accuracy.py (CI overrides them by environment)
         self.assertEqual(config.GPU_WARN_C, 80)
 
     def test_avatar_is_off_unless_asked(self):

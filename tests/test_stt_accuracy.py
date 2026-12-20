@@ -48,12 +48,18 @@ def make(fake, device="auto", gpu_info=None):
 
 class Choice(unittest.TestCase):
     def test_defaults(self):
-        self.assertEqual(config.WHISPER_MODEL, "large-v3-turbo")
-        self.assertEqual(config.WHISPER_CPU_MODEL, "small.en")
-        self.assertEqual(config.WHISPER_COMPUTE, "int8_float16")
-        self.assertEqual(config.WHISPER_BEAM, 5)
+        # a fresh interpreter with every WHISPER_* variable removed: CI sets some of them (cpu + small.en)
+        import json, os, subprocess
+        env = {k: v for k, v in os.environ.items() if not k.startswith("WHISPER_")}
+        env["GEMINI_API_KEY"] = "fake"
+        code = ("import json; from jarvis import config as c; print(json.dumps([c.WHISPER_MODEL, c.WHISPER_DEVICE, c.WHISPER_CPU_MODEL, "
+                "c.WHISPER_COMPUTE, c.WHISPER_BEAM, c.WHISPER_HOTWORDS]))")
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
+                             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
+        model, device, cpu_model, compute, beam, hotwords = json.loads(out)
+        self.assertEqual((model, device, cpu_model, compute, beam), ("large-v3-turbo", "auto", "small.en", "int8_float16", 5))
         for word in ("Jarvis", "Thato", "StudyStash", "HoloLab"):
-            self.assertIn(word, config.WHISPER_HOTWORDS)
+            self.assertIn(word, hotwords)
 
     def test_cool_gpu_with_room_gets_the_big_model(self):
         fake = Fake()
@@ -91,9 +97,10 @@ class Choice(unittest.TestCase):
         self.assertEqual([b[1] for b in fake.built], ["cpu"])
 
     def test_models_to_download(self):
-        with mock.patch.object(config, "WHISPER_DEVICE", "auto"):
+        with mock.patch.object(config, "WHISPER_DEVICE", "auto"), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"), \
+                mock.patch.object(config, "WHISPER_CPU_MODEL", "small.en"):
             self.assertEqual(config.whisper_models(), ["large-v3-turbo", "small.en"])
-        with mock.patch.object(config, "WHISPER_DEVICE", "cpu"), mock.patch.dict("os.environ", {}, clear=False):
+        with mock.patch.object(config, "WHISPER_DEVICE", "cpu"):
             self.assertEqual(len(config.whisper_models()), 1)
 
 
