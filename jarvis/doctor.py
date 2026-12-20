@@ -94,12 +94,15 @@ def _voice():
 def _whisper_model():
     try:
         from faster_whisper.utils import download_model
-        download_model(config.WHISPER_MODEL, local_files_only=True)  # raises if not cached
     except ImportError:
-        pass  # already reported as a missing package
-    except Exception:
-        yield "FAIL", f"Whisper model {config.WHISPER_MODEL} is not downloaded", (
-            "Connect to the internet and run .\\setup.ps1 again (the download is ~500MB)")
+        return  # already reported as a missing package
+    for i, name in enumerate(config.whisper_models()):
+        try:
+            download_model(name, local_files_only=True)  # raises if not cached
+        except Exception:
+            # the first model is the one you asked for (FAIL); a missing CPU safety net only matters when the GPU is hot or full
+            yield ("FAIL" if i == 0 else "WARN"), f"Whisper model {name} is not downloaded", (
+                "Connect to the internet and run .\\setup.ps1 again (large-v3-turbo is ~1.6GB, small.en ~500MB, once only)")
 
 
 def _wake_models():
@@ -164,20 +167,24 @@ def _ollama():
 
 
 def _gpu():
-    """GPU info comes from nvidia-smi (ships with the driver). Whisper uses the CPU unless WHISPER_DEVICE=cuda."""
+    """GPU info comes from nvidia-smi (ships with the driver). Whisper uses the GPU unless WHISPER_DEVICE=cpu, it is hot or VRAM is short."""
     from . import gpu
     info = gpu.read()
     if info is None:
-        if config.WHISPER_DEVICE == "cuda":
-            yield "WARN", "WHISPER_DEVICE=cuda but nvidia-smi found no NVIDIA GPU: Whisper will fall back to the CPU", (
-                "Update your NVIDIA driver (https://www.nvidia.com/drivers), or remove WHISPER_DEVICE from .env")
+        if config.WHISPER_DEVICE in ("cuda", "auto"):
+            yield "WARN", f"WHISPER_DEVICE={config.WHISPER_DEVICE} but nvidia-smi found no NVIDIA GPU: Whisper will use the CPU model ({config.WHISPER_CPU_MODEL}), which mishears more", (
+                "Update your NVIDIA driver (https://www.nvidia.com/drivers)")
         else:
-            print("[info] No NVIDIA GPU found by nvidia-smi (fine: Whisper runs on the CPU by default)")
+            print("[info] No NVIDIA GPU found by nvidia-smi (fine: WHISPER_DEVICE=cpu)")
         return
-    print(f"[info] GPU {info.name}: {info.temp_c} C, VRAM {info.used_mb}/{info.total_mb} MB used. Whisper runs on the {'GPU (WHISPER_DEVICE=cuda)' if config.WHISPER_DEVICE == 'cuda' else 'CPU (default; WHISPER_DEVICE=cuda to opt in)'}")
+    free = info.total_mb - info.used_mb
+    print(f"[info] GPU {info.name}: {info.temp_c} C, VRAM {info.used_mb}/{info.total_mb} MB used ({free} MB free). Whisper {config.WHISPER_MODEL} wants about {config.WHISPER_VRAM_MB} MB free, WHISPER_DEVICE={config.WHISPER_DEVICE}")
     if info.temp_c >= config.GPU_WARN_C:
-        yield "WARN", f"GPU is at {info.temp_c} C (limit {config.GPU_WARN_C} C)", (
-            "Close games or other GPU programs, check case airflow, and keep GPU features off (remove WHISPER_DEVICE=cuda from .env)")
+        yield "WARN", f"GPU is at {info.temp_c} C (limit {config.GPU_WARN_C} C): Whisper will use the CPU model until it cools", (
+            "Close games or other GPU programs and check case airflow")
+    elif config.WHISPER_DEVICE != "cpu" and free < config.WHISPER_VRAM_MB:
+        yield "WARN", f"Only {free} MB of VRAM free: Whisper {config.WHISPER_MODEL} will not fit and the CPU model is used", (
+            "Close other GPU programs (a loaded Ollama model keeps 2-3 GB until OLLAMA_KEEP_ALIVE runs out)")
 
 
 def _audio():

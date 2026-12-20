@@ -68,7 +68,7 @@ The same VAD idea reappears when Whisper runs: `vad_filter=True` in section 4.
 
 ## 4. Speech to text: `jarvis/stt.py`, `Transcriber`
 
-**Whisper** (via `faster-whisper`) turns the audio into text. `Transcriber.__init__` loads it on the **CPU** by default (`WHISPER_DEVICE`); the GPU is opt-in so your case stays cool. `transcribe_checked` is the method everything uses:
+**Whisper** (via `faster-whisper`) turns the audio into text. `Transcriber.__init__` loads `large-v3-turbo` on the **GPU** when it is cool and has room (`WHISPER_DEVICE=auto`), and the small `small.en` model on the CPU otherwise, so your case stays safe. `transcribe_checked` is the method everything uses:
 
 1. If the recording is empty or too quiet (`config.MIN_PEAK_LEVEL`), stop right here.
 2. Call `self.model.transcribe(...)` with `vad_filter=True` (drop silence) and `condition_on_previous_text=False` (one wrong guess must not poison the next sentence).

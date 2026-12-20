@@ -92,9 +92,9 @@ if (-not $wantKokoro) {
     }
 }
 
-Step "5/7 Downloading the Whisper and wake-word models (Whisper is ~500MB, once only)"
-& $py -c "from jarvis.config import WHISPER_MODEL; from faster_whisper.utils import download_model; download_model(WHISPER_MODEL); print('Whisper model ready:', WHISPER_MODEL)"
-Check "Downloading the Whisper model" ($noNet + " The download is about 500MB; if it keeps stopping halfway, put WHISPER_MODEL=base.en in .env (150MB) and try again.")
+Step "5/7 Downloading the Whisper and wake-word models (large-v3-turbo ~1.6GB plus small.en ~500MB, once only)"
+& $py -c "from jarvis.config import whisper_models; from faster_whisper.utils import download_model; [(download_model(m), print('Whisper model ready:', m)) for m in whisper_models()]"
+Check "Downloading the Whisper models" ($noNet + " large-v3-turbo is about 1.6GB; if it keeps stopping halfway just run .\setup.ps1 again (it resumes). To skip it, put WHISPER_DEVICE=cpu in .env.")
 & $py -c "import openwakeword; openwakeword.utils.download_models(model_names=['hey_jarvis']); print('Wake word model ready')"
 Check "Downloading the wake word model" $noNet
 

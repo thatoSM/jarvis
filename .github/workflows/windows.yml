@@ -25,6 +25,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
+      WHISPER_DEVICE: "cpu"  # the runner has no GPU, and the 1.6 GB large-v3-turbo is not downloaded in CI
+      WHISPER_MODEL: "small.en"
       JARVIS_SKIP_MODEL_CHECK: "1"  # the CI key is fake; the real model call needs your PC
     steps:
       - uses: actions/checkout@v4
