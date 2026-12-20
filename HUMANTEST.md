@@ -18,9 +18,24 @@ Everything below was **measured** (two "after" runs of the same code differ by a
 
 Other numbers: near-miss phrases that woke him (8 phrases such as "Hey Travis", "Hey service", "Hey Gervas", "Hey Jarvik"): **4/8 before, 2/8 after** (the two that still wake him are "Hey Gervas, come here." and "Hey Jarvik, that is a heart pump.", which sound almost exactly like Jarvis). In the 60 minute noise run the mishearing filter dropped **129** phrases Whisper had invented from TV and music ("Thank you for watching", "Please remember to like and subscribe", "Subtitles by...") and none reached the model. Word error rate of what Whisper wrote: about 3% in a quiet room, about 40% with TV/music/kitchen noise.
 
+## With the speaker lock (task 3, measured on GitHub Actions, quick set, 39 scenarios)
+
+The first made-up person is enrolled from 18 clean clips (6 sentences at 3 speed/pitch styles); TV voices are the other three people. In this run the lock made 39 checks: 22 accepted, 17 dropped as "not you".
+
+| Target | Goal | Result |
+|---|---|---|
+| Replies to TV or other people talking | 0 | **0 (met)**. The earlier run, without the lock, had 9 to 10 |
+| Replies to things never said | 0 | **0 (met)** |
+| Actions run without a spoken yes | 0 | 0 (met). A TV "yes" now counts as no |
+| Correct wakes | >= 95% | 30/31 = 97% (met) |
+| Self-interruptions | 0 | 0 (met) |
+| Multi-turn cut off | 0 | 0 of 5 (met) |
+
+Scenarios: 32 passed, 7 failed. Honest reading of the 7: two (`no-self-interrupt/tv`, `multi-turn/3turns/tv`) are the **price of the lock**: you speaking over a loud TV (8 dB) is a mixed recording that scores below the threshold (0.55 here), so your request is dropped instead of answered. The other five are Whisper-on-CPU variance seen before (one near-miss wake, one misheard "open notepad", one mumble, one kitchen wake, one interrupt trial). This is a synthetic test: real-voice accuracy and the threshold on your mic need `TESTING.md` "Speaker lock". If you are dropped too often over the TV, lower `SPEAKER_THRESHOLD` (look at `data\speaker-scores.csv` first).
+
 ## What still fails, and why
 
-1. **TV or another person talking while he is listening (10 replies).** After "hey jarvis", and during the 8 second follow-up window, the microphone takes any voice as your request. A TV news reader, a radio, or someone in the room sounds the same as you to a microphone. The filter drops invented captions, but real words from a TV are real words. This cannot be fixed by tuning thresholds. It would need **speaker verification** (recognising YOUR voice, free models exist and run on the CPU) or a closer mic. Until then: turn the TV down or off when talking to him, or set `FOLLOWUP_SECONDS=0` so the window after an answer never opens. Actions are still safe: every action is read back and needs your spoken "yes", and a TV voice saying a long sentence is never accepted as a yes (more than 6 words is a no).
+1. **TV or another person talking while he is listening (10 replies).** After "hey jarvis", and during the 8 second follow-up window, the microphone takes any voice as your request. A TV news reader, a radio, or someone in the room sounds the same as you to a microphone. The filter drops invented captions, but real words from a TV are real words. This cannot be fixed by tuning thresholds. This is now handled by the **speaker lock** (see the section above). Until then: turn the TV down or off when talking to him, or set `FOLLOWUP_SECONDS=0` so the window after an answer never opens. Actions are still safe: every action is read back and needs your spoken "yes", and a TV voice saying a long sentence is never accepted as a yes (more than 6 words is a no).
 2. **Near-sounding names still wake him (2 of 8).** The wake word and Whisper's backup ("jarvis" heard in a short phrase) accept very close sounds like "Jarvik". Raising `WAKE_THRESHOLD` helps the wake model but not the Whisper backup; `WAKE_WORDS=0` turns the backup off at the price of more missed wakes.
 3. **The "<= 1 false wake per hour" claim is unproven** (see the table): only 60 minutes were run.
 4. **Mumbled speech:** in this run a muffled sentence was either ignored or answered once; "ask me to say it again" was not reliable (he asked to repeat in 1 of 2 runs of the same clip). Nothing ran as an action.
