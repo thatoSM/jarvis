@@ -122,7 +122,6 @@ class LiveTests(unittest.TestCase):
         self._follow, config.FOLLOWUP_SECONDS = config.FOLLOWUP_SECONDS, 0.2
         self._ns, config.LIVE_NO_SPEECH_SECONDS = config.LIVE_NO_SPEECH_SECONDS, 1.0
         config.GEMINI_API_KEY = config.GEMINI_API_KEY or "fake"
-        memory.clear_messages()
 
     def tearDown(self):
         config.FOLLOWUP_SECONDS, config.LIVE_NO_SPEECH_SECONDS = self._follow, self._ns
@@ -150,9 +149,10 @@ class LiveTests(unittest.TestCase):
             msg(server_content=content(turn_complete=True))]])
         s, _ = make(session)
         lines = []
-        n = s.converse(None, say=lines.append)
+        with mock.patch.object(memory, "save_message") as save:
+            n = s.converse(None, say=lines.append)
         self.assertEqual(n, 1)
-        self.assertEqual(memory.recent_messages(5), [("user", "what time is it"), ("model", "Half past two.")])
+        self.assertEqual([c.args[:2] for c in save.call_args_list], [("user", "what time is it"), ("model", "Half past two.")])
         self.assertIn("You: what time is it", lines)
         self.assertTrue(session.sent_audio)  # mic audio went out, 16 kHz
         self.assertEqual(session.sent_audio[0].mime_type, "audio/pcm;rate=16000")
