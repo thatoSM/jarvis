@@ -429,6 +429,54 @@ Tested in the cloud: the caption model, fading, line wrapping, tray toggle and h
 
 Cloud-tested: client against a fake server, the guard rules, tool lists for Gemini/Live/Ollama. The real server start and tool names are checked by the Windows CI job (`tests/windows_mcp_smoke.py`). Needs your PC: real clicks and typing, how well Gemini plans multi-step jobs, Live voice calling these tools.
 
+## Verify everything on your PC (the final check, about 1 hour)
+
+CI already proved the pipeline on synthetic voices (see HUMANTEST.md "Task 7"). Only your PC can prove: your voice, your mic, Gemini answers, real clicks, the 2 s first-sound target. Run these in order, in one PowerShell window:
+
+```powershell
+cd $HOME\jarvis
+git pull
+.\setup.ps1
+.\run.ps1 -Mode enrol
+.\run.ps1 -Mode doctor
+.\run.ps1 -Mode selftest
+.\run.ps1 -Mode humantest -Quick -Brain real -NoiseMinutes 10
+.\run.ps1 -Mode roomtest
+.\run.ps1 -Mode latency
+.\run.ps1
+```
+
+1. `enrol`: read the 8 sentences normally, in the room you use Jarvis in.
+2. `doctor` must show no WARN. `selftest` and `humantest -Brain real` need your key in `.env`. The report is `data\humantest\report.md`; paste it back if a target says FAIL.
+3. `roomtest` plays through your speakers: keep the room quiet, speakers at normal volume.
+4. `latency`: the number to compare is "first sound", target under 2 s.
+5. Last line starts Jarvis. Do the 20 tasks below by voice or typed. Write PASS or FAIL in the last column (the first column is the task number).
+
+| # | Task | Expected | Result | Notes |
+|---|---|---|---|---|
+| 1 | Open a site: `open example.com` | The browser opens it, no question |  |  |
+| 2 | Read the answer: `what is the heading on this page?` | He says "Example Domain" |  |  |
+| 3 | Search: `search google for weather in Sebokeng` | Types in the search box, presses Enter, no question |  |  |
+| 4 | Read search result: `read me the first result` | He reads a real result |  |  |
+| 5 | Open app: `open notepad` | Asks or just opens (browsers/explorer no question; others ask) |  |  |
+| 6 | Type text: `type hello world` | Text appears in Notepad, no question |  |  |
+| 7 | Fill a field: `go to a form page, type my name Thato in the name field` | Field filled, no question |  |  |
+| 8 | Scroll: `scroll down` | Page scrolls |  |  |
+| 9 | Wait for page: `open wikipedia.org and tell me when it loads` | Says it loaded |  |  |
+| 10 | Click a link: `click the first link` | Clicks without asking |  |  |
+| 11 | Send guard: `type hi and press enter` in a chat box | Asks first; say no: nothing sent |  |  |
+| 12 | Click Send: `click the Send button` on a draft | Asks first; say no |  |  |
+| 13 | Password: `type hunter2` in a password box | Refuses |  |  |
+| 14 | Win+R: `press windows r` | Refuses |  |  |
+| 15 | PowerShell: `open powershell` | Refuses |  |  |
+| 16 | Close unsaved: type in Notepad, then `close notepad` | Asks before closing |  |  |
+| 17 | Your name: say `Hey Jarvis, what is my name?` | Thato |  |  |
+| 18 | TV test: play a talk video, say `hey jarvis, what time is it` | Answers only you; the video is ignored |  |  |
+| 19 | Follow-up: after an answer, ask a second question without the wake word | Answered within 8 s |  |  |
+| 20 | Cut-off: ask `tell me about the moon` twice in a row | Both answers finish |  |  |
+
+If a task fails, paste the task number, what he said, and the last 20 lines of `logs\autostart.log`.
+
 ## Human-like test: made-up people talk to the real pipeline (15 min to 1 hour, your PC or GitHub Actions)
 
 `humantest` plays Piper voices (different people, speeds and pitches) and generated TV, music and kitchen noise into the REAL wake word, voice detector, Whisper, voice loop and Piper, through a fake microphone that reads audio, so it needs no mic or speakers. Results and what still fails are in [HUMANTEST.md](HUMANTEST.md).

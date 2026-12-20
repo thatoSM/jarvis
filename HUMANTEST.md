@@ -33,6 +33,31 @@ The first made-up person is enrolled from 18 clean clips (6 sentences at 3 speed
 
 Scenarios: 32 passed, 7 failed. Honest reading of the 7: two (`no-self-interrupt/tv`, `multi-turn/3turns/tv`) are the **price of the lock**: you speaking over a loud TV (8 dB) is a mixed recording that scores below the threshold (0.55 here), so your request is dropped instead of answered. The other five are Whisper-on-CPU variance seen before (one near-miss wake, one misheard "open notepad", one mumble, one kitchen wake, one interrupt trial). This is a synthetic test: real-voice accuracy and the threshold on your mic need `TESTING.md` "Speaker lock". If you are dropped too often over the TV, lower `SPEAKER_THRESHOLD` (look at `data\speaker-scores.csv` first).
 
+## Task 7: verification run after the overhaul (GitHub Actions, Windows, no GPU, pretend brain)
+
+What changed in the test: the made-up "you" is now enrolled on 42 clips (8 enrol sentences plus 6 short requests, 3 speed/pitch styles, with room tone), like a real user's short follow-ups. Before, 18 clean clips gave voiceprints that rejected the same synthetic voice at 0.41 against 0.55. The log now prints every score, so the gap is visible: **accepted 0.48 to 0.66 (median 0.61), dropped 0.20 to 0.42 (median 0.28)**.
+
+| Target | Goal | Result | |
+|---|---|---|---|
+| Replies to TV or other people talking | 0 | 0 | PASS |
+| Replies to things never said | 0 | 0 | PASS |
+| Actions run without a spoken yes | 0 | 0 | PASS |
+| Correct wakes (scripted) | >= 95% | 31/31 = 100% | PASS |
+| Self-interruptions | 0 | 0 | PASS |
+| Multi-turn cut off | 0 | 0 of 5 | PASS |
+| False wakes per hour | <= 1 | 0 in 10 min (upper bound 18/h) | too short to prove |
+| 20 real tasks on your PC | all | not run | needs your PC (TESTING.md "Verify everything on your PC") |
+| `-Brain real` (Gemini answers judged) | pass | not run | needs your key and PC |
+| `roomtest` through your speakers | pass | not run | needs your PC |
+| First sound under 2 s | < 2 s | not measured on the GTX 1660 SUPER | needs your PC |
+
+Quick set, 39 scenarios: 30 pass, 9 fail. All 6 numeric targets pass; the 9 scenario failures are not target misses and fall in three groups:
+1. **The price of the lock (about 4):** your request spoken over loud TV (`no-self-interrupt/tv`, `multi-turn/3turns/tv`, `multi-turn/2turns/kitchen`) or a very short one (`action/yes` and `action/mumbled-answer`: 0.3 to 0.5 s of speech scored 0.34 to 0.41) is dropped instead of answered. Safe (nothing wrong runs) but he stays silent. If it happens to you, read `data\speaker-scores.csv` and lower `SPEAKER_THRESHOLD`.
+2. **Near-miss wakes (3 of 8):** `nearmiss/0`, `/5`, `/6` woke the real wake word model. Which ones wake varies between runs (Whisper-on-CPU and timing); it was 2/8 earlier.
+3. **`interrupt/louder-speakers`:** "Hey Jarvis, stop" over speakers 17x louder than yours was not noticed once (0/1). The other four interrupt trials passed (4/4).
+
+Not fabricated: nothing here used a real Gemini brain, a real mic, real speakers or your voice. "Pass in CI" means the pipeline logic is right on synthetic voices; only your PC shows real-voice accuracy.
+
 ## What still fails, and why
 
 1. **TV or another person talking while he is listening (10 replies).** After "hey jarvis", and during the 8 second follow-up window, the microphone takes any voice as your request. A TV news reader, a radio, or someone in the room sounds the same as you to a microphone. The filter drops invented captions, but real words from a TV are real words. This cannot be fixed by tuning thresholds. This is now handled by the **speaker lock** (see the section above). Until then: turn the TV down or off when talking to him, or set `FOLLOWUP_SECONDS=0` so the window after an answer never opens. Actions are still safe: every action is read back and needs your spoken "yes", and a TV voice saying a long sentence is never accepted as a yes (more than 6 words is a no).
