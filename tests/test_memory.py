@@ -31,8 +31,8 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(recall_facts("nothing-like-this"), "No matching facts saved.")
 
     def test_facts_appear_in_system_prompt(self):
-        remember_fact("name", "Thato")
-        self.assertIn("name: Thato", config.system_prompt())
+        remember_fact("favourite colour", "blue")
+        self.assertIn("favourite colour: blue", config.system_prompt())
 
     def test_notes_add_list_search(self):
         add_note("Physics", "F = m * a")

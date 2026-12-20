@@ -1,5 +1,5 @@
 """Tools for long-term facts. They only touch the SQLite database, never the system."""
-from .. import memory
+from .. import config, memory
 from ..confirm import destructive
 
 
@@ -7,6 +7,8 @@ def remember_fact(key: str, value: str) -> str:
     """Save a fact about the user for later, e.g. key='favourite colour', value='blue'.
     Saving the same key again replaces the old value."""
     key = key.strip().lower()
+    if config.is_name_key(key):  # names heard by the microphone are unreliable ("Travis")
+        return f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says."
     with memory.db():
         memory.db().execute(
             "INSERT INTO facts (key, value, updated) VALUES (?, ?, ?) "
