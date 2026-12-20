@@ -72,6 +72,11 @@ jobs:
         shell: powershell
         run: |
           if (Test-Path data\humantest\report.md) { Get-Content data\humantest\report.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+      - name: Print the speaker-lock scores (so they are readable in the job log)
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path data\humantest\speaker-scores.csv) { Get-Content data\humantest\speaker-scores.csv }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

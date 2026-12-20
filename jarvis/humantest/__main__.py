@@ -67,17 +67,26 @@ def build_parts(args, brain_kind, log=print):
     return dict(listener=listener, stt=stt, speaker=speaker, brain=brain, barge=barge)
 
 
+# Short everyday requests. A real person enrols on whole sentences, but later speaks short ones ("yes", "what time is it"):
+# short clips give noisier voiceprints, so the made-up "you" also enrols on some, as a real user's follow-up requests would sit near them.
+SHORT_ENROL = ["Yes please.", "What is the weather like?", "Okay, thank you.", "Tell me a joke.", "No, cancel that.", "How far is the sun?"]
+
+
 def enrol_person(people, out, log=print):
-    """Teach the speaker lock the first person (the "user") from clean clips of their voice at the three speed/pitch styles,
-    like you reading the enrol sentences. The sentences are not the ones the scenarios use. Returns the Verifier."""
+    """Teach the speaker lock the first person (the "user") from clips of their voice at the three speed/pitch styles,
+    like you reading the enrol sentences, with a little room tone like a real microphone. None of the sentences are ones
+    the scenarios use. Returns the Verifier."""
     from jarvis import enrol, speakerid
     from .rig import USER_RMS
     from .scenarios import STYLES
+    rng = np.random.default_rng(7)  # same room tone every run, so two runs are comparable
     embedder = speakerid.Embedder()
     vectors = []
-    for text in enrol.PHRASES[:6]:
+    for text in list(enrol.PHRASES) + SHORT_ENROL:
         for speed, pitch in STYLES:
             clip = audio_mod().set_rms(people.say(text, people.names[0], speed, pitch), USER_RMS)
+            clip = np.concatenate([np.zeros(8000, np.float32), clip, np.zeros(8000, np.float32)])
+            clip = clip + audio_mod().room_tone(len(clip) / audio_mod().RATE, rng)
             vec = embedder.embed(clip)
             if vec is not None:
                 vectors.append(vec)
@@ -218,8 +227,12 @@ def speaker_line():
     except OSError:
         pass
     ok = sum(r["accepted"] == "1" for r in rows)
+    def spread(sel):
+        xs = sorted(float(r["score"]) for r in sel if r["reason"] != "too_short")
+        return f"scores {xs[0]:.2f} to {xs[-1]:.2f}, median {xs[len(xs) // 2]:.2f}" if xs else "no scores"
     return (f"Speaker lock: ON (the first person is 'you', enrolled from synthetic clips; threshold {v.threshold:.2f}). "
-            f"{len(rows)} checks: {ok} accepted, {len(rows) - ok} dropped as not you.")
+            f"{len(rows)} checks: {ok} accepted ({spread([r for r in rows if r['accepted'] == '1'])}), "
+            f"{len(rows) - ok} dropped as not you ({spread([r for r in rows if r['accepted'] != '1'])}).")
 
 
 def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
