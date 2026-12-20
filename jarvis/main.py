@@ -9,7 +9,7 @@ from .streaming import Interrupted
 from .voiceloop import VoiceLoop
 
 SAMPLE_RATE = 16000
-KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions"}
+KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions", "--no-live"}
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -232,7 +232,7 @@ def voice_loop(brain, speaker, dashboard=None, captions=None):
         reply(brain, text, speaker, turn)
 
 
-def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, captions=None):
+def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, captions=None, live=None):
     from .wake import WakeListener
     from .stt import Transcriber
 
@@ -256,8 +256,14 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
-    VoiceLoop(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
-              on_window_open=window_beep(speaker), captions=captions).run()
+    if live:
+        from .live import LiveVoiceLoop
+        loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
+        print(f"Online ears: Gemini Live ({config.LIVE_MODELS[0]}) after the wake word; Whisper when offline or if it fails.")
+    else:
+        loop_cls, extra = VoiceLoop, {}
+    loop_cls(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
+             on_window_open=window_beep(speaker), captions=captions, **extra).run()
 
 
 def share_mic(listener, stt, barge=None, mic=None):
@@ -385,7 +391,11 @@ def main():
             else:
                 from .backchannel import Backchannel
                 backchannel = Backchannel(speaker)
-        wake_loop(brain, speaker, barge, backchannel, dashboard, captions)
+        live = None
+        if config.LIVE_ENABLED and config.GEMINI_API_KEY and not {"--no-live", "--offline"} & set(sys.argv):
+            from .live import LiveSession
+            live = LiveSession()
+        wake_loop(brain, speaker, barge, backchannel, dashboard, captions, live)
     elif "--voice" in sys.argv:
         voice_loop(brain, speaker, dashboard, captions)
     else:

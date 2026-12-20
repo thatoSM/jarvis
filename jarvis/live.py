@@ -1,0 +1,415 @@
+"""Online ears and brain in one: the Gemini Live API (free tier) hears you AND answers, in one streaming connection.
+
+How a wake-word conversation goes in this mode:
+    "hey jarvis" (heard on your PC by openWakeWord, as before)
+      -> your mic audio streams to Gemini Live  -> Gemini speaks the answer (we play its audio)
+      -> Gemini may call our tools (the same ALL_TOOLS, so the same @destructive yes/no guard runs here)
+      -> after the answer the line stays open for FOLLOWUP_SECONDS (no wake word), then it closes.
+Anything that goes wrong BEFORE Gemini answers (no internet, bad key, model name retired, quota) raises LiveUnavailable
+and VoiceLoop falls back to the normal Whisper + Gemini-text/Ollama path for that request. Nothing is lost.
+
+Privacy: the mic audio of a conversation goes to Google. On the free tier Google may use it to improve its products
+(see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
+import asyncio
+import queue
+import threading
+import time
+
+import numpy as np
+
+from . import config, confirm, intent, memory, status
+from .gain import AutoGain
+from .tool_schema import to_ollama_tool
+from .tools import ALL_TOOLS
+from .voiceloop import State, VoiceLoop
+
+SEND_RATE = 16000  # Live API input: 16-bit PCM, 16 kHz, mono
+RECV_RATE = 24000  # Live API output: 16-bit PCM, 24 kHz, mono
+
+
+class LiveUnavailable(Exception):
+    """Live could not give an answer (nothing was said to the user yet): use the Whisper path instead."""
+
+
+# ---------- tools ----------
+def function_declarations(tools=None):
+    """Our plain Python tools as Live function declarations (same names, docs and arguments Gemini already knows)."""
+    out = []
+    for fn in tools or ALL_TOOLS:
+        spec = to_ollama_tool(fn)["function"]
+        decl = {"name": spec["name"], "description": spec["description"]}
+        props = spec["parameters"]["properties"]
+        if props:  # Gemini rejects an object schema with no properties
+            decl["parameters"] = {
+                "type": "OBJECT",
+                "properties": {k: {"type": v["type"].upper(), "description": v["description"]} for k, v in props.items()},
+                "required": spec["parameters"]["required"],
+            }
+        out.append(decl)
+    return out
+
+
+def live_config(types, tools=None):
+    """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back)."""
+    return types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=config.system_prompt() + (
+            " You are talking by voice: keep every answer to 1-3 short sentences. "
+            "Never read out web addresses, symbols or lists; say the point in plain words."),
+        tools=[types.Tool(function_declarations=function_declarations(tools))],
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        output_audio_transcription=types.AudioTranscriptionConfig(),
+    )
+
+
+# ---------- audio in / out ----------
+class MicSource:
+    """Reads the shared mic on a thread and hands 16-bit PCM bytes to `on_chunk`. Frames are dropped while `muted()`:
+    WHY: while he talks (or a tool waits for your yes/no) the mic would only hear his own voice."""
+
+    def __init__(self, mic, muted=lambda: False, gain=True):
+        self.mic, self.muted = mic, muted
+        self.auto_gain = AutoGain(block_seconds=0.128) if gain else None  # your mic is quiet: lift it like the wake model does
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self, on_chunk):
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, args=(on_chunk,), daemon=True, name="live-mic")
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=2)
+
+    def _run(self, on_chunk):
+        try:
+            with self.mic.listen("int16") as stream:
+                while not self._stop.is_set():
+                    parts = [stream.read(512)[0].reshape(-1) for _ in range(4)]  # 4 x 32 ms = 128 ms per message
+                    if self.muted():
+                        continue
+                    block = np.concatenate(parts)
+                    if self.auto_gain is not None:
+                        block = self.auto_gain.apply(block)
+                    on_chunk(block.astype(np.int16).tobytes())
+        except Exception as err:  # unplugged mic: the watchdog ends the conversation
+            print(f"(live: microphone stopped: {err})")
+
+
+class Player:
+    """Plays 24 kHz PCM from Gemini. `busy()` is true while audio is queued or playing."""
+
+    def __init__(self):
+        import sounddevice as sd
+        self._q = queue.Queue()
+        self._playing = False
+        self._stream = sd.RawOutputStream(samplerate=RECV_RATE, channels=1, dtype="int16")
+        self._stream.start()
+        self._stop = threading.Event()
+        threading.Thread(target=self._run, daemon=True, name="live-speaker").start()
+
+    def write(self, pcm: bytes):
+        self._q.put(pcm)
+
+    def clear(self):
+        try:
+            while True:
+                self._q.get_nowait()
+        except queue.Empty:
+            pass
+
+    def busy(self):
+        return self._playing or not self._q.empty()
+
+    def close(self):
+        self._stop.set()
+        self.clear()
+        try:
+            self._stream.stop()
+            self._stream.close()
+        except Exception:
+            pass
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                pcm = self._q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            self._playing = True
+            try:
+                self._stream.write(pcm)
+            except Exception:
+                pass
+            self._playing = False
+
+
+# ---------- the conversation ----------
+class _Convo:
+    def __init__(self, clock):
+        self.start = clock()
+        self.user_text, self.model_text = "", ""
+        self.turn_open = False  # confirm.begin_turn called for the current exchange
+        self.got_anything = False  # any transcript or audio came back: from now on a failure is not a fallback case
+        self.audio_seen = False
+        self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
+        self.tool_running = False
+        self.last_user_text_at = None
+        self.first_audio_at = None
+        self.exchanges = 0
+        self.error = None
+        self.done = False
+
+
+class LiveSession:
+    """connect: a function(model, config) -> async context manager, normally client.aio.live.connect (tests pass a fake)."""
+
+    def __init__(self, connect=None, source_factory=None, player_factory=None, clock=time.monotonic,
+                 tools=None, models=None, probe=None):
+        self._connect, self._source_factory, self._player_factory = connect, source_factory, player_factory
+        self.clock = clock
+        self.tools = {f.__name__: f for f in (tools or ALL_TOOLS)}
+        self.tool_list = tools
+        self.models = models or list(dict.fromkeys(config.LIVE_MODELS))
+        self.probe = probe
+        self._down_until = 0.0
+        self.model = None  # the model that last worked
+        self._last_audio_end = 0.0
+
+    # --- is it worth trying? ---
+    def available(self):
+        if not config.LIVE_ENABLED or not config.GEMINI_API_KEY or self.clock() < self._down_until:
+            return False
+        if self.probe is not None:
+            return bool(self.probe())
+        from . import connectivity
+        return connectivity.reachable()
+
+    def mark_down(self, seconds=60):
+        self._down_until = self.clock() + seconds
+
+    def _connector(self):
+        if self._connect:
+            return self._connect
+        from google import genai
+        self._client = genai.Client(api_key=config.GEMINI_API_KEY)  # kept on self, like GeminiBrain (a collected client closes)
+        return self._client.aio.live.connect
+
+    def _types(self):
+        from google.genai import types
+        return types
+
+    # --- one conversation, blocking ---
+    def converse(self, mic, prefix=None, say=print):
+        """Wake word heard: talk with Gemini until the follow-up window closes. Returns the number of exchanges.
+        Raises LiveUnavailable when nothing worked (the caller then uses the Whisper path)."""
+        try:
+            return asyncio.run(self._converse(mic, prefix or [], say))
+        except LiveUnavailable:
+            self.mark_down()
+            raise
+
+    async def _open(self, cfg_factory, say):
+        """Try the models in order until one connects. Only 'model not found / not supported' moves on to the next."""
+        connector = self._connector()
+        last = None
+        for name in ([self.model] if self.model else []) + [m for m in self.models if m != self.model]:
+            cm = connector(model=name, config=cfg_factory())
+            try:
+                session = await cm.__aenter__()
+            except Exception as err:
+                last = err
+                text = str(err).lower()
+                if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument")):
+                    say(f"(live: model {name} is not available: {str(err)[:120]})")
+                    continue
+                raise LiveUnavailable(f"could not connect: {str(err)[:200]}") from err
+            self.model = name
+            return cm, session
+        raise LiveUnavailable(f"no Live model worked: {str(last)[:200]}")
+
+    async def _converse(self, mic, prefix, say):
+        loop = asyncio.get_running_loop()
+        convo = _Convo(self.clock)
+        types = self._types()
+        cm, session = await self._open(lambda: live_config(types, self.tool_list), say)
+        player = self._player_factory() if self._player_factory else Player()
+        outq = asyncio.Queue()
+
+        def muted():
+            return (convo.tool_running or player.busy() or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
+
+        source = self._source_factory(mic, muted) if self._source_factory else MicSource(mic, muted)
+        source.start(lambda b: loop.call_soon_threadsafe(outq.put_nowait, b))
+        for frame in prefix:  # words said in the same breath as "hey jarvis"
+            outq.put_nowait(self._pcm(frame))
+        status.publish("listening")
+        sender = asyncio.create_task(self._send(session, types, outq, convo))
+        receiver = asyncio.create_task(self._receive(session, types, player, convo, say))
+        try:
+            while not convo.done:
+                await asyncio.sleep(0.05)
+                now = self.clock()
+                if convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running:
+                    break
+                if now - convo.start > config.LIVE_MAX_SECONDS:
+                    break
+                if sender.done() and sender.exception():
+                    convo.error = sender.exception()
+                    break
+                if receiver.done() and receiver.exception():
+                    convo.error = receiver.exception()
+                    break
+        finally:
+            source.stop()
+            for task in (sender, receiver):
+                task.cancel()
+            await asyncio.gather(sender, receiver, return_exceptions=True)
+            self._finish_turn(convo, say)
+            deadline = self.clock() + 15
+            while player.busy() and self.clock() < deadline:  # let the last words finish
+                await asyncio.sleep(0.05)
+            if hasattr(player, "close"):
+                player.close()
+            try:
+                await cm.__aexit__(None, None, None)
+            except Exception:
+                pass
+            status.publish("idle")
+        if convo.error is not None:
+            if not convo.got_anything:
+                raise LiveUnavailable(f"{type(convo.error).__name__}: {str(convo.error)[:200]}")
+            say(f"(live: the connection broke: {convo.error})")
+            self.mark_down()
+        return convo.exchanges
+
+    def _pcm(self, frame):
+        arr = np.asarray(frame)
+        if arr.dtype != np.int16:
+            arr = np.clip(arr * 32768.0, -32768, 32767).astype(np.int16)
+        return arr.tobytes()
+
+    async def _send(self, session, types, outq, convo):
+        while True:
+            chunk = await outq.get()
+            await session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={SEND_RATE}"))
+
+    async def _receive(self, session, types, player, convo, say):
+        # session.receive() ends after each finished answer, so it is called again for the next one
+        while True:
+            async for msg in session.receive():
+                content = getattr(msg, "server_content", None)
+                if content is not None:
+                    await self._on_content(content, player, convo, say)
+                call = getattr(msg, "tool_call", None)
+                if call is not None and call.function_calls:
+                    await self._on_tool_call(session, types, call, convo)
+                if getattr(msg, "go_away", None) is not None:
+                    say("(live: Google is closing this session soon)")
+                    convo.deadline = self.clock()
+            await asyncio.sleep(0.01)
+
+    async def _on_content(self, content, player, convo, say):
+        if getattr(content, "interrupted", False):
+            player.clear()  # Gemini noticed you talking over it
+        it = getattr(content, "input_transcription", None)
+        if it is not None and it.text:
+            convo.got_anything = True
+            convo.user_text += it.text
+            convo.deadline = None
+            convo.last_user_text_at = self.clock()
+            status.publish("thinking")
+        ot = getattr(content, "output_transcription", None)
+        if ot is not None and ot.text:
+            convo.got_anything = True
+            convo.model_text += ot.text
+        turn = getattr(content, "model_turn", None)
+        if turn is not None:
+            for part in turn.parts or []:
+                data = part.inline_data.data if part.inline_data else None
+                if data:
+                    if not convo.audio_seen:
+                        convo.audio_seen = convo.got_anything = True
+                        convo.first_audio_at = self.clock()
+                        if convo.last_user_text_at:
+                            say(f"[live] first sound {convo.first_audio_at - convo.last_user_text_at:.2f}s after your last transcribed word")
+                    convo.deadline = None
+                    status.publish("speaking")
+                    player.write(data)
+                    self._last_audio_end = self.clock()
+        if getattr(content, "turn_complete", False):
+            self._finish_turn(convo, say)
+            convo.audio_seen = False
+            # the line stays open for a follow-up: closes FOLLOWUP_SECONDS after the last word is spoken
+            convo.deadline = self.clock() + config.FOLLOWUP_SECONDS
+            status.publish("listening")
+
+    def _finish_turn(self, convo, say):
+        """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
+        user, model = convo.user_text.strip(), convo.model_text.strip()
+        if user or model:
+            if user:
+                say(f"You: {user}")
+            if model:
+                say(f"Jarvis: {model}")
+            if user and model:
+                memory.save_message("user", user, confirm.turn_asked())  # action flag: this exchange asked a yes/no
+                memory.save_message("model", model, confirm.turn_asked())
+                convo.exchanges += 1
+        if convo.turn_open:
+            confirm.end_turn()
+        convo.user_text, convo.model_text, convo.turn_open = "", "", False
+
+    async def _on_tool_call(self, session, types, call, convo):
+        convo.tool_running = True
+        convo.deadline = None
+        try:
+            if not convo.turn_open:
+                confirm.begin_turn(convo.user_text.strip())  # yes/no questions are allowed only while answering THIS utterance
+                convo.turn_open = True
+            heard = convo.user_text.strip()
+            responses = []
+            for fc in call.function_calls:
+                result = await asyncio.to_thread(self._run_tool, fc.name, dict(fc.args or {}), heard)
+                responses.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
+            await session.send_tool_response(function_responses=responses)
+        finally:
+            self._last_audio_end = self.clock()  # the yes/no question is still ringing in the room: wait before listening again
+            convo.tool_running = False
+
+    def _run_tool(self, name, args, heard):
+        fn = self.tools.get(name)
+        if fn is None:
+            return f"There is no tool called {name}."
+        intent.set_user_text(heard)  # thread-local, so it is set here, in the thread that runs the tool
+        try:
+            return fn(**args)  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+        except TypeError as err:
+            return f"Wrong arguments for {name}: {err}"
+        except Exception as err:
+            return f"{name} failed: {err}"
+        finally:
+            intent.set_user_text(None)
+
+
+class LiveVoiceLoop(VoiceLoop):
+    """The normal wake loop, except that after "hey jarvis" Gemini Live handles the whole conversation when it can."""
+
+    def __init__(self, *args, live=None, mic=None, **kw):
+        super().__init__(*args, **kw)
+        self.live, self.mic = live, mic
+
+    def _record_and_answer(self):
+        if self.state is State.LISTENING and self.live is not None and self.live.available():
+            prefix, self.prefix = list(self.prefix or []), None
+            self._enter(State.THINKING, "live conversation")
+            try:
+                self.live.converse(self.mic, prefix, say=print)
+                return self._enter(State.IDLE, "live conversation ended")
+            except LiveUnavailable as err:
+                print(f"(live ears unavailable, using the Whisper path: {err})")
+                self.prefix = prefix or None
+                self._enter(State.LISTENING, "live unavailable")
+        return super()._record_and_answer()

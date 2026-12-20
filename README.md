@@ -71,6 +71,22 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/stt.py` - faster-whisper transcription (GPU, CPU fallback)
 - `jarvis/doctor.py` - checks everything is installed and prints the fix for what is not (`.\run.ps1 -Mode doctor`)
 
+## Online ears: Gemini Live (after "hey jarvis")
+
+When you are online, `hey jarvis` still wakes him on your PC (nothing is streamed while he is idle). After that, your mic audio
+streams to the **Gemini Live API**, which hears you and answers in its own voice in one connection (`jarvis/live.py`). It uses the same
+tools as before, so the yes/no question for actions (open an app, delete a note...) still runs inside the tool and cannot be skipped.
+The line stays open for `FOLLOWUP_SECONDS` after each answer, then closes.
+
+- **Model**: `gemini-3.1-flash-live-preview` is tried first, then `gemini-2.5-flash-native-audio-preview-12-2025`. Both are listed as free of charge on the
+  [Gemini API pricing page](https://ai.google.dev/gemini-api/docs/pricing). Google's model page now calls 3.1 "legacy" and lists newer Live models
+  (for example `gemini-3.8-live`) without a free-tier note, so those are opt-in: `GEMINI_LIVE_MODEL=gemini-3.8-live,gemini-3.1-flash-live-preview` in `.env`. `run.ps1 -Mode doctor` tests which one connects with your key.
+- **Privacy (free tier)**: on the free tier Google may use what you say to Gemini Live to improve its products. The paid tier does not. Use `-NoLive` (or `LIVE=0` in `.env`) to keep everything on Whisper.
+- **Offline or any Live failure** (no internet, quota, retired model): that request goes through the Whisper path (large-v3-turbo / small.en) and the Gemini text model or Ollama, exactly as before. After a Live failure he skips Live for 60 s. If Live fails right after you spoke, say it again.
+- **Not in Live mode yet**: barge-in by wake word, captions and the thinking hum (those belong to the Whisper path). He ignores the mic while he talks.
+- Chat history still works: each Live exchange is saved to the same database, so a later Whisper answer remembers it.
+- Switches: `.\run.ps1 -NoLive` for one run, `LIVE=0` in `.env` for always, `GEMINI_LIVE_MODEL`, `LIVE_NO_SPEECH_SECONDS` (default 8: line closes if you say nothing after the wake word), `LIVE_MAX_SECONDS` (300).
+
 ## Offline mode (Ollama)
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
