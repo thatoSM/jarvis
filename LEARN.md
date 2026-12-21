@@ -203,6 +203,35 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 - `run.ps1 -Mode setvoice -Voice Kore` writes `LIVE_VOICE=Kore` into `.env` for you, keeping the other lines. The doctor warns about a name that is not a real voice.
 - Interview line: "A default of 'do nothing' means a new feature cannot surprise the user; I made the change opt-in and one command to apply."
 
+## 16. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
+
+Before, only a Live conversation could be stopped. In the other paths (Whisper + Gemini text, or Ollama) a model call is one blocking network call: you cannot interrupt it from outside. The trick has three parts:
+
+- **Wait in a thread, not in the call.** `cancel.run(fn)` runs the call in its own thread and waits in a 20 ms loop that also looks at the stop flag. A stop ends the *wait* at once, even though the model is still working.
+- **Make the abandoned thread harmless.** It cannot be killed, so `stopflag.supersede()` marks it cancelled: its streaming raises `Interrupted` (`SentenceStreamer.feed`), `Brain._ask` refuses to try another backend or save its late answer, and any PC action it tries is refused (`CANCELLED`). That is why a stop works for Gemini and Ollama alike: the check sits in the shared code, not in each backend.
+- **Only stop real work.** `stopflag.busy()` wraps one request. `request_stop_if_busy` ignores Esc when nothing runs, so a stray Esc at an idle desk cannot cancel your *next* request.
+
+Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis" while Whisper transcribes (`VoiceStopWatcher`, started by `VoiceLoop`), and "hey jarvis" while the model thinks or he talks (`MicBarge`, which now keeps listening in wake mode during thinking). A spoken "stop" is never sent to the model: `is_stop_phrase` in `VoiceLoop` drops it.
+
+**Exercise 16.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
+
+---
+
+## 17. Fix-first part 5: a second way to stop him by voice: `jarvis/wordstop.py`
+
+The wake model stops him only at a score of `INTERRUPT_THRESHOLD` (0.70) because his own voice is in the mic and would otherwise trigger it. But your real "hey jarvis" scores 0.19-0.59 (see `data/wake-triggers.csv`), so it often missed. The backup does not use a score at all: `WordStopWatcher` cuts short phrases out of the mic with the voice detector and asks Whisper what they were. If Whisper writes "stop" (or any word in `STOP_PHRASES`) or "jarvis", he stops.
+
+Three filters keep his own voice from triggering it (explain these in an interview, they are the whole design):
+1. **Length:** only 0.2-2.5 s phrases are looked at. His sentences are longer, so they never reach Whisper (cheap too).
+2. **Content:** the text must be a stop command or contain "jarvis", in at most 8 words.
+3. **Not his own words:** `is_his_own` compares the text with the last 15 words he said (`speaker.played_text()` or Live's `model_text`). "I'm Jarvis" from him is ignored, the same words from you when he is not saying them stop him. Known cost: you cannot stop him with the word "stop" in the 15 words after he says "stop" himself; the wake word and Esc twice still work.
+
+The decision (`decide`) is a pure function, so the tests need no mic or Whisper. Switch it off with `WORD_STOP=0`. The old start-up line "talk over Jarvis to stop him" was wrong in wake mode (only the wake word works), so it now says how to stop him.
+
+**Exercise 17.** Why is the 2.5 s limit on a phrase also a *cost* saving, not only an accuracy rule? (Answer: Whisper is never asked about his long speech, so no GPU time is spent transcribing his own voice.)
+
+---
+
 ## 16. Fix-first part 6: reading the screen sharply: `jarvis/screenread.py`, tool `pc_read_screen`
 - The live video is 1024 px wide: fine for "which window is open", useless for `-3f(x+3)+3`. A screen QUESTION now gets one still picture at full resolution (cropped to the window in front, long side at most 2560 px, JPEG quality 92), taken in memory and never saved.
 - It is an ordinary tool, so it works in the Gemini text path and in Live alike: the tool makes its own Gemini call with the picture and returns plain text. Look only: the module never calls Click, Type or Shortcut (a test greps for that).

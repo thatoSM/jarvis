@@ -701,6 +701,28 @@ git pull
 1. `.\run.ps1 -Mode voices -Gender female` then `-Gender male` (each sample is one sentence, about 4 s; a few may be skipped if the free tier is busy).
 2. `.\run.ps1 -Mode setvoice -Voice Kore`, restart Jarvis, say "Hey Jarvis, hello": the voice should be the one you chose. Delete the LIVE_VOICE line in `.env` to go back to the default.
 
+## Stopping him in the Whisper / Gemini text / Ollama paths (10 min, mic, keyboard, your PC) - UNTESTED on the PC
+
+Offline tests: `tests/test_stop_everywhere.py`. Use `.\run.ps1 -NoLive` (or unplug the internet for Ollama).
+
+1. Say "hey jarvis, write me a long essay about trains". As soon as the tray turns blue (thinking) press Esc twice. Expected: `[stop] Esc twice`, `(stopped: Esc twice)`, nothing is spoken, the tray goes grey. Then ask "what time is it": answered normally.
+2. Same question, but this time say "hey jarvis" while he is still thinking. Expected: he stops, the console shows `(interrupted)`, and he listens for you.
+3. Ask a long story and press Esc twice while he is talking: quiet within about half a second.
+4. Press Esc twice when nothing is happening, then ask something: the question must still be answered.
+5. Say "hey jarvis" then "stop" while nothing runs: no answer from the model, he goes back to waiting.
+6. `.\run.ps1 -Mode voice` (F9): hold F9, say something, release, press Esc twice while Whisper works. Expected: `(stopped: Esc twice)` and no answer.
+
+## Voice stop backup: Whisper hears "stop" / "jarvis" (10 min, mic, speakers, your PC) - UNTESTED on the PC
+
+Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
+
+1. Ask for a long story. While he talks say just "stop" in a normal voice. Expected: he goes quiet within about 1 second (Whisper needs your phrase to end first), the console shows `reason: voice (Whisper heard stop)`.
+2. Same, but say "Jarvis" only. Expected: stops too.
+3. Ask "say your own name five times". Expected: he does NOT stop himself (his own "Jarvis" is ignored).
+4. While he is thinking (tray blue), say "stop". Expected: no answer is spoken.
+5. In `-Mode wake -NoLive` the start-up line says: `Barge-in on: say "hey jarvis" (or "stop") over him, or press Esc twice...`.
+6. If he stops by himself in the middle of a sentence, send me about 10 lines of `data\interruptions.jsonl` (the `heard` field shows what Whisper thought it heard).
+
 ## Fix-first part 6: screen questions (untested on the PC: needs your key)
 1. Open the maths question (f domain [-4,0], range [1,6], g(x) = -3f(x+3)+3, options [-1,3], [-7,-3], [-4,0]) in the browser, keep it in front.
 2. Say "Hey Jarvis, solve this". Expect: he reads the question and ALL three options back, then "domain [-7,-3], range [-15,0]" and how he checked it. The console prints `[screen] read in N s, WxH, status ok` (W should be your window width, not 1024).

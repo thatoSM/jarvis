@@ -134,6 +134,9 @@ class MicBarge:
         self._open_stream = open_stream or self._real_stream
         self.clock = clock
         self.interrupted = False
+        self.word_stop_factory = None  # (on_stop, spoken) -> WordStopWatcher: the Whisper backup for the wake model (main.share_mic)
+        self._words = None
+        self.watch_thinking = True  # wake mode only: the wake word also works while the model is thinking, not only while he speaks
         self.captured = []
         self.last_trigger = None  # what made it fire: the numbers behind the decision (goes to data/interruptions.jsonl)
         self.answer_prefix = []  # your answer to a yes/no question, when you gave it over his voice
@@ -152,6 +155,11 @@ class MicBarge:
         self.last_trigger = None
         self.started_at = self.clock()
         self._stop.clear()
+        self._speaker = speaker
+        if self.word_stop_factory is not None and self.mode == "wake":
+            self._words = self.word_stop_factory(lambda reason: self._word_hit(reason), lambda: getattr(speaker, "played_text", lambda: "")())
+            if self._words is not None:
+                self._words.start()
         if self.interrupt_detector is not None:
             self.interrupt_detector.reset()
         if self.vad is None and self.mode != "wake":
@@ -163,8 +171,21 @@ class MicBarge:
         self._thread = threading.Thread(target=self._watch, args=(speaker,), daemon=True)
         self._thread.start()
 
+    def _word_hit(self, reason):
+        """Whisper heard "stop" / "jarvis": same effect as the wake model firing (but there are no frames to keep)."""
+        if confirm.is_asking() or self.interrupted:
+            return  # answering his yes/no question out loud is not a stop
+        self.last_trigger = {"kind": "words", "heard": reason, "seconds_into_reply": self.clock() - getattr(self, "started_at", self.clock())}
+        self.stop_seconds = 0.0
+        self.captured = []
+        self.interrupted = True  # flag first, like the wake model path: the reply thread checks it before every sentence
+        self._speaker.interrupt()
+
     def stop(self):
         self._stop.set()
+        if self._words is not None:
+            self._words.stop()
+            self._words = None
         if self._thread:
             self._thread.join(timeout=2)
             self._thread = None
@@ -179,7 +200,7 @@ class MicBarge:
             self.log(f"[barge] debug on: need = {self.detector.echo_margin} x learned echo (never below {self.detector.min_level}); "
                      f"vad_min={self.detector.vad_threshold}; min_frames={self.detector.min_frames}. Lines appear only while he talks.")
         try:
-            while not self._stop.is_set():
+            while not self._stop.is_set() and not self.interrupted:
                 asking = confirm.is_asking()
                 if not asking:
                     self._answered = False
@@ -202,14 +223,17 @@ class MicBarge:
         recent, onset = deque(maxlen=KEEP_FRAMES), None
         cues = getattr(speaker, "cues", None)
         with self._open_stream() as stream:
-            while not self._stop.is_set():
+            while not self._stop.is_set() and not self.interrupted:
                 asking = confirm.is_asking()
                 if asking and (self._answered or not speaker.is_speaking()):
                     return None  # close the stream: the confirmer reads the mic now
                 block, _ = stream.read(BLOCK)
                 frame = block.flatten()
                 # not speaking = nothing to interrupt. The thinking hum is "ours" too: it is not you, and it ends at his first word.
-                if not speaker.is_speaking() or (getattr(cues, "thinking", False) is True):
+                # WHY wake mode keeps listening while he is only THINKING: "hey jarvis" then stops the model call too (part 4).
+                # Nothing of his is playing then, so there is no echo to fool the wake model (the hum is quiet, and at 0.70 x 2 blocks it never fired).
+                thinking_stop = self.mode == "wake" and self.watch_thinking and not asking
+                if not thinking_stop and (not speaker.is_speaking() or (getattr(cues, "thinking", False) is True)):
                     self.detector.reset()
                     recent.clear()
                     onset = None
