@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from .. import config, sight, stopflag, verify
+from .. import config, overlay, sight, stopflag, verify
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -118,7 +118,8 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
 _spent = {"action": 0.0, "screen": 0.0}  # seconds spent in server calls since the last log line
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
-_BLOCKED = ("PC control failed", "STOPPED", "CANCELLED", "PAUSED")
+_BLOCKED = ("PC control failed", "STOPPED", "CANCELLED", "PAUSED", "SHOW-ME")
+_NO_SCREEN = ("STOPPED", "CANCELLED", "PAUSED", "SHOW-ME")  # results after which nothing more is read from the screen
 
 
 def _blocked(text: str) -> bool:
@@ -126,9 +127,49 @@ def _blocked(text: str) -> bool:
     return text.startswith(_BLOCKED)
 
 
+_ACTIONS = ("Click", "Type", "Shortcut", "Scroll")  # the server tools that change something: the overlay shows them first
+
+
+def _target(name: str, args: dict):
+    """(verb text, name of the element, x, y) for the overlay. x, y are None when there is no spot (a key press, a scroll)."""
+    loc = args.get("loc")
+    x, y = (int(loc[0]), int(loc[1])) if loc else (None, None)
+    el = element_at(x, y) if x is not None else None
+    if name == "Click":
+        verb = {"right": "right-click", "middle": "middle-click"}.get(args.get("button"), "double-click" if args.get("clicks", 1) > 1 else "click")
+        return verb, el[3] if el else "", x, y
+    if name == "Type":
+        shown = str(args.get("text", ""))
+        return "type " + repr(shown[:20] + ("..." if len(shown) > 20 else "")) + " in", el[3] if el else "", x, y
+    if name == "Shortcut":
+        return "press " + str(args.get("shortcut", "")), "", None, None
+    return "scroll", "", None, None
+
+
+def _point_at(name: str, args: dict) -> None:
+    verb, what, x, y = _target(name, args)
+    label = overlay.label_for(verb, what)
+    overlay.point(x, y, label) if x is not None else overlay.banner(label)
+    if config.OVERLAY_LEAD > 0 and overlay.visible():
+        time.sleep(config.OVERLAY_LEAD)  # a moment to see where it is going
+
+
+def _point_instead(name: str, args: dict) -> str:
+    verb, what, x, y = _target(name, args)
+    label = overlay.label_for("you " + verb, what)
+    overlay.point(x, y, label, hold=8) if x is not None else overlay.banner(label, hold=8)
+    return (f"SHOW-ME mode: I pointed at it ({label}) and did NOT do it. Tell the user in one short sentence what to do there, "
+            "then wait until they say they are done, then pc_look.")
+
+
 def _call(name: str, args: dict, timeout=None) -> str:
     if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
+        overlay.clear()
         return stopped
+    if name in _ACTIONS and overlay.enabled():
+        if overlay.show_me_on():  # "show me how": point, never act
+            return _point_instead(name, args)
+        _point_at(name, args)
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
@@ -284,7 +325,7 @@ def _click_question(x, y, button="left", double=False):
     return f"Click {what}? ({reason})"
 
 
-@destructive(_click_question, precheck=_click_precheck, ask_if=lambda x, y, button="left", double=False: _click_risk(x, y, button, double) is not None)
+@destructive(_click_question, precheck=_click_precheck, ask_if=lambda x, y, button="left", double=False: not overlay.show_me_on() and _click_risk(x, y, button, double) is not None)
 def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     """Click on the screen at x, y (use the numbers shown by pc_look). Clicks that send, post, buy, delete or close ask the user first.
 
@@ -360,6 +401,8 @@ def _type_reason(text, x, y, press_enter=False, clear=False):
 
 
 def _enter_needs_question(text, x, y, press_enter=False, clear=False):
+    if overlay.show_me_on():
+        return False  # nothing is sent in show-me mode, so there is nothing to confirm
     return _type_reason(text, x, y, press_enter, clear) is not None
 
 
@@ -408,6 +451,8 @@ def _key_refusal(keys: str):
 
 
 def _key_needs_question(keys: str) -> bool:
+    if overlay.show_me_on():
+        return False
     return _norm_keys(keys) in _ASK_KEYS
 
 
@@ -537,6 +582,8 @@ def pc_steps(steps: list[str]) -> str:
     Args:
         steps: The steps, in order, as short text lines.
     """
+    if overlay.show_me_on():
+        return "SHOW-ME mode is on: do not batch. Point at ONE step at a time with pc_point (or pc_click / pc_type / pc_press, which only point), and wait for the user. Nothing was done."
     steps = list(steps) if isinstance(steps, (list, tuple)) else [steps]
     if not steps or len(steps) > MAX_BATCH:
         return f"Give between 1 and {MAX_BATCH} steps. " + _STEP_HELP
@@ -597,7 +644,7 @@ def pc_steps(steps: list[str]) -> str:
             result = _do_wait_for(a.get("text", ""), a.get("window", ""), 10)
         _log_step(f"batch {kind}", not _blocked(result))
         if _blocked(result):
-            return stop(i, result, screen=not result.startswith(("STOPPED", "CANCELLED", "PAUSED")))
+            return stop(i, result, screen=not result.startswith(_NO_SCREEN))
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
     changing = [(k, a) for k, a in parsed if k in ("click", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
@@ -607,6 +654,34 @@ def pc_steps(steps: list[str]) -> str:
                    before=before_batch, typed=typed, retry=retry, check=bool(changing))
 
 
-PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait]
+def pc_point(x: int, y: int, instruction: str) -> str:
+    """Point at a spot on the screen with a ring and a short written instruction, without clicking anything. Use it for "show me how" / "where is it": the user does the click. Say the same instruction out loud in one sentence.
+
+    Args:
+        x: Horizontal pixel position, from pc_look.
+        y: Vertical pixel position, from pc_look.
+        instruction: What the user should do there, a few words, like "Click Settings".
+    """
+    if not overlay.enabled():
+        return "The screen overlay is switched off (OVERLAY=0), so I cannot point. Describe where it is in words instead (use the names from pc_look)."
+    el = element_at(x, y)
+    overlay.point(x, y, overlay.label_for(str(instruction)[:60] or "here"), hold=8)
+    return f"Pointed at {('%r' % el[3]) if el else 'that spot'} on the screen. I did not click. Tell the user what to do there, then wait for them."
+
+
+def pc_show_me_how(on: bool = True) -> str:
+    """Switch "show me how" mode on or off. On: pc_click, pc_type, pc_press and pc_scroll only POINT at the target (ring + step text) and do nothing, so the user does each step themselves. Off: you act as normal.
+
+    Args:
+        on: True to only point, False to act again.
+    """
+    if on and not overlay.enabled():
+        return "The screen overlay is switched off (OVERLAY=0), so I cannot point at things. Tell the user, and explain the steps in words."
+    overlay.set_show_me(on)
+    return ("Show-me mode ON: you only point now; nothing is clicked or typed. Say one step at a time and wait for the user to say done." if on
+            else "Show-me mode OFF: you act on the PC again.")
+
+
+PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

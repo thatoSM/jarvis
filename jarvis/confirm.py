@@ -6,7 +6,7 @@ import inspect
 import re
 import time
 
-from . import stopflag, verify
+from . import overlay, stopflag, verify
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
@@ -44,6 +44,7 @@ def begin_turn(heard: str = "") -> None:
     _turn_open, _turn_asked, _heard = True, False, heard.strip()
     _declined.clear()
     verify.reset()  # the "did that step really work?" evidence is per request
+    overlay.new_task()  # step numbers on the screen overlay start at 1 again
 
 
 def end_turn() -> bool:

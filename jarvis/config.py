@@ -174,6 +174,7 @@ PC_PROMPT = (
     "If the Check line says NOT VERIFIED, the step did not visibly work: never say it did. Try one different route, then tell the user honestly what failed. "
     "Use pc_look only at the start, or when a reply says the screen could not be read. Put several safe steps in one pc_steps call "
     "(press, type, scroll, wait_for, and a final click). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
+    "If the user asks you to SHOW them how (\"show me how\", \"where is it\", \"walk me through\"), call pc_show_me_how(True) first: then you only POINT (pc_point with one short instruction, or the normal pc_* tools, which point and do nothing), never act; say what to do in one sentence, wait for them to say done, then pc_look. Call pc_show_me_how(False) when they ask you to do it yourself. "
     "When done, say only what the screen shows: tell the user the result, give the result in one or two spoken sentences (read the answer out if they asked for it). "
     "Click and type without asking. Never type a password: tell the user to type it. "
     "The tools themselves ask the user yes/no before anything is sent, submitted, posted, bought, deleted or closed, so just call them. "
@@ -217,6 +218,9 @@ SIGHT_TAIL = float(os.getenv("SIGHT_TAIL", "8"))  # keep watching this long afte
 SIGHT_BLOCK_WORDS = tuple(w.strip().lower() for w in os.getenv("SIGHT_BLOCK_WORDS", "").split(",") if w.strip())  # extra window-title words that pause sight
 SIGHT_SHOTS = _flag("SIGHT_SHOTS", True)  # pc_look also asks for a screenshot (sent to Live only), together with the element list
 SIGHT_SIGN = _flag("SIGHT_SIGN", True)  # the "Jarvis can see your screen" sign
+OVERLAY = _flag("OVERLAY", True)  # 1 = a click-through ring + "Step N: ..." text shows where Jarvis is about to click or type (Windows). 0 = off
+OVERLAY_HOLD = float(os.getenv("OVERLAY_HOLD", "1.5"))  # seconds a ring stays on screen
+OVERLAY_LEAD = float(os.getenv("OVERLAY_LEAD", "0.25"))  # seconds the ring shows BEFORE the click happens, so you can see where it goes (0 = no delay)
 PC_CONTROL = _flag("PC_CONTROL", os.name == "nt")
 PC_MCP_VERSION = os.getenv("PC_MCP_VERSION", "0.8.5")  # pinned: a new release could rename tools. setup.ps1 and the Windows CI check the names
 PC_MCP_COMMAND = os.getenv("PC_MCP_COMMAND", "").strip()  # advanced: your own command to start an MCP server

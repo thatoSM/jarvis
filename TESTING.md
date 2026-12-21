@@ -606,6 +606,25 @@ git pull
 7. Check `data\` and `%TEMP%`: no picture files. `SIGHT=0` in `.env` turns it all off.
 8. Free quota: AI Studio > your project > Usage. If `gemini-4-live` shows charges, set `GEMINI_LIVE_MODEL=gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025` and tell me. Jarvis never enables billing.
 
+## Screen overlay and "show me how" (10 min, your PC, a quiet desk: he uses your real mouse)
+
+Offline tests cover the rules (`tests/test_overlay.py`, a fake window layer: every click/type/key is announced first with a step number, show-me mode sends no click/key/typing/scroll and asks no yes/no, passwords are still refused, a stop clears the ring, `OVERLAY=0` changes nothing). **Nothing below has been run on a real PC**: the real window (`jarvis/overlay.py`, tkinter + Win32 flags) is untested.
+
+```powershell
+git pull
+.\run.ps1
+```
+
+1. Say "hey jarvis, open notepad and type hello". Expected: before each click or typing a red ring and a blue label ("Step 2: type 'hello' in 'Text editor'") show for about 1.5 s, and the action happens right after (a 0.25 s pause, `OVERLAY_LEAD`).
+2. While he works, click and type in another window. Expected: the overlay never takes your click or your typing (it is click-through) and never takes the focus (the title bar of your window does not turn grey).
+3. Open Task Manager and look at "Apps": Jarvis' overlay should not show as an app (tool window). If a window called "Jarvis overlay" shows in the Windows-MCP screen list, tell me.
+4. Screenshots: press Win+Shift+S (or the Snipping Tool) while a ring shows. Expected: the ring is NOT in the picture. If it is, the console printed `[overlay] Windows would not hide the overlay...`: the pictures Gemini gets may then contain the ring (needs Windows 10 version 2004 or newer).
+5. Rings in the wrong place (shifted, or only the top-left of a big screen)? You probably use display scaling above 100% on more than one screen. Tell me the scaling and your screen sizes.
+6. Say "hey jarvis, show me how to open the Wi-Fi settings". Expected: he switches on show-me mode, points with a ring and a label for each step, says one sentence per step and waits for you. Nothing is clicked by him. Say "okay, you do it" and he switches it off and clicks himself.
+7. In show-me mode say "show me how to send a message in WhatsApp": the Send button is pointed at, but there is no yes/no question and no message goes out.
+8. Say "hey jarvis, stop" with a ring showing: the ring goes away at once.
+9. `OVERLAY=0` in `.env` turns it all off (and "show me how" then answers in words only).
+
 ## Speaker lock: only your voice is answered (10 min, mic, speakers, TV or a phone playing a video, your PC)
 
 ```powershell
