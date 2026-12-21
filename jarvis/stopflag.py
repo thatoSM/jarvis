@@ -75,6 +75,41 @@ def clear(reason: str = "") -> None:
         _stopped, _reason, _pause_until = False, "", 0.0
 
 
+def cancelled() -> bool:
+    """True when the task running in THIS thread was stopped or replaced. Streams and brains look at it between chunks,
+    and before saving an answer nobody wanted (the non-Live paths: Whisper + Gemini text or Ollama)."""
+    return _stopped or getattr(_ctx, "gen", _generation) != _generation
+
+
+_busy = 0  # how many requests are being worked on in the non-Live paths (thinking or speaking)
+
+
+@contextlib.contextmanager
+def busy():
+    """Wrap one request in the Whisper/Gemini/Ollama paths. A stop (Esc twice, "hey jarvis") only counts while busy:
+    a stray Esc at an idle desk must not cancel your NEXT request."""
+    global _busy
+    with _lock:
+        _busy += 1
+    clear()  # a fresh request starts with no stop pending
+    try:
+        yield
+    finally:
+        with _lock:
+            _busy -= 1
+
+
+def is_busy() -> bool:
+    return _busy > 0
+
+
+def request_stop_if_busy(reason: str, now=None) -> bool:
+    if not is_busy():
+        return False
+    request_stop(reason, now)
+    return True
+
+
 def is_stopped() -> bool:
     return _stopped
 

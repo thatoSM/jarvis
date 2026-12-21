@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import config, followup, guard, latency, speakerid, status
+from . import cancel, config, followup, guard, latency, speakerid, status, stopflag
 
 
 class State(Enum):
@@ -28,13 +28,14 @@ def state_line(message):
 
 class VoiceLoop:
     def __init__(self, brain, speaker, listener, stt, reply_fn, barge=None, backchannel=None,
-                 sleep=time.sleep, clock=time.perf_counter, say=state_line, on_window_open=None, captions=None):
+                 sleep=time.sleep, clock=time.perf_counter, say=state_line, on_window_open=None, captions=None, stop_watcher=None):
         self.brain, self.speaker, self.listener, self.stt = brain, speaker, listener, stt
         self.reply_fn, self.barge, self.backchannel = reply_fn, barge, backchannel
         self.cues = getattr(speaker, "cues", None)
         self.sleep, self.clock, self.say = sleep, clock, say
         self.on_window_open = on_window_open  # called when the follow-up window opens: main.py beeps "talk now"
         self.captions = captions  # live subtitles (optional); they only watch, they never change what the loop does
+        self.stop_watcher = stop_watcher  # factory(on_stop) -> watcher with start()/stop(): "hey jarvis" while Whisper works
         self.state = None
         self.trace = []  # (state, reason) for every change: the tests read it, and so can you when debugging
         self.prefix = None  # audio of the words that interrupted him: they start the next request
@@ -123,6 +124,29 @@ class VoiceLoop:
         self.sleep(config.SPEAK_COOLDOWN)
         self._enter(State.LISTENING, "unclear, asked again")
 
+    def _start_stop_watcher(self):
+        """"hey jarvis" heard while Whisper works stops the request (the mic is free then). None = not available."""
+        if self.stop_watcher is None:
+            return None
+        try:
+            watcher = self.stop_watcher(lambda reason: stopflag.request_stop_if_busy(reason))
+            watcher.start()
+            return watcher
+        except Exception as err:
+            print(f"(voice stop while thinking is off: {err})")
+            return None
+
+    def _after_stop(self):
+        """A request was stopped. The model's thread is left to die on its own (stopflag.supersede marked it cancelled)."""
+        reason = stopflag.reason() or "stopped"
+        stopflag.clear()
+        self.say(f"stopped ({reason})")
+        if self.cues:
+            self.cues.stop_thinking()
+        if reason.startswith("voice"):
+            return self._enter(State.LISTENING, "stopped by voice")  # you said "hey jarvis": he listens, no wake word needed
+        return self._enter(State.IDLE, "stopped")
+
     # ---- LISTENING / FOLLOWUP ----
     def _record_and_answer(self):
         in_window = self.state is State.FOLLOWUP
@@ -164,14 +188,23 @@ class VoiceLoop:
             self._enter(State.THINKING, "recorded")
         if self.cues:
             self.cues.start_thinking()  # the mic is closed now; the hum stops at the first word (or on any error)
+        watcher = self._start_stop_watcher()
         try:
-            with turn.step("transcribe"):
-                verdict = guard.transcribe_checked(self.stt, audio)  # Whisper's own confidence + the hallucination list
+            with stopflag.busy(), turn.step("transcribe"):
+                # in its own thread so Esc twice / "hey jarvis" can end the wait (Whisper itself cannot be interrupted)
+                verdict = cancel.run(lambda: guard.transcribe_checked(self.stt, audio))  # Whisper's own confidence + the hallucination list
                 heard = verdict.text if verdict.ok else ""
+        except cancel.Stopped:
+            if self.cues:
+                self.cues.stop_thinking()
+            return self._after_stop()
         except Exception:
             if self.cues:
                 self.cues.stop_thinking()
             raise
+        finally:
+            if watcher:
+                watcher.stop()
         self.say(f"heard {heard!r}" + (f" (peak level {followup.peak_level(audio):.4f})" if in_window else "")
                  + ("" if verdict.ok else f" [dropped: {verdict.reason}{' ' + repr(verdict.text) if verdict.text else ''}]"))  # in the selftest log: what Whisper made of it
         if self.captions and heard:
@@ -187,6 +220,8 @@ class VoiceLoop:
         ignore = None
         if not text:
             ignore = "heard nothing"
+        elif stopflag.is_stop_phrase(text):
+            ignore = f"stop command ({text!r}): nothing is running, nothing to stop"  # never a request for the model
         elif in_window and followup.is_end_phrase(text):
             ignore = f"end phrase ({text!r})"
         elif in_window and followup.looks_like_echo(text, self.last_answer):
@@ -203,6 +238,8 @@ class VoiceLoop:
             turn.set("backchannels", self.backchannel.count)
         self._enter(State.REPLYING, "request")
         answer = self.reply_fn(self.brain, text, self.speaker, turn, self.barge, self.wake_at)  # blocks until speech ends (or you interrupt)
+        if stopflag.is_stopped():
+            return self._after_stop()  # Esc twice, or "hey jarvis" while he was thinking or working
         if self.barge and self.barge.interrupted:
             self._enter(State.LISTENING, "barge-in")  # no wake word and no ding: you are already talking
             self.prefix = self.barge.captured  # the recorder keeps these frames at the start of your request

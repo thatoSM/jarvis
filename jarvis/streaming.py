@@ -1,6 +1,8 @@
 """Cuts a reply that is still being written into sentences, so the voice can start early."""
 import time
 
+from . import stopflag
+
 SENTENCE_ENDS = ".!?"
 
 
@@ -30,6 +32,8 @@ class SentenceStreamer:
         self.text, self.pending = "", ""
 
     def feed(self, piece: str) -> None:
+        if stopflag.cancelled():
+            raise Interrupted()  # you said stop (or gave a newer instruction): stop writing, whatever backend this is
         if not piece:
             return
         self.timings.setdefault("first_token", time.perf_counter() - self.start)

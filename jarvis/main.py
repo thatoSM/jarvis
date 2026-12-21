@@ -3,7 +3,7 @@ import time
 
 import numpy as np
 
-from . import config, confirm, interruptlog, latency, runtime, speakerid, status
+from . import cancel, config, confirm, interruptlog, latency, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -13,6 +13,11 @@ KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline",
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
+    with stopflag.busy():  # Esc twice / "hey jarvis" only count while a request is being worked on
+        return _reply(brain, text, speaker, turn, barge, wake_at)
+
+
+def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     turn = turn or latency.Turn()
     interruptlog.next_turn()
     cues = getattr(speaker, "cues", None)
@@ -20,7 +25,7 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     spoken = []  # sentences a streaming brain already handed to the speaker
 
     def say(sentence):
-        if barge and barge.interrupted:
+        if (barge and barge.interrupted) or stopflag.cancelled():
             raise Interrupted()  # stops the model writing a reply nobody is listening to
         spoken.append(sentence)
         speaker.speak_part(sentence)
@@ -29,7 +34,10 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         barge.start(speaker)
     try:
         with turn.step("llm"):
-            answer = brain.ask(text, on_sentence=say if speaker else None)
+            # WHY a thread: the model call cannot be interrupted, but WAITING for it can. A stop (Esc twice, "hey jarvis")
+            # ends the wait at once, even while the model is still thinking and nothing has been said yet.
+            answer = cancel.run(lambda: brain.ask(text, on_sentence=say if speaker else None),
+                                extra=lambda: bool(barge and barge.interrupted))
         # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:
@@ -48,7 +56,7 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             speaker.wait()  # finish talking before we listen again, or the mic hears Jarvis
             announce_mode(brain, speaker)  # "I'm offline..." only right after an answer, never over one
             turn.set("first_speech", speaker.first_speech_seconds())
-    except Interrupted:
+    except (Interrupted, cancel.Stopped):
         pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
@@ -64,6 +72,16 @@ def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         turn.mark("first_audio", first_audio)
     if wake_at is not None and first_audio is not None:
         turn.set("wake_to_first_audio", first_audio - wake_at)  # "hey jarvis" heard -> first sound of the reply
+    stopped = stopflag.is_stopped()
+    if stopped:
+        print(f"(stopped: {stopflag.reason()})")
+        if speaker:
+            speaker.interrupt()  # silence now, and drop the sentences still queued
+        brain.mark_interrupted(text, speaker.played_text() if speaker else "")
+        if barge and not barge.interrupted:
+            turn.set("stopped", 1)
+        turn.save(text)
+        return None  # the loop clears the flag when it has moved to its next state
     cut = bool(barge and barge.interrupted)
     why = (getattr(barge, "last_trigger", None) or {}) if cut else {}
     interruptlog.log("interrupted" if cut else "finished", trigger=why.get("kind") or ("unknown" if cut else None), details=why or None,
@@ -183,6 +201,25 @@ def voice_confirmer(listen, stt, speaker, barge=None):
     return ask
 
 
+def make_stop_handler(speaker):
+    """What Esc twice does in the Whisper / Gemini text / Ollama paths: stop the request being worked on, and the voice."""
+    def on_stop(reason):
+        if stopflag.request_stop_if_busy(reason):
+            print(f"[stop] {reason}")
+            if speaker:
+                speaker.interrupt()
+    return on_stop
+
+
+def start_stop_keys(speaker):
+    """Esc twice (and the mouse pause) for every mode except Live, which has its own (live.py)."""
+    from .interrupt import InputWatcher
+    watcher = InputWatcher(make_stop_handler(speaker))
+    if watcher.start():
+        print("Esc twice stops him while he thinks or talks.")
+    return watcher
+
+
 def text_loop(brain, speaker, dashboard=None):
     print("Jarvis online. Type 'quit' to exit.")
     announce_dashboard(dashboard, speaker)
@@ -224,8 +261,13 @@ def voice_loop(brain, speaker, dashboard=None, captions=None):
         turn = latency.Turn()
         turn.mark("vad_end")  # releasing F9 is the end of your speech: no endpoint wait in this mode
         turn.set("record", len(audio) / SAMPLE_RATE)  # length of your speech; the wait for the key isn't "latency"
-        with turn.step("transcribe"):
-            text = stt.transcribe(audio)
+        try:
+            with stopflag.busy(), turn.step("transcribe"):
+                text = cancel.run(lambda: stt.transcribe(audio))  # Esc twice ends the wait
+        except cancel.Stopped:
+            print(f"(stopped: {stopflag.reason()})")
+            stopflag.clear()
+            continue
         if not text:
             print("(heard nothing)")
             continue
@@ -275,6 +317,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         print(f"Online ears: Gemini Live ({config.LIVE_MODELS[0]}) after the wake word; Whisper when offline or if it fails.")
     else:
         loop_cls, extra = VoiceLoop, {}
+    if getattr(listener, "wake", None) is not None:
+        make_stop = live_voice_stop(listener)
+        extra["stop_watcher"] = lambda on_stop: make_stop(mic, on_stop)  # "hey jarvis" while Whisper transcribes
     loop_cls(brain, speaker, listener, stt, lambda *a: reply(*a), barge, backchannel,
              on_window_open=window_beep(speaker), captions=captions, **extra).run()
 
@@ -430,10 +475,14 @@ def main():
         if config.LIVE_ENABLED and config.GEMINI_API_KEY and not {"--no-live", "--offline"} & set(sys.argv):
             from .live import LiveSession
             live = LiveSession()
+        if live is None:
+            start_stop_keys(speaker)
         wake_loop(brain, speaker, barge, backchannel, dashboard, captions, live)
     elif "--voice" in sys.argv:
+        start_stop_keys(speaker)
         voice_loop(brain, speaker, dashboard, captions)
     else:
+        start_stop_keys(speaker)
         text_loop(brain, speaker, dashboard)
     print("Goodbye.")
 
