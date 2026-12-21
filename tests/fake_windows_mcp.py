@@ -55,6 +55,15 @@ def wait(duration: int) -> str:
     return log("Wait", duration=duration)
 
 
+@mcp.tool(name="WaitFor")
+def wait_for(condition: str, text: str | None = None, window_name: str | None = None, timeout: float = 10.0,
+             interval: float = 0.25, use_dom: bool = False) -> str:
+    log("WaitFor", condition=condition, text=text, window_name=window_name, timeout=timeout, use_dom=use_dom)
+    if text and os.getenv("FAKE_MCP_NEVER") == text:  # like the real server: a condition that never comes true raises after the timeout
+        raise TimeoutError(f"Timed out after {timeout:.2f}s waiting for '{condition}': text {text!r} was absent.")
+    return f"WaitFor condition '{condition}' satisfied after 0.10s and 1 attempt(s)."
+
+
 @mcp.tool(name="PowerShell")
 def powershell(command: str) -> str:
     return log("PowerShell", command=command)  # must never be reached through Jarvis

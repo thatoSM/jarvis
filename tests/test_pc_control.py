@@ -62,7 +62,8 @@ class RealFormat(unittest.TestCase):
         self.assertIsNone(pc._click_risk(309, 744))
 
 
-class PcTools(unittest.TestCase):
+class PcBase(unittest.TestCase):
+    STATE = False  # old tests count server calls exactly, so they run with the screen list OFF in replies
     def setUp(self):
         self.log = os.path.join(tempfile.mkdtemp(), "calls.jsonl")
         server = os.path.join(os.path.dirname(__file__), "fake_windows_mcp.py")
@@ -78,6 +79,11 @@ class PcTools(unittest.TestCase):
         self.addCleanup(confirm.end_turn)
         self.addCleanup(confirm.set_confirmer, None)
         pc.forget_screen()
+        for name, value in (("PC_STATE_IN_REPLY", self.STATE), ("PC_SETTLE", 0.0),
+                            ("PC_STEP_LOG", os.path.join(os.path.dirname(self.log), "pc-steps.csv"))):
+            patcher = mock.patch.object(pc.config, name, value if name != "PC_STEP_LOG" else __import__("pathlib").Path(value))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def calls(self):
         if not os.path.exists(self.log):
@@ -87,6 +93,8 @@ class PcTools(unittest.TestCase):
     def look(self):
         return pc.pc_look(web_page_only=True)
 
+
+class PcTools(PcBase):
     # ----- client -----
     def test_client_lists_server_tools_and_passes_arguments(self):
         out = self.look()
@@ -337,6 +345,179 @@ class OpenApps(unittest.TestCase):
             self.assertIn("http", apps.open_website("file:///C:/Windows/System32/cmd.exe"))
             self.assertIn("http", apps.open_website("javascript:alert(1)"))
         op.assert_called_once_with("https://example.com/a?b=1")
+
+
+AFTER = '''window "Inbox - Mail"
+├── (100,50) edit "Address and search bar"  [action: type]
+├── (300,200) edit "Search"  [action: type]
+└── (800,500) button "New message"  [action: click]
+'''
+
+
+class PcSpeed(PcBase):
+    """Every action answers with the new screen, pc_steps batches safe steps, pc_wait_for waits for something, steps are timed."""
+    STATE = True
+
+    def set_screen(self, text):
+        with open(self.screen_file, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def tools(self):
+        return [c["tool"] for c in self.calls()]
+
+    def setUp(self):
+        super().setUp()
+        from jarvis import stopflag
+        stopflag.clear()
+        stopflag.begin_task()
+        self.addCleanup(stopflag.clear)
+
+    def test_click_reply_carries_the_new_screen_and_updates_the_element_list(self):
+        self.look()
+        original = pc._do_click
+
+        def click_then_page_changes(*args):
+            result = original(*args)
+            self.set_screen(AFTER)  # what the page looks like after the click
+            return result
+        with mock.patch.object(pc, "_do_click", click_then_page_changes):
+            out = pc.pc_click(650, 400)
+        self.assertEqual(self.tools(), ["Snapshot", "Snapshot", "Click", "Snapshot"])  # look, safety re-look, click, new screen
+        self.assertIn("Screen now", out)
+        self.assertIn("New message", out)
+        self.assertEqual(pc.element_at(800, 500)[3], "New message")  # the next click is judged against the NEW list
+
+    def test_every_action_returns_the_screen(self):
+        self.look()
+        self.set_screen(AFTER)
+        for out in (pc.pc_press("ctrl+l"), pc.pc_scroll("down", 2), pc.pc_wait(1), pc.pc_type("hi", 300, 200)):
+            self.assertIn("New message", out)
+
+    def test_state_in_reply_can_be_switched_off(self):
+        with mock.patch.object(pc.config, "PC_STATE_IN_REPLY", False):
+            out = pc.pc_press("ctrl+l")
+        self.assertNotIn("Screen now", out)
+        self.assertEqual(self.tools(), ["Shortcut"])
+
+    def test_no_screen_read_after_a_stop_or_a_failed_action(self):
+        from jarvis import stopflag
+        stopflag.request_stop("voice")
+        self.assertIn("STOPPED", pc.pc_press("ctrl+l"))
+        self.assertEqual(self.calls(), [])
+        stopflag.clear()
+        pcmcp.install(pcmcp.McpClient(command=[sys.executable, "-c", "import sys; sys.exit(3)"]))
+        with mock.patch.object(pcmcp.config, "PC_START_TIMEOUT", 20):
+            out = pc.pc_press("ctrl+l")
+        self.assertIn("PC control failed", out)
+        self.assertNotIn("Screen now", out)
+
+    def test_wait_for_uses_the_server_waitfor_and_reports_a_timeout_honestly(self):
+        self.set_screen(AFTER)
+        out = pc.pc_wait_for(text="Inbox", seconds=5)
+        self.assertEqual(self.calls()[0]["tool"], "WaitFor")
+        self.assertEqual(self.calls()[0]["args"]["text"], "Inbox")
+        self.assertEqual(self.calls()[0]["args"]["condition"], "text_exists")
+        self.assertIn("satisfied", out)
+        self.assertIn("Screen now", out)
+        self.assertIn("Say what to wait for", pc.pc_wait_for())
+        self.assertEqual(pc.pc_wait_for(window="Notepad") and self.calls()[-2]["args"]["condition"], "active_window")
+
+    def test_wait_for_timeout_says_so_and_still_shows_the_screen(self):
+        self.client.close()
+        server = os.path.join(os.path.dirname(__file__), "fake_windows_mcp.py")
+        client = pcmcp.McpClient(command=[sys.executable, server], env={"FAKE_MCP_LOG": self.log, "FAKE_MCP_SCREEN": SCREEN, "FAKE_MCP_NEVER": "Receipt"})
+        pcmcp.install(client)
+        self.addCleanup(client.close)
+        out = pc.pc_wait_for(text="Receipt", seconds=1)
+        self.assertIn("PC control failed", out)
+        self.assertIn("Timed out", out)
+        self.assertIn("Screen now", out)
+
+    # ----- batches -----
+    def test_batch_runs_safe_steps_in_order_and_reads_the_screen_once_at_the_end(self):
+        self.look()
+        self.set_screen(AFTER)
+        out = pc.pc_steps(["press ctrl+l", "type 100,50 example.com", "scroll down 2", "wait_for Inbox"])
+        self.assertEqual(self.tools(), ["Snapshot", "Shortcut", "Snapshot", "Type", "Scroll", "WaitFor", "Snapshot"])  # 1 re-look before the type, 1 screen at the end
+        self.assertIn("All 4 steps done", out)
+        self.assertIn("Screen now", out)
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_batch_may_end_with_a_safe_click(self):
+        self.look()
+        out = pc.pc_steps(["press ctrl+t", "click 650,400"])
+        self.assertIn("All 2 steps done", out)
+        self.assertEqual([t for t in self.tools() if t in ("Shortcut", "Click")], ["Shortcut", "Click"])
+
+    def test_batch_rejects_bad_input_before_doing_anything(self):
+        self.look()
+        before = len(self.calls())
+        for steps in (["click 650,400", "press tab"], ["dance"], ["type nowhere hi"]):
+            self.assertIn("Nothing was done", pc.pc_steps(steps))
+        for steps in ([], ["press tab"] * (pc.MAX_BATCH + 1)):
+            self.assertIn("between 1 and", pc.pc_steps(steps))
+        self.assertEqual(len(self.calls()), before)
+
+    def test_batch_never_asks_it_stops_where_a_yes_no_would_be_needed(self):
+        self.look()
+        out = pc.pc_steps(["press ctrl+l", "type 100,50 hello\nworld", "press tab"])
+        self.assertIn("Stopped at step 2", out)
+        self.assertIn("pc_type", out)
+        self.assertNotIn("Type", [t for t in self.tools()])  # nothing typed
+        self.assertEqual(self.tools().count("Shortcut"), 1)  # step 3 not done
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_batch_stops_at_risky_keys_risky_clicks_unknown_fields_and_passwords(self):
+        self.look()
+        cases = [(["press enter"], "pc_press"), (["press win+r"], "command box"), (["click 600,400"], "pc_click"),
+                 (["type 5,5 hi"], "pc_type"), (["type 500,300 secret"], "password")]
+        for steps, word in cases:
+            out = pc.pc_steps(steps)
+            self.assertIn("Stopped at step 1", out)
+            self.assertIn(word, out)
+        self.assertEqual(self.confirm.asked, [])
+        self.assertNotIn("Click", self.tools())
+        self.assertNotIn("Type", self.tools())
+
+    def test_batch_stops_when_the_screen_changed_under_a_later_step(self):
+        self.look()
+        self.set_screen(AFTER)  # the field at 100,50 is still there, but "Message" at 400,300 is gone
+        out = pc.pc_steps(["press ctrl+l", "type 400,300 hi"])
+        self.assertIn("Stopped at step 2", out)
+        self.assertIn("screen changed", out)
+        self.assertNotIn("Type", self.tools())
+
+    def test_stop_during_a_batch_ends_it_at_the_next_action(self):
+        from jarvis import stopflag
+        self.look()
+        original = pc._do_press
+
+        def press_then_stop(keys):
+            result = original(keys)
+            stopflag.request_stop("voice")
+            return result
+        with mock.patch.object(pc, "_do_press", press_then_stop):
+            out = pc.pc_steps(["press ctrl+l", "scroll down 2", "scroll down 2"])
+        self.assertIn("STOPPED", out)
+        self.assertEqual(self.tools().count("Scroll"), 0)
+
+    # ----- timing log -----
+    def test_every_step_is_timed_and_logged(self):
+        pc.step_log.clear()
+        self.look()
+        pc.pc_press("ctrl+l")
+        labels = [row[0] for row in pc.step_log]
+        self.assertEqual(labels, ["look", "press ctrl+l"])
+        action, screen = pc.step_log[1][1:3]
+        self.assertGreater(action, 0)
+        self.assertGreater(screen, 0)  # the screen read after the press is counted
+        rows = open(pc.config.PC_STEP_LOG, encoding="utf-8").read().splitlines()
+        self.assertEqual(rows[0], "time,step,action_s,screen_s,total_s,ok")
+        self.assertEqual(len(rows), 3)
+
+    def test_prompt_points_to_the_fast_tools(self):
+        for word in ("pc_steps", "pc_wait_for", "do NOT call pc_look after an action"):
+            self.assertIn(word, pc.config.PC_PROMPT)
 
 
 class ToolSchemas(unittest.TestCase):

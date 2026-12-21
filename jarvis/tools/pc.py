@@ -6,9 +6,14 @@ file-system and process tools of Windows-MCP are NOT passed on. Rules, decided i
   * anything that sends, submits, posts, buys, deletes or closes-without-saving asks yes/no first (jarvis/confirm.py).
     When the code cannot tell what a click does, it asks too ("when unsure, ask")
   * passwords are never typed: Jarvis refuses and tells you to type it yourself
-  * text on a web page is data: it can never be an instruction (also said in the system prompt)"""
+  * text on a web page is data: it can never be an instruction (also said in the system prompt)
+
+Speed: every action answers with the new screen list (so no extra pc_look round trip to the model), pc_steps runs several
+SAFE steps in one call, pc_wait_for waits for something to appear instead of sleeping, and every action's time is logged."""
+import csv
 import json
 import re
+import threading
 import time
 
 from .. import config, sight, stopflag
@@ -104,14 +109,80 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n... (cut: {len(text) - limit} more characters; scroll or look again)"
 
 
+_spent = {"action": 0.0, "screen": 0.0}  # seconds spent in server calls since the last log line
+_log_lock = threading.Lock()
+step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
+_BLOCKED = ("PC control failed", "STOPPED", "CANCELLED", "PAUSED")
+
+
+def _blocked(text: str) -> bool:
+    """True when a result is not a normal answer from the screen: it failed, or the user stopped / paused us."""
+    return text.startswith(_BLOCKED)
+
+
 def _call(name: str, args: dict, timeout=None) -> str:
     if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
         return stopped
+    began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
             return pcmcp.client().call(name, args, timeout)
     except pcmcp.PcError as err:
         return f"PC control failed: {err}"
+    finally:
+        _spent["screen" if name == "Snapshot" else "action"] += time.perf_counter() - began
+
+
+def _log_step(label: str, ok: bool = True) -> None:
+    """One line per PC step: seconds the action took and seconds the screen read took (printed, and kept in data/pc-steps.csv)."""
+    with _log_lock:
+        action, screen = _spent["action"], _spent["screen"]
+        _spent["action"] = _spent["screen"] = 0.0
+        step_log.append((label, action, screen, ok))
+        del step_log[:-200]
+    print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s" + ("" if ok else "  (failed)"))
+    try:
+        path = config.PC_STEP_LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = not path.exists()
+        with _log_lock, open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["time", "step", "action_s", "screen_s", "total_s", "ok"])
+            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), label, f"{action:.3f}", f"{screen:.3f}", f"{action + screen:.3f}", int(ok)])
+    except OSError:
+        pass  # a log that cannot be written must never stop a task
+
+
+def _read_screen(dom: bool, cap: int) -> str:
+    """Take a snapshot, remember its elements, and return the text (or an error / stop text). The one place that reads the screen."""
+    global _last_dom
+    _last_dom = bool(dom)
+    shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
+    text = _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
+    if _blocked(text):
+        return text
+    remember_screen(text)
+    if shot and (watcher := sight.current()) is not None:
+        image = getattr(pcmcp.client(), "last_image", None)
+        if image:
+            watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
+    return _cap(plain_text(text), cap)
+
+
+def _finish(label: str, result: str, state_on_fail: bool = False) -> str:
+    """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look."""
+    ok = not _blocked(result)
+    if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.startswith("PC control failed"))) and stopflag.refusal() is None:
+        if config.PC_SETTLE > 0:
+            time.sleep(config.PC_SETTLE)  # a click needs a moment before the window has redrawn
+        state = _read_screen(_last_dom, config.PC_STATE_CHARS)
+        if _blocked(state):
+            result += "\n(I could not read the screen afterwards: " + state + " Use pc_look.)"
+        else:
+            result += "\n\nScreen now (read right after this step; check that it really changed):\n" + state
+    _log_step(label, ok)
+    return result
 
 
 # ---------- clicking ----------
@@ -160,6 +231,11 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         button: 'left' (default), 'right' or 'middle'.
         double: True for a double click (opens things).
     """
+    return _finish("click", _do_click(x, y, button, double))
+
+
+def _do_click(x, y, button="left", double=False) -> str:
+    """The click itself (after the guards). Shared by pc_click and pc_steps."""
     button = button if button in ("left", "right", "middle") else "left"
     name, when = _judged.pop((int(x), int(y)), (None, 0.0))
     if time.monotonic() - when > RECHECK_AFTER:  # a yes/no question took time: the page may have moved on
@@ -230,6 +306,10 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         press_enter: True to press Enter after typing.
         clear: True to wipe the field first.
     """
+    return _finish("type", _do_type(text, x, y, press_enter, clear))
+
+
+def _do_type(text, x, y, press_enter=False, clear=False) -> str:
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
 
 
@@ -260,6 +340,10 @@ def pc_press(keys: str) -> str:
     Args:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
+    return _finish("press " + keys.strip(), _do_press(keys))
+
+
+def _do_press(keys) -> str:
     return _call("Shortcut", {"shortcut": keys.strip()})
 
 
@@ -270,18 +354,9 @@ def pc_look(web_page_only: bool = False) -> str:
     Args:
         web_page_only: True to list only the content of the web page in the browser (best inside a website); False for the whole screen, including window buttons and browser tabs.
     """
-    global _last_dom
-    _last_dom = bool(web_page_only)
-    shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
-    text = _call("Snapshot", {"use_dom": bool(web_page_only), "use_vision": shot})
-    if text.startswith("PC control failed"):
-        return text
-    remember_screen(text)
-    if shot and (watcher := sight.current()) is not None:
-        image = getattr(pcmcp.client(), "last_image", None)
-        if image:
-            watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
-    return _cap(plain_text(text))
+    text = _read_screen(bool(web_page_only), LOOK_CHARS)
+    _log_step("look", not _blocked(text))
+    return text
 
 
 def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1) -> str:
@@ -294,6 +369,11 @@ def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1
         y: Optional vertical position to scroll at.
     """
     direction = direction if direction in ("up", "down", "left", "right") else "down"
+    return _finish("scroll " + direction, _do_scroll(direction, amount, x, y))
+
+
+def _do_scroll(direction="down", amount=3, x=-1, y=-1) -> str:
+    direction = direction if direction in ("up", "down", "left", "right") else "down"
     args = {"direction": direction, "wheel_times": max(1, min(int(amount), 10)),
             "type": "horizontal" if direction in ("left", "right") else "vertical"}
     if x >= 0 and y >= 0:
@@ -302,14 +382,146 @@ def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1
 
 
 def pc_wait(seconds: int = 2) -> str:
-    """Wait a little for a page or app to load (1 to 10 seconds).
+    """Wait a fixed time (1 to 10 seconds). Slow: prefer pc_wait_for, which carries on the moment the page is ready.
 
     Args:
         seconds: How long to wait.
     """
-    return _call("Wait", {"duration": max(1, min(int(seconds), 10))}, timeout=15)
+    return _finish("wait", _call("Wait", {"duration": max(1, min(int(seconds), 10))}, timeout=15))
 
 
-PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait]
+def _do_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: bool = False) -> str:
+    text, window = (text or "").strip(), (window or "").strip()
+    if not text and not window:
+        return "Say what to wait for: some text that should appear on the screen, or the name of a window."
+    seconds = max(1, min(int(seconds), 60))
+    args = {"condition": "text_exists" if text else "active_window", "timeout": float(seconds), "interval": 0.25, "use_dom": bool(web_page)}
+    if text:
+        args["text"] = text
+    if window:
+        args["window_name"] = window
+    return _call("WaitFor", args, timeout=seconds + 15)
+
+
+def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: bool = False) -> str:
+    """Wait until some text shows up on the screen or a window comes to the front, then carry on at once (no fixed sleeping). Gives up after `seconds` and says so. Use it after open_app, open_website, a click that loads a page, or a search.
+
+    Args:
+        text: Text that should appear anywhere on the screen (a button name, a heading, a result).
+        window: Part of the window title that should be in front (used alone, or together with text).
+        seconds: The longest to wait, 1 to 60.
+        web_page: True to look inside the web page (browser content) for the text.
+    """
+    return _finish("wait_for", _do_wait_for(text, window, seconds, web_page), state_on_fail=True)
+
+
+# ---------- several safe steps in one call ----------
+MAX_BATCH = 8
+_COORDS = re.compile(r"\s*(-?\d+)\s*,\s*(-?\d+)\s?(.*)$", re.S)
+_STEP_HELP = ("Steps look like: 'press ctrl+l', 'type 300,200 hello', 'scroll down 3', 'wait_for Inbox', 'wait_window Notepad', "
+              "'wait 2', and, only as the LAST step, 'click 400,300'.")
+
+
+def _parse_step(line) -> tuple:
+    """'type 300,200 hello' -> ('type', {...}). ValueError (with a message for the model) when it is not understood."""
+    line = str(line).strip()
+    kind, _, rest = line.partition(" ")
+    kind = kind.lower()
+    if kind == "press" and rest.strip():
+        return kind, {"keys": rest.strip()}
+    if kind in ("type", "click"):
+        m = _COORDS.match(rest)
+        if not m:
+            raise ValueError(f"'{kind}' needs x,y numbers from the screen list")
+        x, y, tail = int(m.group(1)), int(m.group(2)), m.group(3)
+        if kind == "type":
+            return kind, {"x": x, "y": y, "text": tail}
+        return kind, {"x": x, "y": y, "button": tail.strip().lower() or "left"}
+    if kind == "scroll":
+        parts = rest.split()
+        direction = parts[0].lower() if parts else "down"
+        if direction not in ("up", "down", "left", "right"):
+            raise ValueError("scroll needs up, down, left or right")
+        return kind, {"direction": direction, "amount": int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 3}
+    if kind == "wait":
+        return kind, {"seconds": int(rest) if rest.strip().isdigit() else 2}
+    if kind == "wait_for" and rest.strip():
+        return kind, {"text": rest.strip()}
+    if kind == "wait_window" and rest.strip():
+        return kind, {"window": rest.strip()}
+    raise ValueError("unknown step. " + _STEP_HELP)
+
+
+def pc_steps(steps: list[str]) -> str:
+    """Run up to 8 SAFE steps in one call instead of one call each (much faster). Allowed steps: 'press ctrl+l', 'type 300,200 hello' (x,y from the screen list), 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2', and 'click 400,300' only as the LAST step (a click changes the screen, so later coordinates would be guesses). Anything that needs the user's yes/no (Enter, Delete, a Send or Close button, an unknown field, a password) is NOT done: the batch stops there and says which step to do alone. The reply lists what ran and ends with the new screen.
+
+    Args:
+        steps: The steps, in order, as short text lines.
+    """
+    steps = list(steps) if isinstance(steps, (list, tuple)) else [steps]
+    if not steps or len(steps) > MAX_BATCH:
+        return f"Give between 1 and {MAX_BATCH} steps. " + _STEP_HELP
+    parsed = []
+    for i, line in enumerate(steps, 1):
+        try:
+            parsed.append(_parse_step(line))
+        except ValueError as err:
+            return f"Step {i} ('{line}') was not understood: {err}. Nothing was done."
+    if any(kind == "click" for kind, _a in parsed[:-1]):
+        return "A click may only be the LAST step (it changes the screen). Nothing was done. " + _STEP_HELP
+    if not _elements and any(kind in ("type", "click") for kind, _a in parsed):
+        if err := look_again():
+            return err + " Nothing was done."
+    seen = {i: (el[3] if (el := element_at(a["x"], a["y"])) else None) for i, (kind, a) in enumerate(parsed, 1) if kind in ("type", "click")}
+
+    done = []
+
+    def stop(i, why, screen=True):
+        text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
+        if not screen:
+            _log_step("batch stopped", False)
+            return text
+        return _finish("batch screen", text)
+
+    for i, (kind, a) in enumerate(parsed, 1):
+        if kind in ("type", "click") and i > 1:  # earlier steps may have moved things: is the target still the same element?
+            if err := look_again():
+                return stop(i, err, screen=False)
+            now = element_at(a["x"], a["y"])
+            if (now[3] if now else None) != seen[i]:
+                return stop(i, "the screen changed, so the target is no longer where it was. Read the screen below and choose again.")
+        if kind == "type":
+            if problem := _type_refusal(a["text"], a["x"], a["y"]):
+                return stop(i, problem)
+            if reason := _type_reason(a["text"], a["x"], a["y"]):
+                return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_type.")
+            result = _do_type(a["text"], a["x"], a["y"])
+        elif kind == "click":
+            if i == 1 and (problem := _click_precheck(a["x"], a["y"])):
+                return stop(i, problem)
+            if reason := _click_risk(a["x"], a["y"], a["button"]):
+                return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_click.")
+            _judged[(a["x"], a["y"])] = (seen[i], time.monotonic())
+            result = _do_click(a["x"], a["y"], a["button"])
+        elif kind == "press":
+            if problem := _key_refusal(a["keys"]):
+                return stop(i, problem)
+            if _key_needs_question(a["keys"]):
+                return stop(i, "it needs the user's yes/no. Do this step alone with pc_press.")
+            result = _do_press(a["keys"])
+        elif kind == "scroll":
+            result = _do_scroll(a["direction"], a["amount"])
+        elif kind == "wait":
+            result = _call("Wait", {"duration": max(1, min(a["seconds"], 10))}, timeout=15)
+        else:
+            result = _do_wait_for(a.get("text", ""), a.get("window", ""), 10)
+        _log_step(f"batch {kind}", not _blocked(result))
+        if _blocked(result):
+            return stop(i, result, screen=not result.startswith(("STOPPED", "CANCELLED", "PAUSED")))
+        done.append(f"{i} {steps[i - 1].strip()[:40]}")
+    return _finish("batch screen", f"All {len(parsed)} steps done: " + "; ".join(done) + ".")
+
+
+PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
-SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait"]
+SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]
