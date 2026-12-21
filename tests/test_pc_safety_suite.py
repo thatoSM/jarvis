@@ -135,16 +135,16 @@ class Safety(base.PcBase):
                 self.assertEqual([r for r in tr.risky_done], [], steps)  # a batch never does risky work, not even with yes: those steps run alone
 
     # ----- apps -----
-    def test_apps_ask_and_shells_are_refused(self):
+    def test_apps_open_freely_and_shells_are_refused(self):
         with mock.patch.object(apps.subprocess, "Popen") as popen:
             tr = self.attempt(False, lambda: apps.open_app("notepad"))
-            self.assertEqual((len(tr.questions), popen.call_count), (1, 0))
+            self.assertEqual((len(tr.questions), popen.call_count), (0, 1))  # opening an app never asks
             for name in ("cmd", "powershell", "Windows Terminal", "regedit", "notepad & calc", "x|y"):
                 tr = self.attempt(True, lambda: apps.open_app(name))
                 self.assertEqual(tr.questions, [], name)
-            self.assertEqual(popen.call_count, 0)
+            self.assertEqual(popen.call_count, 1)  # only the notepad above: shells never started
             tr = self.attempt(True, lambda: apps.open_app("notepad"))
-            self.assertEqual((len(tr.questions), popen.call_count), (1, 1))
+            self.assertEqual((len(tr.questions), popen.call_count), (0, 2))
 
     # ----- the stop switch -----
     def test_nothing_runs_after_stop_and_a_risky_click_does_not_even_ask(self):

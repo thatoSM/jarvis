@@ -39,8 +39,8 @@ Then: only fix bugs and benchmark failures.
 | 1 | Protect my files (no typing into open documents, no .env/key/password files, no Enter unless asked) | done (PR #70) |
 | 6a | Crash fix first: one shared tk thread (jarvis/tkhost.py) for sign/overlay/captions, 'Sorry, I restarted' after a crash | done (PR #71) |
 | 2 (merged #72) | Hear me: Live follow-up countdown starts at playback end, restarts on local speech, 30 s idle, "that's all" closes (test with 20 s answer); `run.ps1 -Mode mic` picks the best microphone; clips under 1 s of speech are not judged by the voice lock (confirm yes/no still is); speaker-scores.csv gets peak + clipped_pct. NOT done / safer choice: Windows input volume is never changed by Jarvis (only advised); the wake-score cause (0.03-0.20) is not proven: run `-Mode mic` and send data\wake-triggers.csv + speaker-scores.csv; Whisper stop backup (wordstop) covering wakes under 0.70 is NOT TESTED on the PC | doing |
-| 3 | Subtitles: Live input/output transcripts feed the bar (his words wait for the voice using audio length), cleared on stop/interrupt | done (PR #73 pending merge; real bar timing NOT TESTED on PC) |
-| 4 | Speed, yes/no by risk, thinking per task | todo |
+| 3 | Subtitles: Live input/output transcripts feed the bar (his words wait for the voice using audio length), cleared on stop/interrupt | done (PR #73; real bar timing NOT TESTED on PC) |
+| 4 | Speed, yes/no by risk, thinking: jarvis/localcmd.py (time, timer, volume, scroll, stop, open app/site: no model, Whisper/text path only; Live still uses its model); only needed tools per request + thinking_level minimal/high (jarvis/thinking.py); first 503 goes straight to flash-lite (GEMINI_RETRIES=0); open_app never asks; banking/payment/sign-in windows stop PC actions; "On it" for multi-step. Safer choice: Live has no per-task thinking setting, so hard tasks are not re-routed to the text model (NOT done). Real latency NOT measured on the PC | doing |
 | 5 | Screen questions (g(x)=-3f(x+3)+3 test) | todo |
 | 6 | Solve problems yourself, tray-only running + tray Update | todo |
 | 7 | checkall + logs/jarvis.log | todo |

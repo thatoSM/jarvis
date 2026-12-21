@@ -232,7 +232,7 @@ class BargeInScenarios(Base):
             (["It is three o'clock."], 0, lambda: None),
         ])
         loop = rig.loop(brain, [heard(), heard(), np.zeros(0, dtype=np.float32)],
-                        ["tell me a story", "stop, what time is it"], log)
+                        ["tell me a story", "stop, how tall is mount everest"], log)
         # the second request is recorded after the interruption: you are no longer talking over him
         original = rig.listener.record_request
 
@@ -242,7 +242,7 @@ class BargeInScenarios(Base):
         rig.listener.record_request = record
         self.run_loop(loop)
 
-        self.assertEqual(brain.asked, ["tell me a story", "stop, what time is it"])
+        self.assertEqual(brain.asked, ["tell me a story", "stop, how tall is mount everest"])
         states = [s for s, _ in loop.trace]
         self.assertIn((State.LISTENING, "barge-in"), loop.trace)  # no wake word needed after talking over him
         self.assertEqual(rig.listener.prefixes[1] != [], True)  # your first words are kept
@@ -296,7 +296,7 @@ class BargeInScenarios(Base):
                     confirm.end_turn()
         brain = AskingBrain([(["Let me check.", "Done."], 1, during_tool)])
         with contextlib.redirect_stdout(io.StringIO()):
-            answer = main.reply(brain, "open notepad", rig.speaker, barge=rig.barge)
+            answer = main.reply(brain, "please draft a note in notepad and open it", rig.speaker, barge=rig.barge)
         self.addCleanup(confirm.set_confirmer, None)
         self.assertEqual(asked, [True])  # the "yes" was understood
         self.assertGreater(prefixes[0], 0)  # recording carried on from what you had already said
@@ -326,7 +326,7 @@ class BargeInScenarios(Base):
                     confirm.end_turn()
         brain = AskingBrain([(["Let me check.", "Done."], 1, during_tool)])
         with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(config, "FOLLOWUP_SETTLE", 0):
-            main.reply(brain, "open notepad", rig.speaker, barge=rig.barge)
+            main.reply(brain, "please draft a note in notepad and open it", rig.speaker, barge=rig.barge)
         self.addCleanup(confirm.set_confirmer, None)
         self.assertEqual((asked, prefixes), ([True], [0]))
         self.assertFalse(rig.barge.interrupted)
@@ -384,7 +384,7 @@ class WakeScenarios(Base):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None), (["Good evening."], 0, None)])
         loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32), heard(), np.zeros(0, dtype=np.float32)],
-                        ["what time is it", "hello there"], log)
+                        ["how tall is mount everest", "hello there"], log)
         self.run_loop(loop)
         path = [s for s, _ in loop.trace]
         self.assertEqual(path, [State.IDLE, State.LISTENING, State.THINKING, State.REPLYING, State.FOLLOWUP, State.IDLE,
@@ -395,38 +395,38 @@ class WakeScenarios(Base):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None), (["Rain tomorrow."], 0, None)])
         loop = rig.loop(brain, [heard(), heard(), heard(), np.zeros(0, dtype=np.float32)],
-                        ["what time is it", "Hey Jarvis.", "what is the weather"], log)
+                        ["how tall is mount everest", "Hey Jarvis.", "what is the weather"], log)
         self.run_loop(loop)
-        self.assertEqual(brain.asked, ["what time is it", "what is the weather"])  # "Hey Jarvis." was never sent to the model
+        self.assertEqual(brain.asked, ["how tall is mount everest", "what is the weather"])  # "Hey Jarvis." was never sent to the model
         self.assertEqual((State.LISTENING, "wake word heard by the recorder") in loop.trace, True)
 
     def test_hey_jarvis_with_the_request_in_one_breath(self):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None)])
-        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["Hey Jarvis, what time is it?"], log)
+        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["Hey Jarvis, how tall is mount everest?"], log)
         self.run_loop(loop)
-        self.assertEqual(brain.asked, ["what time is it?"])
+        self.assertEqual(brain.asked, ["how tall is mount everest?"])
 
     def test_a_follow_up_recording_too_quiet_to_be_you_is_dropped_without_asking_whisper(self):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None)])
         quiet = np.full(16000, 0.001, dtype=np.float32)  # his fading echo: far below your voice
-        loop = rig.loop(brain, [heard(), quiet], ["what time is it"], log)  # a second transcribe() would raise IndexError
+        loop = rig.loop(brain, [heard(), quiet], ["how tall is mount everest"], log)  # a second transcribe() would raise IndexError
         self.run_loop(loop)
-        self.assertEqual(brain.asked, ["what time is it"])
+        self.assertEqual(brain.asked, ["how tall is mount everest"])
         self.assertTrue(any("too quiet to be you" in line for line in log))
 
     def test_what_whisper_heard_is_written_to_the_log(self):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None)])
-        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["what time is it"], log)
+        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["how tall is mount everest"], log)
         self.run_loop(loop)
-        self.assertTrue(any("heard 'what time is it'" in line for line in log))
+        self.assertTrue(any("heard 'how tall is mount everest'" in line for line in log))
 
     def test_the_beep_cue_fires_when_the_follow_up_window_opens(self):
         rig, log = self.rig(), []
         brain = StreamingBrain([(["It is three."], 0, None)])
-        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["what time is it"], log)
+        loop = rig.loop(brain, [heard(), np.zeros(0, dtype=np.float32)], ["how tall is mount everest"], log)
         loop.on_window_open = lambda: log.append("beep")
         self.run_loop(loop)
         window = next(i for i, l in enumerate(log) if "follow-up window open" in l)
@@ -450,7 +450,7 @@ class WakeScenarios(Base):
         self.assertEqual(followup.strip_wake("Hey Jarvis."), ("", True))
         self.assertEqual(followup.strip_wake("hey jarvis, open notepad"), ("open notepad", True))
         self.assertEqual(followup.strip_wake("what is jarvis"), ("what is jarvis", False))
-        self.assertEqual(followup.strip_wake("Jarvis what time is it"), ("what time is it", True))
+        self.assertEqual(followup.strip_wake("Jarvis how tall is mount everest"), ("how tall is mount everest", True))
 
     def test_every_way_into_idle_clears_a_stale_interruption(self):
         rig, log = self.rig(), []
@@ -693,9 +693,9 @@ class MemoryRestoreScenario(Base):
         memory.clear_messages()
         memory.save_message("user", "open notepad", True)
         memory.save_message("model", "Done.", True)
-        memory.save_message("user", "what time is it", False)
+        memory.save_message("user", "how tall is mount everest", False)
         memory.save_message("model", "Three.", False)
-        self.assertEqual(memory.recent_messages(), [("user", "what time is it"), ("model", "Three.")])
+        self.assertEqual(memory.recent_messages(), [("user", "how tall is mount everest"), ("model", "Three.")])
         brain = make_brain(FakeBackend("gemini", ["x"]))
         brain.mark_interrupted("q", "heard")  # no crash with fakes that have no history of their own
         memory.clear_messages()

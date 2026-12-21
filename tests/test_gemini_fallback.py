@@ -50,6 +50,16 @@ def gemini(script):
 
 
 class RetryTests(unittest.TestCase):
+    def setUp(self):
+        self._r, config.GEMINI_RETRIES = config.GEMINI_RETRIES, 2  # the 3-tries behaviour, still available through .env
+        self.addCleanup(lambda: setattr(config, "GEMINI_RETRIES", self._r))
+
+    def test_by_default_the_first_503_goes_straight_to_the_lighter_model(self):
+        config.GEMINI_RETRIES = 0
+        g = gemini([Overloaded("503"), "From lite."])
+        self.assertEqual(g.ask("hi", on_sentence=lambda s: None), "From lite.")
+        self.assertEqual((g.sleeps, g.model, len(g.calls)), ([], config.GEMINI_FALLBACK_MODEL, 2))
+
     def test_two_503_then_success_on_the_same_model(self):
         g = gemini([Overloaded("503"), Overloaded("503"), "Hello there."])
         self.assertEqual(g.ask("hi", on_sentence=lambda s: None), "Hello there.")

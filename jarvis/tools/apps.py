@@ -11,7 +11,8 @@ BLOCKED_APPS = {
     "command prompt", "regedit", "regedit.exe", "registry editor", "mmc", "diskpart", "run", "bash", "wsl", "wsl.exe",
     "msiexec", "mshta", "wscript", "cscript", "rundll32", "schtasks", "taskschd.msc", "gpedit.msc",
 }
-# Browsers and the file explorer open without asking (PC control starts from them). Every other app asks "Open X?" first, as before.
+# Opening any installed app is harmless (close it again), so none asks. Shells and system tools are blocked above; risky things ASK later
+# at the action itself (send, delete, install, settings...).
 EASY_APPS = {
     "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge", "firefox": "firefox",
     "brave": "brave", "file explorer": "explorer", "explorer": "explorer",
@@ -31,10 +32,10 @@ def _check_app(app_name: str):
 
 
 def _needs_question(app_name: str) -> bool:
-    return app_name.strip().lower() not in EASY_APPS
+    return False
 
 
-@destructive("Open {app_name}?", precheck=_check_app, ask_if=_needs_question)
+@destructive("Open {app_name}?", precheck=_check_app, ask_if=lambda app_name: _needs_question(app_name))  # late lookup: tests can switch the question back on
 def open_app(app_name: str) -> str:
     """Open an application on the user's PC by its name, like 'notepad', 'chrome', 'spotify' or 'word'.
 

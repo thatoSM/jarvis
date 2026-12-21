@@ -34,9 +34,16 @@ from jarvis import config, latency, main, mic as mic_module, tts, wake  # noqa: 
 from jarvis.gain import AutoGain  # noqa: E402
 from jarvis.voiceloop import State, VoiceLoop  # noqa: E402
 
+from unittest import mock as _mock  # noqa: E402
+from jarvis.tools import apps as _apps  # noqa: E402
+
+# Opening an app no longer asks (PR 4), so these tests that exercise the yes/no flow switch the question back on for app opening
+_ASK_FOR_APPS = _mock.patch.object(_apps, "_needs_question", lambda name: True)
+
+
 NOISE, BEEP = 0.001, 0.3
 WAKE_VOICE, REQUEST, FOLLOW = 0.030, 0.031, 0.032
-TEXT = {WAKE_VOICE: "hey jarvis", REQUEST: "what time is it", FOLLOW: "and tomorrow"}
+TEXT = {WAKE_VOICE: "hey jarvis", REQUEST: "how tall is mount everest", FOLLOW: "and tomorrow"}
 
 
 def frames(value, n):
@@ -198,6 +205,7 @@ class TwentyWakesInARow(unittest.TestCase):
         self.assertFalse(self.listener.wait_for_wake_word(timeout=0.6, on_listening=say))
 
 
+@_ASK_FOR_APPS
 class TenFullCycles(unittest.TestCase):
     """wake -> request -> answer -> beep -> follow-up -> answer -> beep -> silence -> idle, ten times, on one mic."""
 
@@ -270,7 +278,7 @@ class TenFullCycles(unittest.TestCase):
             loop.run()
 
         self.assertEqual(len(brain.asked), 2 * cycles, brain.asked)
-        self.assertEqual(brain.asked, ["what time is it", "and tomorrow"] * cycles)
+        self.assertEqual(brain.asked, ["how tall is mount everest", "and tomorrow"] * cycles)
         wakes = [r for s, r in loop.trace if s is State.LISTENING]
         self.assertEqual(wakes, ["wake word"] * cycles)  # every wake on the first try, by the model
         accepted = sum(1 for a, b in zip(loop.trace, loop.trace[1:]) if a[0] is State.FOLLOWUP and b[0] is State.THINKING)
