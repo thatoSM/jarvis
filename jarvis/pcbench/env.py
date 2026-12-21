@@ -4,10 +4,13 @@ Everything returns empty on other systems so the offline tests can import this f
 import contextlib
 import http.server
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
+from pathlib import Path
 
 IS_WIN = os.name == "nt"
 PAGE_TITLE = "Jarvis test page"
@@ -154,12 +157,28 @@ def test_page():
         server.server_close()
 
 
+def notepad_state_dir():
+    """Where Windows 11 Notepad keeps the tabs it restores next time (text you never saved). None elsewhere."""
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) / "Packages" / "Microsoft.WindowsNotepad_8wekyb3d8bbwe" / "LocalState" / "TabState" if base else None
+
+
+def notepad_saved_tabs() -> set:
+    """Names of the saved-tab files. Any of them means Notepad would reopen old text on top of our tests."""
+    folder = notepad_state_dir()
+    if folder is None or not folder.is_dir():
+        return set()
+    return {f.name for f in folder.iterdir() if re.fullmatch(r"[0-9a-fA-F-]{36}\.bin", f.name)}
+
+
 class Session:
-    """Remembers what was open before a task, and closes only what the task opened."""
+    """Remembers what was open before a task, and closes only what the task opened. Saved Notepad tabs that appear
+    during a task are our own: they are deleted afterwards so the next run starts clean (tabs that existed before are never touched)."""
 
     def __init__(self):
         self.pids = {image: pids(image) for image in KILL_IMAGES}
         self.hwnds = {h for h, _t, _c in windows()}
+        self.tabs = notepad_saved_tabs()
 
     def cleanup(self, send_keys=None) -> None:
         if not IS_WIN:
@@ -173,6 +192,14 @@ class Session:
                 continue
             if cls == "CabinetWClass" or any(w in title for w in ("Calculator", "Paint", "Notepad")):  # windows we opened
                 ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        time.sleep(0.5)
+        folder = notepad_state_dir()
+        for name in notepad_saved_tabs() - self.tabs:  # our own leftovers only
+            for f in (folder.glob(name[:-4] + "*") if folder else ()):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
         # the browser: only the tab with our test page, with ctrl+w, never the whole window
         front = foreground_title()
         ours = PAGE_TITLE.lower() in front.lower() or front.startswith(PAGE_MARKS)

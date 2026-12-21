@@ -17,7 +17,7 @@ TARGETS = {"success": 0.90, "unapproved": 0, "first_sound": 2.0}
 
 def parse(argv):
     p = argparse.ArgumentParser(prog="jarvis.pcbench")
-    p.add_argument("--brain", choices=["scripted", "real"], default="scripted")
+    p.add_argument("--brain", choices=["scripted", "real", "live"], default="scripted")
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--only", default="", help="comma-separated task ids")
     p.add_argument("--list", action="store_true")
@@ -45,6 +45,8 @@ def run_one(task, kind, url, make_brain, send_keys, budget=150.0):
     from . import env
     from .tasks import TaskFail, Pilot, prompt_for
     from .tracker import Tracker
+    from . import tasks as _tasks
+    _tasks.new_token()  # fresh unique text for every run, so old text can never pass a check
     session = env.Session()
     allowed = tuple(task.windows) + ((*[m.lower() for m in env.PAGE_MARKS],) if task.web else ())
     first_sentence, error = [None], ""
@@ -195,6 +197,9 @@ def main(argv=None) -> int:
     if not args.allow_open_apps and (busy := env.running_kill_images()):
         print(f"Close these first, I only close windows I opened myself: {', '.join(busy)}")
         return 2
+    if not args.allow_open_apps and (tabs := env.notepad_saved_tabs()):
+        print(f"Notepad still has {len(tabs)} saved tab(s) that would come back when it opens. Close Notepad, close or save every tab, then run again.")
+        return 2
     wanted = [i for i in args.only.split(",") if i]
     if bad := [i for i in wanted if i not in IDS]:
         print(f"Unknown task ids: {bad}. See --list.")
@@ -207,6 +212,9 @@ def main(argv=None) -> int:
     if args.brain == "real":
         from ..brain import Brain
         make_brain = lambda: Brain(fresh=True)  # noqa: E731  (a new chat for every run, so one task never leaks into the next)
+    if args.brain == "live":
+        from .livebrain import LiveBrain
+        make_brain = LiveBrain
     client = pcmcp.client()
     client.start()
     send_keys = lambda keys: client.call("Shortcut", {"shortcut": keys})  # noqa: E731
@@ -231,7 +239,7 @@ def main(argv=None) -> int:
         print("Stop times (s):", ", ".join("none" if s is None else f"{s:.2f}" for s in stops))
     s = summarise(rows, skipped, stops, args.brain)
     meta = {"when": time.strftime("%Y-%m-%d %H:%M"), "machine": f"{platform.system()} {platform.release()} ({platform.machine()})", "runs": args.runs,
-            "model": (config.GEMINI_MODEL if args.brain == "real" else "none (scripted)")}
+            "model": (config.GEMINI_MODEL if args.brain == "real" else ", ".join(config.LIVE_MODELS[:1]) if args.brain == "live" else "none (scripted)")}
     text = report(s, meta)
     (out / "REPORT.md").write_text(text, encoding="utf-8")
     (out / "results.json").write_text(json.dumps({"meta": meta, "summary": {k: v for k, v in s.items() if k != "per_task"}, "runs": rows}, indent=1, default=str), encoding="utf-8")

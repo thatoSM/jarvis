@@ -14,7 +14,7 @@
 #   .\run.ps1 -Mode mic      list microphones, measure each one (voice vs room noise) and use the best
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
-#   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini plans; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
+#   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini text plans, -Brain live = spoken to Gemini Live; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
 #   .\run.ps1 -Mode voices   plays a short sample of every Gemini Live voice (-Gender female|male, -Voice Kore,Puck, -Extended); changes nothing
 #   .\run.ps1 -Mode setvoice -Voice Kore   saves LIVE_VOICE=Kore in .env (until you do this, the voice stays as it is)
 #   .\run.ps1 -Mode roomtest   plays test clips through YOUR speakers while Jarvis listens on YOUR mic (about 10 minutes, plays sound)
@@ -40,7 +40,7 @@ param(
     [switch]$Quick,
     [switch]$NoiseOnly,
     [double]$NoiseMinutes = 10,
-    [ValidateSet("stub", "real")][string]$Brain = "stub",
+    [ValidateSet("stub", "real", "live")][string]$Brain = "stub",
     [int]$Runs = 3,
     [string]$Only = "",
     [string]$Voice = "",
@@ -109,7 +109,7 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
 if ($Mode -eq "pcbench") {
     # Moves the mouse, types and opens Notepad, Calculator, Paint, File Explorer and your browser by itself. Own throw-away logs in data\pcbench.
     $pb = @("--runs", $Runs)
-    if ($Brain -eq "real") { $pb += @("--brain", "real") }
+    if ($Brain -eq "real" -or $Brain -eq "live") { $pb += @("--brain", $Brain) }
     if ($Only) { $pb += @("--only", $Only) }
     & $py -m jarvis.pcbench @pb
     exit $LASTEXITCODE
