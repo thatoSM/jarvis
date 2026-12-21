@@ -738,3 +738,6 @@ Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
 1. Turn Wi-Fi off, say "Hey Jarvis, what is the capital of France". Expect ONE sentence "Gemini isn't working because there is no internet connection, so I'm using my offline brain." and then the answer. Turn Wi-Fi on again.
 2. Offline, say "Hey Jarvis, solve this" / "what's on my screen": expect "I can't look at your screen or use your PC offline..." and nothing about what is on screen.
 3. `type data\gemini-failures.csv` shows a line per failure (time, where, why). Delete the file any time; it is never committed.
+
+## File protection (PR 1)
+Close your own Notepad tabs first. Say "open Notepad and type hello": it opens a NEW empty tab. With a saved file open in Notepad, say "type hello": Jarvis must ask yes/no naming the file. With `.env` open, it must refuse and Live sight must pause.

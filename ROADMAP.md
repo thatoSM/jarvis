@@ -32,3 +32,16 @@ Rules: free tools only, never enable billing, ask before downloads over 500 MB, 
 21 Kaggle: custom wake model, Whisper small fine-tune - todo | 22 Adopt new model only if better and fits 6 GB - todo | 23 Local command model (check licences) - todo
 
 Then: only fix bugs and benchmark failures.
+
+## Low-usage queue (Thato, 8 PRs in order, one thread, merge on green)
+| PR | Group | Status |
+|----|-------|--------|
+| 1 | Protect my files (no typing into open documents, no .env/key/password files, no Enter unless asked) | doing |
+| 2 | Hear me (voice lock, wake scores, mic choice, live.py follow-up countdown after playback) | todo |
+| 3 | Subtitles from Live transcripts | todo |
+| 4 | Speed, yes/no by risk, thinking per task | todo |
+| 5 | Screen questions (g(x)=-3f(x+3)+3 test) | todo |
+| 6 | Solve problems yourself, tray-only running + tray Update | todo |
+| 7 | checkall + logs/jarvis.log | todo |
+| 8 | Fix benchmark (clean start, -Brain live) | todo |
+Then STOP; one PowerShell block + 5-line summary + "close your documents before tests".

@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from .. import config, overlay, sight, stopflag, verify
+from .. import config, fileguard, overlay, sight, stopflag, verify
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -105,6 +105,13 @@ def look_again() -> str | None:
 def _has_word(text: str, words) -> bool:
     low = text.lower()
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in words)
+
+
+def front_window(el=None) -> str:
+    """Title of the window an action lands in: the element's window, else the one in front."""
+    if el is not None and len(el) > 5 and el[5]:
+        return el[5]
+    return sight.foreground_title() or (_elements[0][5] if _elements and len(_elements[0]) > 5 else "")
 
 
 def _is_secret_field(el) -> bool:
@@ -396,17 +403,21 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
     el = element_at(x, y)
     if _is_secret_field(el):
         return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
-    return None
+    return fileguard.refusal_for_secret(front_window(el))
 
 
 def _type_reason(text, x, y, press_enter=False, clear=False):
     """Why typing needs a yes/no, or None."""
     el = element_at(x, y)
+    if el is not None and el[2] in EDITOR_KINDS and (why := fileguard.change_reason(front_window(el))):
+        return why  # an existing document: never typed into or cleared unasked
     keys = _control_chars(text.replace("\r\n", "\n"))
     if keys == {"\n"} and _in_editor(el):
         keys = set()  # a new line in Notepad is just a new line
     if keys:
         return "Enter" if "\n" in keys or "\r" in keys else "Tab" if "\t" in keys else "a control key"
+    if clear and el is not None and el[2] in EDITOR_KINDS and fileguard.is_editor(front_window(el)) and not fileguard.ours(front_window(el)):
+        return "clear: " + front_window(el) + " did not write"  # wiping a field that holds text we did not write
     if press_enter and not (el and _has_word(el[3], SAFE_ENTER_WORDS)):
         return "Enter"  # Enter in a chat or form field sends it
     if el is None:
@@ -426,6 +437,8 @@ def _type_question(text, x, y, press_enter=False, clear=False):
     reason = _type_reason(text, x, y, press_enter, clear)
     if reason == "unknown field":
         return f'Type "{shown}" into a field I cannot identify?'
+    if reason and reason.endswith("did not write"):
+        return f'Change {reason}: type "{shown}" there?'
     return f'Type "{shown}" and press {reason} (this may send or submit it)?'
 
 
@@ -445,6 +458,9 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
 
 
 def _do_type(text, x, y, press_enter=False, clear=False) -> str:
+    el = element_at(x, y)
+    if el is not None and el[2] in EDITOR_KINDS and fileguard.new_and_empty(front_window(el)):
+        fileguard.mark_ours(front_window(el))  # from now on this document holds only text we wrote
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
 
 
@@ -462,15 +478,28 @@ def _norm_keys(keys: str) -> str:
 def _key_refusal(keys: str):
     if _norm_keys(keys) in _REFUSED_KEYS:
         return f"I won't press {keys}: it opens a command box or a system screen."
+    if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:
+        return fileguard.refusal_for_secret(front_window())
 
 
 def _key_needs_question(keys: str) -> bool:
     if overlay.show_me_on():
         return False
-    return _norm_keys(keys) in _ASK_KEYS
+    k = _norm_keys(keys)
+    return k in _ASK_KEYS or (k in fileguard.TEXT_CHANGING_KEYS and _key_text_reason() is not None)
 
 
-@destructive(lambda keys: f"Press {keys}? (it can send, delete or close something)", precheck=_key_refusal, ask_if=_key_needs_question)
+def _key_text_reason():
+    return fileguard.change_reason(front_window())
+
+
+def _key_question(keys: str) -> str:
+    if (why := _key_text_reason()) and _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS:
+        return f"Press {keys} in {why}?"
+    return f"Press {keys}? (it can send, delete or close something)"
+
+
+@destructive(_key_question, precheck=_key_refusal, ask_if=_key_needs_question)
 def pc_press(keys: str) -> str:
     """Press a key or key combination, like 'ctrl+l', 'tab', 'esc', 'ctrl+c', 'ctrl+t' or 'alt+left'. Enter, Delete and closing keys ask the user first.
 
@@ -493,6 +522,9 @@ def pc_look(web_page_only: bool = False) -> str:
         web_page_only: True to list only the content of the web page in the browser (best inside a website); False for the whole screen, including window buttons and browser tabs.
     """
     text = _read_screen(bool(web_page_only), LOOK_CHARS)
+    if secret := fileguard.refusal_for_secret(front_window()):
+        forget_screen()
+        return "PAUSED: " + secret
     _log_step("look", not _blocked(text))
     return text
 
