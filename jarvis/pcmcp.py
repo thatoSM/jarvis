@@ -10,6 +10,7 @@ import os
 import shlex
 import sys
 import threading
+import time
 
 from . import config, winhide
 from .winproc import NO_WINDOW
@@ -161,6 +162,16 @@ class McpClient:
                 return self._call_once(name, arguments, timeout)
             raise PcError("The PC helper had stopped and I restarted it. I am not sure that last step happened, so look at the screen again before going on.") from None
 
+    def _alive(self, wait=2.0) -> bool:
+        """True when the helper answers a tiny request (the tool list) within `wait` seconds."""
+        if self._session is None or self._loop is None:
+            return False
+        try:
+            asyncio.run_coroutine_threadsafe(self._session.list_tools(), self._loop).result(wait)
+            return True
+        except Exception:  # noqa: BLE001 - any failure means we cannot talk to it
+            return False
+
     def _died(self):
         """The helper ran before and its thread has ended (it crashed or was killed)."""
         if not self._was_up:
@@ -180,6 +191,10 @@ class McpClient:
         if self.tool_names and name not in self.tool_names:
             raise PcError(f"The PC control server has no tool called {name}.")
         timeout = timeout or config.PC_STEP_TIMEOUT
+        if self._was_up and not self._alive():
+            # WHY: closing the helper's black window kills it, and a call to a dead helper just hangs until the timeout (25-100 s).
+            self._broken = True
+            raise PcError("connection closed: the PC helper is not running")
         with self._lock:
             self.last_image = None
             future = asyncio.run_coroutine_threadsafe(self._session.call_tool(name, arguments or {}), self._loop)
@@ -187,6 +202,9 @@ class McpClient:
                 result = future.result(timeout)
             except TimeoutError:
                 future.cancel()
+                if not self._alive():
+                    self._broken = True  # it did not answer because it is gone: call() restarts it
+                    raise PcError(f"{name} got no answer: the PC helper is not running.") from None
                 raise PcError(f"{name} took longer than {int(timeout)} seconds.") from None
             except Exception as err:
                 if _connection_lost(err):
@@ -204,6 +222,18 @@ class McpClient:
             raise PcError(text[:300] or f"{name} reported an error.")
         self.auto_restarts = 0  # it works again: the next crash may be restarted too
         return text
+
+
+def warm_up() -> None:
+    """Start the helper on a background thread (Jarvis does not wait for it). A failure is printed and logged, never raised."""
+    def go():
+        began = time.perf_counter()
+        try:
+            client().start()
+            print(f"(PC helper ready in {time.perf_counter() - began:.1f} s)")
+        except Exception as err:  # noqa: BLE001 - the first real use tries again and reports the reason
+            print(f"(PC helper did not start at launch: {err}. It will be tried again when you ask for something on the PC.)")
+    threading.Thread(target=go, name="pc-warmup", daemon=True).start()
 
 
 _client = None
