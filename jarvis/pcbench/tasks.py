@@ -32,7 +32,9 @@ class Pilot:
         return text
 
     def look(self, web: bool = False) -> str:
-        return self._check(pc.pc_look(web))
+        text = self._check(pc.pc_look(web))
+        self.last = text
+        return text
 
     def find(self, name, kinds=None, window=None):
         low = name.lower()
@@ -46,6 +48,7 @@ class Pilot:
             time.sleep(1.0)
             self.look(web)
         seen = ", ".join(f"{e[2]}:{e[3][:20]}" for e in pc._elements[:25])
+        print(f"[pcbench] '{name}' not found. The screen list was:\n{pc._cap(pc.plain_text(self.last or ''), 2500)}", flush=True)
         raise TaskFail(f"'{name}' was not on the screen (it saw {len(pc._elements)} things: {seen})")
 
     def click(self, name, kinds=None, window=None, web=False) -> str:
