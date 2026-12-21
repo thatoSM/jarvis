@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, intent, memory, offline, speechclean, verify
+from . import config, confirm, connectivity, geminilog, intent, memory, offline, speechclean, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .streaming import Interrupted, SentenceStreamer
@@ -228,6 +228,7 @@ class Brain:
 
         # A backend that just failed is skipped for a while, unless that would leave nothing to try
         order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
+        failed_sentence = ""
         for backend in order:
             if stopflag.cancelled():
                 raise Interrupted()  # stopped: do not try the next backend
@@ -246,8 +247,13 @@ class Brain:
                     raise RuntimeError(f"{backend.name} stopped half-way through the answer: {err}") from None
                 errors.append(f"{backend.name}: {err}")
                 self.mark_down(backend.name)
+                if backend.name == "gemini":
+                    geminilog.record("text", f"{type(err).__name__}: {err}")
+                    failed_sentence = geminilog.sentence(err, "I'm using my offline brain" if len(errors) < len(order) else "")
                 if len(errors) < len(order):
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
+                    if backend.name == "gemini" and on_sentence:
+                        on_sentence(failed_sentence)  # said once, straight to the voice: not through on_spoken, so it never blocks the fallback
                 continue
             if stopflag.cancelled():
                 self.saved_last_turn = False
@@ -265,7 +271,9 @@ class Brain:
             memory.save_message("model", answer, action)
             self.saved_last_turn = True
             return answer
-        raise RuntimeError("; ".join(errors))
+        failure = RuntimeError("; ".join(errors))
+        failure.sentence = failed_sentence if failed_sentence else None  # main.py says it aloud
+        raise failure
 
     def warm(self):
         """Called at "hey jarvis". Only a local model needs it (Gemini has nothing to load)."""

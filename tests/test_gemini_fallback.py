@@ -127,7 +127,8 @@ class OllamaHonestyTests(unittest.TestCase):
         with mock.patch.object(brain_module.memory, "save_message"):
             answer = b.ask("look at my screen", on_sentence=spoken.append)
         self.assertEqual(answer, config.PC_NEEDS_INTERNET)
-        self.assertEqual(spoken, [config.PC_NEEDS_INTERNET])
+        self.assertEqual(spoken, ["Gemini isn't working because Google's servers are overloaded, so I'm using my offline brain.",
+                                  config.PC_NEEDS_INTERNET])  # ONE sentence why, then the honest refusal
 
 
 class SpeechCleanTests(unittest.TestCase):

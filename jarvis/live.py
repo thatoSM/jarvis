@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from . import config, confirm, intent, memory, speakerid, status, stopflag
+from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -243,8 +243,9 @@ class LiveSession:
         Raises LiveUnavailable when nothing worked (the caller then uses the Whisper path)."""
         try:
             return asyncio.run(self._converse(mic, prefix or [], say))
-        except LiveUnavailable:
+        except LiveUnavailable as err:
             self.mark_down()
+            geminilog.record("live", str(err))  # kept in data/gemini-failures.csv: why Live was skipped
             raise
 
     async def _open(self, cfg_factory, say):

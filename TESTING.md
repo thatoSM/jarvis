@@ -733,3 +733,8 @@ Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
 1. Start Jarvis in Live, say "Hey Jarvis, look at my screen" three times. Console lines look like `[pc] look: action 0.00 s + screen 2.10 s = 2.10 s`. Before (your report): 6.3 s. Send me the three numbers.
 2. To compare, put `SIGHT_SHOTS=1` in `.env`, restart, repeat: the line then says `[helper made a picture too]`. The gap between the two runs is the cost of that picture.
 3. "Solve this" should log `[screen] read in N s`: that path never runs the tree walk.
+
+## Fix-first part 8: Gemini failure sentence, offline honesty (untested on the PC)
+1. Turn Wi-Fi off, say "Hey Jarvis, what is the capital of France". Expect ONE sentence "Gemini isn't working because there is no internet connection, so I'm using my offline brain." and then the answer. Turn Wi-Fi on again.
+2. Offline, say "Hey Jarvis, solve this" / "what's on my screen": expect "I can't look at your screen or use your PC offline..." and nothing about what is on screen.
+3. `type data\gemini-failures.csv` shows a line per failure (time, where, why). Delete the file any time; it is never committed.

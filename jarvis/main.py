@@ -60,6 +60,8 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
+        if speaker and (said := getattr(err, "sentence", None)):
+            speaker.speak(said)  # ONE sentence: what failed and why (it was only printed before, so a silent Jarvis looked broken)
         interruptlog.log("error", trigger=f"{type(err).__name__}: {err}", heard=text, sentences_spoken=len(spoken))
         return None
     finally:

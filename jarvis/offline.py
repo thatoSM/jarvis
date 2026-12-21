@@ -26,3 +26,29 @@ def is_offline() -> bool:
 
 def prompt_extra() -> str:
     return PROMPT_OFFLINE if _state["offline"] else ""
+
+
+# ---- the offline model can never see the screen ----
+import re  # noqa: E402
+
+from . import config as _config  # noqa: E402
+
+SCREEN_REFUSAL = _config.PC_NEEDS_INTERNET  # one sentence for every "the offline model cannot see or touch the PC" case
+_SCREEN_ASK = re.compile(
+    r"\b(my|the|this|your|that)\s+(screen|monitor|display|window|tab|browser|desktop)\b"
+    r"|\b(solve|read|translate|explain|summari[sz]e)\s+(this|that|it)\b|\bwhat(?:'s| is| does)\s+(this|that)\s+(say|mean|show)\b"
+    r"|\b(click|double[- ]click|scroll|type\s+(?:this|that|into|in)|press\s+(?:the\s+)?(?:enter|button)|take a screenshot)\b",
+    re.I)
+_SIGHT_CLAIM = re.compile(
+    r"\bi\s+(?:can\s+)?see\b|\b(?:on|in) your (?:screen|browser|window|monitor)\b|\bthe screen (?:shows|says|displays)\b"
+    r"|\bi(?:'ve| have)?\s+(?:clicked|scrolled|typed|taken a screenshot)\b|\blooking at your screen\b", re.I)
+
+
+def is_screen_request(text: str) -> bool:
+    """A request about the screen or a click/type on the PC: only Gemini (online) can do those."""
+    return bool(_SCREEN_ASK.search(text or ""))
+
+
+def claims_sight(answer: str) -> bool:
+    """The local model wrote as if it had looked at the screen or clicked something. It has no way to, so it is made up."""
+    return bool(_SIGHT_CLAIM.search(answer or ""))

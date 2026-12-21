@@ -245,6 +245,11 @@ The decision (`decide`) is a pure function, so the tests need no mic or Whisper.
 - To measure instead of guess, each look now prints `[helper made a picture too]` and `[our reading N s]` (time inside Jarvis after the helper answered). Together with `data\pc-steps.csv` (`screen_s` = helper time) that splits the 6.3 s into helper vs us.
 - Interview line: "When I could not reproduce a slowdown, I removed the most expensive optional step, added a timer that separates my code from the dependency, and wrote down that the cause was a hypothesis."
 
+## 20. Fix-first part 8: say why Gemini failed, and never fake sight: `jarvis/geminilog.py`, `jarvis/brain.py`, `jarvis/offline.py`
+- Before, a failed Gemini call only printed a line in the console, so a silent Jarvis looked broken. Now `geminilog.explain(err)` turns the error into a plain reason (quota used up, servers overloaded, key refused, model name not found, no internet) and Jarvis says ONE sentence: "Gemini isn't working because the free quota is used up for now, so I'm using my offline brain." Every failure (text path, Live, screen reading) also adds a line to `data\gemini-failures.csv` (never committed).
+- The offline model is a small 3B model, and small models invent. Two guards: (1) a request about the screen or a click ("solve this", "what's on my screen", "click...") is refused with a fixed sentence BEFORE the model runs; (2) if it still writes "I can see your screen...", that sentence is dropped and replaced by the refusal. It also has no `pc_*` tools at all.
+- Interview line: "I do not ask a model to be honest about what it cannot do; I remove the capability and check its output in code."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

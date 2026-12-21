@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, memory, speechclean
+from . import config, memory, offline, speechclean
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -63,6 +63,13 @@ class OllamaBrain:
         self._touched = time.monotonic()
         timings = timings if timings is not None else {}
         start = time.perf_counter()
+        if offline.is_screen_request(text) and not config.SCREEN_VISION:
+            # WHY before the model: a 3B model once "read" a screen it could not see. The answer is fixed, so it cannot invent one.
+            if on_sentence:
+                on_sentence(offline.SCREEN_REFUSAL)
+            self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": offline.SCREEN_REFUSAL}]
+            del self.history[:-config.HISTORY_LIMIT]
+            return offline.SCREEN_REFUSAL
         messages = [{"role": "system", "content": config.system_prompt(local=True)}, *self.history,
                     {"role": "user", "content": text}]
         answer = ""
@@ -85,10 +92,14 @@ class OllamaBrain:
         return answer
 
     def _one_round(self, messages, on_sentence, timings, start):
+        invented_sight = []
         fake = []  # set once the model writes a tool name as text: everything after it is invented
 
         def guarded(sentence):
-            if fake or speechclean.mentions_tool(sentence):
+            if not config.SCREEN_VISION and offline.claims_sight(sentence):
+                fake.append(sentence)  # "I can see on your screen...": it cannot, so it is dropped like a made-up tool call
+                invented_sight.append(sentence)
+            elif fake or speechclean.mentions_tool(sentence):
                 fake.append(sentence)  # dropped: never spoken
             elif on_sentence:
                 on_sentence(sentence)
@@ -101,10 +112,13 @@ class OllamaBrain:
         streamer.flush()
         if fake and not calls:
             # It described an action it never ran. Say the truth instead.
+            refusal = offline.SCREEN_REFUSAL if invented_sight else config.PC_NEEDS_INTERNET
             if on_sentence:
-                on_sentence(config.PC_NEEDS_INTERNET)
-            return config.PC_NEEDS_INTERNET, []
+                on_sentence(refusal)
+            return refusal, []
         text = streamer.text.strip()
+        if not config.SCREEN_VISION and offline.claims_sight(text):
+            return offline.SCREEN_REFUSAL, []
         return (speechclean.scrub(text) if speechclean.mentions_tool(text) else text), calls
 
     def _run_tool(self, name, arguments) -> str:
