@@ -15,6 +15,13 @@ except ImportError:
 from jarvis import brain as brain_module, confirm, memory  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps  # noqa: E402
 
+from unittest import mock as _mock  # noqa: E402
+from jarvis.tools import apps as _apps  # noqa: E402
+
+# Opening an app no longer asks (PR 4), so these tests that exercise the yes/no flow switch the question back on for app opening
+_ASK_FOR_APPS = _mock.patch.object(_apps, "_needs_question", lambda name: True)
+
+
 
 class CopycatClient:
     """A model that does whatever it sees in its history: ask for notepad before, get notepad now."""
@@ -35,6 +42,7 @@ class CopycatClient:
         return types.SimpleNamespace(send_message=send_message)
 
 
+@_ASK_FOR_APPS
 class ReplayTests(unittest.TestCase):
     def setUp(self):
         with memory.db():

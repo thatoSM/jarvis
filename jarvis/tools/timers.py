@@ -5,7 +5,7 @@ import time
 
 MAX_SECONDS = 24 * 3600
 _timers = {}  # number -> {"label", "ends", "timer"}
-_lock = threading.Lock()
+_lock = threading.RLock()  # cancel_timer calls list_timers while holding it: a plain Lock deadlocked with 2 timers
 _next = [1]
 _notify = print
 

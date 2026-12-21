@@ -309,14 +309,13 @@ class OpenApps(unittest.TestCase):
         self.addCleanup(confirm.end_turn)
         self.addCleanup(confirm.set_confirmer, None)
 
-    def test_any_plain_app_name_opens_after_a_question(self):
+    def test_any_plain_app_name_opens_without_a_question(self):
         fake = FakeConfirm(True)
         confirm.set_confirmer(fake)
         with mock.patch.object(apps.subprocess, "Popen") as popen:
             self.assertEqual(apps.open_app("Visual Studio Code"), "Opened visual studio code.")
-        self.assertEqual(len(fake.asked), 1)
+        self.assertEqual(fake.asked, [])  # opening an app is harmless: no yes/no
         self.assertEqual(popen.call_args[0][0], ["cmd", "/c", "start", "", "code"])
-        self.assertEqual(fake.asked, ["I heard: \"open it\". Open Visual Studio Code?"])
         with mock.patch.object(apps.subprocess, "Popen") as popen:
             apps.open_app("Blender")
         self.assertEqual(popen.call_args[0][0][-1], "Blender")

@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, config, confirm, interruptlog, latency, runtime, speakerid, status, stopflag
+from . import cancel, config, confirm, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -37,8 +37,9 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         with turn.step("llm"):
             # WHY a thread: the model call cannot be interrupted, but WAITING for it can. A stop (Esc twice, "hey jarvis")
             # ends the wait at once, even while the model is still thinking and nothing has been said yet.
-            answer = cancel.run(lambda: brain.ask(text, on_sentence=say if speaker else None),
-                                extra=lambda: bool(barge and barge.interrupted))
+            local = localcmd.try_local(text)  # time, timer, volume, scroll, stop, open: no model, no internet, well under 1 s
+            answer = local if local is not None else cancel.run(lambda: brain.ask(text, on_sentence=say if speaker else None),
+                                                                extra=lambda: bool(barge and barge.interrupted))
         # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:

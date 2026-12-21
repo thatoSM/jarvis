@@ -749,3 +749,6 @@ Close your own Notepad tabs first. Say "open Notepad and type hello": it opens a
 
 ## Subtitles in Live (PR 3)
 With captions on (tray "Show captions"), ask a question by voice. Your words must appear as you speak; his words must appear while he says them (not seconds before). Say "Hey Jarvis, stop": the words disappear at once.
+
+## Speed and yes/no (PR 4)
+Say (Whisper path, `-NoLive`): "what time is it", "set a timer for 1 minute", "volume up", "scroll down", "open YouTube", "open notepad". Each must answer in well under 1 s with no Gemini call (look for no `[gemini]` line). "Open Notepad" must NOT ask a question any more. On a bank or payment page ask Jarvis to click something: he must stop and tell you to do it.

@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "2"))  # extra tries on the SAME model after a 503/429, waiting 1 s then 2 s
+GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
 GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
@@ -187,6 +187,7 @@ PC_PROMPT = (
     "(press, type, scroll, wait_for, and a final click). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
     "If the user asks you to SHOW them how (\"show me how\", \"where is it\", \"walk me through\"), call pc_show_me_how(True) first: then you only POINT (pc_point with one short instruction, or the normal pc_* tools, which point and do nothing), never act; say what to do in one sentence, wait for them to say done, then pc_look. Call pc_show_me_how(False) when they ask you to do it yourself. "
     "When done, say only what the screen shows: tell the user the result, give the result in one or two spoken sentences (read the answer out if they asked for it). "
+    "For anything that needs more than one step, say \"On it.\" first, then work. "
     "Click and type without asking. Never type a password: tell the user to type it. "
     "Do only what was asked: if the user said type, do not press Enter. Never type into, clear or replace a document the user already has open "
     "(it asks for a yes/no naming the file): open a NEW empty tab or document first (ctrl+n in Notepad) and type there. "

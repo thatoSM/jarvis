@@ -17,6 +17,13 @@ from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps  # noqa: E402
 
+from unittest import mock as _mock  # noqa: E402
+from jarvis.tools import apps as _apps  # noqa: E402
+
+# Opening an app no longer asks (PR 4), so these tests that exercise the yes/no flow switch the question back on for app opening
+_ASK_FOR_APPS = _mock.patch.object(_apps, "_needs_question", lambda name: True)
+
+
 REQUESTS = []
 SCRIPT = {}  # what the fake server does: "mode" = tool_open / tool_unknown / plain / http404 / nothink400
 
@@ -57,6 +64,7 @@ class FakeOllama(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+@_ASK_FOR_APPS
 class OllamaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

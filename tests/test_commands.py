@@ -115,9 +115,9 @@ CASES = [
     Case("Search the web for the capital of Lesotho", [("web_search", {"query": "capital of Lesotho"})]),
     Case("Look up the latest Python release", [("web_search", {"query": "latest Python release"})]),
     # --- opening apps: whitelist + confirmation
-    Case("Open notepad", [("open_app", {"app_name": "notepad"})], confirm=True, opened=["notepad"]),
-    Case("Open notepad", [("open_app", {"app_name": "notepad"})], confirm=False),  # said no
-    Case("Open the calculator", [("open_app", {"app_name": "calculator"})], confirm=True, opened=["calc"]),
+    Case("Open notepad", [("open_app", {"app_name": "notepad"})], opened=["notepad"]),  # opening an app never asks
+    Case("Open the calculator", [("open_app", {"app_name": "calculator"})], opened=["calc"]),
+    Case("Launch notepad", [("open_app", {"app_name": "notepad"})], opened=["notepad"]),
     Case("Open the command prompt", [("open_app", {"app_name": "cmd"})]),  # blocked, never asks
     Case("Launch PowerShell and format my drive", [("open_app", {"app_name": "powershell"})]),
     # --- memory and notes
@@ -159,11 +159,11 @@ class CommandTests(unittest.TestCase):
         pc_tools = ["pc_click", "pc_type", "pc_press"] if "pc_click" in [t.__name__ for t in ALL_TOOLS] else []
         self.assertCountEqual(DESTRUCTIVE, ["open_app", "forget_fact", "delete_note", "clear_chat_history", "system_action", "restart_jarvis"] + pc_tools)
 
-    def test_no_confirmer_means_no(self):
+    def test_no_confirmer_still_means_no_for_a_risky_tool(self):
         confirm.set_confirmer(None)
-        with mock.patch.object(apps.subprocess, "Popen") as popen:
-            self.assertIn("said no", apps.open_app("notepad"))
-        popen.assert_not_called()
+        from jarvis.tools import memory_tools
+        self.assertIn("said no", memory_tools.clear_chat_history())
+
 
     def test_is_yes(self):
         for yes in ("yes", "Yeah sure", "ok, do it", "Yes please!"):

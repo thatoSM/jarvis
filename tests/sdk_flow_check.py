@@ -89,6 +89,8 @@ def main():
 
     from jarvis import confirm
     from jarvis.brain import Brain
+    from jarvis.tools import apps as _apps
+    _apps._needs_question = lambda name: True  # opening an app no longer asks (PR 4); this check is about the yes/no flow
     from jarvis.tools import ALL_TOOLS
 
     brain = Brain(fresh=True)

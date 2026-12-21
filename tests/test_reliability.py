@@ -23,6 +23,13 @@ from jarvis import bargein, config, confirm, guard, interruptlog, main, memory, 
 from jarvis.brain import Brain  # noqa: E402
 from jarvis.voiceloop import State, VoiceLoop  # noqa: E402
 
+from unittest import mock as _mock  # noqa: E402
+from jarvis.tools import apps as _apps  # noqa: E402
+
+# Opening an app no longer asks (PR 4), so these tests that exercise the yes/no flow switch the question back on for app opening
+_ASK_FOR_APPS = _mock.patch.object(_apps, "_needs_question", lambda name: True)
+
+
 
 def seg(text, logprob=-0.3, no_speech=0.05, compression=1.2):
     return {"text": text, "avg_logprob": logprob, "no_speech_prob": no_speech, "compression_ratio": compression}
@@ -174,6 +181,7 @@ class EchoGuardTests(vs.Base):
         self.assertEqual(len(rig.sd.plays), 15)
 
 
+@_ASK_FOR_APPS
 class UnclearSpeechTests(vs.Base):
     class Stt:
         device = "cpu"
@@ -194,7 +202,7 @@ class UnclearSpeechTests(vs.Base):
 
     def test_unclear_speech_asks_to_repeat_once_then_answers_the_repeat(self):
         rig, brain, loop = self.run_with(
-            [guard.Heard(text="open the", reason="unclear"), guard.Heard(text="what time is it", ok=True, reason="ok")],
+            [guard.Heard(text="open the", reason="unclear"), guard.Heard(text="how tall is mount everest", ok=True, reason="ok")],
             [vs.heard(), vs.heard(), np.zeros(0, dtype=np.float32)])
         spoken = []
         rig.speaker.speak = lambda text: spoken.append(text)
@@ -202,7 +210,7 @@ class UnclearSpeechTests(vs.Base):
         out = self.run_loop(loop)
         self.assertEqual(spoken[0], guard.SORRY)
         self.assertIn(guard.SORRY, out)
-        self.assertEqual(brain.asked, ["what time is it"])  # the unclear one never reached the model
+        self.assertEqual(brain.asked, ["how tall is mount everest"])  # the unclear one never reached the model
 
     def test_a_second_unclear_attempt_gives_up_quietly(self):
         rig, brain, loop = self.run_with(
@@ -223,6 +231,7 @@ class UnclearSpeechTests(vs.Base):
         self.assertEqual((brain.asked, spoken), ([], []))
 
 
+@_ASK_FOR_APPS
 class ReadBackTests(unittest.TestCase):
     def tearDown(self):
         confirm.set_confirmer(None)

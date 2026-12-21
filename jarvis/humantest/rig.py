@@ -161,6 +161,11 @@ class Rig:
     # ---- wiring (everything goes through wrappers that note the room time) ----
     def build(self, loop_class, reply_fn, set_confirmer, voice_confirmer, shared_mic_class, tts_module, confirm_module, apps_module, real_audio=False, share_mic=None):
         p, room = self.parts, self.room
+        # The test measures the MODEL path and the yes/no flow, and its risky action is "open an app": switch both back to how they were before
+        # local commands (no model) and "opening an app never asks" existed.
+        from .. import localcmd
+        localcmd.ENABLED = False
+        apps_module._needs_question = lambda name: True
         if not real_audio:
             tts_module.sd = FakeSd(room)
         stt = p["stt"]

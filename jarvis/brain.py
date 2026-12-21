@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, geminilog, intent, memory, offline, speechclean, verify
+from . import config, confirm, connectivity, geminilog, intent, memory, offline, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .streaming import Interrupted, SentenceStreamer
@@ -110,13 +110,26 @@ class GeminiBrain:
         self._use(main)
         raise error
 
+    def _request_config(self, text):
+        """Per request: only the tools it needs and the thinking level it deserves (see jarvis/thinking.py)."""
+        try:
+            base = self.chat._config
+            level = thinking.level_for(text)
+            self.last_thinking = level
+            return base.model_copy(update={"tools": thinking.select_tools(base.tools or ALL_TOOLS, text),
+                                           "thinking_config": types.ThinkingConfig(thinking_level=level)})
+        except Exception:
+            return None  # an SDK change must never break asking: fall back to the chat's own settings
+
     def _ask_once(self, text: str, on_sentence=None, timings=None) -> str:
+        cfg = self._request_config(text)
+        extra = {"config": cfg} if cfg is not None else {}
         if on_sentence is None:  # typed chat with no voice: no reason to stream
-            return self.chat.send_message(text).text or "(no reply)"
+            return self.chat.send_message(text, **extra).text or "(no reply)"
         # Streamed so the voice can start on the first sentence. Tool calls still run inside
         # the SDK's automatic function calling (so the @destructive yes/no guard still applies).
         streamer = SentenceStreamer(on_sentence, timings, time.perf_counter())
-        for chunk in self.chat.send_message_stream(text):
+        for chunk in self.chat.send_message_stream(text, **extra):
             streamer.feed(_text_of(chunk))
         streamer.flush()
         return streamer.text.strip() or "(no reply)"

@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from .. import config, fileguard, overlay, sight, stopflag, verify
+from .. import config, fileguard, overlay, sight, stopflag, thinking, verify
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -107,6 +107,15 @@ def _has_word(text: str, words) -> bool:
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in words)
 
 
+def _money_page(el=None):
+    """Banking, payment and sign-in pages: Jarvis stops and the user does it (never a yes/no for these)."""
+    title = front_window(el)
+    why = sight.is_sensitive(title) if title else None
+    if why and not why.startswith("a secret file"):
+        return f"This looks like a banking, payment or sign-in page ({why}). I stop here: please do this part yourself, then tell me to carry on."
+    return None
+
+
 def front_window(el=None) -> str:
     """Title of the window an action lands in: the element's window, else the one in front."""
     if el is not None and len(el) > 5 and el[5]:
@@ -194,6 +203,7 @@ def _log_step(label: str, ok: bool = True) -> None:
         _spent["action"] = _spent["screen"] = _spent["ours"] = 0.0
         _spent["picture"] = False
         step_log.append((label, action, screen, ok))
+        thinking.failed_recently = not ok  # a failed step makes the next request think harder
         del step_log[:-200]
     # WHY the extras: a look that took 6.3 s could not be explained from one number. "with picture" = the helper also drew and returned a
     # screenshot (slower); "our reading" = time in Jarvis itself after the helper answered (parsing, sending the picture to Live).
@@ -312,6 +322,8 @@ _judged = {}  # (x, y) -> (element name, time) of the element the last click che
 def _click_precheck(x, y, button="left", double=False):
     """Look again and make sure the thing we are about to click is still there. Returns a refusal text or None."""
     seen = element_at(x, y)  # what the brain saw at the last pc_look
+    if err := _money_page():
+        return err
     if err := look_again():
         return err + " I did not click."
     now = element_at(x, y)
@@ -403,7 +415,7 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
     el = element_at(x, y)
     if _is_secret_field(el):
         return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
-    return fileguard.refusal_for_secret(front_window(el))
+    return fileguard.refusal_for_secret(front_window(el)) or _money_page(el)
 
 
 def _type_reason(text, x, y, press_enter=False, clear=False):
