@@ -700,3 +700,10 @@ git pull
 ## Fix-first part 11: Live voice (untested on the PC: needs the key and speakers)
 1. `.\run.ps1 -Mode voices -Gender female` then `-Gender male` (each sample is one sentence, about 4 s; a few may be skipped if the free tier is busy).
 2. `.\run.ps1 -Mode setvoice -Voice Kore`, restart Jarvis, say "Hey Jarvis, hello": the voice should be the one you chose. Delete the LIVE_VOICE line in `.env` to go back to the default.
+
+## Fix-first part 6: screen questions (untested on the PC: needs your key)
+1. Open the maths question (f domain [-4,0], range [1,6], g(x) = -3f(x+3)+3, options [-1,3], [-7,-3], [-4,0]) in the browser, keep it in front.
+2. Say "Hey Jarvis, solve this". Expect: he reads the question and ALL three options back, then "domain [-7,-3], range [-15,0]" and how he checked it. The console prints `[screen] read in N s, WxH, status ok` (W should be your window width, not 1024).
+3. Also try "what does this say" on a page with small print, and on a blurry picture: he should say he is not sure and ask, never guess. Open a bank or sign-in page: he must refuse to look.
+4. It must not click anything. Works in text mode too (`.\run.ps1 -Mode chat` and type "solve this").
+

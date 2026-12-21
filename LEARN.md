@@ -203,6 +203,13 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 - `run.ps1 -Mode setvoice -Voice Kore` writes `LIVE_VOICE=Kore` into `.env` for you, keeping the other lines. The doctor warns about a name that is not a real voice.
 - Interview line: "A default of 'do nothing' means a new feature cannot surprise the user; I made the change opt-in and one command to apply."
 
+## 16. Fix-first part 6: reading the screen sharply: `jarvis/screenread.py`, tool `pc_read_screen`
+- The live video is 1024 px wide: fine for "which window is open", useless for `-3f(x+3)+3`. A screen QUESTION now gets one still picture at full resolution (cropped to the window in front, long side at most 2560 px, JPEG quality 92), taken in memory and never saved.
+- It is an ordinary tool, so it works in the Gemini text path and in Live alike: the tool makes its own Gemini call with the picture and returns plain text. Look only: the module never calls Click, Type or Shortcut (a test greps for that).
+- The prompt forces a routine: copy the question and EVERY option exactly, solve, check by putting an endpoint back in, and if the answer matches no option re-read instead of blaming the question. Code enforces it too: no matching option (or "not confident") triggers ONE re-read with two enlarged halves of the picture; if still unsure the tool says "not sure" and the brain must ask you, never guess.
+- Bank and password windows are refused (same rule as sight).
+- Interview line: "I did not trust the model to be careful, so the code checks its answer against the options it read and makes it look again; unsure becomes a question, not a guess."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.
