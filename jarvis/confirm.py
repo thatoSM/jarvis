@@ -37,6 +37,10 @@ def is_yes(text: str) -> bool:
     return bool(words & YES) and not (words & NO)
 
 
+def says_no(text: str) -> bool:
+    return bool(set(re.findall(r"[a-z']+", (text or "").lower())) & NO)
+
+
 def begin_turn(heard: str = "") -> None:
     """Called when a new user utterance starts. Nothing carries over from earlier ones.
     `heard` is the words as the computer understood them: it is read back with every action question."""

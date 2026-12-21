@@ -781,3 +781,9 @@ Select-String -Path logs\autostart.log -Pattern "PC helper" | Select-Object -Las
 .\run.ps1 -Mode checkall         # stops the background Jarvis, runs the checks, starts it again
 ```
 You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (Windows CI starts the helper from pythonw.exe).
+
+## Master plan item 2: short answers, near-miss wakes, stop over loud speakers (your PC, 5 min)
+
+1. Say "Hey Jarvis, open notepad", then answer with a quick "yes". Either he opens it, or he asks you to say "yes, go ahead please". He must never open it without a yes.
+2. Say "Hey Travis, pass the salt" and "Hey service, what is on". He should stay asleep.
+3. Turn your speakers right up, ask "tell me about the moon", and while he talks say "Hey Jarvis, stop". He should stop. `INTERRUPT_CHECK=0` in `.env` turns the new second check off.

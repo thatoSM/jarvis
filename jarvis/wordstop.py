@@ -59,6 +59,13 @@ def decide(text, spoken="") -> str | None:
     return f"voice (Whisper heard {why}): {text.strip()!r}"
 
 
+def decide_mixed(text, spoken="") -> str | None:
+    """For audio where his voice and yours overlap (loud speakers): only the name counts, and only if HE did not just say it."""
+    if not followup.mentions_wake(text) or followup.mentions_wake(" ".join(_words(spoken)[-OWN_TAIL_WORDS * 2:])):
+        return None
+    return f"voice (Whisper confirmed jarvis): {text.strip()!r}"
+
+
 class WordStopWatcher:
     """Cuts short phrases out of the mic stream, asks Whisper about each, and calls on_stop(reason) for a stop command."""
     COOLDOWN = 1.0
@@ -71,6 +78,7 @@ class WordStopWatcher:
         self._thread = None
         self.fired = 0
         self.asked = 0  # how many phrases went to Whisper (a cost number: his own talk is dropped before this)
+        self._checking = threading.Lock()
 
     def start(self):
         if not self.enabled or self.transcribe is None:
@@ -105,6 +113,35 @@ class WordStopWatcher:
         self._quiet_until = self.clock() + self.COOLDOWN
         self.on_stop(reason)
         return True
+
+    def check(self, frames):
+        """The wake model half-heard its name during his reply: ask Whisper about the last couple of seconds."""
+        audio = np.concatenate(frames)
+        if self.boost is not None:
+            audio = self.boost(audio)
+        self.asked += 1
+        reason = decide_mixed(self.transcribe(audio) or "", self.spoken() or "")
+        if reason is None or self.clock() < getattr(self, "_quiet_until", 0.0):
+            return False
+        self.fired += 1
+        self._quiet_until = self.clock() + self.COOLDOWN
+        self.on_stop(reason)
+        return True
+
+    def check_async(self, frames):
+        """Never blocks the mic thread; one check at a time."""
+        if not self._checking.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                if not self._stop.is_set():
+                    self.check(frames)
+            except Exception as err:
+                print(f"(voice stop check failed: {err})")
+            finally:
+                self._checking.release()
+        threading.Thread(target=run, daemon=True, name="stop-check").start()
 
     def _run(self):
         try:

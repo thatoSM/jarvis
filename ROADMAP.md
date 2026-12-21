@@ -21,7 +21,7 @@ Status: `todo`, `doing`, `done (PR #)`.
 | # | Item | Status |
 |---|------|--------|
 | 1 | Merge good open PRs, close dead ones with a reason, correct old statuses | doing (no PRs were open on 21 Dec; statuses below corrected) |
-| 2 | HUMANTEST failures: short "yes" and quick requests dropped, near-miss wakes, "stop" missed on loud speakers | todo |
+| 2 | HUMANTEST failures: short "yes" and quick requests dropped, near-miss wakes, "stop" missed on loud speakers | done (this PR; CI numbers in HUMANTEST.md, real voice NOT TESTED) |
 
 ### Hearing: a misheard word must never cause a wrong action (straight after item 2)
 | # | Item | Status |

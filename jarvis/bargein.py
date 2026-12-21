@@ -28,6 +28,8 @@ FLOOR_RMS = 0.01  # speakers quieter than this count as "not playing" (used for 
 WINDOW_EXTRA = 4  # the window is min_frames + this long: 8 voiced frames within 12 (about 380 ms)
 WARMUP_FRAMES = 8  # frames used to learn the echo before we may interrupt (about 250 ms)
 KEEP_FRAMES = 40  # about 1.3 s of audio kept so the start of what you said is not lost
+CHECK_FRAMES = 75  # about 2.4 s given to Whisper when the wake model half-heard its name
+CHECK_AFTER_FRAMES = 16  # about 0.5 s more after the partial score
 PRE_ROLL_FRAMES = 3  # frames kept from before your first voiced frame (the start of a word is soft)
 
 
@@ -90,6 +92,7 @@ class WakeInterrupt:
         self.pending = self._np.zeros(0, dtype=self._np.int16)
         self.streak = 0
         self.best = 0.0
+        self.maybe = False  # a partial score: worth asking Whisper (set by feed, read and cleared by the caller)
 
     def feed(self, frame) -> bool:
         np = self._np
@@ -102,6 +105,7 @@ class WakeInterrupt:
             score = float(self.predict(chunk))
             self.best = max(self.best, score)
             self.streak = self.streak + 1 if score >= self.threshold else 0
+            self.maybe = self.maybe or bool(config.INTERRUPT_CHECK) and score >= config.INTERRUPT_CHECK
             fired = fired or self.streak >= self.frames
         return fired
 
@@ -221,6 +225,7 @@ class MicBarge:
     def _watch_stream(self, speaker):
         """Read the mic until stopped, you interrupt, or the question state changes. Returns "interrupted", "answered" or None."""
         recent, onset = deque(maxlen=KEEP_FRAMES), None
+        heard, check_in = deque(maxlen=CHECK_FRAMES), None  # for the Whisper second opinion on a partial wake score
         cues = getattr(speaker, "cues", None)
         with self._open_stream() as stream:
             while not self._stop.is_set() and not self.interrupted:
@@ -236,7 +241,8 @@ class MicBarge:
                 if not thinking_stop and (not speaker.is_speaking() or (getattr(cues, "thinking", False) is True)):
                     self.detector.reset()
                     recent.clear()
-                    onset = None
+                    heard.clear()
+                    onset, check_in = None, None
                     continue
                 recent.append(frame)
                 if self.mode == "wake":
@@ -245,6 +251,16 @@ class MicBarge:
                     if self.debug and wi is not None and wi.streak:
                         self.log(f"[barge] wake-word score streak={wi.streak}/{wi.frames} best={wi.best:.2f} (needs {wi.threshold})")
                     running = wi is not None and wi.streak > 0
+                    heard.append(frame)
+                    if wi is not None and getattr(wi, "maybe", False):
+                        wi.maybe = False
+                        if check_in is None and self._words is not None and not asking and not fired:
+                            check_in = CHECK_AFTER_FRAMES  # let "stop" finish before Whisper listens
+                    if check_in is not None:
+                        check_in -= 1
+                        if check_in <= 0:
+                            check_in = None
+                            self._words.check_async(list(heard))
                 else:
                     fired = self.detector.feed(rms(frame), float(self.vad.process(frame)), speaker.playback_rms())
                     if self.debug:
