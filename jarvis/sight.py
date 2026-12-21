@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import config, fileguard
+from . import config, fileguard, tkhost
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -102,53 +102,35 @@ def changed(sig_a, sig_b):
 # ---------- the sign ----------
 class TkSign:
     """A small always-on-top label at the top of the screen. Needs a desktop; if tkinter cannot start, it silently does nothing
-    (the console line is printed anyway). Not tested on a real PC yet."""
+    (the console line is printed anyway). Lives in the shared tk thread (jarvis/tkhost.py) and is only hidden, never destroyed."""
 
     def __init__(self):
-        self._q = queue.Queue()
-        self._thread = None
+        self._win = self._label = None  # only touched inside the tk thread
+        tkhost.on_shutdown(self._drop)
+
+    def _drop(self):
+        self._win = self._label = None
 
     def show(self, paused=False, reason=""):
-        self._q.put(("paused", reason) if paused else ("on", ""))
-        self._ensure()
+        what = "paused" if paused else "on"
+        tkhost.post(lambda root: self._apply(root, what, reason))
 
     def hide(self):
-        self._q.put(("off", ""))
+        tkhost.post(lambda root: self._win is not None and self._win.withdraw())
 
-    def _ensure(self):
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, daemon=True, name="sight-sign")
-            self._thread.start()
-
-    def _run(self):
-        try:
-            import tkinter as tk
-            root = tk.Tk()
-            root.overrideredirect(True)
-            root.attributes("-topmost", True)
-            label = tk.Label(root, text="", font=("Segoe UI", 11, "bold"), fg="white", padx=12, pady=4)
-            label.pack()
-            root.withdraw()
-
-            def poll():
-                try:
-                    while True:
-                        what, reason = self._q.get_nowait()
-                        if what == "off":
-                            root.destroy()
-                            return
-                        label.config(text="\u25cf Jarvis can see your screen" if what == "on" else f"\u275a\u275a Jarvis sight paused ({reason})",
-                                     bg="#b00020" if what == "on" else "#555555")
-                        root.update_idletasks()
-                        root.geometry(f"+{max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)}+4")
-                        root.deiconify()
-                except queue.Empty:
-                    pass
-                root.after(200, poll)
-            poll()
-            root.mainloop()
-        except Exception:
-            pass
+    def _apply(self, root, what, reason):
+        import tkinter as tk
+        if self._win is None:
+            self._win = tkhost.toplevel(root)
+            self._win.overrideredirect(True)
+            self._win.attributes("-topmost", True)
+            self._label = tk.Label(self._win, text="", font=("Segoe UI", 11, "bold"), fg="white", padx=12, pady=4)
+            self._label.pack()
+        self._label.config(text="\u25cf Jarvis can see your screen" if what == "on" else f"\u275a\u275a Jarvis sight paused ({reason})",
+                           bg="#b00020" if what == "on" else "#555555")
+        self._win.update_idletasks()
+        self._win.geometry(f"+{max(0, (self._win.winfo_screenwidth() - self._win.winfo_reqwidth()) // 2)}+4")
+        self._win.deiconify()
 
 
 # ---------- the sender ----------
