@@ -222,7 +222,7 @@ SIGHT_WIDTH = int(os.getenv("SIGHT_WIDTH", "1024"))  # pictures are scaled to th
 SIGHT_JPEG_QUALITY = int(os.getenv("SIGHT_JPEG_QUALITY", "60"))
 SIGHT_TAIL = float(os.getenv("SIGHT_TAIL", "8"))  # keep watching this long after a PC step ends (the model is thinking about the next one)
 SIGHT_BLOCK_WORDS = tuple(w.strip().lower() for w in os.getenv("SIGHT_BLOCK_WORDS", "").split(",") if w.strip())  # extra window-title words that pause sight
-SIGHT_SHOTS = _flag("SIGHT_SHOTS", True)  # pc_look also asks for a screenshot (sent to Live only), together with the element list
+SIGHT_SHOTS = _flag("SIGHT_SHOTS", False)  # 1 = pc_look also asks the helper for an annotated screenshot (sent to Live only). OFF: it makes every look slower (a look took 6.3 s on the PC) and the 1 picture/s stream already shows Gemini the screen. Screen QUESTIONS use pc_read_screen instead
 SIGHT_SIGN = _flag("SIGHT_SIGN", True)  # the "Jarvis can see your screen" sign
 OVERLAY = _flag("OVERLAY", True)  # 1 = a click-through ring + "Step N: ..." text shows where Jarvis is about to click or type (Windows). 0 = off
 OVERLAY_HOLD = float(os.getenv("OVERLAY_HOLD", "1.5"))  # seconds a ring stays on screen

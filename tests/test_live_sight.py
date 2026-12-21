@@ -153,10 +153,13 @@ class PcLookScreenshot(unittest.TestCase):
         self.client = pcmcp.McpClient(command=[sys.executable, server], env={"FAKE_MCP_LOG": self.log, "FAKE_MCP_SCREEN": screen,
                                                                              "FAKE_MCP_IMAGE": self.png})
         pcmcp.install(self.client)
+        self.shots = mock.patch.object(config, "SIGHT_SHOTS", True)  # opt-in (default off): these tests are about what happens when it is on
+        self.shots.start()
         stopflag.clear()
         stopflag.begin_task()
 
     def tearDown(self):
+        self.shots.stop()
         sight.set_current(None)
         self.client.close()
         pcmcp.install(None)
@@ -165,6 +168,17 @@ class PcLookScreenshot(unittest.TestCase):
         import json
         with open(self.log, encoding="utf-8") as f:
             return [json.loads(l) for l in f]
+
+    def test_screenshot_with_every_look_is_off_by_default(self):
+        self.shots.stop()
+        try:
+            self.assertFalse(os.getenv("SIGHT_SHOTS") or config.SIGHT_SHOTS)
+            s, _, _ = make_sight([picture("white")])
+            sight.set_current(s)
+            pc.pc_look()
+            self.assertFalse(self.calls()[-1]["args"]["use_vision"])  # a slow extra: the 1 picture/s stream already shows the screen
+        finally:
+            self.shots.start()
 
     def test_without_a_live_conversation_pc_look_asks_for_no_screenshot(self):
         pc.pc_look()

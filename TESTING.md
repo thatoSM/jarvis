@@ -729,3 +729,7 @@ Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
 3. Also try "what does this say" on a page with small print, and on a blurry picture: he should say he is not sure and ask, never guess. Open a bank or sign-in page: he must refuse to look.
 4. It must not click anything. Works in text mode too (`.\run.ps1 -Mode chat` and type "solve this").
 
+## Fix-first part 7: look speed (untested on the PC)
+1. Start Jarvis in Live, say "Hey Jarvis, look at my screen" three times. Console lines look like `[pc] look: action 0.00 s + screen 2.10 s = 2.10 s`. Before (your report): 6.3 s. Send me the three numbers.
+2. To compare, put `SIGHT_SHOTS=1` in `.env`, restart, repeat: the line then says `[helper made a picture too]`. The gap between the two runs is the cost of that picture.
+3. "Solve this" should log `[screen] read in N s`: that path never runs the tree walk.
