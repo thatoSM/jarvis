@@ -316,7 +316,8 @@ class OpenApps(unittest.TestCase):
             self.assertEqual(apps.open_app("Visual Studio Code"), "Opened visual studio code.")
         self.assertEqual(fake.asked, [])  # opening an app is harmless: no yes/no
         self.assertEqual(popen.call_args[0][0], ["cmd", "/c", "start", "", "code"])
-        with mock.patch.object(apps.subprocess, "Popen") as popen:
+        # an empty app list: a Windows test machine has a real one, and Blender is not on it
+        with mock.patch.object(apps.names, "installed", lambda: []), mock.patch.object(apps.subprocess, "Popen") as popen:
             apps.open_app("Blender")
         self.assertEqual(popen.call_args[0][0][-1], "Blender")
 
