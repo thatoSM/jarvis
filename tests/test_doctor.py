@@ -121,6 +121,42 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("old-model", what)
         self.assertIn("GEMINI_MODEL", fix)
 
+    def test_503_on_main_model_warns_when_fallback_works(self):
+        modules, call = self._fake_genai()
+        call.side_effect = [RuntimeError("503 UNAVAILABLE overloaded"), None]
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \
+                mock.patch.object(config, "GEMINI_MODEL", "main-m"), mock.patch.object(config, "GEMINI_FALLBACK_MODEL", "lite-m"):
+            (level, what, fix), = doctor._gemini_model()
+        self.assertEqual(level, "WARN")
+        self.assertIn("main-m", what)
+        self.assertEqual([c.kwargs["model"] for c in call.call_args_list], ["main-m", "lite-m"])
+
+    def test_both_models_failing_is_a_fail(self):
+        modules, _ = self._fake_genai(RuntimeError("503 UNAVAILABLE"))
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \
+                mock.patch.object(config, "GEMINI_MODEL", "main-m"), mock.patch.object(config, "GEMINI_FALLBACK_MODEL", "lite-m"):
+            (level, what, fix), = doctor._gemini_model()
+        self.assertEqual(level, "FAIL")
+        self.assertIn("main-m", what)
+        self.assertIn("lite-m", what)
+
+    def test_live_client_is_pinned_to_v1beta(self):
+        from jarvis import genai_client
+        genai, types = mock.Mock(), mock.Mock()
+        with mock.patch.object(config, "GEMINI_API_KEY", "k"):
+            genai_client.live_client(genai, types)
+        types.HttpOptions.assert_called_once_with(api_version="v1beta")
+        self.assertIs(genai.Client.call_args.kwargs["http_options"], types.HttpOptions.return_value)
+
+    def test_live_failure_wrong_version_vs_missing_model_vs_other(self):
+        err = RuntimeError("models/x is not found for API version v1beta, or is not supported for bidiGenerateContent")
+        exists = mock.Mock()  # models.get works: the model is real, so the API version / SDK is the problem
+        self.assertIn("WRONG API VERSION", doctor.explain_live_failure(exists, "x", err))
+        gone = mock.Mock()
+        gone.models.get.side_effect = RuntimeError("404")
+        self.assertIn("MISSING MODEL", doctor.explain_live_failure(gone, "x", err))
+        self.assertNotIn("MISSING", doctor.explain_live_failure(gone, "x", RuntimeError("quota exceeded")))
+
     def test_skip_setting_avoids_the_call(self):
         modules, call = self._fake_genai()
         with mock.patch.dict("sys.modules", modules), mock.patch.object(config, "GEMINI_API_KEY", "k"), \

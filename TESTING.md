@@ -678,3 +678,9 @@ git pull
 1. `.\run.ps1 -Mode doctor` - look for the new `[info] Whisper at last start` line (GPU large-v3-turbo or CPU small.en and why), and WARNs about a too-quiet mic (auto-gain 12x or more) or a missing voiceprint (`.\run.ps1 -Mode enrol`).
 2. Restart Jarvis from the tray, then open `logs\autostart.log`: you should see `[whisper] ...` and every later line from Jarvis. Restart again and check lines still arrive.
 3. Offline fake-action check: set `JARVIS_BACKEND=ollama` in `.env`, say "Hey Jarvis, look at my screen". He must say "PC control needs internet." and never read out a tool name.
+
+
+## Fix-first part 1: Live API version and doctor (untested on the PC)
+1. `.\setup.ps1` (installs the pinned google-genai 3.12.0), then `.\run.ps1 -Mode doctor`.
+2. Expect `[info] Gemini Live connected with gemini-4-live (v1beta)` with NO `GOOGLE_GENAI_API_VERSION` line in `.env`.
+3. To see the new messages: set `GEMINI_LIVE_MODEL=not-a-model` and run the doctor again: it should say MISSING MODEL. Put the setting back.
