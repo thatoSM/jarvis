@@ -145,7 +145,7 @@ class TrayTests(unittest.TestCase):
         sup = mock.Mock()
         opened = []
         autostart.run_tray(sup, pystray=fake, image_factory=lambda status="running": status, opener=lambda: opened.append(1))
-        self.assertEqual(items, ["Open log", "Restart Jarvis", "Show captions", "Quit"])
+        self.assertEqual(items, ["Open log", "Restart Jarvis", "Update Jarvis", "Show captions", "Quit"])
         sup.start.assert_called_once()
 
     def test_menu_actions_call_the_supervisor(self):

@@ -321,6 +321,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     # looked up at call time (not captured) so tests can swap reply()
     if live:
         from .live import LiveVoiceLoop
+        live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
+        live.hard_handler = lambda t: brain.ask(t)  # maths-type questions: the text model, high thinking (brain picks the level)
+        live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:

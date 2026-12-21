@@ -25,6 +25,15 @@ def level_for(text, failed=None):
     return "minimal"
 
 
+REASON_WORDS = ("solve", "calculate", "equation", "maths", "math", "integral", "derivative", "prove", "explain why", "step by step")
+
+
+def is_reasoning(text):
+    """A hard question with no PC action in it (maths, proofs, step-by-step): Live hands it to the text model with high thinking."""
+    low = (text or "").lower()
+    return not needs_pc(low) and any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in REASON_WORDS)
+
+
 def needs_pc(text):
     low = (text or "").lower()
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in PC_WORDS)

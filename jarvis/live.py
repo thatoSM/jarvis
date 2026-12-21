@@ -15,10 +15,11 @@ import queue
 import re
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag
+from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag, thinking
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -195,6 +196,10 @@ class _Convo:
         self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
         self.last_chunk_start = float("-inf")  # when the newest audio chunk starts playing: its words are shown then
         self.caption_queue = []  # (show_at, spoken text so far): Gemini's text arrives before the voice, the bar waits for the voice
+        self.local_due = None  # when the transcript has settled and may be tried as a local command
+        self.local_from = 0  # user_text[local_from:] is the utterance not yet handled locally
+        self.local_handled = False  # this turn was done by us: Gemini's own answer and tool calls are dropped
+        self.local_answer = ""
         self.closing = False  # you said "that's all": close as soon as the answer has been played
 
 
@@ -231,6 +236,10 @@ class LiveSession:
         self._bad = {}  # model -> time until which it is skipped (it said not found / no quota / no permission)
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
+        self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
+        self.hard_handler = None  # main.py sets it: text -> answer from the TEXT model with high thinking (maths etc.)
+        self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
+        self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
 
@@ -360,6 +369,7 @@ class LiveSession:
                 now = self.clock()
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
+                self._local_due(convo, player, now, say)
                 if convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running:
                     break
                 self._handle_stop(convo, player, say)
@@ -411,6 +421,56 @@ class LiveSession:
         if convo.quiet_since is None:
             convo.quiet_since = now
         convo.deadline = max(convo.quiet_since, convo.last_voice_at) + (0 if convo.closing else idle_seconds())
+
+    def _local_due(self, convo, player, now, say):
+        """Your words have settled: a simple command is done here at once (no model, no internet), a hard maths-type question goes to the
+        text model with high thinking. Either way Gemini's own answer and tool calls for this turn are dropped, so nothing runs or is said twice."""
+        if convo.local_due is None or now < convo.local_due or convo.local_handled or stopflag.is_stopped():
+            return
+        convo.local_due = None
+        text = convo.user_text[max(convo.local_from, convo.text_at_stop):].strip()
+        if not text or convo.tool_running:
+            return
+        spoke_at = convo.last_user_text_at or now
+        answer, hard = None, False
+        try:
+            if self.local_handler is not None:
+                answer = self.local_handler(text)
+        except Exception as err:
+            say(f"(live: local command failed: {err})")
+        if answer is None and self.hard_handler is not None and thinking.is_reasoning(text):
+            hard = True
+        if answer is None and not hard:
+            return
+        convo.local_handled = True
+        convo.drop_audio = True
+        convo.local_from = len(convo.user_text)
+        player.clear()  # Gemini may already have started talking
+        if not hard:
+            took = self.clock() - spoke_at
+            self._local_finish(convo, text, answer, took, "command", say)
+            return
+
+        def work():  # the text model takes seconds: never on the event loop
+            try:
+                ans = self.hard_handler(text)
+            except Exception as err:
+                ans = f"Sorry, I could not work that out: {err}"
+            self._local_finish(convo, text, ans, self.clock() - spoke_at, "hard question", say)
+        threading.Thread(target=work, daemon=True, name="live-hard").start()
+
+    def _local_finish(self, convo, text, answer, took, kind, say):
+        convo.local_answer = answer or ""
+        self.local_log.append(took)
+        say(f"[live] {kind} done locally {took:.2f}s after the last transcribed word ({text[:40]!r}; target under 1 s for commands)")
+        try:
+            Path(config.DATA_DIR).mkdir(parents=True, exist_ok=True)
+            with open(Path(config.DATA_DIR) / "live-local.csv", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')},{kind},{took:.3f}\n")
+        except Exception:
+            pass
+        if answer and self.local_speak is not None:
+            self.local_speak(answer)
 
     def _captions_due(self, convo, now):
         """Hand the subtitle bar the words whose time has come (the newest due text replaces the older ones)."""
@@ -550,10 +610,12 @@ class LiveSession:
                 self._clear_stop_if_new_instruction(convo)
             convo.deadline = None
             convo.last_user_text_at = self.clock()
+            if not convo.local_handled and (self.local_handler or self.hard_handler):
+                convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
         new_words = False
         ot = getattr(content, "output_transcription", None)
-        if ot is not None and ot.text:
+        if ot is not None and ot.text and not convo.local_handled:
             convo.got_anything = True
             convo.model_text += ot.text
             new_words = True
@@ -561,7 +623,7 @@ class LiveSession:
         if turn is not None:
             for part in turn.parts or []:
                 data = part.inline_data.data if part.inline_data else None
-                if data and convo.drop_audio:
+                if data and (convo.drop_audio or convo.local_handled):
                     continue
                 if data:
                     if not convo.audio_seen:
@@ -581,6 +643,10 @@ class LiveSession:
             convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
         if getattr(content, "turn_complete", False):
             convo.drop_audio = False
+            if convo.local_handled:
+                if convo.local_answer:
+                    convo.model_text = convo.local_answer
+                convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._finish_turn(convo, say)
             convo.audio_seen = False
             # the line stays open for a follow-up: _countdown closes it idle_seconds() after the last word is really spoken
@@ -615,6 +681,10 @@ class LiveSession:
             if not convo.turn_open:
                 confirm.begin_turn(convo.user_text.strip())  # yes/no questions are allowed only while answering THIS utterance
                 convo.turn_open = True
+            if convo.local_handled:  # we already did it: Gemini must not do it again
+                await (convo.session or session).send_tool_response(function_responses=[
+                    types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "Already done by the PC. Say nothing."}) for fc in call.function_calls])
+                return
             heard = convo.user_text.strip()
             self._clear_stop_if_new_instruction(convo)  # a new instruction said after a stop lets this call through
             responses = []

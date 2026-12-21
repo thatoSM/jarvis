@@ -20,6 +20,11 @@ READ_TIMEOUT = 2.0  # no audio for this long = the mic thread died; better an er
 class SharedMic:
     def __init__(self, open_stream=None):
         self._open_stream = open_stream or self._real_stream
+        self.fallback_stream = None  # tried ONCE when the chosen microphone never worked: the Windows default one
+        if open_stream is None:
+            from . import micpick
+            if micpick.device_index() is not None:
+                self.fallback_stream = lambda: self._real_stream(default=True)
         self._listeners = []
         self._lock = threading.Lock()
         self._thread = None
@@ -30,10 +35,10 @@ class SharedMic:
         self.last_level = 0.0
 
     @staticmethod
-    def _real_stream():
+    def _real_stream(default=False):
         import sounddevice as sd
         from . import micpick
-        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=FRAME, device=micpick.device_index())
+        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=FRAME, device=None if default else micpick.device_index())
 
     def start(self):
         if self._thread:
@@ -51,20 +56,32 @@ class SharedMic:
 
     def _run(self):
         try:
-            self.opened += 1
-            with self._open_stream() as stream:
-                while not self._stop.is_set():
-                    block, _ = stream.read(FRAME)
-                    frame = np.asarray(block, dtype=np.float32).reshape(-1)
-                    self.frames += 1
-                    self.last_level = 0.9 * self.last_level + 0.1 * float(np.sqrt(np.mean(frame ** 2)))  # smoothed loudness, for the start-up line
-                    with self._lock:
-                        listeners = list(self._listeners)
-                    for q in listeners:
-                        q.put(frame)
-        except Exception as err:  # unplugged mic etc.: every listener gets this error instead of hanging
-            self.error = err
-            print(f"(Microphone stopped: {err})")
+            self._read_forever()
+        except Exception as err:
+            if self.frames == 0 and self.fallback_stream is not None and not self._stop.is_set():
+                # self-recovery, ONE different try: the chosen microphone did not open, use the Windows default one
+                print(f"(Microphone: the chosen one would not start ({err}). Trying the Windows default microphone.)")
+                self._open_stream, self.fallback_stream = self.fallback_stream, None
+                try:
+                    self._read_forever()
+                    return
+                except Exception as err2:
+                    err = err2
+            self.error = err  # unplugged mic etc.: every listener gets this error instead of hanging
+            print(f"(Microphone stopped: {err}. Check Settings > System > Sound > Input, or run .\\run.ps1 -Mode mic.)")
+
+    def _read_forever(self):
+        self.opened += 1
+        with self._open_stream() as stream:
+            while not self._stop.is_set():
+                block, _ = stream.read(FRAME)
+                frame = np.asarray(block, dtype=np.float32).reshape(-1)
+                self.frames += 1
+                self.last_level = 0.9 * self.last_level + 0.1 * float(np.sqrt(np.mean(frame ** 2)))  # smoothed loudness, for the start-up line
+                with self._lock:
+                    listeners = list(self._listeners)
+                for q in listeners:
+                    q.put(frame)
 
     def listen(self, dtype="float32"):
         """A context manager that looks like a sounddevice stream: `with mic.listen() as s: block, _ = s.read(512)`.

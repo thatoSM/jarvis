@@ -96,6 +96,7 @@ BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame 
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
 FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
 FOLLOWUP_DEFAULT = 8.0
+LIVE_LOCAL_SETTLE = float(os.getenv("LIVE_LOCAL_SETTLE", "0.5"))  # Live: a simple command runs locally this long after the transcript stops changing (0 = off is not supported; set LOCAL_COMMANDS=0)
 LIVE_FOLLOWUP_SECONDS = float(os.getenv("LIVE_FOLLOWUP_SECONDS", "30"))  # a Live conversation stays open this long after he STOPS TALKING (playback end) or after your last spoken sound
 LIVE_VOICE_LEVEL = float(os.getenv("LIVE_VOICE_LEVEL", "0.02"))  # a mic block louder than this (0-1) is "you are speaking": restarts the countdown before any transcript arrives
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
@@ -247,5 +248,6 @@ PC_STATE_CHARS = int(os.getenv("PC_STATE_CHARS", "4000"))  # how much of that li
 PC_SETTLE = float(os.getenv("PC_SETTLE", "0.25"))  # seconds the screen gets to react before the reply's screen list is read
 PC_FRESH_SECONDS = float(os.getenv("PC_FRESH_SECONDS", "1.0"))  # a click re-reads the screen unless the list is younger than this (batches)
 PC_VERIFY = _flag("PC_VERIFY", True)  # after a click / typing / key, say whether the screen really changed (needs PC_STATE_IN_REPLY)
+PC_PICTURE_VERIFY = _flag("PC_PICTURE_VERIFY", True)  # an unchanged element list is also compared by screen PICTURE (Calculator digits are pixels, not list items)
 PC_VERIFY_WAIT = float(os.getenv("PC_VERIFY_WAIT", "0.8"))  # an unchanged screen is read once more after this long before it counts as "not verified"
 PC_STEP_LOG = Path(os.getenv("JARVIS_PC_STEP_LOG", str(DATA_DIR / "pc-steps.csv")))  # one line per PC action: seconds for the action and for the screen read

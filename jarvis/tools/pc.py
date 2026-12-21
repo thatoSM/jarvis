@@ -13,6 +13,7 @@ SAFE steps in one call, pc_wait_for waits for something to appear instead of sle
 import csv
 import json
 import re
+import sys
 import threading
 import time
 
@@ -58,9 +59,36 @@ def plain_text(text: str) -> str:
     return text
 
 
+_pic_prev = _pic_now = None  # small grey pictures of the screen at the last two looks (Windows only)
+PIC_CELL_DIFF, PIC_CELLS = 20, 2  # a picture "changed" when at least 2 of its 128x72 cells differ by 20 grey levels or more
+
+
+def _grab_sig():
+    """A 128x72 grey picture of the screen, in memory. None when it cannot be taken (not Windows, no Pillow, PC_PICTURE_VERIFY=0)."""
+    if sys.platform != "win32" or not config.PC_PICTURE_VERIFY:
+        return None
+    try:
+        import numpy as np
+        from PIL import ImageGrab
+        return np.asarray(ImageGrab.grab().convert("L").resize((128, 72)), dtype=np.int16)
+    except Exception:
+        return None
+
+
+def picture_changed(a=None, b=None) -> bool:
+    """Did the SCREEN PICTURE change between two looks, even though the element list did not? Calculator digits and canvas apps show their
+    result as pixels, not as list items. Unknown (no picture) counts as no."""
+    a, b = (_pic_prev, _pic_now) if a is None and b is None else (a, b)
+    if a is None or b is None:
+        return False
+    import numpy as np
+    return int((np.abs(a - b) >= PIC_CELL_DIFF).sum()) >= PIC_CELLS
+
+
 def remember_screen(text: str) -> None:
     """Read the element lines of a snapshot so later clicks can be judged by what they hit."""
-    global _elements, _shot
+    global _elements, _shot, _pic_prev, _pic_now
+    _pic_prev, _pic_now = _pic_now, _grab_sig()
     text = plain_text(text)
     found = []
     window = ""
@@ -264,6 +292,8 @@ def _verify(label, state, before, typed, retry):
         return "Check: cannot tell (the screen list was empty).", state
     if _shot != before:
         return f"Check: VERIFIED. The screen changed ({_describe_change(before, _shot)}).", state
+    if picture_changed():
+        return "Check: VERIFIED. The screen picture changed (the list of elements did not: read the result from the picture or the screen text).", state
     if typed and _typed_visible(typed, state):
         return "Check: VERIFIED. The typed words are on the screen.", state
     how = ""
@@ -272,7 +302,7 @@ def _verify(label, state, before, typed, retry):
         again = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if not _blocked(again):
             state = again
-            if _shot != before or (typed and _typed_visible(typed, state)):
+            if _shot != before or picture_changed() or (typed and _typed_visible(typed, state)):
                 return "Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", state
         how = "even after waiting a moment"
     if retry is not None and stopflag.refusal() is None:
