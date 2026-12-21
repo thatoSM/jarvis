@@ -239,6 +239,12 @@ The decision (`decide`) is a pure function, so the tests need no mic or Whisper.
 - Bank and password windows are refused (same rule as sight).
 - Interview line: "I did not trust the model to be careful, so the code checks its answer against the options it read and makes it look again; unsure becomes a question, not a guess."
 
+## 19. Fix-first part 7: why a look took 6.3 s: `jarvis/tools/pc.py`, `_read_screen`, `_log_step`
+- `pc_look` calls the helper's `Snapshot`, which walks the whole accessibility tree of every window (slow on a busy desktop). While a Live conversation watches, Jarvis ALSO asked it for a picture (`use_vision=True`): the helper then takes a screenshot, draws a box and number on every element and sends it back as an image. That extra is the one thing we added in item 3, and it only happens in Live, which is exactly where the 6.3 s was seen. **This is the most likely cause, not a measurement**: the cloud has no Windows desktop, so the real split is for the PC to show.
+- Change: `SIGHT_SHOTS` is now off by default (the 1 picture/s stream already shows Gemini the screen), and screen QUESTIONS use `pc_read_screen`, which skips the helper's tree walk completely (the tool takes the picture itself; if the helper is already running it uses its fast `Screenshot` tool, otherwise Pillow in-process, so no helper start-up either).
+- To measure instead of guess, each look now prints `[helper made a picture too]` and `[our reading N s]` (time inside Jarvis after the helper answered). Together with `data\pc-steps.csv` (`screen_s` = helper time) that splits the 6.3 s into helper vs us.
+- Interview line: "When I could not reproduce a slowdown, I removed the most expensive optional step, added a timer that separates my code from the dependency, and wrote down that the cause was a hypothesis."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

@@ -115,7 +115,7 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n... (cut: {len(text) - limit} more characters; scroll or look again)"
 
 
-_spent = {"action": 0.0, "screen": 0.0}  # seconds spent in server calls since the last log line
+_spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # seconds spent in server calls since the last log line
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
 _BLOCKED = ("PC control failed", "STOPPED", "CANCELLED", "PAUSED", "SHOW-ME")
@@ -183,11 +183,15 @@ def _call(name: str, args: dict, timeout=None) -> str:
 def _log_step(label: str, ok: bool = True) -> None:
     """One line per PC step: seconds the action took and seconds the screen read took (printed, and kept in data/pc-steps.csv)."""
     with _log_lock:
-        action, screen = _spent["action"], _spent["screen"]
-        _spent["action"] = _spent["screen"] = 0.0
+        action, screen, ours, picture = _spent["action"], _spent["screen"], _spent["ours"], _spent["picture"]
+        _spent["action"] = _spent["screen"] = _spent["ours"] = 0.0
+        _spent["picture"] = False
         step_log.append((label, action, screen, ok))
         del step_log[:-200]
-    print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s" + ("" if ok else "  (failed)"))
+    # WHY the extras: a look that took 6.3 s could not be explained from one number. "with picture" = the helper also drew and returned a
+    # screenshot (slower); "our reading" = time in Jarvis itself after the helper answered (parsing, sending the picture to Live).
+    extra = (" [helper made a picture too]" if picture else "") + (f" [our reading {ours:.2f} s]" if ours >= 0.1 else "")
+    print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s{extra}" + ("" if ok else "  (failed)"))
     try:
         path = config.PC_STEP_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +211,8 @@ def _read_screen(dom: bool, cap: int) -> str:
     _last_dom = bool(dom)
     shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
     text = _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
+    _spent["picture"] = _spent["picture"] or shot
+    after = time.perf_counter()
     if _blocked(text):
         return text
     remember_screen(text)
@@ -214,6 +220,7 @@ def _read_screen(dom: bool, cap: int) -> str:
         image = getattr(pcmcp.client(), "last_image", None)
         if image:
             watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
+    _spent["ours"] += time.perf_counter() - after
     return _cap(plain_text(text), cap)
 
 
