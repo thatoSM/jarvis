@@ -8,13 +8,14 @@ import sys
 import time
 
 from . import config
+from .winproc import NO_WINDOW
 
 ROOT = config.ROOT
 
 
 def _git(*args, runner=None):
     runner = runner or subprocess.run
-    out = runner(["git", *args], cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+    out = runner(["git", *args], cwd=str(ROOT), capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW)
     return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()
 
 
@@ -67,5 +68,5 @@ def _came_back(running, sleep, clock, wait, stable):
 
 
 def pip_install():
-    out = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], capture_output=True, text=True, timeout=1800)
+    out = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], capture_output=True, text=True, timeout=1800, creationflags=NO_WINDOW)
     return out.returncode == 0

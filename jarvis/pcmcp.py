@@ -12,6 +12,7 @@ import sys
 import threading
 
 from . import config, winhide
+from .winproc import NO_WINDOW
 
 
 # Server tools that only LOOK, so they are safe to repeat when the helper died in the middle of one
@@ -46,7 +47,7 @@ def helper_python(run=None):
     if "py" in _PY:
         return _PY["py"]
     import subprocess
-    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60, creationflags=0x08000000))
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW))
     path = None
     try:
         done = run([sys.executable, "-m", "uv", "tool", "run", "--from", f"windows-mcp=={config.PC_MCP_VERSION}", "python", "-c", "import sys;print(sys.executable)"])

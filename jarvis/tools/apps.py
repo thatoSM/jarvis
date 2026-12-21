@@ -3,6 +3,7 @@ import subprocess
 import webbrowser
 
 from ..confirm import destructive
+from ..winproc import NO_WINDOW
 
 # Any app can be opened now, but the model never supplies a command line: only a plain app NAME that
 # Windows' own "start" resolves (Start Menu / App Paths). Shells and system editors stay blocked.
@@ -47,7 +48,7 @@ def open_app(app_name: str) -> str:
     try:
         # 'start' (via cmd) finds apps on the Windows PATH/App Paths/Start Menu; no shell=True, and the name
         # was checked above to contain no characters that cmd treats as commands.
-        subprocess.Popen(["cmd", "/c", "start", "", target])
+        subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
     except OSError as err:
         return f"Couldn't open {key}: {err}"
     return f"Opened {key}."
