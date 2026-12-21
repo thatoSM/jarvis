@@ -103,6 +103,26 @@ def format_report(results, when=None):
     return "\n".join(lines) + "\n"
 
 
+def audio_problem(audio):
+    """Why a recording cannot be trusted, or None. Real microphone audio is finite and between -1 and 1; anything else
+    (NaN, huge numbers like 6e198 from an empty buffer) means the recording itself failed, so it proves nothing."""
+    x = np.asarray(audio, dtype=np.float64).reshape(-1)
+    if x.size == 0:
+        return "the recording is empty"
+    if not np.all(np.isfinite(x)):
+        return "the recording has values that are not numbers"
+    peak = float(np.max(np.abs(x)))
+    if peak > 1.0:
+        return f"the recording has a peak of {peak:.3g}, outside -1..1, so it is not real audio"
+    return None
+
+
+def is_unavailable(err):
+    """A Gemini server that is busy or over quota (503, 429): says nothing about Jarvis, so the check is NOT TESTED, not FAIL."""
+    text = f"{type(err).__name__} {err}".lower()
+    return any(w in text for w in ("503", "unavailable", "overloaded", "429", "resource_exhausted", "high demand"))
+
+
 def idle_seconds():
     """Seconds since the last key or mouse movement (Windows). None elsewhere."""
     if sys.platform != "win32":
@@ -135,6 +155,16 @@ def synth(text):
         return None
 
 
+def play_and_record(sd, clip, dev, tail=1.0):
+    """Play `clip` (16 kHz mono float32) and record the microphone at the same moment, in ONE stream.
+    WHY: sd.play() starts its own stream and cancels the sd.rec() that is running, which left an unfilled buffer (6e198)."""
+    padded = np.concatenate([np.asarray(clip, dtype=np.float32), np.zeros(int(tail * RATE), dtype=np.float32)]).reshape(-1, 1)
+    out_dev = sd.default.device[1]
+    rec = sd.playrec(padded, samplerate=RATE, channels=1, dtype="float32", device=(dev, out_dev))
+    sd.wait()
+    return np.asarray(rec, dtype=np.float32).reshape(-1)
+
+
 def check_mic(state, say):
     import sounddevice as sd
     from . import micpick
@@ -143,12 +173,14 @@ def check_mic(state, say):
     say(f"  microphone: {name}; recording 2 s of room, then playing a tone ...")
     quiet = sd.rec(int(2 * RATE), samplerate=RATE, channels=1, dtype="float32", device=dev)
     sd.wait()
-    t = np.arange(int(1.5 * 44100)) / 44100
+    t = np.arange(int(1.5 * RATE)) / RATE
     tone = (0.3 * np.sin(2 * np.pi * TONE_HZ * t)).astype(np.float32)
-    out = sd.rec(int(1.5 * RATE), samplerate=RATE, channels=1, dtype="float32", device=dev)
-    sd.play(tone, 44100)
-    sd.wait()
-    quiet, heard = quiet.reshape(-1), out.reshape(-1)
+    heard = play_and_record(sd, tone, dev, tail=0.3)
+    quiet = quiet.reshape(-1)
+    bad = audio_problem(quiet) or audio_problem(heard)
+    if bad:
+        state["mic"] = False
+        return Result("Microphone hears the speakers", SKIP, f"{name}: {bad}. Nothing was proved (try again, or run .\\run.ps1 -Mode mic)")
     ok, ratio = tone_heard(quiet, heard)
     state["mic"] = ok
     state["quiet"], state["heard"] = quiet, heard
@@ -171,10 +203,11 @@ def check_wake(state, say):
     best = 0.0
     for _ in range(3):
         say("  playing 'hey jarvis' and listening ...")
-        rec = sd.rec(int((len(clip) / RATE + 1.0) * RATE), samplerate=RATE, channels=1, dtype="float32", device=dev)
-        sd.play(clip, RATE)
-        sd.wait()
-        pcm = np.clip(rec.reshape(-1) * 32768, -32768, 32767).astype(np.int16)
+        rec = play_and_record(sd, clip, dev, tail=1.0)
+        bad = audio_problem(rec)
+        if bad:
+            return Result("Wake word through the microphone", SKIP, f"{bad}. Nothing was proved")
+        pcm = np.clip(rec * 32768, -32768, 32767).astype(np.int16)
         pcm = listener._boost(pcm, True) if hasattr(listener, "_boost") else pcm
         listener.wake.reset()
         for i in range(0, len(pcm) - WAKE_BLOCK, WAKE_BLOCK):
@@ -251,6 +284,8 @@ def check_live(state, say):
         n = sess.converse(None, say=lambda *a: lines.append(" ".join(str(x) for x in a)))
     except Exception as err:
         why = f"Live did not connect: {str(err)[:120]}"
+        if is_unavailable(err):  # Google busy: nothing was proved
+            return [Result("Live: hears, answers, follow-up", SKIP, why + " (server busy, try again later)"), Result("Live: stops on voice", SKIP, "Live did not connect")]
         return [Result("Live: hears, answers, follow-up", FAIL, why), Result("Live: stops on voice", SKIP, "Live did not connect")]
     text = "\n".join(lines).lower()
     heard = "two" in text.split("jarvis:")[0] or "2" in text.split("jarvis:")[0]
@@ -280,7 +315,7 @@ def check_live(state, say):
     try:
         sess2.converse(None, say=lambda *a: None)
     except Exception as err:
-        return results + [Result("Live: stops on voice", FAIL, f"conversation 2 failed: {str(err)[:100]}")]
+        return results + [Result("Live: stops on voice", SKIP if is_unavailable(err) else FAIL, f"conversation 2 failed: {str(err)[:100]}")]
     finally:
         stopflag.clear()
     took = sess2.stop_reactions[-1] if sess2.stop_reactions else None
@@ -312,6 +347,8 @@ def check_screen(state, say):
     try:
         data = screenread.solve("solve this", render_question(question, options))
     except Exception as err:
+        if is_unavailable(err):
+            return Result("Screen reading", SKIP, f"Gemini is busy or over quota ({str(err)[:80]}): try again later")
         return Result("Screen reading", FAIL, f"could not read the test picture: {str(err)[:120]}")
     text = screenread._norm(json.dumps(data))
     if data.get("status") == "ok" and "[-7,-3]" in text and "[-15,0]" in text:
@@ -343,6 +380,37 @@ def check_pc(state, say):
 CHECKS = [("mic", check_mic), ("wake", check_wake), ("live", check_live), ("subtitles", check_subtitles), ("screen", check_screen), ("pc", check_pc)]
 
 
+def _stop_background(say):
+    """Stop the background Jarvis (autostart), which holds the microphone and the PC helper. True when it was running and is now stopped."""
+    import os
+    from . import autostart, runtime
+    holder = runtime.lock_holder(autostart.SUPERVISOR_LOCK)
+    if holder is None:
+        return False
+    if holder == str(os.getppid()):  # started by the tray itself: stopping it would stop this check too
+        say("  Jarvis in the background started this check, so it stays running (the microphone is shared).")
+        return False
+    say("  stopping Jarvis in the background for the test (it starts again afterwards) ...")
+    autostart.stop_running()
+    time.sleep(3)
+    return True
+
+
+def _restart_background(was_running, say):
+    if not was_running:
+        return
+    import subprocess
+    from .winproc import NO_WINDOW
+    exe = Path(sys.executable)
+    pyw = exe.with_name("pythonw.exe")
+    say("  starting Jarvis in the background again ...")
+    try:
+        subprocess.Popen([str(pyw if pyw.exists() else exe), "-m", "jarvis.autostart"], cwd=str(config.ROOT),
+                         creationflags=NO_WINDOW | (0x00000008 | 0x00000200 if sys.platform == "win32" else 0), stdin=subprocess.DEVNULL)
+    except OSError as err:
+        say(f"  could not start Jarvis again ({err}): sign out and in again, or run .\\install-autostart.ps1")
+
+
 def run_all(say=print, checks=CHECKS):
     state, results = {}, []
     for key, fn in checks:
@@ -365,7 +433,11 @@ def main(argv=None, say=print):
     if "--no-wait" not in argv:
         say("Close your documents now. The checks play sounds and take over the mouse and keyboard. Starting in 10 seconds ...")
         time.sleep(10)
-    results = run_all(say)
+    stopped = _stop_background(say)
+    try:
+        results = run_all(say)
+    finally:
+        _restart_background(stopped, say)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(format_report(results), encoding="utf-8")
     for r in results:

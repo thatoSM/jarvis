@@ -12,6 +12,7 @@ on:
       - "jarvis/**"
       - "tests/windows_smoke.py"
       - "tests/windows_mcp_smoke.py"
+      - "tests/windows_pythonw_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"
@@ -53,6 +54,19 @@ jobs:
       - name: PC control - the real Windows-MCP server starts and has the tools Jarvis calls
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_mcp_smoke.py
+      - name: PC control - the helper starts from pythonw.exe (no console) and the handshake completes
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "pythonw-handshake.json"
+          Remove-Item $out -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath .\venv\Scripts\pythonw.exe -ArgumentList "tests\windows_pythonw_smoke.py", $out -PassThru -WindowStyle Hidden
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "pythonw handshake test did not finish in 300 s" }
+          if (-not (Test-Path $out)) { throw "pythonw handshake test wrote no result (exit code $($p.ExitCode))" }
+          Get-Content $out
+          $r = Get-Content $out | ConvertFrom-Json
+          if (-not $r.pythonw) { throw "the test did not run under pythonw.exe" }
+          if (-not $r.ok) { throw "handshake did not complete: $($r.error)" }
+          if ($r.command -join " " -match "pythonw") { throw "the helper was started through pythonw: $($r.command -join ' ')" }
       - name: Measure the speech-to-first-sound parts
         shell: cmd
         run: .\venv\Scripts\python.exe tests\latency_smoke.py
