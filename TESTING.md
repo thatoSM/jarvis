@@ -426,6 +426,8 @@ Tested in the cloud: the caption model, fading, line wrapping, tray toggle and h
 7. Click into a password box and say `type hunter2 here` -> he refuses and tells you to type it yourself.
 8. Say `press windows r` -> refused. Say `open powershell` -> refused without a question.
 9. `PC_CONTROL=0` in `.env`: he says he cannot control the PC.
+10. In a chat box say `type hi then a new line then bye` (the text has a new line or tab in it) -> he asks before typing, because Windows turns a new line into the Enter key. In Notepad the same sentence types with no question (new lines are fine there, tabs still ask).
+11. Click a button, then say `click it` after the page has changed under him -> he says "The screen changed" and does not click. He also looks at the screen again on his own before every click and before typing into a field he has not seen.
 
 Cloud-tested: client against a fake server, the guard rules, tool lists for Gemini/Live/Ollama. The real server start and tool names are checked by the Windows CI job (`tests/windows_mcp_smoke.py`). Needs your PC: real clicks and typing, how well Gemini plans multi-step jobs, Live voice calling these tools.
 

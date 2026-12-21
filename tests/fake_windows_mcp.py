@@ -18,6 +18,9 @@ def log(name, **args):
 @mcp.tool(name="Snapshot")
 def snapshot(use_dom: bool = False, use_vision: bool = False) -> str:
     log("Snapshot", use_dom=use_dom, use_vision=use_vision)
+    path = os.getenv("FAKE_MCP_SCREEN_FILE")  # a test can change the screen between calls by rewriting this file
+    if path and os.path.exists(path):
+        return open(path, encoding="utf-8").read()
     return SCREEN or "no screen"
 
 
