@@ -767,3 +767,17 @@ Right-click the tray J and choose "Update Jarvis". You get a notification: "alre
 2. Watch the log while he talks: a line `(live: dropped '...': that is his own voice coming back through the mic)` is fine; a `You:` line that repeats his own words is a bug (send me the log).
 3. Open Gmail in Chrome, say "hey jarvis, close my Gmail tab". **Expected:** the tab closes in about a second, no screen reading. With a half-written message open (title contains Compose) he asks yes/no first. With YouTube in front he says the front tab is not Gmail and closes nothing.
 4. "Hey jarvis, set a timer for 20 seconds and open YouTube when it ends." **Expected:** at the end he says the timer is done and YouTube opens. Asking for any other action after a timer: he says he can't.
+
+## Helper starts under pythonw (autostart)
+
+Autostart runs Jarvis with `pythonw.exe` (no console). The PC helper is now started with `venv\Scripts\uv.exe` directly, never `pythonw -m uv`, and gives up after 20 s (`PC_HANDSHAKE_TIMEOUT`) with the reason in `logs\autostart.log`.
+
+```powershell
+git pull
+.\setup.ps1
+.\install-autostart.ps1          # or restart Jarvis from the tray
+# wait 1 minute, then ask: "Jarvis, look at my screen"; no black window may appear
+Select-String -Path logs\autostart.log -Pattern "PC helper" | Select-Object -Last 5
+.\run.ps1 -Mode checkall         # stops the background Jarvis, runs the checks, starts it again
+```
+You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (Windows CI starts the helper from pythonw.exe).

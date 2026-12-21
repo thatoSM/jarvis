@@ -248,6 +248,7 @@ OVERLAY_LEAD = float(os.getenv("OVERLAY_LEAD", "0.25"))  # seconds the ring show
 PC_CONTROL = _flag("PC_CONTROL", os.name == "nt")
 PC_MCP_VERSION = os.getenv("PC_MCP_VERSION", "0.8.5")  # pinned: a new release could rename tools. setup.ps1 and the Windows CI check the names
 PC_MCP_COMMAND = os.getenv("PC_MCP_COMMAND", "").strip()  # advanced: your own command to start an MCP server
+PC_HANDSHAKE_TIMEOUT = float(os.getenv("PC_HANDSHAKE_TIMEOUT", "20"))  # seconds the helper gets to answer the MCP handshake once started
 PC_START_TIMEOUT = float(os.getenv("PC_START_TIMEOUT", "180"))  # the very first start downloads Windows-MCP
 PC_STEP_TIMEOUT = float(os.getenv("PC_STEP_TIMEOUT", "40"))  # one click / type / look
 PC_MAX_STEPS = int(os.getenv("PC_MAX_STEPS", "25"))  # tool calls Gemini may chain for one request (default of the SDK is 10)
