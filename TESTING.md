@@ -752,3 +752,6 @@ With captions on (tray "Show captions"), ask a question by voice. Your words mus
 
 ## Speed and yes/no (PR 4)
 Say (Whisper path, `-NoLive`): "what time is it", "set a timer for 1 minute", "volume up", "scroll down", "open YouTube", "open notepad". Each must answer in well under 1 s with no Gemini call (look for no `[gemini]` line). "Open Notepad" must NOT ask a question any more. On a bank or payment page ask Jarvis to click something: he must stop and tell you to do it.
+
+## Tray Update and recovery (PR 6)
+Right-click the tray J and choose "Update Jarvis". You get a notification: "already up to date", or "updated and running again", or "put the old version back". Calculator: say "open calculator and add 12 and 30": the check must say VERIFIED by picture (PC_PICTURE_VERIFY=0 turns this off).

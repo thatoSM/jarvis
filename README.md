@@ -4,6 +4,10 @@ A voice assistant built in stages. **Stage 6: safety, tests, latency.**
 
 Chat in the terminal with Gemini Flash. Jarvis can tell the time, open Notepad/Calculator/Chrome, and search the web.
 
+## Everyday use: tray icon, no terminal
+
+Once: `powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow`. From then on Jarvis starts at logon, runs in the background (no console window) and lives in the tray. Right-click the **J** icon: **Open log**, **Restart Jarvis**, **Update Jarvis** (pulls the new code, restarts, checks he is running again, and puts the old version back if he is not; it refuses when you have unsaved changes in the folder), **Show captions**, **Quit**. The log is `logs\autostart.log`. `run.ps1` is only for setup, tests and diagnostics (doctor, mic, enrol), never for normal use.
+
 ## Quick start (Windows PowerShell)
 
 ```powershell

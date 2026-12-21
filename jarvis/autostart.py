@@ -294,6 +294,32 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
         icon.icon = image_factory(status)
         icon.title = f"Jarvis: {status}"
 
+    def run_checks_if_idle():
+        """After an update: run checkall, but only when nobody has used the PC for 5 minutes (it plays sounds and moves the mouse)."""
+        subprocess.Popen([sys.executable, "-m", "jarvis.checkall", "--when-idle", "--no-wait"], cwd=str(ROOT),
+                         creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
+
+    def do_update(icon_):
+        """Pull, restart, confirm he is running again (rolls back by itself when he is not). The answer shows as a notification."""
+        from . import update
+        icon_.notify("Updating Jarvis ...", "Jarvis")
+        before = {"pid": supervisor.child.pid if supervisor.child is not None else None}
+
+        def up():  # a NEW Jarvis process, still alive (the old one is not "back")
+            child = supervisor.child
+            return supervisor.status == "running" and child is not None and child.poll() is None and child.pid != before["pid"]
+
+        def restart():
+            supervisor.restart()
+            before["pid"] = before["pid"]  # the rollback restart is judged against the pid we started from, too
+
+        try:
+            ok, sentence = update.run_update(restart, up, say=log.info, pip=update.pip_install, after_ok=run_checks_if_idle)
+        except Exception as err:
+            ok, sentence = False, f"The update failed: {err}"
+        log.info("update: %s", sentence)
+        icon_.notify(sentence, "Jarvis")
+
     def quit_it(icon_, item=None):
         supervisor.quit()
         icon_.stop()
@@ -301,6 +327,7 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
     icon.menu = pystray.Menu(
         pystray.MenuItem("Open log", lambda icon_, item=None: opener()),
         pystray.MenuItem("Restart Jarvis", lambda icon_, item=None: supervisor.restart()),
+        pystray.MenuItem("Update Jarvis", lambda icon_, item=None: threading.Thread(target=do_update, args=(icon_,), daemon=True, name="update").start()),
         # Jarvis is a separate process, so the choice travels in a small file that the caption bar re-reads (no restart)
         pystray.MenuItem("Show captions", lambda icon_, item=None: captions.toggle(), checked=lambda item: captions.is_enabled()),
         pystray.MenuItem("Quit", quit_it),

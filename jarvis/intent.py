@@ -17,6 +17,11 @@ def set_user_text(text):
     _state.text = text
 
 
+def heard():
+    """What the user said (thread-local, set by the Live tool runner and the text path), or ''."""
+    return getattr(_state, "text", None) or ""
+
+
 def asked_about_pc() -> bool:
     """True when the current question is about the PC. With no question on record (direct calls, tests) it is allowed."""
     text = getattr(_state, "text", None)

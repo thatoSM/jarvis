@@ -28,7 +28,35 @@ def default_command() -> list:
         return shlex.split(config.PC_MCP_COMMAND, posix=os.name != "nt")
     # `uv tool run` downloads Windows-MCP into uv's own cache once and keeps it away from Jarvis's packages
     # (it needs a different Python and heavy Windows-only dependencies). setup.ps1 installs uv and warms the cache.
-    return [sys.executable, "-m", "uv", "tool", "run", f"windows-mcp=={config.PC_MCP_VERSION}", "serve"]
+    uv = [sys.executable, "-m", "uv", "tool", "run"]
+    if (py := helper_python()) is not None:
+        return [py, "-m", "windows_mcp", "serve"]  # no `uv` and no console-script launcher in between: nothing can open a console window
+    return uv + [f"windows-mcp=={config.PC_MCP_VERSION}", "serve"]
+
+
+_PY = {}
+
+
+def helper_python(run=None):
+    """Path of the python.exe inside uv's windows-mcp environment, or None (then the old `uv tool run` start is used).
+    Starting that python directly (the mcp library gives it CREATE_NO_WINDOW) means no console is ever created, so Windows Terminal
+    as the default terminal has nothing to open. Windows only; windows hiding by class is NOT used for this."""
+    if os.name != "nt" and run is None:
+        return None
+    if "py" in _PY:
+        return _PY["py"]
+    import subprocess
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60, creationflags=0x08000000))
+    path = None
+    try:
+        done = run([sys.executable, "-m", "uv", "tool", "run", "--from", f"windows-mcp=={config.PC_MCP_VERSION}", "python", "-c", "import sys;print(sys.executable)"])
+        lines = [x.strip() for x in (done.stdout or "").splitlines() if x.strip()]
+        if done.returncode == 0 and lines and os.path.isabs(lines[-1]):
+            path = lines[-1]
+    except Exception:
+        path = None
+    _PY["py"] = path
+    return path
 
 
 def _connection_lost(err) -> bool:

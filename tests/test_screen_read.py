@@ -194,5 +194,6 @@ class ThinkingHigh(unittest.TestCase):
         import google.genai as genai
         with mock.patch.object(genai, "Client", return_value=mock.Mock(models=Models())), mock.patch.object(genai, "types", fake_types, create=True), \
                 mock.patch.dict("sys.modules", {"google.genai.types": fake_types}), mock.patch.object(config, "GEMINI_API_KEY", "k"):
+            screenread._think.level = "high"
             screenread._model_call([b"x"], "prompt")
         self.assertEqual(seen[0].thinking_config.thinking_level, "high")
