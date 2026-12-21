@@ -622,7 +622,8 @@ class BackendScenarios(Base):
             answer = main.reply(brain, "what is two plus two", rig.speaker, barge=rig.barge)
         self.assertEqual(answer, "Two plus two is four.")
         self.assertEqual(brain.active, "ollama")
-        self.assertEqual(len(rig.sd.plays), 1)
+        self.assertEqual(len(rig.sd.plays), 2)  # one sentence saying why Gemini failed, then the answer
+        self.assertTrue(rig.speaker.played_text().startswith("Gemini isn't working because"))
 
     def test_a_dropped_connection_after_he_started_talking_does_not_start_the_answer_again(self):
         rig = self.rig()
