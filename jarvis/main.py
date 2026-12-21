@@ -294,7 +294,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
-        print("Barge-in on: talk over Jarvis to stop him (headphones work best).")
+        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. Just talking over him does NOT stop him (headphones work best).")
     if backchannel:
         backchannel.prepare()
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
@@ -308,7 +308,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         from .live import LiveVoiceLoop
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:
-            live.interrupt_factory = live_voice_stop(listener)
+            live.interrupt_factory = live_voice_stop(listener, stt, live)
         from .interrupt import InputWatcher
         live.input_watcher_factory = lambda on_stop: InputWatcher(on_stop)  # Esc twice + mouse pause
         if config.SIGHT and config.PC_CONTROL:
@@ -339,6 +339,8 @@ def share_mic(listener, stt, barge=None, mic=None):
             barge.interrupt_detector = WakeInterrupt(
                 lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
                 boost=lambda chunk: listener._boost(chunk, speech=False))
+            if config.WORD_STOP:  # the Whisper backup: "stop" / "jarvis" heard as words (his own words are filtered out)
+                barge.word_stop_factory = lambda on_stop, spoken: word_stop_watcher(mic, listener, stt, on_stop, spoken)
     return mic
 
 
@@ -349,17 +351,35 @@ def make_sight(send, active):
     return sight.Sight(send, active, elements=lambda: pc._elements, sign=sight.TkSign() if config.SIGHT_SIGN else None)
 
 
-def live_voice_stop(listener):
-    """The local "hey jarvis" detector that runs during a Live conversation (it can stop him while he talks or works).
-    The wake listener is idle then (it waits for the conversation to end), so the detector borrows its wake model."""
+def live_voice_stop(listener, stt=None, live=None):
+    """The local voice stop that runs during a Live conversation (it can stop him while he talks or works).
+    Two detectors on the same mic: the "hey jarvis" wake model (fast, needs a score of INTERRUPT_THRESHOLD) and the backup
+    that asks Whisper whether a short phrase was "stop" or "jarvis" (see wordstop.py). The wake listener is idle during a
+    Live conversation, so the detector borrows its wake model."""
     from .bargein import WakeInterrupt
     from .interrupt import VoiceStopWatcher
 
     def make(mic, on_stop):
         detector = WakeInterrupt(lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
                                  boost=lambda chunk: listener._boost(chunk, speech=False))
-        return VoiceStopWatcher(mic, detector, on_stop)
+        wake = VoiceStopWatcher(mic, detector, on_stop)
+        if stt is None:
+            return wake
+        from .wordstop import Both
+        return Both(wake, word_stop_watcher(mic, listener, stt, on_stop, spoken=lambda: live.spoken_now() if live else ""))
     return make
+
+
+def word_stop_watcher(mic, listener, stt, on_stop, spoken):
+    """The Whisper backup stop (None when WORD_STOP=0). The same gain the wake word uses lifts a quiet mic for Whisper too."""
+    if not config.WORD_STOP:
+        return None
+    from .wordstop import WordStopWatcher
+
+    def boost(audio):
+        pcm = np.clip(np.asarray(audio, dtype=np.float32) * 32768.0, -32768, 32767).astype(np.int16)
+        return listener._boost(pcm, speech=False).astype(np.float32) / 32768.0
+    return WordStopWatcher(mic, stt.transcribe, on_stop, spoken=spoken, boost=boost)
 
 
 def start_captions(speaker, argv):
