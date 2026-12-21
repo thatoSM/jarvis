@@ -172,6 +172,12 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 - A live bar `[#####-----]` redraws on one line with `\r`, so you can see the mic hears you.
 - Interview line: "I made training and live use the same preprocessing; a mismatch there is a classic cause of a model that works in tests and not in real life."
 
+## 12. Fix-first part 9: "my code is newer than me": `jarvis/codewatch.py`, `jarvis/tools/restart.py`
+- After `git pull` the running Jarvis still holds the OLD code in memory, so a fix seems to do nothing. At start he remembers the newest modified time of every `.py` file; a background thread compares every 30 s.
+- When the code is newer and he has been idle for 10 s, he says it once (and prints it). The sentence has no wake word in it, so his own voice cannot trigger him.
+- "Restart yourself" calls the `restart_jarvis` tool, which asks yes/no first (like every action that ends something) and restarts after 3 s so he can finish talking. Under the tray supervisor he exits with code 75, which the supervisor treats as "start again now" and not as a crash; started by hand he launches a new `python -m jarvis` with the same options and exits.
+- Interview line: "I used a distinct exit code as a tiny protocol between a process and its supervisor."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

@@ -77,6 +77,16 @@ class SupervisorTests(unittest.TestCase):
         self.assertIn("waiting", self.statuses)
         sup.quit()
 
+    def test_restart_request_exit_code_restarts_at_once_without_counting_a_crash(self):
+        from jarvis import codewatch
+        self.children = [FakeChild(code=codewatch.RESTART_EXIT), FakeChild(code=0)]
+        sup = self.make()  # no BACKOFF patch: a "crash" would wait seconds, a restart request must not
+        sup.start()
+        self.wait_for(sup, "stopped")
+        self.assertEqual(sup.fast_crashes, 0)
+        self.assertNotIn("waiting", self.statuses)
+        sup.quit()
+
     def test_gives_up_after_repeated_fast_crashes_and_restart_resets_it(self):
         self.children = [FakeChild(code=1) for _ in range(autostart.MAX_FAST_CRASHES)]
         with mock.patch.object(autostart, "BACKOFF", (0, 0, 0, 0, 0)):
