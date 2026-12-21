@@ -160,6 +160,20 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 
 ---
 
+## 10. Live: a tool must never block the listening: `jarvis/live.py`, `_receive` and `_on_tool_call`
+
+`_receive` is the loop that reads every message Google sends: your transcript, his audio, "tool call", "the tool call was cancelled". If it **awaits** a tool inline, it reads nothing until the tool ends, so "stop" and "no, do this instead" sit unread in the queue. The fix is one line of thinking: start the tool call as its own asyncio task (`asyncio.create_task(self._on_tool_call(...))`) and carry on reading. Three consequences you can explain in an interview:
+
+- **Counters, not flags.** Two tool calls can now overlap, so `tool_running` is derived from `convo.tools_active` (a count) instead of being set True/False by whichever call finishes first.
+- **Clean-up.** Tool tasks are kept in `convo.tool_tasks` and cancelled when the conversation ends, otherwise a task could outlive its session.
+- **Two layers of "off the loop".** The task is asyncio; the tool function itself still runs in a daemon thread (`_run_one`), because a PC action blocks for seconds and asyncio must never block.
+
+Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5-second tool runs and checks the conversation ends in under 3 s.
+
+**Exercise 10.** Why would it be wrong to simply replace `tool_running = False` at the end of `_on_tool_call` by the same line if two calls overlap? (Answer: the first to finish would say "no tool running" while the second still runs, and the line would close or the mic would unmute too early.)
+
+---
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

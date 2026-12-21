@@ -168,6 +168,8 @@ class _Convo:
         self.audio_seen = False
         self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
         self.tool_running = False
+        self.tools_active = 0  # tool-call tasks in flight (a new call can arrive while an old one still runs)
+        self.tool_tasks = set()  # kept so the conversation can cancel them at the end
         self.pc_running = False  # a pc_* / open_* tool is running: sight (screen pictures) is on
         self.pc_last_end = float("-inf")
         self.session = self.cm = None  # the live connection (swapped by a resumption reconnect)
@@ -341,9 +343,9 @@ class LiveSession:
             for w in watchers:
                 w.stop()
             source.stop()
-            for task in (sender, receiver):
+            for task in (sender, receiver, *convo.tool_tasks):
                 task.cancel()
-            await asyncio.gather(sender, receiver, return_exceptions=True)
+            await asyncio.gather(sender, receiver, *convo.tool_tasks, return_exceptions=True)
             self._finish_turn(convo, say)
             deadline = self.clock() + 15
             while player.busy() and self.clock() < deadline:  # let the last words finish
@@ -413,7 +415,11 @@ class LiveSession:
                         await self._on_content(content, player, convo, say)
                     call = getattr(msg, "tool_call", None)
                     if call is not None and call.function_calls:
-                        await self._on_tool_call(convo.session, types, call, convo)
+                        # WHY a separate task: awaiting it here froze this loop, so nothing you said (transcripts, "stop",
+                        # Gemini's cancellation) was read until the tool ended.
+                        task = asyncio.create_task(self._on_tool_call(convo.session, types, call, convo))
+                        convo.tool_tasks.add(task)
+                        task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
                     if getattr(msg, "tool_call_cancellation", None) is not None:
                         stopflag.supersede("Gemini cancelled the tool call")  # you spoke over it: the running task gives up at its next action
                         say("(live: the running task was cancelled by what you said)")
@@ -438,6 +444,11 @@ class LiveSession:
                 await self._reconnect(convo, types, say)
                 continue
             await asyncio.sleep(0.01)
+
+    def _tool_task_done(self, task, convo):
+        convo.tool_tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            convo.error = task.exception()  # same effect as before: the conversation ends and the error is reported
 
     async def _reconnect(self, convo, types, say):
         """Open a new connection with the resumption token, so the conversation (and a running PC task) carries on."""
@@ -514,8 +525,10 @@ class LiveSession:
         convo.text_at_stop = 0
 
     async def _on_tool_call(self, session, types, call, convo):
+        convo.tools_active += 1
         convo.tool_running = True
-        convo.pc_running = any(is_pc_tool(fc.name) for fc in call.function_calls)
+        pc = any(is_pc_tool(fc.name) for fc in call.function_calls)
+        convo.pc_running = convo.pc_running or pc
         convo.deadline = None
         try:
             if not convo.turn_open:
@@ -534,11 +547,13 @@ class LiveSession:
                     raise
                 print(f"(live: could not hand the tool result back ({type(err).__name__}): the connection was being swapped)")
         finally:
-            if convo.pc_running:
+            convo.tools_active -= 1
+            if pc:
                 convo.pc_last_end = self.clock()
-            convo.pc_running = False
+            if convo.tools_active <= 0:
+                convo.pc_running = False
             self._last_audio_end = self.clock()  # the yes/no question is still ringing in the room: wait before listening again
-            convo.tool_running = False
+            convo.tool_running = convo.tools_active > 0
             convo.last_tool_end = self.clock()
 
     async def _run_one(self, fc, heard):

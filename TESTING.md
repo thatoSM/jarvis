@@ -607,6 +607,7 @@ git pull
 5. During a task say "no, open the calculator instead". Expected: the old task stops at its next action and the calculator is opened.
 6. Start a PC task that takes more than 5 minutes (or set `LIVE_MAX_SECONDS=20` in `.env` and give a 1-minute task). Expected: the conversation is not cut while it works; it ends once nothing has run for `LIVE_TASK_GRACE` seconds.
 7. `LIVE_INTERRUPT=0` in `.env` turns all of this off.
+8. (UNTESTED on the PC) While a long PC task runs, say "what time is it?". Expected: the console prints `You: ...` for it while the task is still working (before, nothing you said was read until the task ended).
 
 Stop time: the `audio cleared X s after the request` number is the local part only (flag to silence). Add about 0.3 s for saying "hey jarvis" and report both. If "hey jarvis" does not stop him while he talks, lower `INTERRUPT_THRESHOLD` (0.70 default) to 0.6 or paste the `[live]` lines. If his own voice stops him, raise it.
 

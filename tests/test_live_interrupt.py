@@ -206,6 +206,28 @@ class LiveStop(Base):
                   msg(server_content=content(output_transcription=said("Stopped."), model_turn=audio(), turn_complete=True))] + (extra or [])
         return FakeSession([script]), [slow_task, second], release, ran
 
+    def test_receive_loop_keeps_reading_while_a_tool_runs(self):
+        """Part 3: a transcript that arrives while a tool is still running is read at once (it used to wait for the tool)."""
+        release = threading.Event()
+
+        def slow_task() -> str:
+            """A long task."""
+            release.wait(5)
+            return "done"
+
+        script = [tool_call(fc("slow_task", {}, "1")), 0.1,
+                  msg(server_content=content(input_transcription=said("stop"))), 0.3,
+                  msg(server_content=content(output_transcription=said("Stopped."), model_turn=audio(), turn_complete=True))]
+        session = FakeSession([script])
+        session.wait_for_tool_answer = False  # the next messages arrive while the tool still runs
+        s, _ = make(session, tools=[slow_task])
+        t0 = time.monotonic()
+        s.converse(None, say=lambda *_: None)
+        took = time.monotonic() - t0
+        release.set()
+        self.assertLess(took, 3)
+        self.assertIn("STOPPED", session.tool_responses[0].response["result"])
+
     def test_stop_during_a_running_task_answers_gemini_in_under_half_a_second_and_skips_queued_calls(self):
         session, tools, release, ran = self.session_with_slow_tool()
         s, _ = make(session, tools=tools)
