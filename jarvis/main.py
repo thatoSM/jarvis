@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, config, confirm, correction, health, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
+from . import cancel, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -83,6 +83,8 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             turn.set("llm_" + key, value - waited)
         turn.backend = getattr(brain, "active", None)
         print(f"Jarvis: {answer}")
+        if not correction.parse(text) and not text.lower().startswith(("fix that", "that was wrong", "that is wrong")):
+            mistakes.note(text, answer)
         if speaker:
             # WHY the barge check: you may have talked over him while a tool ran, before any sentence streamed.
             # Speaking the whole answer now would play the old reply over your new request.
@@ -573,6 +575,7 @@ def main():
     dashboard = start_dashboard_scan() if "--dashboard" in sys.argv else None
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     from . import connectivity
+    config.FORCE_OFFLINE = "--offline" in sys.argv
     brain = Brain(fresh="--new" in sys.argv, prefer="ollama" if "--offline" in sys.argv else None,
                   check_online=connectivity.reachable if "--offline" not in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")

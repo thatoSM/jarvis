@@ -197,7 +197,8 @@ def _model_call(images, prompt):
     client = genai.Client(api_key=config.GEMINI_API_KEY)
     parts = [types.Part.from_bytes(data=i, mime_type="image/jpeg") for i in images] + [prompt]
     last = None
-    for model in dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL]):
+    first = config.HELIUM_MODEL if config.HELIUM else config.GEMINI_MODEL
+    for model in dict.fromkeys([first, config.GEMINI_FALLBACK_MODEL]):
         try:
             reply = client.models.generate_content(
                 model=model, contents=parts,

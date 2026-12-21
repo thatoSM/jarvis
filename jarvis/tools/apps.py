@@ -3,7 +3,7 @@ import shutil
 import subprocess
 import webbrowser
 
-from .. import names
+from .. import actionlog, names
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -63,6 +63,7 @@ def open_app(app_name: str) -> str:
         subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
     except OSError as err:
         return f"Couldn't open {key}: {err}"
+    actionlog.record(f"opened {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
     return f"Opened {key}."
 
 
@@ -81,4 +82,5 @@ def open_website(url: str) -> str:
         return problem
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return "I could not start a web browser on this PC, so nothing opened."
+    actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
     return f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look."
