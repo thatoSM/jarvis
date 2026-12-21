@@ -431,6 +431,26 @@ Tested in the cloud: the caption model, fading, line wrapping, tray toggle and h
 
 Cloud-tested: client against a fake server, the guard rules, tool lists for Gemini/Live/Ollama. The real server start and tool names are checked by the Windows CI job (`tests/windows_mcp_smoke.py`). Needs your PC: real clicks and typing, how well Gemini plans multi-step jobs, Live voice calling these tools.
 
+## Faster PC actions: screen in every reply, batches, WaitFor (10 min, your PC, a quiet desk)
+
+Offline tests cover the logic with a fake server (`tests/test_pc_control.py` class `PcSpeed`: screen list after each action, batches stopping at anything that needs yes/no, WaitFor and its timeout, stop mid-batch, the step log). **No speed has been measured on a real PC or with real Gemini yet:** the claims below are what to check, not results.
+
+```powershell
+git pull
+.\run.ps1
+```
+
+1. Say "hey jarvis, open notepad and type hello". Then open `data\pc-steps.csv`. Expected: one row per step with `action_s`, `screen_s` and `total_s`; the console shows `[pc] ...` lines. Write down the typical `total_s` of a click and a type.
+2. Say "search google for weather in Sebokeng". Expected: he uses `open_website` with a search address (one step), not click-address-bar, type, Enter. The log shows no `look` rows after the page opens except possibly one at the start.
+3. Count the model calls: in the `[pc]` log a normal task should show `look` at most once, then actions only. If you see `look` after every action, the model is ignoring the screen in the reply: tell me and paste the log.
+4. Say "open YouTube and search for ros 2 tutorials". Expected: he waits with `wait_for` (the log shows a `wait_for` row, no fixed `wait`), and carries on as soon as the page is there.
+5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). A batch must NEVER ask a yes/no itself: with a draft email open say "type hi and press enter in the message box": he must stop and ask the normal question, alone.
+6. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
+7. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
+
+Honest expectation, NOT measured: fewer model round trips (each is roughly 1 s or more with Gemini) is where the time is saved; a snapshot of a busy browser page can itself take about half a second or more, and the screen read after each action plus the safety re-look before each click add to that.
+
+
 ## Verify everything on your PC (the final check, about 1 hour)
 
 CI already proved the pipeline on synthetic voices (see HUMANTEST.md "Task 7"). Only your PC can prove: your voice, your mic, Gemini answers, real clicks, the 2 s first-sound target. Run these in order, in one PowerShell window:
