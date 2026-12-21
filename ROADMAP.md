@@ -16,7 +16,7 @@ Rules: free tools only, never enable billing, ask before downloads over 500 MB, 
 | 8 | Gemini failure: say why in one sentence + log; offline model never claims to see the screen | todo |
 | 9 | Code on disk newer than running Jarvis: tell and offer restart | done (PR #59) |
 | 10 | Hide windows-mcp console; restart helper once if it dies | done (PR #61) |
-| 11 | LIVE_VOICE in .env + command that plays voice samples | done (PR pending) |
+| 11 | LIVE_VOICE in .env + command that plays voice samples | done (PR #63) |
 
 **STOP adding features after 11 until Thato confirms Live, screen reading and both stop methods on the PC.**
 
