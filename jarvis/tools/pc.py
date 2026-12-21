@@ -490,6 +490,18 @@ def pc_look(web_page_only: bool = False) -> str:
     return text
 
 
+def pc_read_screen(question: str = "What is on the screen?") -> str:
+    """Answer a QUESTION about what is on the screen ("solve this", "what does this say", "read this to me", maths, quizzes, small print). Takes one sharp full-resolution screenshot of the window in front, reads the question and every option exactly, checks its own answer, and only looks: it never clicks. Use this instead of pc_look for any question about the content of the screen. Reply to the user by reading the question and ALL the options back, then the answer. If the result says it is not sure, say so and ask: never guess.
+
+    Args:
+        question: What the user wants to know about the screen, in their words.
+    """
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    from .. import screenread
+    return screenread.read_screen(question)
+
+
 def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1) -> str:
     """Scroll the window under the mouse (or at x, y). Use it to read long pages, then pc_look again.
 
@@ -689,6 +701,6 @@ def pc_show_me_how(on: bool = True) -> str:
             else "Show-me mode OFF: you act on the PC again.")
 
 
-PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
+PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

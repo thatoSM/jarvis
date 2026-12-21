@@ -722,3 +722,10 @@ Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
 4. While he is thinking (tray blue), say "stop". Expected: no answer is spoken.
 5. In `-Mode wake -NoLive` the start-up line says: `Barge-in on: say "hey jarvis" (or "stop") over him, or press Esc twice...`.
 6. If he stops by himself in the middle of a sentence, send me about 10 lines of `data\interruptions.jsonl` (the `heard` field shows what Whisper thought it heard).
+
+## Fix-first part 6: screen questions (untested on the PC: needs your key)
+1. Open the maths question (f domain [-4,0], range [1,6], g(x) = -3f(x+3)+3, options [-1,3], [-7,-3], [-4,0]) in the browser, keep it in front.
+2. Say "Hey Jarvis, solve this". Expect: he reads the question and ALL three options back, then "domain [-7,-3], range [-15,0]" and how he checked it. The console prints `[screen] read in N s, WxH, status ok` (W should be your window width, not 1024).
+3. Also try "what does this say" on a page with small print, and on a blurry picture: he should say he is not sure and ask, never guess. Open a bank or sign-in page: he must refuse to look.
+4. It must not click anything. Works in text mode too (`.\run.ps1 -Mode chat` and type "solve this").
+

@@ -132,9 +132,11 @@ WAKE_LOG = _flag("WAKE_LOG", True)  # one line per wake in data/wake-triggers.cs
 # only to your own Ollama, is never saved, and nothing is looked at unless you ask.
 SCREEN_VISION = os.getenv("SCREEN_VISION", "0").strip().lower() in {"1", "true", "yes", "on"}
 VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
+SCREEN_READ = _flag("SCREEN_READ", True)  # pc_read_screen: one sharp screenshot answered by Gemini for "solve this" / "what does this say" (memory only)
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
 DATA_DIR = ROOT / "data"
+GEMINI_FAIL_LOG = Path(os.getenv("JARVIS_GEMINI_FAIL_LOG", str(DATA_DIR / "gemini-failures.csv")))  # one line per Gemini failure
 WHISPER_STATUS_FILE = Path(os.getenv("JARVIS_WHISPER_STATUS", str(DATA_DIR / "whisper-status.txt")))  # what Whisper really loaded last start (written by stt.py, read by doctor)
 # ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
 SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
@@ -172,6 +174,8 @@ PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
     "(a web search is just open_website with the search address), a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "When the user asks about what is on the screen (\"solve this\", \"what does this say\", \"read this\"), call pc_read_screen with their question, NOT pc_look: "
+    "it takes one sharp screenshot and only looks. Read the question and ALL the options back, then the answer; if it says it is not sure, say so and ask, never guess. "
     "Every action replies with a Check line and the new screen list, so do NOT call pc_look after an action. "
     "If the Check line says NOT VERIFIED, the step did not visibly work: never say it did. Try one different route, then tell the user honestly what failed. "
     "Use pc_look only at the start, or when a reply says the screen could not be read. Put several safe steps in one pc_steps call "
