@@ -217,7 +217,7 @@ Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis"
 
 ---
 
-## 15. Fix-first part 5: a second way to stop him by voice: `jarvis/wordstop.py`
+## 17. Fix-first part 5: a second way to stop him by voice: `jarvis/wordstop.py`
 
 The wake model stops him only at a score of `INTERRUPT_THRESHOLD` (0.70) because his own voice is in the mic and would otherwise trigger it. But your real "hey jarvis" scores 0.19-0.59 (see `data/wake-triggers.csv`), so it often missed. The backup does not use a score at all: `WordStopWatcher` cuts short phrases out of the mic with the voice detector and asks Whisper what they were. If Whisper writes "stop" (or any word in `STOP_PHRASES`) or "jarvis", he stops.
 
@@ -228,7 +228,7 @@ Three filters keep his own voice from triggering it (explain these in an intervi
 
 The decision (`decide`) is a pure function, so the tests need no mic or Whisper. Switch it off with `WORD_STOP=0`. The old start-up line "talk over Jarvis to stop him" was wrong in wake mode (only the wake word works), so it now says how to stop him.
 
-**Exercise 15.** Why is the 2.5 s limit on a phrase also a *cost* saving, not only an accuracy rule? (Answer: Whisper is never asked about his long speech, so no GPU time is spent transcribing his own voice.)
+**Exercise 17.** Why is the 2.5 s limit on a phrase also a *cost* saving, not only an accuracy rule? (Answer: Whisper is never asked about his long speech, so no GPU time is spent transcribing his own voice.)
 
 ---
 
