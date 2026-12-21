@@ -40,14 +40,18 @@ jobs:
       - name: Download Windows-MCP once (so the first task is not slowed by it)
         shell: cmd
         run: python -m uv tool run windows-mcp==0.8.5 --help
-      # The runner has no default browser set up: point Python's webbrowser (used by open_website) at the Edge that is installed
+      # The runner has no default browser set up: point Python's webbrowser (used by open_website) at the Edge that is installed.
+      # A tiny launcher script is needed because webbrowser WAITS for a command it was given to finish, and a browser never finishes.
       - name: Pick the browser for open_website
         shell: powershell
         run: |
           $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $edge) { Write-Host "No Edge found: web tasks will fail and say so"; exit 0 }
           Write-Host "Using $edge"
-          Add-Content $env:GITHUB_ENV "BROWSER=`"$edge`" --no-first-run --no-default-browser-check %s"
+          $launcher = Join-Path $env:RUNNER_TEMP "edge-launch.cmd"
+          Set-Content -Path $launcher -Encoding ascii -Value "@echo off`r`nstart `"`" `"$edge`" --no-first-run --no-default-browser-check %1"
+          $forward = $launcher.Replace("\", "/")
+          Add-Content $env:GITHUB_ENV "BROWSER=$forward %s"
       - name: Run the benchmark
         shell: powershell
         env:
