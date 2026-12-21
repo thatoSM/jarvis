@@ -15,8 +15,19 @@ def log(name, **args):
     return f"{name} ok"
 
 
+def maybe_die():
+    """FAKE_MCP_DIE_ONCE=<marker file>: the first call that gets here kills the whole server (a crashed helper)."""
+    marker = os.getenv("FAKE_MCP_DIE_ONCE")
+    if marker and not os.path.exists(marker):
+        open(marker, "w").close()
+        os._exit(1)
+    if os.getenv("FAKE_MCP_ALWAYS_DIE"):
+        os._exit(1)
+
+
 @mcp.tool(name="Snapshot")
 def snapshot(use_dom: bool = False, use_vision: bool = False):
+    maybe_die()
     log("Snapshot", use_dom=use_dom, use_vision=use_vision)
     path = os.getenv("FAKE_MCP_SCREEN_FILE")  # a test can change the screen between calls by rewriting this file
     if path and os.path.exists(path):
@@ -32,6 +43,7 @@ def snapshot(use_dom: bool = False, use_vision: bool = False):
 
 @mcp.tool(name="Click")
 def click(loc: list[int], button: str = "left", clicks: int = 1) -> str:
+    maybe_die()
     return log("Click", loc=loc, button=button, clicks=clicks)
 
 

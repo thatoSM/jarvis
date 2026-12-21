@@ -11,7 +11,11 @@ import shlex
 import sys
 import threading
 
-from . import config
+from . import config, winhide
+
+
+# Server tools that only LOOK, so they are safe to repeat when the helper died in the middle of one
+READ_ONLY_TOOLS = {"Snapshot", "Screenshot", "Wait", "WaitFor", "Scrape"}
 
 
 class PcError(RuntimeError):
@@ -25,6 +29,12 @@ def default_command() -> list:
     # `uv tool run` downloads Windows-MCP into uv's own cache once and keeps it away from Jarvis's packages
     # (it needs a different Python and heavy Windows-only dependencies). setup.ps1 installs uv and warms the cache.
     return [sys.executable, "-m", "uv", "tool", "run", f"windows-mcp=={config.PC_MCP_VERSION}", "serve"]
+
+
+def _connection_lost(err) -> bool:
+    """True when the error means the helper process ended (as opposed to a refusal from a working helper)."""
+    text = f"{type(err).__name__} {err}".lower()
+    return any(w in text for w in ("connection closed", "closedresource", "brokenresource", "endofstream", "broken pipe"))
 
 
 class McpClient:
@@ -41,6 +51,9 @@ class McpClient:
         self._stop = None
         self._start_error = None
         self._lock = threading.Lock()  # one tool at a time: the mouse and keyboard are shared
+        self._broken = False  # a call saw "connection closed"
+        self._was_up = False  # True once the helper has run: a later stop is a crash, not a failed first start
+        self.auto_restarts = 0  # automatic restarts since the last successful call (limit 1: never a restart loop)
         self.last_image = None  # bytes of the screenshot the last call returned (memory only, never written to disk)
 
     # ----- lifecycle -----
@@ -49,6 +62,7 @@ class McpClient:
             if self._session is not None:
                 return
             self._ready.clear()
+            self._broken = False
             self._start_error = None
             self._thread = threading.Thread(target=self._run, name="pc-mcp", daemon=True)
             self._thread.start()
@@ -83,6 +97,8 @@ class McpClient:
             await session.initialize()
             self.tool_names = [t.name for t in (await session.list_tools()).tools]
             self._session = session
+            self._was_up = True
+            winhide.hide_helper_console()  # a console window must not stay on your screen
             self._ready.set()
             await self._stop.wait()
 
@@ -99,7 +115,35 @@ class McpClient:
 
     # ----- calls -----
     def call(self, name: str, arguments: dict = None, timeout: float = None) -> str:
-        """Run one server tool and return its text. Raises PcError on any failure."""
+        """Run one server tool and return its text. Raises PcError on any failure.
+        If the helper DIED (not a timeout, not a refusal), it is restarted ONCE automatically. A look is then repeated; an action
+        (click, type...) is not, because it may already have happened: the error says so and the next step looks at the screen first."""
+        try:
+            return self._call_once(name, arguments, timeout)
+        except PcError as err:
+            if not self._died() or self.auto_restarts >= 1:
+                raise
+            self.auto_restarts += 1
+            print(f"(PC helper stopped, restarting it once: {err})")
+            self.close()
+            self._thread = None
+            self.start()  # raises PcError if it cannot come back
+            if name in READ_ONLY_TOOLS:
+                return self._call_once(name, arguments, timeout)
+            raise PcError("The PC helper had stopped and I restarted it. I am not sure that last step happened, so look at the screen again before going on.") from None
+
+    def _died(self):
+        """The helper ran before and its thread has ended (it crashed or was killed)."""
+        if not self._was_up:
+            return False
+        if self._broken:
+            return True
+        if self._thread is not None:
+            self._thread.join(1.0)  # the failure can arrive a moment before the thread notices
+            return not self._thread.is_alive()
+        return self._session is None
+
+    def _call_once(self, name, arguments, timeout):
         if self._session is None:
             self.start()
         if self._session is None:
@@ -116,6 +160,8 @@ class McpClient:
                 future.cancel()
                 raise PcError(f"{name} took longer than {int(timeout)} seconds.") from None
             except Exception as err:
+                if _connection_lost(err):
+                    self._broken = True  # the helper process is gone; the reader thread may not have noticed yet
                 raise PcError(f"{name} failed: {str(err)[:200]}") from None
         text = "\n".join(c.text for c in result.content if getattr(c, "type", "") == "text")
         for c in result.content:  # Snapshot(use_vision=True) adds the screenshot as an image part
@@ -127,6 +173,7 @@ class McpClient:
                     self.last_image = None
         if result.isError:
             raise PcError(text[:300] or f"{name} reported an error.")
+        self.auto_restarts = 0  # it works again: the next crash may be restarted too
         return text
 
 
