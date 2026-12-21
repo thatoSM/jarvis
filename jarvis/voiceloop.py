@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import cancel, config, followup, guard, latency, speakerid, status, stopflag
+from . import cancel, config, followup, guard, latency, localcmd, speakerid, status, stopflag
 
 
 class State(Enum):
@@ -175,6 +175,10 @@ class VoiceLoop:
             if level < config.FOLLOWUP_MIN_LEVEL:  # skip Whisper entirely: it would turn noise into words like "you"
                 self.say(f"follow-up window closed: too quiet to be you (level {level:.4f} < {config.FOLLOWUP_MIN_LEVEL})")
                 return self._enter(State.IDLE, "too quiet")
+        health = getattr(self.listener, "health", None)
+        if health is not None:
+            gain = getattr(self.listener, "_gain_now", lambda: 1.0)()
+            health.request(followup.peak_level(audio), gain)
         verifier = speakerid.current()
         if verifier is not None:  # speaker lock: TV and other people are dropped here, before Whisper or the brain ever see them
             with turn.step("speaker_check"):  # a named step, so it can never hide inside "other" in the latency line
@@ -234,6 +238,8 @@ class VoiceLoop:
             return self._enter(State.IDLE, ignore)
 
         print(f"You: {text}")
+        if verdict.confidence and verdict.confidence < config.UNSURE_LOGPROB:
+            localcmd.mark_unsure()
         if self.backchannel:
             turn.set("backchannels", self.backchannel.count)
         self._enter(State.REPLYING, "request")

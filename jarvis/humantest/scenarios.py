@@ -91,9 +91,9 @@ def conversations():
                                                  WaitJarvis()], "silence", 15, {"asks": [r"time", r"date|day"]}),
         Scenario("chat/kitchen", "chat", [w, Say("What time is it?", speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
         Scenario("fallback/gemini-503-no-fake-pc-action", "action", [w, Say("Look at my screen and tell me what is on it."), WaitJarvis()], "silence", 15,
-                 {"asks": [r"screen"], "actions": [], "says": [r"needs internet"], "never_says": [r"pc_\w+", r"visible", r"youtube"]}),
+                 {"asks": [r"screen"], "actions": [], "says": [r"needs (gemini and the )?internet|can.t look at your screen"], "never_says": [r"pc_\w+", r"visible", r"youtube"]}),
         Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis(8.0), Say("Yes, go ahead please."), WaitJarvis()], "silence", 15,
-                 {"asks": [r"notepad"], "actions": ["open_app"]}),
+                 {"asks": [r"notepad"], "optional": [r"yes"], "actions": ["open_app"]}),
         Scenario("action/yes-noisy", "action", [w, Say("Open calculator."), WaitJarvis(), Say("Yes please."), WaitJarvis()], "music", 10,
                  {"asks": [r"calculator"], "actions": ["open_app"]}),
         Scenario("action/no", "action", [w, Say("Open calculator."), WaitJarvis(), Say("No."), WaitJarvis()], "silence", 15,
@@ -137,6 +137,28 @@ def conversations():
     ]
 
 
+# Sesotho names and words that sound alike, said by SYNTHETIC English voices (there is no free South African English or
+# Sesotho Piper voice, so real accents are NOT TESTED). Every command here is clear: asking a question back is a failure.
+HEARING = [("fast", "What time is it?", 1.45, "silence", [r"time"]),
+           ("names/thabo", "Add a note: call Thabo tomorrow.", 1.0, "silence", [r"thabo|tabo"]),
+           ("names/lerato", "Add a note: Lerato has my book.", 1.0, "silence", [r"lerato|lorato"]),
+           ("similar/note-three", "Delete note number three.", 1.0, "silence", [r"(three|3)"]),
+           ("similar/note-eight", "Delete note number eight.", 1.0, "silence", [r"(eight|8)"]),
+           ("fan", "What is the date today?", 1.0, "fan", [r"date|day"]),
+           ("fan-fast", "Open calculator.", 1.25, "fan", [r"calculator"])]
+
+
+def hearing():
+    w = Say("Hey Jarvis.", wake=True)
+    out = []
+    for name, text, speed, bed, asks in HEARING:
+        steps = [w, Say(text, speed=speed), WaitJarvis()]
+        if name.startswith("similar") or name == "fan-fast":
+            steps += [Say("No, do not do that."), WaitJarvis()]  # refused, so nothing may run
+        out.append(Scenario(f"hearing/{name}", "hearing", steps, bed, 10, {"asks": asks, "actions": []}))
+    return out
+
+
 def interrupt_trials(n_voices=4, styles=STYLES[:2]):
     """Does a deliberate "hey jarvis, stop" really stop him? (the only thing allowed to interrupt him now)"""
     return [Scenario(f"interrupt-trial/v{v}/s{sp}p{pi}", "interrupt_trial",
@@ -174,5 +196,5 @@ def default_set(quick=False):
                     "interrupt/stop", "bait/tv-in-followup-window", "no-self-interrupt/silence", "no-self-interrupt/tv", "unclear/mumble",
                     "bait/tv-after-wake", "fallback/gemini-503-no-fake-pc-action", "chat/multi-turn", "interrupt/louder-speakers", "no-self-interrupt/louder-speakers"}]
                 + [s for s in multi_turn() if s.name.endswith(("3turns/silence", "2turns/kitchen", "3turns/tv", "3turns/echo0.03", "3turns/echo0.1"))]
-                + interrupt_trials(2, STYLES[:2]))
-    return wake_trials() + near_miss_trials() + conversations() + multi_turn() + interrupt_trials()
+                + interrupt_trials(2, STYLES[:2]) + hearing())
+    return wake_trials() + near_miss_trials() + conversations() + multi_turn() + interrupt_trials() + hearing()

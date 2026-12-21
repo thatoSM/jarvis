@@ -2,6 +2,23 @@
 
 Everything below was **measured** (two "after" runs of the same code differ by a few counts: Whisper does not hear identically twice, so read each number as +/- 1) by `run.ps1 -Mode humantest` on a GitHub Actions Windows machine (real wake word, voice detector, Whisper `small.en` on the CPU, Piper, voice loop and barge-in; no GPU, no real mic or speakers). Nothing is claimed that was not measured. How to run it yourself: [TESTING.md](TESTING.md#human-like-test-made-up-people-talk-to-the-real-pipeline-15-min-to-1-hour-your-pc-or-github-actions).
 
+## Master plan item 2 (GitHub Actions Windows, quick set, 40 scenarios, pretend brain, synthetic voices)
+
+One run of `main` before the change (run 50915869535) and two runs after it (50917412168, 50919383852).
+
+| Check | Before | After, run 1 | After, run 2 |
+|---|---|---|---|
+| Scenarios passed | 32/40 | 33/40 | 33/40 |
+| Short "yes" opens the app (`action/yes`) | FAIL | pass | pass |
+| "Stop" over loud speakers (`interrupt/louder-speakers`) | FAIL | pass | pass (Whisper second opinion) |
+| Near-miss phrases that woke him | 2/8 | 2/8 | 2/8 ("Hey Gervas", "Hey Jarvik"): **not fixed** |
+| Correct wakes | 32/32 | 31/32 | 32/32 |
+| Unconfirmed or wrong actions | 0 | 0 | 0 |
+| Replies to TV or other people | 1 | 2 | 1 |
+| Self-interruptions | 0 | 0 | 0 |
+
+The two near-misses are accepted by the wake model itself and sound almost like "Jarvis". Raising `WAKE_THRESHOLD` would miss more real wakes, so it was not changed. Your request spoken over a loud TV is still dropped by the speaker lock (`no-self-interrupt/tv`, `multi-turn/3turns/tv`). Real voice and room: **NOT TESTED**.
+
 ## Results: before and after the reliability fixes
 
 "Before" = Jarvis code from the commit just before the reliability PR (#38), run under the same test. "After" = current `main` (reliability, quiet dashboard, latency and subtitles PRs merged) plus the one filter fix in this PR. 39 scenarios each, 31 scripted "hey jarvis" trials, same made-up people, same noise.

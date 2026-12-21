@@ -346,6 +346,8 @@ def make_bed_factory(people, rng_seed=5, phrases=None):
             make = lambda i: audio.set_rms(audio.tv_talk(30, people, np.random.default_rng(rng_seed + i), phrases), level)  # noqa: E731
         elif kind == "music":
             make = lambda i: audio.music(30, np.random.default_rng(rng_seed + i), level)  # noqa: E731
+        elif kind == "fan":
+            make = lambda i: audio.fan(30, np.random.default_rng(rng_seed + i), level)  # noqa: E731
         elif kind == "kitchen":
             make = lambda i: audio.kitchen(30, np.random.default_rng(rng_seed + i), level)  # noqa: E731
         elif kind == "mix":  # a lived-in evening: each 30 s is TV, music, kitchen, a mix, or quiet
