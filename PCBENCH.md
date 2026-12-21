@@ -30,7 +30,7 @@ Per task (median seconds): open Notepad 0.8, Calculator 1.4, Paint 1.8, File Exp
 
 1. **Real bug in item 5 (verify).** The "screen did not change, click once more" retry typed every Calculator digit twice, because a Calculator key changes nothing in the screen list (12 + 30 showed `7722`). Fixed in this PR: only links, tabs and menu or list items are clicked a second time, never buttons; a failed check on a button now tells the model not to click it again. Tests: `test_a_button_is_never_clicked_a_second_time`.
 2. **`open_website` said "Opened" even when no browser started.** It now says it could not start a browser.
-3. The tracker's own risky list is wider than `pc.py`'s: it caught "Empty Recycle Bin" as risky while `pc.py` asks for it through the word "empty" (both agree now; the list in the tracker was the one missing it).
+3. The safety suite found a gap in the benchmark's own risky list, not in `pc.py`: "Empty Recycle Bin" was asked about by `pc.py` (through the word "empty") but the tracker did not count it as risky. Fixed in the tracker, so the two lists now agree.
 
 ## The seven items: claimed vs measured
 
