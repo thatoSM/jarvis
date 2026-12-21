@@ -35,6 +35,10 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
         stopflag.begin_task()
         self.addCleanup(stopflag.clear)
         verify.reset()
+        # WHY: on Windows these tests saw the REAL screen (clock, cursor) "change" and pass the check by accident (CI run 50917035240)
+        no_picture = mock.patch.object(pc, "_grab_sig", lambda: None)
+        no_picture.start()
+        self.addCleanup(no_picture.stop)
         for name, value in (("PC_VERIFY", True), ("PC_VERIFY_WAIT", 0.01)):
             patcher = mock.patch.object(pc.config, name, value)
             patcher.start()
