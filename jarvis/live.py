@@ -60,7 +60,10 @@ def live_config(types, tools=None, handle=None):
     """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back).
     Sessions with video are limited to 2 minutes unless context-window compression is on, and the connection itself is reset
     every ~10 min: so compression is always on and session resumption keeps the thread (`handle` = the last resume token)."""
+    from .livevoices import speech_config
+    extra = {"speech_config": sc} if (sc := speech_config(types, config.LIVE_VOICE)) is not None else {}  # no LIVE_VOICE = default voice
     return types.LiveConnectConfig(
+        **extra,
         context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
         session_resumption=types.SessionResumptionConfig(handle=handle),
         media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,  # fewer tokens per picture: the free quota lasts longer

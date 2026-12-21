@@ -197,7 +197,13 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 - If a call fails with "connection closed", the helper died. `McpClient.call` restarts it ONCE (`auto_restarts` limit, reset after a success). A look (Snapshot, Wait...) is repeated; a click or typing is NOT repeated, because it may have happened already, and the error says to look at the screen first. No restart loop is possible.
 - Interview line: "Retrying is only safe for idempotent operations; I split the tools into read-only and acting ones."
 
-## 15. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
+## 15. Fix-first part 11: choose his Live voice: `jarvis/livevoices.py`
+- `LIVE_VOICE` in `.env` becomes `speech_config.voice_config.prebuilt_voice_config.voice_name` in the Live setup. Empty means Gemini's default voice, so nothing changes until you choose.
+- `run.ps1 -Mode voices` asks Gemini Live to say one sentence in each of the 30 core voices (male and female, from Google's docs) and plays it; `-Gender female`, `-Voice Kore,Puck` and `-Extended` (gemini-4-live only) narrow it. A voice that fails is skipped, not fatal.
+- `run.ps1 -Mode setvoice -Voice Kore` writes `LIVE_VOICE=Kore` into `.env` for you, keeping the other lines. The doctor warns about a name that is not a real voice.
+- Interview line: "A default of 'do nothing' means a new feature cannot surprise the user; I made the change opt-in and one command to apply."
+
+## 16. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
 
 Before, only a Live conversation could be stopped. In the other paths (Whisper + Gemini text, or Ollama) a model call is one blocking network call: you cannot interrupt it from outside. The trick has three parts:
 
@@ -207,7 +213,7 @@ Before, only a Live conversation could be stopped. In the other paths (Whisper +
 
 Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis" while Whisper transcribes (`VoiceStopWatcher`, started by `VoiceLoop`), and "hey jarvis" while the model thinks or he talks (`MicBarge`, which now keeps listening in wake mode during thinking). A spoken "stop" is never sent to the model: `is_stop_phrase` in `VoiceLoop` drops it.
 
-**Exercise 15.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
+**Exercise 16.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
 
 ---
 
