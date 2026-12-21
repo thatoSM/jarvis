@@ -692,3 +692,14 @@ git pull
 
 ## Fix-first part 9: restart when the code changed (untested on the PC)
 1. Start Jarvis (tray autostart or `.\run.ps1`). 2. In another PowerShell, `git pull` that changes a .py file, or just run `(Get-Item jarvis\main.py).LastWriteTime = Get-Date`. 3. Within about 40 s of quiet he should say "My code on disk is newer...". 4. Say "Hey Jarvis, restart yourself", answer yes: he restarts. Tray: the icon goes amber briefly and a new Jarvis starts. By hand (`run.ps1`): a new window output continues in the same console (check it).
+
+## Stopping him in the Whisper / Gemini text / Ollama paths (10 min, mic, keyboard, your PC) - UNTESTED on the PC
+
+Offline tests: `tests/test_stop_everywhere.py`. Use `.\run.ps1 -NoLive` (or unplug the internet for Ollama).
+
+1. Say "hey jarvis, write me a long essay about trains". As soon as the tray turns blue (thinking) press Esc twice. Expected: `[stop] Esc twice`, `(stopped: Esc twice)`, nothing is spoken, the tray goes grey. Then ask "what time is it": answered normally.
+2. Same question, but this time say "hey jarvis" while he is still thinking. Expected: he stops, the console shows `(interrupted)`, and he listens for you.
+3. Ask a long story and press Esc twice while he is talking: quiet within about half a second.
+4. Press Esc twice when nothing is happening, then ask something: the question must still be answered.
+5. Say "hey jarvis" then "stop" while nothing runs: no answer from the model, he goes back to waiting.
+6. `.\run.ps1 -Mode voice` (F9): hold F9, say something, release, press Esc twice while Whisper works. Expected: `(stopped: Esc twice)` and no answer.
