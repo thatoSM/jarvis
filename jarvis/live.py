@@ -725,8 +725,16 @@ class LiveSession:
             except RuntimeError:  # the conversation ended while this stopped task was still finishing: nobody is waiting
                 pass
         threading.Thread(target=work, daemon=True, name=f"live-tool-{fc.name}").start()
+        began, warned = self.clock(), False
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)
+            took = self.clock() - began
+            if not warned and took > config.TOOL_STILL_WORKING and self.local_speak is not None:
+                warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
+                threading.Thread(target=self.local_speak, args=("Still working on it.",), daemon=True).start()
+            if took > config.TOOL_GIVE_UP:
+                return (f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
+                        "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.")
             if stopflag.is_stopped():
                 return (f"STOPPED by the user ({stopflag.reason()}) while {fc.name} was running. Do nothing more on the PC. "
                         "Say you stopped and wait for the next instruction.")

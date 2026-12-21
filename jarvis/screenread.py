@@ -7,6 +7,7 @@ It only looks. It never clicks or types. The picture stays in memory.
 
 Works in the Gemini text path and in Live, because it is an ordinary tool: the model calls it and gets plain text back."""
 import io
+import os
 import json
 import re
 import sys
@@ -36,6 +37,49 @@ class ScreenReadError(Exception):
 
 
 # ---------- taking the picture ----------
+OWN_TITLES = ("jarvis", "windows-mcp", "uv.exe", "pythonw", "tk")  # Jarvis's own windows (sign, overlay, subtitles, helper): never the one to read
+
+
+def pick_window(windows, our_pid, own_pids=()):
+    """windows = [(hwnd, pid, title, visible)] from front to back. The first visible, titled window that is not Jarvis's own
+    (our process, the helper's processes) and not one of its small windows. The window you were using when you spoke is the
+    one in front of those. None when nothing fits."""
+    for hwnd, pid, title, visible in windows:
+        low = (title or "").strip().lower()
+        if not visible or not low or pid == our_pid or pid in own_pids:
+            continue
+        if low in OWN_TITLES or low.startswith("jarvis") or "windows-mcp" in low:
+            continue
+        return hwnd
+    return None
+
+
+def _usable_window(user32):
+    """The window to capture: the one in front unless it is ours, then the next one behind it."""
+    import ctypes
+    from ctypes import wintypes
+    front = user32.GetForegroundWindow()
+    seen, hwnd = [], front
+    for _ in range(40):
+        if not hwnd:
+            break
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, buf, 256)
+        seen.append((hwnd, pid.value, buf.value, bool(user32.IsWindowVisible(hwnd))))
+        hwnd = user32.GetWindow(hwnd, 2)  # GW_HWNDNEXT: the window behind this one
+    own = set()
+    try:
+        from . import pcmcp, winhide
+        root = pcmcp._client and getattr(pcmcp._client, "pid", None)
+        if root:
+            own = winhide.descendants(winhide._win_parents(), root)
+    except Exception:
+        pass
+    return pick_window(seen, os.getpid(), own) or front
+
+
 def _window_box(img_size):
     """The window in front, as a box in the picture's pixels. None unless on Windows with a sensible window."""
     if sys.platform != "win32":
@@ -49,7 +93,7 @@ def _window_box(img_size):
         except Exception:
             pass
         rect = wintypes.RECT()
-        if not user32.GetWindowRect(user32.GetForegroundWindow(), ctypes.byref(rect)):
+        if not user32.GetWindowRect(_usable_window(user32), ctypes.byref(rect)):
             return None
         sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
         return scale_box((rect.left, rect.top, rect.right, rect.bottom), (sw, sh), img_size)
@@ -126,6 +170,24 @@ def zoom_halves(jpeg: bytes):
 
 
 # ---------- asking the model ----------
+import threading as _threading
+_think = _threading.local()
+HARD_SCREEN = re.compile(r"\b(solve|calculate|equation|maths?|domain|range|integral|derivative|prove|graph|function|step by step|explain why)\b|g\(x\)|f\(x\)", re.I)
+SCREEN_QUESTION = re.compile(
+    r"(question|quiz|problem|exercise|test|options?|answers?)\b.*\b(on|in)\b.*\b(screen|window|page)|\b(on|in) (the|my|this) (screen|window)\b.*\b(question|say|says|read|solve|answer)"
+    r"|what('s| is| does) (on )?(the|my) screen|what does (this|it|that) say|read (this|that|the screen|my screen|it)( to me| out)?|solve this|answer (this|the|that) question|\bscreen question\b", re.I)
+
+
+def is_screen_question(text) -> bool:
+    """Words that mean 'tell me what is on the screen / answer the question there': always pc_read_screen, never pc_look."""
+    return bool(SCREEN_QUESTION.search(text or ""))
+
+
+def level_for(question: str, reread: bool = False) -> str:
+    """High thinking only for hard questions (maths) and for the second try: on easy ones it only made reading slower (8.2 s vs 5.3 s)."""
+    return "high" if reread or HARD_SCREEN.search(question or "") else "low"
+
+
 def _model_call(images, prompt):
     """One Gemini call with pictures. Main model, then the fallback; ScreenReadError (one sentence) if both fail."""
     from google import genai
@@ -141,7 +203,7 @@ def _model_call(images, prompt):
                 model=model, contents=parts,
                 config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1,
                                                    # WHY high: reading a screen and checking maths by substitution is a hard task (jarvis/thinking.py)
-                                                   thinking_config=types.ThinkingConfig(thinking_level="high")))
+                                                   thinking_config=types.ThinkingConfig(thinking_level=getattr(_think, "level", "high"))))
             return reply.text or ""
         except Exception as err:
             last = err
@@ -177,6 +239,7 @@ def solve(question: str, jpeg: bytes, ask=_model_call) -> dict:
     """Read, answer, and re-read when unsure or when the answer matches no option. `ask(images, prompt) -> json text` is injectable for tests.
     Returns the model's dict plus "status": "ok" | "unsure" | "no_match"."""
     prompt = PROMPT.format(question=question.replace('"', "'")[:300])
+    _think.level = level_for(question)
     data = parse(ask([jpeg], prompt))
     if not data:
         raise ScreenReadError("I couldn't read the screen: the answer came back in a form I could not use.")
@@ -184,6 +247,7 @@ def solve(question: str, jpeg: bytes, ask=_model_call) -> dict:
         prev = (data.get("transcript") or "")[:600]
         again = REREAD.format(prev=prev, answer=data.get("answer", "")) if not matches_option(data) else \
             f"\nYour previous attempt was unsure about: {data.get('unsure_about', 'some of the text')}. Look closely at the enlarged pictures."
+        _think.level = level_for(question, reread=True)
         second = parse(ask([jpeg, *zoom_halves(jpeg)], prompt + again))  # same screenshot plus two enlarged halves
         if second:
             data = second

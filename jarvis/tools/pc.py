@@ -563,6 +563,10 @@ def pc_look(web_page_only: bool = False) -> str:
     Args:
         web_page_only: True to list only the content of the web page in the browser (best inside a website); False for the whole screen, including window buttons and browser tabs.
     """
+    from .. import intent, screenread
+    if screenread.is_screen_question(intent.heard()):
+        # a screen question never starts the helper (that took 90 s and opened a terminal): the sharp one-shot reader answers it
+        return pc_read_screen(intent.heard())
     text = _read_screen(bool(web_page_only), LOOK_CHARS)
     if secret := fileguard.refusal_for_secret(front_window()):
         forget_screen()
