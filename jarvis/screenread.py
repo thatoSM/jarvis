@@ -139,7 +139,9 @@ def _model_call(images, prompt):
         try:
             reply = client.models.generate_content(
                 model=model, contents=parts,
-                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1,
+                                                   # WHY high: reading a screen and checking maths by substitution is a hard task (jarvis/thinking.py)
+                                                   thinking_config=types.ThinkingConfig(thinking_level="high")))
             return reply.text or ""
         except Exception as err:
             last = err

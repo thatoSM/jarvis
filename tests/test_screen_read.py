@@ -175,3 +175,24 @@ class RegistrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThinkingHigh(unittest.TestCase):
+    def test_screen_reading_asks_gemini_to_think_hard(self):
+        import types as pytypes
+        seen = []
+
+        class Models:
+            def generate_content(self, model, contents, config):
+                seen.append(config)
+                return mock.Mock(text="{}")
+
+        fake_types = pytypes.SimpleNamespace(
+            Part=pytypes.SimpleNamespace(from_bytes=lambda data, mime_type: data),
+            ThinkingConfig=lambda **kw: pytypes.SimpleNamespace(**kw),
+            GenerateContentConfig=lambda **kw: pytypes.SimpleNamespace(**kw))
+        import google.genai as genai
+        with mock.patch.object(genai, "Client", return_value=mock.Mock(models=Models())), mock.patch.object(genai, "types", fake_types, create=True), \
+                mock.patch.dict("sys.modules", {"google.genai.types": fake_types}), mock.patch.object(config, "GEMINI_API_KEY", "k"):
+            screenread._model_call([b"x"], "prompt")
+        self.assertEqual(seen[0].thinking_config.thinking_level, "high")
