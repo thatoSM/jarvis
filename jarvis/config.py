@@ -256,6 +256,7 @@ PC_STEP_TIMEOUT = float(os.getenv("PC_STEP_TIMEOUT", "40"))  # one click / type 
 PC_MAX_STEPS = int(os.getenv("PC_MAX_STEPS", "25"))  # tool calls Gemini may chain for one request (default of the SDK is 10)
 PC_STATE_IN_REPLY = _flag("PC_STATE_IN_REPLY", True)  # every PC action answers with the new screen list, so the model needs no extra pc_look call
 PC_STATE_CHARS = int(os.getenv("PC_STATE_CHARS", "4000"))  # how much of that list an action reply carries (pc_look still gives 7000)
+SCREEN_STREAM = _flag("SCREEN_STREAM", True)  # plain screen questions (not maths) are spoken as the answer arrives (Whisper/text path; Live already streams)
 PC_SETTLE = float(os.getenv("PC_SETTLE", "0.25"))  # seconds the screen gets to react before the reply's screen list is read
 PC_FRESH_SECONDS = float(os.getenv("PC_FRESH_SECONDS", "1.0"))  # a click re-reads the screen unless the list is younger than this (batches)
 PC_VERIFY = _flag("PC_VERIFY", True)  # after a click / typing / key, say whether the screen really changed (needs PC_STATE_IN_REPLY)

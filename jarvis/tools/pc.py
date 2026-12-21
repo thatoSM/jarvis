@@ -85,6 +85,31 @@ def picture_changed(a=None, b=None) -> bool:
     return int((np.abs(a - b) >= PIC_CELL_DIFF).sum()) >= PIC_CELLS
 
 
+PIC_POLL = 0.05
+
+
+def wait_for_change(before, limit, grab=None, sleep=None, clock=time.monotonic):
+    """Wait until the screen picture differs from `before` and has stopped moving, at most `limit` seconds.
+    Without a picture (not Windows, no Pillow) it is the old fixed wait. Returns True when a change was seen."""
+    grab, sleep = grab or _grab_sig, sleep or time.sleep
+    if limit <= 0:
+        return False
+    if before is None:
+        sleep(limit)
+        return False
+    end, last = clock() + limit, None
+    while clock() < end:
+        sleep(PIC_POLL)
+        now = grab()
+        if now is None:
+            break
+        if picture_changed(before, now):
+            if last is not None and not picture_changed(last, now):
+                return True  # changed, then held still for one poll: the redraw is done
+            last = now
+    return last is not None
+
+
 def remember_screen(text: str) -> None:
     """Read the element lines of a snapshot so later clicks can be judged by what they hit."""
     global _elements, _shot, _pic_prev, _pic_now
@@ -308,7 +333,7 @@ def _verify(label, state, before, typed, retry):
         return "Check: VERIFIED. The typed words are on the screen.", state
     how = ""
     if config.PC_VERIFY_WAIT > 0:
-        time.sleep(config.PC_VERIFY_WAIT)  # many apps redraw late
+        wait_for_change(_pic_now, config.PC_VERIFY_WAIT)  # many apps redraw late
         again = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if not _blocked(again):
             state = again
@@ -339,8 +364,8 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
     ok = not _blocked(result)
     if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.startswith("PC control failed"))) and stopflag.refusal() is None:
-        if config.PC_SETTLE > 0:
-            time.sleep(config.PC_SETTLE)  # a click needs a moment before the window has redrawn
+        windows_before = {e[5] for e in _elements}
+        wait_for_change(_pic_now, config.PC_SETTLE)  # returns as soon as the window has redrawn
         state = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if _blocked(state):
             result += "\n(I could not read the screen afterwards: " + state + " Use pc_look.)"
@@ -350,7 +375,8 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
                 verdict, state = _verify(label, state, before, typed, retry)
                 if verdict.startswith("Check: VERIFIED"):
                     verify.record(True)
-            result += ("\n" + verdict if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
+            verdict += _app_trouble(windows_before)
+            result += ("\n" + verdict.lstrip("\n") if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
     _log_step(label, ok)
     return result
 
@@ -368,10 +394,34 @@ def _click_precheck(x, y, button="left", double=False):
         return err + " I did not click."
     now = element_at(x, y)
     if seen is not None and (now is None or now[3] != seen[3]):
+        if moved := _moved_to(seen):  # never clicked for you: the model must ask for the new spot, so every check runs again
+            return f"'{seen[3]}' moved, so I did not click. It is now at {moved[0]}, {moved[1]}: call pc_click there if it is still what you want."
         return (f"The screen changed: '{seen[3]}' is no longer at {x}, {y}, so I did not click. "
                 "Use pc_look and pick the target again.")
     _judged[(int(x), int(y))] = (now[3] if now else None, time.monotonic())
     return None
+
+
+def _moved_to(seen):
+    """(x, y) of the one element with the same kind and name in the same window, else None."""
+    same = [(e[0], e[1]) for e in _elements if (e[2], e[3], e[5]) == (seen[2], seen[3], seen[5])]
+    return same[0] if len(same) == 1 and same[0] != (seen[0], seen[1]) else None
+
+
+HUNG = ("(not responding)", "is not responding", "has stopped working", "isn't responding")
+
+
+def _app_trouble(windows_before):
+    """A crashed or frozen app, said plainly. The step is never repeated."""
+    titles = " | ".join({e[5] for e in _elements}).lower()  # window titles only: page text saying "not responding" is not a crash
+    if any(word in titles for word in HUNG):
+        return ("\nAn app has stopped responding. The last step was NOT repeated and may not have happened. Tell the user in one sentence "
+                "and offer to close it and open it again (closing can lose unsaved work, so ask first).")
+    gone = windows_before - {e[5] for e in _elements}
+    if gone and _elements:
+        return (f"\nThe window {sorted(gone)[0]!r} is no longer there. If you did not mean to close it, it may have crashed: do not repeat the step; "
+                "open the app again with open_app, then pc_look.")
+    return ""
 
 
 def _click_risk(x, y, button="left", double=False):

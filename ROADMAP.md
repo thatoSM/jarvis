@@ -45,10 +45,10 @@ Status: `todo`, `doing`, `done (PR #)`.
 ### Rest of phase 1
 | # | Item | Status |
 |---|------|--------|
-| 3 | Text/Whisper path: signal after 5 s, give up at 25 s, like Live | todo |
-| 4 | Start speaking screen answers at the first complete sentence | todo |
-| 5 | Recover from crashed apps and moved buttons; never repeat a risky action | todo |
-| 6 | Replace fixed waits with "wait until changed"; start with Calculator keys (about 3 s each, PCBENCH.md) | todo |
+| 3 | Text/Whisper path: signal after 5 s, give up at 25 s, like Live | done (this PR): quiet tick after 5 s, gives up at 25 s. NOT TESTED on PC |
+| 4 | Start speaking screen answers at the first complete sentence | done for plain screen questions on the text/Whisper path (this PR); maths and quizzes still wait for the answer check. NOT TESTED with real Gemini |
+| 5 | Recover from crashed apps and moved buttons; never repeat a risky action | done (this PR): a moved button is reported with its new spot, a vanished or frozen app is said, nothing is repeated. NOT TESTED on PC |
+| 6 | Replace fixed waits with "wait until changed"; start with Calculator keys (about 3 s each, PCBENCH.md) | done (this PR): waits end when the screen picture changes; Calculator timing is in PCBENCH.md from the CI run |
 
 ## Phase 2: speed and measurement
 | # | Item | Status |
