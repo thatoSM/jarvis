@@ -761,3 +761,9 @@ Right-click the tray J and choose "Update Jarvis". You get a notification: "alre
 2. `.\run.ps1 -Mode checkall`
 3. Open `data\CHECK.md`. PASS means it really happened; FAIL says why; NOT TESTED says what stopped the test (headphones, wrong device, quiet mic, no key).
 4. The log of everything Jarvis printed is `logs\jarvis.log` (never contains keys or passwords). Do not paste screenshots or voice recordings anywhere.
+
+## Jarvis hears himself in Live (5 min, your PC)
+1. `git pull`, then `.\run.ps1`. Say "hey jarvis, open the YouTube front page and tell me what is on it" (a slow tool). **Expected:** at 5 s you hear a soft two-note tick, NOT a second voice saying "Still working on it", and no `You: Still working on it.` line appears in `logs\jarvis.log`.
+2. Watch the log while he talks: a line `(live: dropped '...': that is his own voice coming back through the mic)` is fine; a `You:` line that repeats his own words is a bug (send me the log).
+3. Open Gmail in Chrome, say "hey jarvis, close my Gmail tab". **Expected:** the tab closes in about a second, no screen reading. With a half-written message open (title contains Compose) he asks yes/no first. With YouTube in front he says the front tab is not Gmail and closes nothing.
+4. "Hey jarvis, set a timer for 20 seconds and open YouTube when it ends." **Expected:** at the end he says the timer is done and YouTube opens. Asking for any other action after a timer: he says he can't.

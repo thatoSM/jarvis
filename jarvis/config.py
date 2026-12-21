@@ -125,6 +125,7 @@ DASHBOARD_WAIT = float(os.getenv("DASHBOARD_WAIT", "20"))  # seconds to wait for
 BARGE_MODE = os.getenv("BARGE_MODE", "wake").strip().lower()  # "wake" (default): while he speaks only the wake word stops him. "voice": old rule, any loud voice stops him
 INTERRUPT_THRESHOLD = float(os.getenv("INTERRUPT_THRESHOLD", "0.70"))  # wake score needed to interrupt him: higher than a normal wake, because his own voice is in the mic
 INTERRUPT_FRAMES = int(os.getenv("INTERRUPT_FRAMES", "2"))
+ECHO_MEMORY_SECONDS = float(os.getenv("ECHO_MEMORY_SECONDS", "15"))  # Live: words he said this recently are never taken as you speaking
 SPEAK_COOLDOWN = float(os.getenv("SPEAK_COOLDOWN", "0.8"))  # seconds the mic stays ignored after he finishes talking (room echo dies away)
 MIN_SPEECH_SECONDS = float(os.getenv("MIN_SPEECH_SECONDS", "0.3"))  # less voiced audio than this is a click or cough, never a request
 MIN_PEAK_LEVEL = float(os.getenv("MIN_PEAK_LEVEL", "0.002"))  # a recording whose loudest moment is quieter than this is room noise
@@ -182,6 +183,8 @@ PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
     "(a web search is just open_website with the search address), a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "To close a browser tab ('close my Gmail tab') call pc_close_tab with a word from its title: it checks the title and presses ctrl+w without reading the screen. "
+    "set_timer can open one website when it ends (then_open_website); it can do nothing else when a timer ends, so never promise more. "
     "For FACTS (match times, scores, weather, who someone is, prices) call web_search FIRST and answer from it; never use the PC or a browser for a fact. "
     "If a search finds nothing for a name, the name was probably misheard: try one or two similar-sounding names (for example Svidler was really Sindarov) "
     "and say which name you used. "

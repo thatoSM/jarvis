@@ -19,7 +19,15 @@ def _fire(number):
     with _lock:
         entry = _timers.pop(number, None)
     if entry:
-        _notify(f"Your {entry['label']} timer is done." if entry["label"] else "Your timer is done.")
+        url = entry.get("open")
+        done = f"Your {entry['label']} timer is done." if entry["label"] else "Your timer is done."
+        _notify(done + (" Opening it now." if url else ""))
+        if url:
+            from .apps import open_website  # WHY late import: apps is a sibling tool module
+            try:
+                print(open_website(url))
+            except Exception as err:
+                print(f"(timer could not open {url}: {err})")
 
 
 def _say_duration(seconds):
@@ -30,28 +38,35 @@ def _say_duration(seconds):
     return " ".join(parts) or "0 seconds"
 
 
-def set_timer(minutes: float = 0, seconds: float = 0, label: str = "") -> str:
-    """Start a countdown timer. Jarvis says out loud when it ends. Works without internet.
+def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open_website: str = "") -> str:
+    """Start a countdown timer. Jarvis says out loud when it ends. Works without internet. A timer can also open one web page when it ends (then_open_website). It cannot do anything else: no clicking, typing or other apps.
 
     Args:
         minutes: How many minutes (can be a fraction, e.g. 0.5).
         seconds: How many extra seconds.
         label: Optional name such as 'pasta'.
+        then_open_website: Optional full address (https://...) to open in the browser when the timer ends, for example https://www.youtube.com.
     """
     total = float(minutes) * 60 + float(seconds)
     if total < 1:
         return "Tell me how long, for example 10 minutes."
     if total > MAX_SECONDS:
         return "Timers can be at most 24 hours."
+    url = then_open_website.strip()
+    if url:
+        from .apps import _check_url
+        if problem := _check_url(url):
+            return problem + " The timer was not set."
     with _lock:
         number = _next[0]
         _next[0] += 1
         timer = threading.Timer(total, _fire, args=(number,))
         timer.daemon = True  # never keeps Jarvis alive at exit
-        _timers[number] = {"label": label.strip(), "ends": time.time() + total, "timer": timer}
+        _timers[number] = {"label": label.strip(), "ends": time.time() + total, "timer": timer, "open": url}
     timer.start()
     name = f" called {label.strip()}" if label.strip() else ""
-    return f"Timer{name} set for {_say_duration(total)}. (Timers are forgotten if Jarvis restarts.)"
+    then = f" It will open {url} when it ends." if url else ""
+    return f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)"
 
 
 def list_timers() -> str:

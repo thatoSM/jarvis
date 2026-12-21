@@ -29,6 +29,22 @@ SEND_RATE = 16000  # Live API input: 16-bit PCM, 16 kHz, mono
 RECV_RATE = 24000  # Live API output: 16-bit PCM, 24 kHz, mono
 
 
+def _norm(text):
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()).split())
+
+
+def soft_tick(rate=24000):
+    """A short, quiet two-note "still working" sound as 16-bit PCM (instead of a second voice saying it)."""
+    out = []
+    for freq in (520.0, 660.0):
+        n = int(rate * 0.09)
+        t = np.arange(n) / rate
+        env = np.minimum(1.0, np.minimum(t / 0.01, (n / rate - t) / 0.03))
+        out.append((np.sin(2 * np.pi * freq * t) * env * 0.10 * 32767).astype(np.int16))
+        out.append(np.zeros(int(rate * 0.04), dtype=np.int16))
+    return np.concatenate(out).tobytes()
+
+
 class LiveUnavailable(Exception):
     """Live could not give an answer (nothing was said to the user yet): use the Whisper path instead."""
 
@@ -242,6 +258,52 @@ class LiveSession:
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
+        self._local_busy = 0  # > 0 while the local voice (or the soft tick) is playing: the mic is shut
+        self._said = []  # (time, normalised text) of what the local voice said; his own words must never come back as "You:"
+        self._player = None
+
+    # --- his own voice: local speech and echo ---
+    def say_local(self, text):
+        """Speak with the local voice, mic shut for the whole time plus the usual tail (local_speak was NOT muting the mic before)."""
+        if self.local_speak is None:
+            return
+        self._local_busy += 1
+        self._said.append((self.clock(), _norm(text)))
+        try:
+            self.local_speak(text)
+        finally:
+            self._local_busy -= 1
+            self._last_audio_end = self.clock()
+
+    def soft_cue(self):
+        """The quiet "still working" sound through the Live player (his one voice stays the only voice)."""
+        if self._player is None:
+            return
+        self._local_busy += 1
+        try:
+            self._player.write(soft_tick())
+            self._last_audio_end = self.clock()
+        finally:
+            t = threading.Timer(0.5, self._cue_done)
+            t.daemon = True
+            t.start()
+
+    def _cue_done(self):
+        self._local_busy = max(0, self._local_busy - 1)
+        self._last_audio_end = self.clock()
+
+    def is_echo(self, fragment, model_text=""):
+        """True when `fragment` of a transcript is just his own words coming back through the mic."""
+        words = _norm(fragment).split()
+        if not words:
+            return False
+        now = self.clock()
+        pool = [t for at, t in self._said if now - at < config.ECHO_MEMORY_SECONDS] + [_norm(model_text)]
+        text = " ".join(words)
+        near = now - self._last_audio_end < config.SPEAK_COOLDOWN + 1.5
+        if len(words) == 1 and not near:
+            return False  # a lone "yes" long after he spoke is you
+        return any(f" {text} " in f" {p} " for p in pool if p)
 
     # --- is it worth trying? ---
     def available(self):
@@ -313,12 +375,13 @@ class LiveSession:
         self.spoken_now = lambda: convo.model_text
         say(f"[live] model: {self.model}")
         player = self._player_factory() if self._player_factory else Player()
+        self._player = player
         outq = asyncio.Queue()
 
         def muted():
             # WHY a running tool no longer mutes: you must be able to say "no, do this instead" while it works.
             # Only a yes/no question (answered through the local recorder) and his own voice mute the line.
-            return ((convo.tool_running and confirm.is_asking()) or player.busy()
+            return ((convo.tool_running and confirm.is_asking()) or player.busy() or self._local_busy > 0
                     or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
 
         source = self._source_factory(mic, muted) if self._source_factory else MicSource(mic, muted)
@@ -469,8 +532,8 @@ class LiveSession:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')},{kind},{took:.3f}\n")
         except Exception:
             pass
-        if answer and self.local_speak is not None:
-            self.local_speak(answer)
+        if answer:
+            self.say_local(answer)
 
     def _captions_due(self, convo, now):
         """Hand the subtitle bar the words whose time has come (the newest due text replaces the older ones)."""
@@ -595,6 +658,9 @@ class LiveSession:
                 self.captions.clear()
             convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
+        if it is not None and it.text and self.is_echo(it.text, convo.model_text):
+            say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
+            it = None
         if it is not None and it.text:
             convo.got_anything = True
             convo.user_text += it.text
@@ -729,9 +795,9 @@ class LiveSession:
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)
             took = self.clock() - began
-            if not warned and took > config.TOOL_STILL_WORKING and self.local_speak is not None:
+            if not warned and took > config.TOOL_STILL_WORKING:
                 warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
-                threading.Thread(target=self.local_speak, args=("Still working on it.",), daemon=True).start()
+                self.soft_cue()  # one voice: a soft tick, not the local voice saying a sentence
             if took > config.TOOL_GIVE_UP:
                 return (f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
                         "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.")
