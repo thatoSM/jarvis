@@ -8,6 +8,7 @@ import time
 
 from . import config, confirm, connectivity, intent, memory, offline, speechclean, verify
 from .ollama_brain import OllamaBrain
+from . import stopflag
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
 
@@ -228,6 +229,8 @@ class Brain:
         # A backend that just failed is skipped for a while, unless that would leave nothing to try
         order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
         for backend in order:
+            if stopflag.cancelled():
+                raise Interrupted()  # stopped: do not try the next backend
             self.timings = {}
             try:
                 if backend.name != self.active:
@@ -246,6 +249,9 @@ class Brain:
                 if len(errors) < len(order):
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
+            if stopflag.cancelled():
+                self.saved_last_turn = False
+                raise Interrupted()  # the answer came back after you said stop: never speak it, never save it
             answer = speechclean.scrub(answer) or answer
             if extra := verify.correction(answer):  # the last PC step could not be confirmed but the answer sounds sure: say so
                 answer = f"{answer} {extra}"

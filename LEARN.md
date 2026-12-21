@@ -203,6 +203,20 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 - `run.ps1 -Mode setvoice -Voice Kore` writes `LIVE_VOICE=Kore` into `.env` for you, keeping the other lines. The doctor warns about a name that is not a real voice.
 - Interview line: "A default of 'do nothing' means a new feature cannot surprise the user; I made the change opt-in and one command to apply."
 
+## 16. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
+
+Before, only a Live conversation could be stopped. In the other paths (Whisper + Gemini text, or Ollama) a model call is one blocking network call: you cannot interrupt it from outside. The trick has three parts:
+
+- **Wait in a thread, not in the call.** `cancel.run(fn)` runs the call in its own thread and waits in a 20 ms loop that also looks at the stop flag. A stop ends the *wait* at once, even though the model is still working.
+- **Make the abandoned thread harmless.** It cannot be killed, so `stopflag.supersede()` marks it cancelled: its streaming raises `Interrupted` (`SentenceStreamer.feed`), `Brain._ask` refuses to try another backend or save its late answer, and any PC action it tries is refused (`CANCELLED`). That is why a stop works for Gemini and Ollama alike: the check sits in the shared code, not in each backend.
+- **Only stop real work.** `stopflag.busy()` wraps one request. `request_stop_if_busy` ignores Esc when nothing runs, so a stray Esc at an idle desk cannot cancel your *next* request.
+
+Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis" while Whisper transcribes (`VoiceStopWatcher`, started by `VoiceLoop`), and "hey jarvis" while the model thinks or he talks (`MicBarge`, which now keeps listening in wake mode during thinking). A spoken "stop" is never sent to the model: `is_stop_phrase` in `VoiceLoop` drops it.
+
+**Exercise 16.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
+
+---
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

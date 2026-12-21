@@ -134,6 +134,7 @@ class MicBarge:
         self._open_stream = open_stream or self._real_stream
         self.clock = clock
         self.interrupted = False
+        self.watch_thinking = True  # wake mode only: the wake word also works while the model is thinking, not only while he speaks
         self.captured = []
         self.last_trigger = None  # what made it fire: the numbers behind the decision (goes to data/interruptions.jsonl)
         self.answer_prefix = []  # your answer to a yes/no question, when you gave it over his voice
@@ -209,7 +210,10 @@ class MicBarge:
                 block, _ = stream.read(BLOCK)
                 frame = block.flatten()
                 # not speaking = nothing to interrupt. The thinking hum is "ours" too: it is not you, and it ends at his first word.
-                if not speaker.is_speaking() or (getattr(cues, "thinking", False) is True):
+                # WHY wake mode keeps listening while he is only THINKING: "hey jarvis" then stops the model call too (part 4).
+                # Nothing of his is playing then, so there is no echo to fool the wake model (the hum is quiet, and at 0.70 x 2 blocks it never fired).
+                thinking_stop = self.mode == "wake" and self.watch_thinking and not asking
+                if not thinking_stop and (not speaker.is_speaking() or (getattr(cues, "thinking", False) is True)):
                     self.detector.reset()
                     recent.clear()
                     onset = None

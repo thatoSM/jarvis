@@ -700,3 +700,14 @@ git pull
 ## Fix-first part 11: Live voice (untested on the PC: needs the key and speakers)
 1. `.\run.ps1 -Mode voices -Gender female` then `-Gender male` (each sample is one sentence, about 4 s; a few may be skipped if the free tier is busy).
 2. `.\run.ps1 -Mode setvoice -Voice Kore`, restart Jarvis, say "Hey Jarvis, hello": the voice should be the one you chose. Delete the LIVE_VOICE line in `.env` to go back to the default.
+
+## Stopping him in the Whisper / Gemini text / Ollama paths (10 min, mic, keyboard, your PC) - UNTESTED on the PC
+
+Offline tests: `tests/test_stop_everywhere.py`. Use `.\run.ps1 -NoLive` (or unplug the internet for Ollama).
+
+1. Say "hey jarvis, write me a long essay about trains". As soon as the tray turns blue (thinking) press Esc twice. Expected: `[stop] Esc twice`, `(stopped: Esc twice)`, nothing is spoken, the tray goes grey. Then ask "what time is it": answered normally.
+2. Same question, but this time say "hey jarvis" while he is still thinking. Expected: he stops, the console shows `(interrupted)`, and he listens for you.
+3. Ask a long story and press Esc twice while he is talking: quiet within about half a second.
+4. Press Esc twice when nothing is happening, then ask something: the question must still be answered.
+5. Say "hey jarvis" then "stop" while nothing runs: no answer from the model, he goes back to waiting.
+6. `.\run.ps1 -Mode voice` (F9): hold F9, say something, release, press Esc twice while Whisper works. Expected: `(stopped: Esc twice)` and no answer.
