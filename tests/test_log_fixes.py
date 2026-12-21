@@ -52,11 +52,12 @@ class HelperStart(unittest.TestCase):
     def test_helper_python_is_used_when_found_else_uv(self):
         pcmcp._PY.clear()
         ok = lambda cmd: NS(returncode=0, stdout="warm\nC:\\u\\tools\\windows-mcp\\Scripts\\python.exe\n")  # noqa: E731
-        with mock.patch.object(pcmcp.os.path, "isabs", return_value=True):
+        with mock.patch.object(pcmcp.os.path, "isabs", return_value=True), mock.patch.object(pcmcp, "uv_command", return_value=["uv.exe"]):
             self.assertEqual(pcmcp.helper_python(ok), "C:\\u\\tools\\windows-mcp\\Scripts\\python.exe")
         pcmcp._PY.clear()
-        bad = lambda cmd: NS(returncode=1, stdout="")  # noqa: E731
-        self.assertIsNone(pcmcp.helper_python(bad))
+        bad = lambda cmd: NS(returncode=1, stdout="", stderr="")  # noqa: E731
+        with mock.patch.object(pcmcp, "uv_command", return_value=["uv.exe"]):
+            self.assertIsNone(pcmcp.helper_python(bad))
         pcmcp._PY.clear()
 
 
