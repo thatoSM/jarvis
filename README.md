@@ -83,7 +83,15 @@ The line stays open for `FOLLOWUP_SECONDS` after each answer, then closes.
   (for example `gemini-3.8-live`) without a free-tier note, so those are opt-in: `GEMINI_LIVE_MODEL=gemini-3.8-live,gemini-3.1-flash-live-preview` in `.env`. `run.ps1 -Mode doctor` tests which one connects with your key.
 - **Privacy (free tier)**: on the free tier Google may use what you say to Gemini Live to improve its products. The paid tier does not. Use `-NoLive` (or `LIVE=0` in `.env`) to keep everything on Whisper.
 - **Offline or any Live failure** (no internet, quota, retired model): that request goes through the Whisper path (large-v3-turbo / small.en) and the Gemini text model or Ollama, exactly as before. After a Live failure he skips Live for 60 s. If Live fails right after you spoke, say it again.
-- **Not in Live mode yet**: barge-in by wake word, captions and the thinking hum (those belong to the Whisper path). He ignores the mic while he talks.
+- **Stopping him (Live mode)**: a local detector runs during the whole conversation, even while he talks or a PC task runs (`jarvis/interrupt.py`, `jarvis/stopflag.py`).
+  - Say **"hey jarvis"** (higher score than a normal wake, because his own voice is in the mic; `INTERRUPT_THRESHOLD`): audio is cut and the running task stops. Then say "stop" or the new instruction; the mic is open again at once. "Hey Jarvis, stop" by itself just stops.
+  - Press **Esc twice** within a second (`ESC_TWICE_SECONDS`): same stop. One Esc does nothing.
+  - **Move the mouse** (40 px, `MOUSE_MOVE_PX`): the next PC action waits until the mouse has been still for 2 s (`MOUSE_PAUSE_SECONDS`), or says "paused" after 30 s. His own clicks don't count.
+  - Every PC action (look, click, type, key, scroll, wait) checks the stop switch first, so a stopped task ends at the next action; an action already running cannot be undone. A stopped yes/no question runs nothing.
+  - Speaking while a task runs is a new instruction (the mic is only muted while he talks or asks yes/no). If Gemini cancels the running call because you spoke, the old task gives up at its next action.
+  - `LIVE_MAX_SECONDS` (300) no longer ends a conversation while a tool is running or ran in the last `LIVE_TASK_GRACE` (60 s); `LIVE_HARD_SECONDS` (1800) is the absolute limit. `LIVE_INTERRUPT=0` turns all of this off.
+  - **Untested on a real PC**: the stop time on your speakers and the real mouse/Esc behaviour (TESTING.md "Stopping him"). The 0.5 s target is for the local part; "hey jarvis" itself takes about 0.3 s to say.
+- **Not in Live mode yet**: captions and the thinking hum (those belong to the Whisper path).
 - Chat history still works: each Live exchange is saved to the same database, so a later Whisper answer remembers it.
 - Switches: `.\run.ps1 -NoLive` for one run, `LIVE=0` in `.env` for always, `GEMINI_LIVE_MODEL`, `LIVE_NO_SPEECH_SECONDS` (default 8: line closes if you say nothing after the wake word), `LIVE_MAX_SECONDS` (300).
 

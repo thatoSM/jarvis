@@ -6,6 +6,8 @@ import inspect
 import re
 import time
 
+from . import stopflag
+
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
 _turn_open = False  # True only while one user utterance is being answered
@@ -104,6 +106,8 @@ def destructive(question, precheck=None, ask_if=None):
         def guarded(*args, **kwargs):
             bound = sig.bind(*args, **kwargs)
             bound.apply_defaults()
+            if (stopped := stopflag.refusal()) is not None:  # stopped by voice / Esc: do not even ask
+                return stopped
             if precheck and (problem := precheck(**bound.arguments)):
                 return problem
             if ask_if and not ask_if(**bound.arguments):
@@ -111,6 +115,8 @@ def destructive(question, precheck=None, ask_if=None):
             text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
             if not ask(text):
                 return "The user said no, so nothing was changed. Do not try again unless they ask."
+            if (stopped := stopflag.refusal()) is not None:  # stopped while the yes/no question was open
+                return stopped
             return fn(*args, **kwargs)
 
         guarded.destructive = True

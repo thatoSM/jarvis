@@ -11,7 +11,7 @@ import json
 import re
 import time
 
-from .. import config
+from .. import config, stopflag
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -105,8 +105,11 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
 
 
 def _call(name: str, args: dict, timeout=None) -> str:
+    if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
+        return stopped
     try:
-        return pcmcp.client().call(name, args, timeout)
+        with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
+            return pcmcp.client().call(name, args, timeout)
     except pcmcp.PcError as err:
         return f"PC control failed: {err}"
 
