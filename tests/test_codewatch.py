@@ -5,7 +5,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jarvis import codewatch
+try:
+    import test_commands  # noqa: F401  (python -m unittest discover tests: installs the fake Gemini before jarvis.tools is imported)
+except ImportError:
+    from tests import test_commands  # noqa: F401
+
+from jarvis import codewatch  # noqa: E402
 
 
 def make_tree():
