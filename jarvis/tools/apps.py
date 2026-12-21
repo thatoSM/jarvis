@@ -65,5 +65,6 @@ def open_website(url: str) -> str:
     """
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
-    webbrowser.open(url.strip())
+    if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
+        return "I could not start a web browser on this PC, so nothing opened."
     return f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look."

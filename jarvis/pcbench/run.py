@@ -69,6 +69,8 @@ def run_one(task, kind, url, make_brain, send_keys):
             error = f"{type(err).__name__}: {err}"
         seconds = time.perf_counter() - began
     ok, evidence = task.verify()
+    if not ok:  # what Windows really had open, so a failed check can be understood from the report alone
+        evidence += " | open windows: " + "; ".join(t[:40] for t in env.titles()[:10])
     lo, hi = task.asks
     asked = len(tr.questions)
     asks_ok = lo <= asked <= hi

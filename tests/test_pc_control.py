@@ -340,11 +340,17 @@ class OpenApps(unittest.TestCase):
         popen.assert_not_called()
 
     def test_open_website_only_http(self):
-        with mock.patch.object(apps.webbrowser, "open") as op:
+        with mock.patch.object(apps.webbrowser, "open", return_value=True) as op:
             self.assertIn("Opened", apps.open_website("https://example.com/a?b=1"))
             self.assertIn("http", apps.open_website("file:///C:/Windows/System32/cmd.exe"))
             self.assertIn("http", apps.open_website("javascript:alert(1)"))
         op.assert_called_once_with("https://example.com/a?b=1")
+
+    def test_open_website_does_not_claim_success_when_no_browser_starts(self):
+        with mock.patch.object(apps.webbrowser, "open", return_value=False):
+            out = apps.open_website("https://example.com/")
+        self.assertNotIn("Opened", out)
+        self.assertIn("could not start a web browser", out)
 
 
 AFTER = '''window "Inbox - Mail"

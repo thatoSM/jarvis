@@ -45,7 +45,8 @@ class Pilot:
                 return el
             time.sleep(1.0)
             self.look(web)
-        raise TaskFail(f"'{name}' was not on the screen")
+        seen = ", ".join(f"{e[2]}:{e[3][:20]}" for e in pc._elements[:25])
+        raise TaskFail(f"'{name}' was not on the screen (it saw {len(pc._elements)} things: {seen})")
 
     def click(self, name, kinds=None, window=None, web=False) -> str:
         el = self.need(name, kinds, window, web)
