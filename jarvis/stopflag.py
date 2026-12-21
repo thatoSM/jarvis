@@ -62,6 +62,14 @@ def supersede(reason: str = "newer instruction") -> None:
         history.append((time.monotonic(), reason))
 
 
+def supersede_others(reason: str = "newer instruction") -> None:
+    """Like supersede(), but the calling thread keeps going: it is the one that is doing the cancelling (the waiting loop
+    in cancel.run), so it must not be marked cancelled itself."""
+    supersede(reason)
+    if hasattr(_ctx, "gen"):
+        begin_task()
+
+
 def is_new_instruction(text: str) -> bool:
     """True when `text` (what you said since the stop) is a real instruction: not empty, not just "hey jarvis", not "stop"."""
     import re

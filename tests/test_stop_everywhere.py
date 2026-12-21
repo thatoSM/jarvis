@@ -57,6 +57,14 @@ class CancelRun(Base):
         time.sleep(0.2)
         self.assertTrue(seen and seen[0].startswith("CANCELLED"))  # ...but the old thread's next PC action is still refused
 
+    def test_the_waiting_thread_is_not_cancelled_by_its_own_stop(self):
+        stopflag.begin_task()  # tests do this in the main thread; the real loop thread never does
+        threading.Timer(0.05, lambda: stopflag.request_stop("voice")).start()
+        with self.assertRaises(cancel.Stopped):
+            cancel.run(lambda: threading.Event().wait(2))
+        stopflag.clear()
+        self.assertFalse(stopflag.cancelled())
+
     def test_idle_stop_is_ignored_so_it_cannot_cancel_the_next_request(self):
         self.assertFalse(stopflag.request_stop_if_busy("Esc twice"))
         self.assertFalse(stopflag.is_stopped())

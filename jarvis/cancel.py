@@ -30,7 +30,7 @@ def run(fn, extra=None, poll=0.02):
     threading.Thread(target=work, daemon=True, name="cancellable-request").start()
     while not done.wait(poll):
         if stopflag.is_stopped() or (extra is not None and extra()):
-            stopflag.supersede("stopped while working")
+            stopflag.supersede_others("stopped while working")
             raise Stopped()
     if "error" in box:
         raise box["error"]
