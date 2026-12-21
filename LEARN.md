@@ -192,6 +192,11 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 
 ---
 
+## 14. Fix-first part 10: a helper that hides and heals: `jarvis/winhide.py`, `jarvis/pcmcp.py`
+- The PC helper (Windows-MCP) is a child process. For 30 s after it starts, a small thread hides any console window (`ConsoleWindowClass`) owned by our process tree with `ShowWindow(hwnd, SW_HIDE)`. Only console windows, so a browser it opens is never hidden.
+- If a call fails with "connection closed", the helper died. `McpClient.call` restarts it ONCE (`auto_restarts` limit, reset after a success). A look (Snapshot, Wait...) is repeated; a click or typing is NOT repeated, because it may have happened already, and the error says to look at the screen first. No restart loop is possible.
+- Interview line: "Retrying is only safe for idempotent operations; I split the tools into read-only and acting ones."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.
