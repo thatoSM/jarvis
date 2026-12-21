@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from . import config
+from . import config, health
 from .winproc import NO_WINDOW
 
 SURE, CLOSE, MARGIN = 0.85, 0.7, 0.1
@@ -63,8 +63,7 @@ def save_correction(heard, meant):
     """Called only after you said yes. Used for app and site names only, so it can never change a risky command."""
     data = corrections()
     data[key(heard)] = meant
-    _corrections_file().parent.mkdir(parents=True, exist_ok=True)
-    _corrections_file().write_text(json.dumps(data, indent=1), encoding="utf-8")
+    health.write_json(_corrections_file(), data)
 
 
 def resolve(spoken, candidates):

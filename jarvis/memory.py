@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from . import health
+
 DB_PATH = Path(os.getenv("JARVIS_DB") or Path(__file__).resolve().parent.parent / "data" / "jarvis.db")
 
 _SCHEMA = """
@@ -30,13 +32,36 @@ def db() -> sqlite3.Connection:
     if _db is None:
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         # check_same_thread=False: the voice loops may call tools from another thread
-        _db = sqlite3.connect(DB_PATH, check_same_thread=False)
-        _db.executescript(_SCHEMA)
+        _db = _open_or_repair()
         # Older databases have no "action" column: add it (rows keep working, no deletion needed)
         if "action" not in [row[1] for row in _db.execute("PRAGMA table_info(messages)")]:
             with _db:
                 _db.execute("ALTER TABLE messages ADD COLUMN action INTEGER")
     return _db
+
+
+def _connect():
+    con = sqlite3.connect(DB_PATH, check_same_thread=False)
+    try:
+        con.executescript(_SCHEMA)
+        if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("quick_check failed")
+    except sqlite3.DatabaseError:
+        con.close()  # Windows cannot rename an open file
+        raise
+    return con
+
+
+def _open_or_repair():
+    """A damaged database (power cut, bad disk) must not stop Jarvis for good: keep the file aside and start a new one."""
+    try:
+        return _connect()
+    except sqlite3.OperationalError:
+        raise  # locked or disk full: the file itself is fine, never move it
+    except sqlite3.DatabaseError:
+        kept = health.set_aside(DB_PATH)
+        print(f"(My memory file was damaged, so I started a new one; the old one is kept as {kept.name}.)")
+        return _connect()
 
 
 def like(text: str) -> str:

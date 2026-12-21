@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from .. import config, fileguard, overlay, sight, stopflag, thinking, verify
+from .. import config, fileguard, health, overlay, sight, stopflag, thinking, verify
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -214,6 +214,11 @@ def _call(name: str, args: dict, timeout=None) -> str:
         if overlay.show_me_on():  # "show me how": point, never act
             return _point_instead(name, args)
         _point_at(name, args)
+    if name in _ACTIONS:  # input sent to a locked screen or an administrator window goes nowhere: say so, never "done"
+        if health.screen_locked():
+            return f"PC control failed: {health.LOCKED}"
+        if health.window_is_elevated():
+            return f"PC control failed: {health.ELEVATED}"
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you

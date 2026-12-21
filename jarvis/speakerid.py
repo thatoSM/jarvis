@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config
+from . import config, health
 
 RATE = 16000
 FRAME = 512  # 32 ms
@@ -119,8 +119,13 @@ def load_voiceprint(path=None):
     path = Path(path or config.SPEAKER_PRINT)
     if not path.exists():
         return None
-    data = np.load(path)
-    return np.asarray(data["embeddings"], dtype=np.float32), float(data["threshold"])
+    try:
+        data = np.load(path)
+        return np.asarray(data["embeddings"], dtype=np.float32), float(data["threshold"])
+    except Exception as err:  # half-written or damaged: say how to fix it instead of crashing at start-up
+        kept = health.set_aside(path)
+        print(f"Speaker lock: your voiceprint file was damaged ({type(err).__name__}). It is kept as {kept.name}; run .\\run.ps1 -Mode enrol again.")
+        return None
 
 
 class Verifier:

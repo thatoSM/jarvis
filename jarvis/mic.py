@@ -18,7 +18,11 @@ READ_TIMEOUT = 2.0  # no audio for this long = the mic thread died; better an er
 
 
 class SharedMic:
-    def __init__(self, open_stream=None):
+    RETRY_SECONDS = 3.0
+
+    def __init__(self, open_stream=None, recover=False):
+        self.recover = recover  # True: an unplugged mic (or a sleeping PC) is waited for, not treated as the end
+        self.lost = False
         self._open_stream = open_stream or self._real_stream
         self.fallback_stream = None  # tried ONCE when the chosen microphone never worked: the Windows default one
         if open_stream is None:
@@ -55,20 +59,35 @@ class SharedMic:
             self._thread = None
 
     def _run(self):
+        while not self._stop.is_set():
+            try:
+                self._read_forever()
+                return
+            except Exception as err:
+                if self.frames == 0 and self.fallback_stream is not None and not self._stop.is_set():
+                    # self-recovery, ONE different try: the chosen microphone did not open, use the Windows default one
+                    print(f"(Microphone: the chosen one would not start ({err}). Trying the Windows default microphone.)")
+                    self._open_stream, self.fallback_stream = self.fallback_stream, None
+                    continue
+                if self.recover and self.frames and not self._stop.is_set():
+                    if not self.lost:
+                        self.lost = True
+                        print(f"(I lost the microphone ({err}). Plug it back in; I am waiting for it.)")
+                    self._stop.wait(self.RETRY_SECONDS)
+                    self._reset_audio()
+                    continue
+                self.error = err  # no mic at all: every listener gets this error instead of hanging
+                print(f"(Microphone stopped: {err}. Check Settings > System > Sound > Input, or run .\\run.ps1 -Mode mic.)")
+                return
+
+    def _reset_audio(self):
+        """Make the sound library look at the devices again (it keeps the old list after a replug or sleep)."""
         try:
-            self._read_forever()
-        except Exception as err:
-            if self.frames == 0 and self.fallback_stream is not None and not self._stop.is_set():
-                # self-recovery, ONE different try: the chosen microphone did not open, use the Windows default one
-                print(f"(Microphone: the chosen one would not start ({err}). Trying the Windows default microphone.)")
-                self._open_stream, self.fallback_stream = self.fallback_stream, None
-                try:
-                    self._read_forever()
-                    return
-                except Exception as err2:
-                    err = err2
-            self.error = err  # unplugged mic etc.: every listener gets this error instead of hanging
-            print(f"(Microphone stopped: {err}. Check Settings > System > Sound > Input, or run .\\run.ps1 -Mode mic.)")
+            import sounddevice as sd
+            sd._terminate()
+            sd._initialize()
+        except Exception:
+            pass
 
     def _read_forever(self):
         self.opened += 1
@@ -77,6 +96,9 @@ class SharedMic:
                 block, _ = stream.read(FRAME)
                 frame = np.asarray(block, dtype=np.float32).reshape(-1)
                 self.frames += 1
+                if self.lost:
+                    self.lost = False
+                    print("(The microphone is back.)")
                 self.last_level = 0.9 * self.last_level + 0.1 * float(np.sqrt(np.mean(frame ** 2)))  # smoothed loudness, for the start-up line
                 with self._lock:
                     listeners = list(self._listeners)
@@ -124,6 +146,8 @@ class _Listener:
             try:
                 self.pending = np.concatenate([self.pending, self.q.get(timeout=READ_TIMEOUT)])
             except queue.Empty:
+                if self.mic.recover and self.mic.error is None and not self.mic._stop.is_set():
+                    continue  # waiting for the mic to come back
                 raise RuntimeError("no audio from the microphone for 2 seconds") from None
         block, self.pending = self.pending[:n], self.pending[n:]
         if self.dtype == "int16":

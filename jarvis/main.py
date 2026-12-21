@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, config, confirm, correction, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
+from . import cancel, config, confirm, correction, health, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -66,7 +66,8 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         pass  # handled below
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
-        if speaker and (said := getattr(err, "sentence", None)):
+        if speaker:
+            said = getattr(err, "sentence", None) or health.sentence(err)
             speaker.speak(said)  # ONE sentence: what failed and why (it was only printed before, so a silent Jarvis looked broken)
         interruptlog.log("error", trigger=f"{type(err).__name__}: {err}", heard=text, sentences_spoken=len(spoken))
         return None
@@ -379,7 +380,7 @@ def share_mic(listener, stt, barge=None, mic=None):
     """ONE mic stream for wake word, recorder, follow-up window and barge-in, opened now and never reopened.
     Also lets the wake listener use Whisper as a second way to hear "jarvis"."""
     from .mic import SharedMic
-    mic = (mic or SharedMic()).start()  # `mic` is given only by the human-like test (a microphone that plays audio files)
+    mic = (mic or SharedMic(recover=True)).start()  # `mic` is given only by the human-like test (a microphone that plays audio files)
     try:
         from . import micpick
         time.sleep(0.6)  # a moment of audio, so the line can say how loud the room is
@@ -400,6 +401,8 @@ def share_mic(listener, stt, barge=None, mic=None):
                 barge.word_stop_factory = lambda on_stop, spoken: word_stop_watcher(mic, listener, stt, on_stop, spoken)
     from . import names
     names.warm()
+    if (problem := health.disk_problem()):
+        print(f"(Disk: {problem})")
     return mic
 
 

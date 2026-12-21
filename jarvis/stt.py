@@ -157,11 +157,24 @@ class Transcriber:
             extra["hotwords"] = hotwords  # WHY: nudges "Hey Travis" towards "Hey Jarvis" without forcing it
         if config.WHISPER_PROMPT:
             extra["initial_prompt"] = config.WHISPER_PROMPT
-        segments, info = model.transcribe(
-            audio, language="en", vad_filter=True, beam_size=beam or WHISPER_BEAM, without_timestamps=not self.want_words, word_timestamps=self.want_words,
-            condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
-            no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN, **extra)
-        segments = list(segments)
+        def run(model, beam):
+            segments, info = model.transcribe(
+                audio, language="en", vad_filter=True, beam_size=beam or WHISPER_BEAM, without_timestamps=not self.want_words, word_timestamps=self.want_words,
+                condition_on_previous_text=False,  # False: one bad guess must not poison the next sentence
+                no_speech_threshold=config.NO_SPEECH_MAX, log_prob_threshold=config.LOGPROB_MIN, **extra)
+            return list(segments), info
+
+        try:
+            segments, info = run(model, beam)
+        except RuntimeError as err:
+            if "out of memory" not in str(err).lower() or self.device != "GPU":
+                raise
+            # WHY: a game or another model took the video memory: finish this request on the CPU instead of failing it
+            print("(The graphics card is full: hearing on the CPU for now.)")
+            if self._cpu_model is None:
+                self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
+            self.device, self.model_name = "CPU", self._cpu_name()
+            segments, info = run(self._cpu_model, config.WHISPER_CPU_BEAM)
         self.last_words = [(w.word, w.probability) for s in segments for w in (s.words or [])] if self.want_words else []
         segs = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
                  "compression_ratio": s.compression_ratio} for s in segments]

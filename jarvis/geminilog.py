@@ -32,7 +32,7 @@ def explain(err) -> str:
     if code in (500, 502, 503, 504) or any(w in text for w in ("503", "unavailable", "overloaded")):
         return "Google's servers are overloaded"
     if code in (401, 403) or any(w in text for w in ("api key", "api_key", "permission_denied", "unauthenticated", "403", "401")):
-        return "the API key was refused"
+        return "the API key was refused (put a new free one in the .env file)"
     if code == 404 or "not found" in text:
         return "the model name was not found"
     if any(w in text for w in ("timeout", "timed out", "getaddrinfo", "connect", "network", "name resolution", "unreachable", "offline")):
