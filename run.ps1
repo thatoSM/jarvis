@@ -12,6 +12,7 @@
 #   .\run.ps1 -Mode enrol     teach Jarvis your voice (about 2 minutes): afterwards only YOUR voice is answered, not the TV
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
+#   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini plans; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
 #   .\run.ps1 -Mode roomtest   plays test clips through YOUR speakers while Jarvis listens on YOUR mic (about 10 minutes, plays sound)
 # Add -Mute for no speech, -New to forget the saved chat history,
 # Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
@@ -20,7 +21,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "pcbench")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -35,7 +36,9 @@ param(
     [switch]$Quick,
     [switch]$NoiseOnly,
     [double]$NoiseMinutes = 10,
-    [ValidateSet("stub", "real")][string]$Brain = "stub"
+    [ValidateSet("stub", "real")][string]$Brain = "stub",
+    [int]$Runs = 3,
+    [string]$Only = ""
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -93,6 +96,15 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
     if ($Quick) { $ht += "--quick" }
     if ($NoiseOnly) { $ht += "--noise-only" }
     & $py -m jarvis.humantest @ht
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "pcbench") {
+    # Moves the mouse, types and opens Notepad, Calculator, Paint, File Explorer and your browser by itself. Own throw-away logs in data\pcbench.
+    $pb = @("--runs", $Runs)
+    if ($Brain -eq "real") { $pb += @("--brain", "real") }
+    if ($Only) { $pb += @("--only", $Only) }
+    & $py -m jarvis.pcbench @pb
     exit $LASTEXITCODE
 }
 

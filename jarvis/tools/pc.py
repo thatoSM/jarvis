@@ -265,6 +265,8 @@ def _verify(label, state, before, typed, retry):
     advice = ("Try ONE different route (another element, a keyboard shortcut, or open_website)." if n < 2
               else "You have already tried another way: STOP and tell the user honestly what did not work.")
     what = "the typed words did not appear" if typed else "the screen did not change"
+    if retry is None and not typed:
+        advice += " Do NOT click the same thing again just to be sure: a button can do its job twice (a calculator key would type its digit twice). Look at the screen picture or read the screen again for another sign first."
     return f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", state
 
 
@@ -339,9 +341,14 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el))
 
 
+# Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
+# on a real Windows machine caught exactly that: every Calculator digit was typed twice because the key changes nothing in the screen list.
+RETRY_KINDS = ("hyperlink", "link", "tab item", "menu item", "list item", "tree item")
+
+
 def _safe_retry(x, y, button, double, el):
-    """A function that clicks the same spot once more, or None when a second click could do harm (toggles, double clicks, anything risky)."""
-    if el is None or double or button != "left" or "toggle" in el[4] or _click_risk(x, y, button, double) is not None:
+    """A function that clicks the same spot once more, or None when a second click could do harm (toggles, double clicks, buttons, anything risky)."""
+    if el is None or double or button != "left" or "toggle" in el[4] or el[2] not in RETRY_KINDS or _click_risk(x, y, button, double) is not None:
         return None
 
     def again():

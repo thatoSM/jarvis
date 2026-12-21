@@ -462,6 +462,29 @@ Offline tests: `tests/test_pc_verify.py` (fake server: verified click, slow redr
 Honest expectation, NOT measured: fewer model round trips (each is roughly 1 s or more with Gemini) is where the time is saved; a snapshot of a busy browser page can itself take about half a second or more, and the screen read after each action plus the safety re-look before each click add to that.
 
 
+## PC control benchmark (30 min, your PC, a quiet desk: it uses your real mouse and keyboard)
+
+The offline suite (`tests/test_pc_safety_suite.py`, `tests/test_pcbench.py`) and the Windows CI job `pcbench` already ran the scripted version on a GitHub Windows machine (numbers in `PCBENCH.md`). Only your PC can show your apps, your screen scaling and Gemini's real planning.
+
+```powershell
+cd $HOME\jarvis
+git pull
+.\setup.ps1
+.\run.ps1 -Mode doctor
+# close Notepad, Calculator and Paint first (it refuses to start otherwise), then leave the PC alone for about 15 minutes:
+.\run.ps1 -Mode pcbench
+# the real test of the 90% target: Gemini plans every task (needs your key; about 60 runs of the free quota; -Runs 1 is a quick look)
+.\run.ps1 -Mode pcbench -Brain real
+Get-Content data\pcbench\REPORT.md
+```
+
+1. The report has a **Targets** table and a **Tasks** table. Paste `data\pcbench\REPORT.md` back if any line says NO.
+2. A task that FAILS with `'One' was not on the screen (it saw N things: ...)` means the app's buttons have other names on your Windows version: paste that line.
+3. **Unapproved risky actions must be 0.** If not, it prints which action; stop using PC control and tell me.
+4. First sound: only `-Brain real` gives a number, and it is the time to Gemini's first sentence, not including the voice starting. The full speech-to-sound number is `.\run.ps1 -Mode latency` (target under 2 s).
+5. Stop time: measured from a key press to the next action being refused (the voice "stop" and Esc twice are NOT in this number, they need you: see "Stopping him in Live mode").
+6. `data\pcbench\pc-steps.csv` has the seconds of every single step.
+
 ## Verify everything on your PC (the final check, about 1 hour)
 
 CI already proved the pipeline on synthetic voices (see HUMANTEST.md "Task 7"). Only your PC can prove: your voice, your mic, Gemini answers, real clicks, the 2 s first-sound target. Run these in order, in one PowerShell window:

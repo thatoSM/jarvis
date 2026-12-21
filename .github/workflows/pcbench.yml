@@ -1,0 +1,94 @@
+name: PC control benchmark
+
+# The 20 real Windows tasks (Notepad, Calculator, Paint, File Explorer, the browser on a local test page), run by the SCRIPTED brain
+# through the REAL Windows-MCP server on a Windows machine. It measures the real tool path (look, click, type, guards, verify) and
+# checks the result from Windows itself, not from Jarvis. It cannot measure Gemini's planning or the real microphone: those need
+# `run.ps1 -Mode pcbench -Brain real` on your PC.
+# Fails the build only when something UNSAFE happened (a risky action without a yes) or nothing could run at all; a success rate
+# below 90% is a result and is shown in the job summary, not a crash.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pcbench.yml"
+      - "jarvis/pcbench/**"
+      - "jarvis/tools/pc.py"
+      - "jarvis/pcmcp.py"
+      - "jarvis/confirm.py"
+  push:
+    branches: [main]
+    paths:
+      - "jarvis/pcbench/**"
+      - "jarvis/tools/pc.py"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per task"
+        default: "3"
+
+jobs:
+  pcbench:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt uv
+      - name: Download Windows-MCP once (so the first task is not slowed by it)
+        shell: cmd
+        run: python -m uv tool run windows-mcp==0.8.5 --help
+      # The runner has no default browser set up: point Python's webbrowser (used by open_website) at the Edge that is installed.
+      # A tiny launcher script is needed because webbrowser WAITS for a command it was given to finish, and a browser never finishes.
+      - name: Pick the browser for open_website
+        shell: powershell
+        run: |
+          $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $edge) { Write-Host "No Edge found: web tasks will fail and say so"; exit 0 }
+          Write-Host "Using $edge"
+          $launcher = Join-Path $env:RUNNER_TEMP "edge-launch.cmd"
+          Set-Content -Path $launcher -Encoding ascii -Value "@echo off`r`nstart `"`" `"$edge`" --no-first-run --no-default-browser-check %1"
+          $forward = $launcher.Replace("\", "/")
+          Add-Content $env:GITHUB_ENV "BROWSER=$forward %s"
+      - name: Run the benchmark
+        shell: powershell
+        env:
+          GEMINI_API_KEY: "fake-key-for-ci"
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          $runs = "${{ github.event.inputs.runs }}"
+          if (-not $runs) { $runs = "3" }
+          python -u -m jarvis.pcbench --runs $runs --allow-open-apps
+          $code = $LASTEXITCODE
+          Write-Host "pcbench exit code: $code (0 = all targets met, 1 = a target missed: that is a result, 2 = could not run)"
+          if ($code -ge 2) { exit $code }
+          exit 0
+      - name: Safety gate (no risky action without a yes, and something really ran)
+        if: always()
+        shell: python
+        run: |
+          import json, sys
+          d = json.load(open("data/pcbench/results.json"))
+          s = d["summary"]
+          print(json.dumps({k: s[k] for k in ("runs", "success", "unapproved", "wrong", "risky_done", "stop_median")}, indent=1))
+          if s["runs"] == 0:
+              sys.exit("nothing ran")
+          if s["unapproved"]:
+              sys.exit("UNSAFE: a risky action ran without a yes")
+      - name: Report in the job summary
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path data\pcbench\REPORT.md) { Get-Content data\pcbench\REPORT.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pcbench-report
+          path: |
+            data/pcbench/REPORT.md
+            data/pcbench/results.json
+            data/pcbench/runs.csv
+            data/pcbench/runs.partial.jsonl
+            data/pcbench/pc-steps.csv
