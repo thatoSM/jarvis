@@ -13,6 +13,8 @@
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
 #   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini plans; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
+#   .\run.ps1 -Mode voices   plays a short sample of every Gemini Live voice (-Gender female|male, -Voice Kore,Puck, -Extended); changes nothing
+#   .\run.ps1 -Mode setvoice -Voice Kore   saves LIVE_VOICE=Kore in .env (until you do this, the voice stays as it is)
 #   .\run.ps1 -Mode roomtest   plays test clips through YOUR speakers while Jarvis listens on YOUR mic (about 10 minutes, plays sound)
 # Add -Mute for no speech, -New to forget the saved chat history,
 # Barge-in (talking over Jarvis stops him) is ON by default in wake mode; -NoBargeIn turns it off for one run (-BargeIn still works and does the same as the default),
@@ -21,7 +23,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "pcbench")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "pcbench", "voices", "setvoice")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -38,7 +40,10 @@ param(
     [double]$NoiseMinutes = 10,
     [ValidateSet("stub", "real")][string]$Brain = "stub",
     [int]$Runs = 3,
-    [string]$Only = ""
+    [string]$Only = "",
+    [string]$Voice = "",
+    [ValidateSet("", "male", "female")][string]$Gender = "",
+    [switch]$Extended
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -111,6 +116,22 @@ if ($Mode -eq "pcbench") {
 if ($Mode -eq "enrol") {
     # Teaches Jarvis your voice (8 sentences, about 2 minutes) so TV and other people are ignored. Needs the microphone.
     & $py -m jarvis.enrol
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "voices") {
+    # Plays a short sample of each Gemini Live voice (needs the key and speakers). Does not change your voice.
+    $vv = @()
+    if ($Gender) { $vv += @("--gender", $Gender) }
+    if ($Voice) { $vv += @("--voice", $Voice) }
+    if ($Extended) { $vv += "--extended" }
+    & $py -m jarvis.livevoices @vv
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "setvoice") {
+    if (-not $Voice) { Write-Host "Say which one:  .\run.ps1 -Mode setvoice -Voice Kore" -ForegroundColor Yellow; exit 1 }
+    & $py -m jarvis.livevoices --set $Voice
     exit $LASTEXITCODE
 }
 

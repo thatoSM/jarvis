@@ -255,6 +255,14 @@ def _live():
         "and set GEMINI_LIVE_MODEL=... in .env. WRONG API VERSION: re-run setup.ps1. Or LIVE=0 to stop trying")
 
 
+def _live_voice():
+    """LIVE_VOICE must be a real Gemini Live voice name; an unknown one is ignored (default voice), so it is only a WARN."""
+    from . import livevoices
+    if config.LIVE_VOICE and livevoices.canonical(config.LIVE_VOICE) is None:
+        yield "WARN", f"LIVE_VOICE={config.LIVE_VOICE} is not a Gemini Live voice, so the default voice is used", (
+            r"Run .\run.ps1 -Mode voices to hear them, then .\run.ps1 -Mode setvoice -Voice Kore (or any name from the list)")
+
+
 def _speaker():
     """The speaker lock is optional: every problem is a WARN, Jarvis then answers any voice."""
     if not config.SPEAKER_VERIFY:
@@ -340,7 +348,7 @@ def _python():
 
 def run() -> int:
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _live, _speaker, _pc_control, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _live, _live_voice, _speaker, _pc_control, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

@@ -197,6 +197,12 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 - If a call fails with "connection closed", the helper died. `McpClient.call` restarts it ONCE (`auto_restarts` limit, reset after a success). A look (Snapshot, Wait...) is repeated; a click or typing is NOT repeated, because it may have happened already, and the error says to look at the screen first. No restart loop is possible.
 - Interview line: "Retrying is only safe for idempotent operations; I split the tools into read-only and acting ones."
 
+## 15. Fix-first part 11: choose his Live voice: `jarvis/livevoices.py`
+- `LIVE_VOICE` in `.env` becomes `speech_config.voice_config.prebuilt_voice_config.voice_name` in the Live setup. Empty means Gemini's default voice, so nothing changes until you choose.
+- `run.ps1 -Mode voices` asks Gemini Live to say one sentence in each of the 30 core voices (male and female, from Google's docs) and plays it; `-Gender female`, `-Voice Kore,Puck` and `-Extended` (gemini-4-live only) narrow it. A voice that fails is skipped, not fatal.
+- `run.ps1 -Mode setvoice -Voice Kore` writes `LIVE_VOICE=Kore` into `.env` for you, keeping the other lines. The doctor warns about a name that is not a real voice.
+- Interview line: "A default of 'do nothing' means a new feature cannot surprise the user; I made the change opt-in and one command to apply."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.
