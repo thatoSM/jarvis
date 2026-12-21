@@ -12,6 +12,7 @@ Nothing here may stop Jarvis: every failure becomes one printed line and Jarvis 
 
 Toggle: CAPTIONS=0 in .env, or the tray menu "Show captions" (writes data/captions.json, which wins over .env)."""
 import json
+import re
 import sys
 import threading
 import time
@@ -89,6 +90,15 @@ class CaptionModel:
         with self._lock:
             self._reply.append(text)
             self._show_reply = True
+            self._until = self.clock() + max(0.0, seconds) + self.fade_after
+
+    def set_reply(self, text, seconds=0.0):
+        """Gemini Live: everything Jarvis has said so far in this answer (it grows). Replaces the sentences, keeps the same fade rules."""
+        sentences = [x for x in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if x]
+        if not sentences:
+            return
+        with self._lock:
+            self._reply, self._show_reply = sentences, True
             self._until = self.clock() + max(0.0, seconds) + self.fade_after
 
     def clear(self):
@@ -384,6 +394,19 @@ class Captions:
 
     def reply_begin(self):
         self.model.reply_begin()
+
+    # ---- Gemini Live (live.py): its own transcripts, as they arrive ----
+    def live_heard(self, text, final=False):
+        if self.enabled() and text and text.strip():
+            self.model.heard(words_from_text(text), final=final)
+
+    def live_reply(self, text, seconds=0.0):
+        if self.enabled():
+            self.model.set_reply(text, seconds)
+
+    def clear(self):
+        """A stop: the words on the bar go at once."""
+        self.model.clear()
 
     def reply_sentence(self, sentence, seconds=0.0):
         if self.enabled():

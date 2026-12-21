@@ -192,6 +192,9 @@ class _Convo:
         self.turn_done = False  # Google finished SENDING the answer (turn_complete); it may still be playing for many seconds
         self.quiet_since = None  # when playback really ended after that
         self.last_voice_at = float("-inf")  # last mic block that sounded like speech (seen locally, no transcript needed)
+        self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
+        self.last_chunk_start = float("-inf")  # when the newest audio chunk starts playing: its words are shown then
+        self.caption_queue = []  # (show_at, spoken text so far): Gemini's text arrives before the voice, the bar waits for the voice
         self.closing = False  # you said "that's all": close as soon as the answer has been played
 
 
@@ -227,6 +230,7 @@ class LiveSession:
         self._down_until = 0.0
         self._bad = {}  # model -> time until which it is skipped (it said not found / no quota / no permission)
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
+        self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
 
@@ -355,6 +359,7 @@ class LiveSession:
                 await asyncio.sleep(0.05)
                 now = self.clock()
                 self._countdown(convo, player, now)
+                self._captions_due(convo, now)
                 if convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running:
                     break
                 self._handle_stop(convo, player, say)
@@ -407,6 +412,17 @@ class LiveSession:
             convo.quiet_since = now
         convo.deadline = max(convo.quiet_since, convo.last_voice_at) + (0 if convo.closing else idle_seconds())
 
+    def _captions_due(self, convo, now):
+        """Hand the subtitle bar the words whose time has come (the newest due text replaces the older ones)."""
+        if self.captions is None or not convo.caption_queue:
+            return
+        due = [item for item in convo.caption_queue if item[0] <= now]
+        if not due:
+            return
+        convo.caption_queue = [item for item in convo.caption_queue if item[0] > now]
+        remaining = max(0.0, convo.play_end - now)
+        self.captions.live_reply(due[-1][1], remaining)
+
     def _handle_stop(self, convo, player, say):
         """A stop was requested since we last looked: silence now and drop the rest of the old answer."""
         at = stopflag.stopped_at()
@@ -415,6 +431,10 @@ class LiveSession:
         convo.handled_stop = at
         player.clear()
         convo.drop_audio = True
+        convo.caption_queue = []
+        convo.play_end = convo.last_chunk_start = float("-inf")
+        if self.captions is not None:
+            self.captions.clear()  # the words on the bar go with the voice
         convo.text_at_stop = len(convo.user_text)
         self._last_audio_end = 0.0  # no echo is coming any more: the mic (and your next instruction) goes through at once
         status.publish("listening")
@@ -510,11 +530,16 @@ class LiveSession:
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
             player.clear()  # Gemini noticed you talking over it
+            convo.caption_queue = []
+            if self.captions is not None:
+                self.captions.clear()
             convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
         if it is not None and it.text:
             convo.got_anything = True
             convo.user_text += it.text
+            if self.captions is not None:
+                self.captions.live_heard(convo.user_text[convo.text_at_stop:], final=False)  # shows as it arrives, no delay needed
             convo.turn_done = False
             convo.quiet_since = None
             if is_end_phrase(convo.user_text):
@@ -526,10 +551,12 @@ class LiveSession:
             convo.deadline = None
             convo.last_user_text_at = self.clock()
             status.publish("thinking")
+        new_words = False
         ot = getattr(content, "output_transcription", None)
         if ot is not None and ot.text:
             convo.got_anything = True
             convo.model_text += ot.text
+            new_words = True
         turn = getattr(content, "model_turn", None)
         if turn is not None:
             for part in turn.parts or []:
@@ -545,8 +572,13 @@ class LiveSession:
                     convo.deadline = None
                     convo.turn_done = False
                     status.publish("speaking")
+                    start = max(self.clock(), convo.play_end)
+                    convo.last_chunk_start, convo.play_end = start, start + len(data) / (2.0 * RECV_RATE)  # 16-bit mono
                     player.write(data)
                     self._last_audio_end = self.clock()
+        if new_words and self.captions is not None and not convo.drop_audio:
+            # shown when this part of the voice starts playing (after this message's own audio is queued), not when Google's text arrives
+            convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
         if getattr(content, "turn_complete", False):
             convo.drop_audio = False
             self._finish_turn(convo, say)

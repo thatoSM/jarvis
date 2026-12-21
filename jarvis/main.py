@@ -320,6 +320,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     # looked up at call time (not captured) so tests can swap reply()
     if live:
         from .live import LiveVoiceLoop
+        live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:
             live.interrupt_factory = live_voice_stop(listener, stt, live)
