@@ -696,3 +696,7 @@ git pull
 ## Fix-first part 10: helper console + restart (untested on the PC)
 1. Say "Hey Jarvis, look at my screen" (starts the helper). No black window should stay open (a flash in the first second is possible).
 2. In Task Manager end the `python.exe`/`windows-mcp` helper while Jarvis idles, then ask him to look at the screen again. Expect one line `(PC helper stopped, restarting it once ...)` in the log and a normal answer. Ending it in the middle of a click should give: "I restarted it, look at the screen again".
+
+## Fix-first part 11: Live voice (untested on the PC: needs the key and speakers)
+1. `.\run.ps1 -Mode voices -Gender female` then `-Gender male` (each sample is one sentence, about 4 s; a few may be skipped if the free tier is busy).
+2. `.\run.ps1 -Mode setvoice -Voice Kore`, restart Jarvis, say "Hey Jarvis, hello": the voice should be the one you chose. Delete the LIVE_VOICE line in `.env` to go back to the default.
