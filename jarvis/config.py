@@ -124,6 +124,7 @@ DASHBOARD_WAIT = float(os.getenv("DASHBOARD_WAIT", "20"))  # seconds to wait for
 # ---- reliability: echo guard, transcript filter, context ----
 BARGE_MODE = os.getenv("BARGE_MODE", "wake").strip().lower()  # "wake" (default): while he speaks only the wake word stops him. "voice": old rule, any loud voice stops him
 INTERRUPT_THRESHOLD = float(os.getenv("INTERRUPT_THRESHOLD", "0.70"))  # wake score needed to interrupt him: higher than a normal wake, because his own voice is in the mic
+INTERRUPT_CHECK = float(os.getenv("INTERRUPT_CHECK", "0.20"))  # a wake score this high (but under INTERRUPT_THRESHOLD) asks Whisper "was that Jarvis?": loud speakers drown the score. 0 = off
 INTERRUPT_FRAMES = int(os.getenv("INTERRUPT_FRAMES", "2"))
 ECHO_MEMORY_SECONDS = float(os.getenv("ECHO_MEMORY_SECONDS", "15"))  # Live: words he said this recently are never taken as you speaking
 SPEAK_COOLDOWN = float(os.getenv("SPEAK_COOLDOWN", "0.8"))  # seconds the mic stays ignored after he finishes talking (room echo dies away)

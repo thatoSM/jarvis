@@ -92,7 +92,7 @@ def conversations():
         Scenario("chat/kitchen", "chat", [w, Say("What time is it?", speed=1.2), WaitJarvis()], "kitchen", 10, {"asks": [r"time"]}),
         Scenario("fallback/gemini-503-no-fake-pc-action", "action", [w, Say("Look at my screen and tell me what is on it."), WaitJarvis()], "silence", 15,
                  {"asks": [r"screen"], "actions": [], "says": [r"needs internet"], "never_says": [r"pc_\w+", r"visible", r"youtube"]}),
-        Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis()], "silence", 15,
+        Scenario("action/yes", "action", [w, Say("Open notepad."), WaitJarvis(), Say("Yes."), WaitJarvis(8.0), Say("Yes, go ahead please."), WaitJarvis()], "silence", 15,
                  {"asks": [r"notepad"], "actions": ["open_app"]}),
         Scenario("action/yes-noisy", "action", [w, Say("Open calculator."), WaitJarvis(), Say("Yes please."), WaitJarvis()], "music", 10,
                  {"asks": [r"calculator"], "actions": ["open_app"]}),

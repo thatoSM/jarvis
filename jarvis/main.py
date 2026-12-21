@@ -188,6 +188,9 @@ def text_confirmer(question):
     return confirm.is_yes(input(f"Jarvis: {question} (yes/no) "))
 
 
+SHORT_ANSWER_SECONDS = 0.8  # "yes", "no", "yes please": too short for a voiceprint to be sure either way
+
+
 def voice_confirmer(listen, stt, speaker, barge=None):
     """Ask out loud, then listen for the answer with the same method as normal requests.
     If you start answering while he is still asking, the barge-in watcher cuts the question off and hands over what you
@@ -203,16 +206,36 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his "...say yes or no" still rings in the room: don't hear it as your answer
         else:
             prefix = []
-        status.publish("listening")  # tray goes green: your yes/no is wanted now
-        audio = listen(prefix) if len(prefix) else listen()
-        status.publish("thinking")
         verifier = speakerid.current()
-        if verifier is not None and len(audio) and not verifier.check(audio, "confirm").ok:
-            print("You: (not your voice, counts as no)")
-            return False  # a TV saying "yes" must never approve opening an app or deleting a note
-        text = stt.transcribe(audio) if len(audio) else ""
+        for attempt in (1, 2):
+            status.publish("listening")  # tray goes green: your yes/no is wanted now
+            audio = listen(prefix) if len(prefix) else listen()
+            prefix = []
+            status.publish("thinking")
+            if not len(audio):
+                print("You: (heard nothing)")
+                return False  # silence counts as no
+            who = verifier.check(audio, "confirm") if verifier is not None else None
+            if who is not None and not who.ok and who.voiced >= SHORT_ANSWER_SECONDS:
+                print("You: (not your voice, counts as no)")
+                return False  # a TV saying "yes" must never approve opening an app or deleting a note
+            text = stt.transcribe(audio)
+            if who is None or (who.ok and text):
+                break
+            if confirm.says_no(text):
+                return False
+            if attempt == 2:
+                print("You: (could not check that answer, counts as no)")
+                return False
+            # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
+            again = 'I could not check that. Say "yes, go ahead please", or "no".'
+            print(f"Jarvis: {again}")
+            if speaker:
+                speaker.speak(again)
+                speaker.wait()
+                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
         print(f"You: {text or '(heard nothing)'}")
-        return confirm.is_yes(text)  # silence counts as no
+        return confirm.is_yes(text)
     return ask
 
 
@@ -355,7 +378,7 @@ def share_mic(listener, stt, barge=None, mic=None):
     except Exception:
         pass
     listener.mic = mic
-    listener.transcribe = stt.transcribe
+    listener.transcribe = getattr(stt, "transcribe_plain", stt.transcribe)
     if barge is not None:
         barge._open_stream = mic.stream
         if barge.mode == "wake" and getattr(listener, "wake", None) is not None:
@@ -404,7 +427,7 @@ def word_stop_watcher(mic, listener, stt, on_stop, spoken):
     def boost(audio):
         pcm = np.clip(np.asarray(audio, dtype=np.float32) * 32768.0, -32768, 32767).astype(np.int16)
         return listener._boost(pcm, speech=False).astype(np.float32) / 32768.0
-    return WordStopWatcher(mic, stt.transcribe, on_stop, spoken=spoken, boost=boost)
+    return WordStopWatcher(mic, getattr(stt, "transcribe_plain", stt.transcribe), on_stop, spoken=spoken, boost=boost)
 
 
 def start_captions(speaker, argv):

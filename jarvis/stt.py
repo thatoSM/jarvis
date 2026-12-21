@@ -135,17 +135,26 @@ class Transcriber:
         from .captions import words_from_pairs
         return words_from_pairs(self.last_words) or None
 
+    def transcribe_plain(self, audio: np.ndarray) -> str:
+        """For "did they say Jarvis?" checks. WHY no "Jarvis" hotword: it makes Whisper write "Hey Jarvis" for "Hey Travis"."""
+        others = ", ".join(w.strip() for w in config.WHISPER_HOTWORDS.split(",") if w.strip().lower() != "jarvis")
+        heard = self._hear(audio, others)
+        return heard.text if heard.ok else ""
+
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /
         compression numbers Whisper gives each segment decide whether to believe it."""
+        return self._hear(audio, config.WHISPER_HOTWORDS)
+
+    def _hear(self, audio, hotwords) -> guard.Heard:
         peak = followup.peak_level(audio) if len(audio) else 0.0
         if len(audio) == 0 or peak < config.MIN_PEAK_LEVEL:
             self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
             return self.last
         model, beam = self._choose_model()
         extra = {}
-        if config.WHISPER_HOTWORDS:
-            extra["hotwords"] = config.WHISPER_HOTWORDS  # WHY: nudges "Hey Travis" towards "Hey Jarvis" without forcing it
+        if hotwords:
+            extra["hotwords"] = hotwords  # WHY: nudges "Hey Travis" towards "Hey Jarvis" without forcing it
         if config.WHISPER_PROMPT:
             extra["initial_prompt"] = config.WHISPER_PROMPT
         segments, info = model.transcribe(
