@@ -269,6 +269,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
             live.interrupt_factory = live_voice_stop(listener)
         from .interrupt import InputWatcher
         live.input_watcher_factory = lambda on_stop: InputWatcher(on_stop)  # Esc twice + mouse pause
+        if config.SIGHT and config.PC_CONTROL:
+            live.sight_factory = make_sight
+            print("Screen sight on while a PC task runs in Live (about 1 picture/s, memory only, paused on password and bank pages). SIGHT=0 turns it off.")
         print(f"Online ears: Gemini Live ({config.LIVE_MODELS[0]}) after the wake word; Whisper when offline or if it fails.")
     else:
         loop_cls, extra = VoiceLoop, {}
@@ -292,6 +295,13 @@ def share_mic(listener, stt, barge=None, mic=None):
                 lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
                 boost=lambda chunk: listener._boost(chunk, speech=False))
     return mic
+
+
+def make_sight(send, active):
+    """The screen watcher of one Live conversation: pictures go to `send`, only while `active()` (a PC task is running)."""
+    from . import sight
+    from .tools import pc
+    return sight.Sight(send, active, elements=lambda: pc._elements, sign=sight.TkSign() if config.SIGHT_SIGN else None)
 
 
 def live_voice_stop(listener):

@@ -41,6 +41,7 @@ class McpClient:
         self._stop = None
         self._start_error = None
         self._lock = threading.Lock()  # one tool at a time: the mouse and keyboard are shared
+        self.last_image = None  # bytes of the screenshot the last call returned (memory only, never written to disk)
 
     # ----- lifecycle -----
     def start(self, timeout=None) -> None:
@@ -107,6 +108,7 @@ class McpClient:
             raise PcError(f"The PC control server has no tool called {name}.")
         timeout = timeout or config.PC_STEP_TIMEOUT
         with self._lock:
+            self.last_image = None
             future = asyncio.run_coroutine_threadsafe(self._session.call_tool(name, arguments or {}), self._loop)
             try:
                 result = future.result(timeout)
@@ -116,6 +118,13 @@ class McpClient:
             except Exception as err:
                 raise PcError(f"{name} failed: {str(err)[:200]}") from None
         text = "\n".join(c.text for c in result.content if getattr(c, "type", "") == "text")
+        for c in result.content:  # Snapshot(use_vision=True) adds the screenshot as an image part
+            if getattr(c, "type", "") == "image":
+                try:
+                    import base64
+                    self.last_image = base64.b64decode(c.data)
+                except Exception:
+                    self.last_image = None
         if result.isError:
             raise PcError(text[:300] or f"{name} reported an error.")
         return text
