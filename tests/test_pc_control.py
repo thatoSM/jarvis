@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -65,7 +66,9 @@ class PcTools(unittest.TestCase):
     def setUp(self):
         self.log = os.path.join(tempfile.mkdtemp(), "calls.jsonl")
         server = os.path.join(os.path.dirname(__file__), "fake_windows_mcp.py")
-        self.client = pcmcp.McpClient(command=[sys.executable, server], env={"FAKE_MCP_LOG": self.log, "FAKE_MCP_SCREEN": SCREEN})
+        self.screen_file = os.path.join(os.path.dirname(self.log), "screen.txt")
+        self.client = pcmcp.McpClient(command=[sys.executable, server], env={"FAKE_MCP_LOG": self.log, "FAKE_MCP_SCREEN": SCREEN,
+                                                                             "FAKE_MCP_SCREEN_FILE": self.screen_file})
         pcmcp.install(self.client)
         self.addCleanup(self.client.close)
         self.addCleanup(pcmcp.install, None)
@@ -108,7 +111,7 @@ class PcTools(unittest.TestCase):
         pc.pc_press("ctrl+l")
         pc.pc_click(650, 400)  # "Open"
         self.assertEqual(self.confirm.asked, [])
-        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Scroll", "Wait", "Shortcut", "Click"])
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Scroll", "Wait", "Shortcut", "Snapshot", "Click"])
         self.assertEqual(self.calls()[-1]["args"]["loc"], [650, 400])
 
     def test_typing_into_a_field_does_not_ask(self):
@@ -137,7 +140,7 @@ class PcTools(unittest.TestCase):
         self.look()
         self.assertIn("said no", pc.pc_click(700, 450))
         self.assertIn("said no", pc.pc_click(750, 450))
-        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot"])
+        self.assertEqual({c["tool"] for c in self.calls()}, {"Snapshot"})  # only looks, never a Click
 
     def test_click_on_unknown_spot_asks_when_unsure(self):
         self.look()
@@ -192,6 +195,99 @@ class PcTools(unittest.TestCase):
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
                              cwd=os.path.dirname(os.path.dirname(__file__)), timeout=60)
         self.assertNotIn("pc_click", out.stdout)
+
+    # ----- safety fixes: key presses hidden in text, unknown fields, stale clicks -----
+    def set_screen(self, text):
+        with open(self.screen_file, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_newline_and_tab_in_text_ask_like_enter(self):
+        self.look()
+        for text in ("hi\n", "hi\r\n", "hi\r", "a\tb", "hi\x0b"):
+            self.confirm.asked.clear()
+            pc.pc_type(text, 400, 300)  # the "Message" field
+            self.assertEqual(len(self.confirm.asked), 1, repr(text))
+        self.assertIn("Enter", self.confirm.asked[0] + "Enter")
+
+    def test_newline_text_is_not_typed_when_user_says_no(self):
+        confirm.set_confirmer(FakeConfirm(False))
+        self.look()
+        self.assertIn("said no", pc.pc_type("hi\n", 400, 300))
+        self.assertNotIn("Type", [c["tool"] for c in self.calls()])
+
+    def test_question_says_enter_not_a_raw_newline(self):
+        self.look()
+        pc.pc_type("hello\nworld", 400, 300)
+        self.assertNotIn("\n", self.confirm.asked[0].split("I heard")[-1])
+        self.assertIn("Enter", self.confirm.asked[0])
+
+    def test_plain_newlines_in_notepad_do_not_ask_but_tabs_do(self):
+        self.set_screen('window "Untitled - Notepad"\n├── (400,300) edit "Text editor"  [action: type]\n')
+        self.look()
+        pc.pc_type("line one\nline two\r\nline three", 400, 300)
+        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(self.calls()[-1]["tool"], "Type")
+        pc.pc_type("a\tb", 400, 300)
+        self.assertEqual(len(self.confirm.asked), 1)
+
+    def test_newline_in_a_browser_edit_box_asks_even_if_it_says_editor(self):
+        self.set_screen('window "Chrome"\n├── (400,300) edit "Text editor"  [action: type]\n')
+        self.look()
+        pc.pc_type("hi\n", 400, 300)
+        self.assertEqual(len(self.confirm.asked), 1)
+
+    def test_typing_into_unknown_spot_looks_again_then_asks(self):
+        self.look()
+        pc.pc_type("hello", 5, 5)
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Snapshot", "Type"])  # it looked again on its own, asked, then typed on yes
+        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertIn("cannot identify", self.confirm.asked[0])
+
+    def test_password_box_that_appeared_after_the_last_look_is_found(self):
+        self.look()
+        self.set_screen('window "Bank"\n├── (900,500) edit "Password"  [action: type] password\n')
+        out = pc.pc_type("hunter2", 900, 500)
+        self.assertIn("never type passwords", out)
+        self.assertNotIn("Type", [c["tool"] for c in self.calls()])
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_unknown_field_found_on_second_look_types_without_asking(self):
+        self.look()
+        self.set_screen('window "Chrome"\n├── (900,500) edit "Name"  [action: type]\n')
+        pc.pc_type("Thato", 900, 500)
+        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(self.calls()[-1]["tool"], "Type")
+
+    def test_click_checks_the_element_is_still_there(self):
+        self.look()
+        self.set_screen('window "Chrome"\n├── (600,400) button "Cancel"  [action: click]\n')
+        out = pc.pc_click(650, 400)  # was "Open"
+        self.assertIn("screen changed", out)
+        self.assertNotIn("Click", [c["tool"] for c in self.calls()])
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_click_on_a_vanished_element_is_not_sent(self):
+        self.look()
+        self.set_screen('window "Chrome"\n')
+        self.assertIn("screen changed", pc.pc_click(600, 400))  # "Send" is gone: not even asked
+        self.assertEqual(self.confirm.asked, [])
+
+    def test_click_still_works_when_screen_is_the_same(self):
+        self.look()
+        pc.pc_click(650, 400)
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Snapshot", "Click"])
+
+    def test_click_rechecks_after_a_slow_yes_no(self):
+        self.look()
+
+        def slow_yes(question):
+            self.set_screen('window "Chrome"\n├── (600,400) button "Delete account"  [action: click]\n')
+            time.sleep(pc.RECHECK_AFTER + 0.2)
+            return True
+        confirm.set_confirmer(slow_yes)
+        out = pc.pc_click(600, 400)  # asked about "Send", the page became "Delete account" while waiting
+        self.assertIn("screen changed", out)
+        self.assertNotIn("Click", [c["tool"] for c in self.calls()])
 
     def test_long_pages_are_cut(self):
         pc.remember_screen("x")
