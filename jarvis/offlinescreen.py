@@ -13,6 +13,8 @@ PREFIX = "I read this offline, so check names and numbers: "
 UNSURE = "I cannot read your screen clearly enough offline, so I will not guess."
 MAX_WORDS = 60
 _OCR = r'''param([string]$p)
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
@@ -43,19 +45,27 @@ def ocr_text():
     if sys.platform != "win32":
         return ""
     from . import screenread
+    jpeg, _size, _cropped = screenread.prepare(screenread._grab_local())
+    return ocr_jpeg(jpeg)
+
+
+def ocr_jpeg(jpeg):
+    """The words in one picture, read by Windows itself. "" when it cannot."""
     with tempfile.TemporaryDirectory() as folder:
         picture, script = os.path.join(folder, "screen.jpg"), os.path.join(folder, "ocr.ps1")
-        jpeg, _size, _cropped = screenread.prepare(screenread._grab_local())
         with open(picture, "wb") as f:
             f.write(jpeg)
         with open(script, "w", encoding="utf-8") as f:
             f.write(_OCR)
         try:
             out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, picture],
-                                 capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return ""
-    return out.stdout if out.returncode == 0 else ""
+    if out.returncode != 0:
+        print(f"(Windows OCR failed: {out.stderr.strip()[:200]})")
+        return ""
+    return out.stdout
 
 
 def readable(text):
