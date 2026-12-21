@@ -178,6 +178,9 @@ def report(s, meta) -> str:
 
 def main(argv=None) -> int:
     args = parse(argv)
+    for stream in (sys.stdout, sys.stderr):  # the report has no fancy characters, but a failed run's screen list does
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     out = Path(args.out)
     prepare_env(out)
     from . import env

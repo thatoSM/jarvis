@@ -13,6 +13,14 @@ from . import env
 from ..tools import apps, pc
 
 
+def say(text: str) -> None:
+    """print() that cannot crash a run: a Windows console set to cp1252 cannot show the box-drawing characters of the screen list."""
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:
+        print(text.encode("ascii", "replace").decode("ascii"), flush=True)
+
+
 class TaskFail(Exception):
     """The script could not carry on (a button was not on screen, the server failed). It is a failed run, not a crash."""
 
@@ -52,7 +60,7 @@ class Pilot:
             time.sleep(1.0)
             self.look(web)
         seen = ", ".join(f"{e[2]}:{e[3][:20]}" for e in pc._elements[:25])
-        print(f"[pcbench] '{name}' not found. The screen list was:\n{pc._cap(pc.plain_text(self.last or ''), 2500)}", flush=True)
+        say(f"[pcbench] '{name}' not found. The screen list was:\n{pc._cap(pc.plain_text(self.last or ''), 2500)}")
         raise TaskFail(f"'{name}' was not on the screen (it saw {len(pc._elements)} things: {seen})")
 
     def click(self, name, kinds=None, window=None, web=False) -> str:
