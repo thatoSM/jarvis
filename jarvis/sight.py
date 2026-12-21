@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import config
+from . import config, fileguard
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -40,6 +40,8 @@ def block_words():
 def is_sensitive(title, elements=()):
     """Why sight must pause right now, or None. title = the title of the window in front; elements = the last pc_look list
     (x, y, kind, name, extra, window). A password field on screen counts only when it is in the window that is in front."""
+    if fileguard.secret_title(title):
+        return "a secret file (.env, key or password) is in front"
     word = _has_word(title, block_words())
     if word:
         return f"'{word}' page in front"
