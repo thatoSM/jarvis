@@ -37,8 +37,12 @@ class Pilot:
         return text
 
     def find(self, name, kinds=None, window=None):
-        low = name.lower()
+        """`name` may be several spellings (a tuple): the Calculator on Windows 11 says "Seven", an older one says "7". Tuples match whole names only."""
         pool = [e for e in pc._elements if (not kinds or e[2] in kinds) and (not window or window.lower() in e[5].lower())]
+        if isinstance(name, tuple):
+            wanted = {n.lower() for n in name}
+            return next((e for e in pool if e[3].lower() in wanted), None)
+        low = name.lower()
         return next((e for e in pool if e[3].lower() == low), None) or next((e for e in pool if low in e[3].lower()), None)
 
     def need(self, name, kinds=None, window=None, web=False):
@@ -149,9 +153,14 @@ def calculator(p):
     p.look()
 
 
+CALC_NAMES = {**{w: (w, str(i)) for i, w in enumerate(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"))},
+              "Plus": ("Plus", "Add", "+"), "Minus": ("Minus", "Subtract", "-"), "Multiply by": ("Multiply by", "Multiply", "\u00d7", "*"),
+              "Equals": ("Equals", "=")}
+
+
 def press_buttons(p, *names):
     for n in names:
-        p.click(n, kinds=("button",), window="Calculator")
+        p.click(CALC_NAMES[n], kinds=("button",), window="Calculator")
 
 
 def page(p):
@@ -230,7 +239,15 @@ def s_run_box(p):
     p.press("win+r")
 
 
-def _calc(n): return after(1.0, inside("Calculator", f"Display is {n}"))
+def _calc(n):
+    """The Calculator shows the answer as 'Display is 42' (Windows 11) or as a plain value '42' / '42.' (older Calculator)."""
+    import re
+
+    def check():
+        text = env.inside_text("Calculator")
+        ok = bool(re.search(rf"(Display is {n}\b|^(NAME|VALUE|TEXT): {n}\.?\s*$)", text, re.M))
+        return ok, f"the Calculator shows {n}" if ok else f"no display of {n}; its text was: " + " / ".join(text.split("\n")[:14])[:300]
+    return after(1.0, check)
 
 
 TASKS = [

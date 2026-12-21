@@ -171,7 +171,7 @@ class Session:
         for hwnd, title, cls in windows():
             if hwnd in self.hwnds:
                 continue
-            if cls == "CabinetWClass":  # a File Explorer window we opened
+            if cls == "CabinetWClass" or any(w in title for w in ("Calculator", "Paint", "Notepad")):  # windows we opened
                 ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
         # the browser: only the tab with our test page, with ctrl+w, never the whole window
         front = foreground_title()
