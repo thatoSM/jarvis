@@ -693,6 +693,10 @@ git pull
 ## Fix-first part 9: restart when the code changed (untested on the PC)
 1. Start Jarvis (tray autostart or `.\run.ps1`). 2. In another PowerShell, `git pull` that changes a .py file, or just run `(Get-Item jarvis\main.py).LastWriteTime = Get-Date`. 3. Within about 40 s of quiet he should say "My code on disk is newer...". 4. Say "Hey Jarvis, restart yourself", answer yes: he restarts. Tray: the icon goes amber briefly and a new Jarvis starts. By hand (`run.ps1`): a new window output continues in the same console (check it).
 
+## Fix-first part 10: helper console + restart (untested on the PC)
+1. Say "Hey Jarvis, look at my screen" (starts the helper). No black window should stay open (a flash in the first second is possible).
+2. In Task Manager end the `python.exe`/`windows-mcp` helper while Jarvis idles, then ask him to look at the screen again. Expect one line `(PC helper stopped, restarting it once ...)` in the log and a normal answer. Ending it in the middle of a click should give: "I restarted it, look at the screen again".
+
 ## Stopping him in the Whisper / Gemini text / Ollama paths (10 min, mic, keyboard, your PC) - UNTESTED on the PC
 
 Offline tests: `tests/test_stop_everywhere.py`. Use `.\run.ps1 -NoLive` (or unplug the internet for Ollama).

@@ -192,7 +192,12 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 
 ---
 
-## 14. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
+## 14. Fix-first part 10: a helper that hides and heals: `jarvis/winhide.py`, `jarvis/pcmcp.py`
+- The PC helper (Windows-MCP) is a child process. For 30 s after it starts, a small thread hides any console window (`ConsoleWindowClass`) owned by our process tree with `ShowWindow(hwnd, SW_HIDE)`. Only console windows, so a browser it opens is never hidden.
+- If a call fails with "connection closed", the helper died. `McpClient.call` restarts it ONCE (`auto_restarts` limit, reset after a success). A look (Snapshot, Wait...) is repeated; a click or typing is NOT repeated, because it may have happened already, and the error says to look at the screen first. No restart loop is possible.
+- Interview line: "Retrying is only safe for idempotent operations; I split the tools into read-only and acting ones."
+
+## 15. Fix-first part 4: stop works everywhere: `jarvis/cancel.py`, `stopflag.py`, `main.reply`
 
 Before, only a Live conversation could be stopped. In the other paths (Whisper + Gemini text, or Ollama) a model call is one blocking network call: you cannot interrupt it from outside. The trick has three parts:
 
@@ -202,7 +207,7 @@ Before, only a Live conversation could be stopped. In the other paths (Whisper +
 
 Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis" while Whisper transcribes (`VoiceStopWatcher`, started by `VoiceLoop`), and "hey jarvis" while the model thinks or he talks (`MicBarge`, which now keeps listening in wake mode during thinking). A spoken "stop" is never sent to the model: `is_stop_phrase` in `VoiceLoop` drops it.
 
-**Exercise 14.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
+**Exercise 15.** A model call finishes 2 s after you pressed Esc twice. List the three places in the code that make sure its answer is neither spoken nor saved. (Answer: `say()` raises Interrupted via `stopflag.cancelled()`, `SentenceStreamer.feed`, `Brain._ask` check before `save_message`.)
 
 ---
 
