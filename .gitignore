@@ -9,3 +9,10 @@ data/
 jarvis/avatar_web/**/*.png
 jarvis/avatar_web/**/*.jpg
 jarvis/avatar_web/**/*.jpeg
+
+# Never commit voice, screenshots or logs
+logs/
+*.log
+*.wav
+*.flac
+screenshots/
