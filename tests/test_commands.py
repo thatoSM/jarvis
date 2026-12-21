@@ -36,7 +36,7 @@ def _install_fake_gemini():
             return types.SimpleNamespace(text="Done, sir.")
 
     class FakeClient:
-        def __init__(self, api_key=None):
+        def __init__(self, api_key=None, **kw):
             self.chats = types.SimpleNamespace(create=lambda model, history, config: FakeChat(config.tools))
 
     class Anything:  # stands in for Content / Part / GenerateContentConfig
@@ -45,7 +45,7 @@ def _install_fake_gemini():
 
     genai = types.ModuleType("google.genai")
     genai.Client = FakeClient
-    genai.types = types.SimpleNamespace(Content=Anything, Part=Anything, GenerateContentConfig=Anything)
+    genai.types = types.SimpleNamespace(Content=Anything, Part=Anything, GenerateContentConfig=Anything, HttpOptions=Anything)
     google = types.ModuleType("google")
     google.genai = genai
     sys.modules.update({"google": google, "google.genai": genai})

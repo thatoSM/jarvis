@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 try:
-    from . import config
+    from . import config, genai_client
 except ImportError as err:  # python-dotenv missing: nothing else can be checked
     print(f"[FAIL] Jarvis can't even load its settings ({err})\n       Fix: Run:  .\\venv\\Scripts\\python.exe -m pip install -r requirements.txt")
     sys.exit(1)
@@ -165,8 +165,13 @@ def _env_key():
         yield "FAIL", "GEMINI_API_KEY has a space or quote in it", "Edit .env so the line is exactly GEMINI_API_KEY=yourkey"
 
 
+def _model_call(client, types, model):
+    client.models.generate_content(model=model, contents="hi", config=types.GenerateContentConfig(max_output_tokens=1))
+
+
 def _gemini_model():
-    """One tiny real call, so a retired model name fails here and not at the first chat."""
+    """One tiny real call, so a retired model name fails here and not at the first chat.
+    Gemini says 503 now and then, so the fallback model is tested too: FAIL only when BOTH fail."""
     key = config.GEMINI_API_KEY
     if not key:
         if config.PREFER_BACKEND != "ollama":  # _env_key already FAILs for this
@@ -178,17 +183,46 @@ def _gemini_model():
     try:
         from google import genai
         from google.genai import types
-        client = genai.Client(api_key=key)
-        client.models.generate_content(
-            model=config.GEMINI_MODEL, contents="hi",
-            config=types.GenerateContentConfig(max_output_tokens=1))
     except ImportError:
         return  # already reported as a missing package
-    except Exception as err:
-        yield "FAIL", f"Gemini model '{config.GEMINI_MODEL}' did not work: {str(err)[:200]}", (
-            "If it says 404 NOT_FOUND or a quota/limit error for this model, set GEMINI_MODEL=gemini-3.5-flash-lite "
-            "(the lighter fallback) in .env, or a current name from https://ai.google.dev/gemini-api/docs/models. "
-            "Other errors: check your key and internet")
+    client = genai.Client(api_key=key)
+    names = list(dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL]))
+    errors = []
+    for name in names:
+        try:
+            _model_call(client, types, name)
+        except Exception as err:
+            errors.append((name, str(err)[:200]))
+            continue
+        if not errors:
+            return  # the main model works
+        main, why = errors[0]
+        yield "WARN", f"Main Gemini model '{main}' failed ({why}) but the fallback '{name}' works, so Jarvis still answers", (
+            "A 503 or 429 is usually temporary: run the doctor again later. If it says 404 NOT_FOUND, set GEMINI_MODEL to a current name "
+            "from https://ai.google.dev/gemini-api/docs/models")
+        return
+    detail = "; ".join(f"'{n}': {e}" for n, e in errors)
+    yield "FAIL", f"No Gemini model worked: {detail}", (
+        "If it says 404 NOT_FOUND or a quota/limit error, set GEMINI_MODEL to a current name from https://ai.google.dev/gemini-api/docs/models "
+        "(GEMINI_MODEL is the main one, GEMINI_FALLBACK_MODEL the backup). Other errors: check your key and internet")
+
+
+def _looks_not_found(text):
+    low = text.lower()
+    return "not found" in low or "not supported for" in low or "404" in low
+
+
+def explain_live_failure(client, name, err):
+    """Tell a wrong API version from a missing model. Both give 'not found'; the models list (v1beta) decides which."""
+    text = str(err)
+    if not _looks_not_found(text):
+        return f"{name}: {text[:100]}"
+    try:
+        client.models.get(model=name if name.startswith("models/") else f"models/{name}")
+    except Exception:
+        return f"{name}: MISSING MODEL (this key cannot see it at all; pick another in GEMINI_LIVE_MODEL)"
+    return (f"{name}: WRONG API VERSION or old google-genai (the model exists, but Live refused it on {genai_client.LIVE_API_VERSION}; "
+            f"run .\\setup.ps1 to install the pinned google-genai)")
 
 
 def _live():
@@ -202,9 +236,9 @@ def _live():
         from google.genai import types
     except ImportError:
         return
+    client = genai_client.live_client(genai, types)  # the same v1beta client Jarvis uses
 
     async def try_model(name):
-        client = genai.Client(api_key=key)
         async with client.aio.live.connect(model=name, config=types.LiveConnectConfig(response_modalities=["AUDIO"])):
             return True
 
@@ -212,13 +246,13 @@ def _live():
     for name in config.LIVE_MODELS:
         try:
             asyncio.run(asyncio.wait_for(try_model(name), 20))
-            print(f"[info] Gemini Live connected with {name}")
+            print(f"[info] Gemini Live connected with {name} ({genai_client.LIVE_API_VERSION})")
             return
         except Exception as err:
-            errors.append(f"{name}: {str(err)[:100]}")
+            errors.append(explain_live_failure(client, name, err))
     yield "WARN", "Gemini Live did not connect (" + "; ".join(errors) + "): Jarvis will use Whisper for every request", (
-        "Check the key and internet. If it says 404/not found, pick a current Live model from https://ai.google.dev/gemini-api/docs/models "
-        "and set GEMINI_LIVE_MODEL=... in .env. Or LIVE=0 to stop trying")
+        "Check the key and internet. MISSING MODEL: pick a current Live model from https://ai.google.dev/gemini-api/docs/models "
+        "and set GEMINI_LIVE_MODEL=... in .env. WRONG API VERSION: re-run setup.ps1. Or LIVE=0 to stop trying")
 
 
 def _speaker():

@@ -160,6 +160,12 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 
 ---
 
+## 10. Fix-first part 1: the Live API version and an honest doctor: `jarvis/genai_client.py`, `jarvis/doctor.py`
+- Gemini Live is only served on the `v1beta` API. The SDK picks the version from `GOOGLE_GENAI_API_VERSION`, so a missing `.env` line broke Live. Now `live_client()` passes `HttpOptions(api_version="v1beta")` itself, for Jarvis and the doctor alike, and `google-genai` is pinned (3.12.0) so a surprise SDK update cannot change behaviour.
+- "Not found" can mean two things: the model does not exist for your key, or the API version/SDK is wrong. The doctor asks `models.get` (a plain v1beta call): if the model is visible, it says WRONG API VERSION, otherwise MISSING MODEL.
+- Gemini says 503 now and then, so the doctor tests the main model and the fallback. Main fails but fallback works = WARN; FAIL only if both fail.
+- Interview line: "I made the config explicit in code instead of relying on an environment variable, and I made the health check able to tell two failures apart that look identical."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.
