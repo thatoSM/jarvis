@@ -58,3 +58,11 @@ git pull
 .\run.ps1 -Mode pcbench -Brain real
 Get-Content data\pcbench\REPORT.md
 ```
+
+## Benchmark fixes (PR 8)
+- **The reported 44/60 is not trusted.** Its likely causes (hypotheses, not proven): Notepad restored old saved tabs so text from earlier runs was still there, and the yes/no counts expected by each task no longer matched after open-app and new-tab typing stopped asking (PR 4).
+- Each run now types its own unique token and passes only if THAT text is on screen; Notepad tasks open a new empty tab first.
+- It refuses to start when Notepad has windows open or saved tabs (close Notepad and every tab first). CI uses `--allow-open-apps` on a clean runner.
+- It deletes only the saved-tab files it created itself, never yours.
+- `-Brain live` speaks each task (Piper) into a real Gemini Live session. Needs a Piper voice, the key and internet. NOT run in CI, NOT measured yet.
+- Target: 90% real success with `-Brain real`. Not measured yet: run it on your PC and compare with 44/60.
