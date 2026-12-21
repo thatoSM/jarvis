@@ -1,4 +1,4 @@
-google-genai
+google-genai==3.12.0  # pinned: Live needs v1beta and this is the version the tests ran on
 ddgs
 python-dotenv
 faster-whisper

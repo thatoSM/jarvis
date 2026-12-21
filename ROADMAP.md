@@ -1,0 +1,34 @@
+# Jarvis roadmap (parts 1-23 of Thato's brief)
+
+Status: `todo`, `doing`, `done (PR #)`. Each PR updates this file, so work can continue in a new session if usage runs out.
+Rules: free tools only, never enable billing, ask before downloads over 500 MB, one PR per part, tests with each, never `git add .`, never commit voice/screenshots/logs.
+
+## Fix first
+| # | Part | Status |
+|---|------|--------|
+| 1 | v1beta fixed in code for Live (live.py, doctor.py), pinned google-genai, doctor tells wrong API version from missing model, 503 fallback tested (FAIL only if both fail) | done (PR #56) |
+| 2 | Enrol: measure noise BEFORE "Speak now!", same auto-gain as live, level bar | done (PR pending) |
+| 3 | live.py: run tools as a separate task so speech/cancel is handled at once | todo (other thread) |
+| 4 | Stop (Esc x2, "Hey Jarvis, stop") cancels Whisper, Gemini text and Ollama paths too | todo (other thread) |
+| 5 | Whisper "jarvis"/"stop" backup for interrupts; fix startup line | todo (other thread) |
+| 6 | Screen questions: sharp screenshot first, read back options, no guessing, text path too | todo |
+| 7 | Speed: why pc_look took 6.3 s; fast Screenshot tool for screen questions | todo |
+| 8 | Gemini failure: say why in one sentence + log; offline model never claims to see the screen | todo |
+| 9 | Code on disk newer than running Jarvis: tell and offer restart | todo |
+| 10 | Hide windows-mcp console; restart helper once if it dies | todo |
+| 11 | LIVE_VOICE in .env + command that plays voice samples | todo |
+
+STOP adding features after 11 until Thato confirms Live, screen reading and both stop methods on the PC.
+
+## A. Finish the basics
+12 Hearing fixes (short "yes" dropped, near-miss wakes, misheard names, repeated "Hey Jarvis") - todo
+13 Trick text is never instructions; payments/banking/passwords: stop - todo
+
+## B. Everyday use
+14 Action history + undo - todo | 15 Routines - todo | 16 Memory review/correct/delete - todo | 17 Upkeep + one update command - todo
+
+## C. Improvement loop
+18 Mistake log (off by default) - todo | 19 "Fix that" -> test case - todo | 20 Recording mode (20% test only) - todo
+21 Kaggle: custom wake model, Whisper small fine-tune - todo | 22 Adopt new model only if better and fits 6 GB - todo | 23 Local command model (check licences) - todo
+
+Then: only fix bugs and benchmark failures.

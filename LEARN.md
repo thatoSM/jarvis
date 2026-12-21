@@ -160,7 +160,19 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 
 ---
 
-## 10. Live: a tool must never block the listening: `jarvis/live.py`, `_receive` and `_on_tool_call`
+## 10. Fix-first part 1: the Live API version and an honest doctor: `jarvis/genai_client.py`, `jarvis/doctor.py`
+- Gemini Live is only served on the `v1beta` API. The SDK picks the version from `GOOGLE_GENAI_API_VERSION`, so a missing `.env` line broke Live. Now `live_client()` passes `HttpOptions(api_version="v1beta")` itself, for Jarvis and the doctor alike, and `google-genai` is pinned (3.12.0) so a surprise SDK update cannot change behaviour.
+- "Not found" can mean two things: the model does not exist for your key, or the API version/SDK is wrong. The doctor asks `models.get` (a plain v1beta call): if the model is visible, it says WRONG API VERSION, otherwise MISSING MODEL.
+- Gemini says 503 now and then, so the doctor tests the main model and the fallback. Main fails but fallback works = WARN; FAIL only if both fail.
+- Interview line: "I made the config explicit in code instead of relying on an environment variable, and I made the health check able to tell two failures apart that look identical."
+
+## 11. Fix-first part 2: enrolment hears the start of your sentence: `jarvis/enrol.py`
+- Bug: it printed "Speak now!" and THEN spent 1 s measuring room noise, so the first words were lost. Now `measure_noise()` runs first (with "stay quiet"), then "Speak now!" is printed, then `record_phrase(ambient=...)` starts.
+- Enrolment read the raw quiet mic, while live listening uses `AutoGain` (12-16x). `GainedStream` wraps the stream in enrolment with the same `AutoGain`, so the voiceprint is made from audio at the level the live check sees.
+- A live bar `[#####-----]` redraws on one line with `\r`, so you can see the mic hears you.
+- Interview line: "I made training and live use the same preprocessing; a mismatch there is a classic cause of a model that works in tests and not in real life."
+
+## 12. Fix-first part 3: a tool must never block the listening: `jarvis/live.py`, `_receive` and `_on_tool_call`
 
 `_receive` is the loop that reads every message Google sends: your transcript, his audio, "tool call", "the tool call was cancelled". If it **awaits** a tool inline, it reads nothing until the tool ends, so "stop" and "no, do this instead" sit unread in the queue. The fix is one line of thinking: start the tool call as its own asyncio task (`asyncio.create_task(self._on_tool_call(...))`) and carry on reading. Three consequences you can explain in an interview:
 
@@ -170,7 +182,7 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 
 Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5-second tool runs and checks the conversation ends in under 3 s.
 
-**Exercise 10.** Why would it be wrong to simply replace `tool_running = False` at the end of `_on_tool_call` by the same line if two calls overlap? (Answer: the first to finish would say "no tool running" while the second still runs, and the line would close or the mic would unmute too early.)
+**Exercise 12.** Why would it be wrong to simply replace `tool_running = False` at the end of `_on_tool_call` by the same line if two calls overlap? (Answer: the first to finish would say "no tool running" while the second still runs, and the line would close or the mic would unmute too early.)
 
 ---
 

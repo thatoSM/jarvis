@@ -224,7 +224,9 @@ class LiveSession:
         if self._connect:
             return self._connect
         from google import genai
-        self._client = genai.Client(api_key=config.GEMINI_API_KEY)  # kept on self, like GeminiBrain (a collected client closes)
+        from google.genai import types
+        from .genai_client import live_client
+        self._client = live_client(genai, types)  # v1beta, kept on self, like GeminiBrain (a collected client closes)
         return self._client.aio.live.connect
 
     def _types(self):

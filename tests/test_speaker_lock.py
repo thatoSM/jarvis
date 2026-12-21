@@ -293,11 +293,40 @@ class EnrolTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "vp.npz"
         said = []
         with mock.patch.object(config, "SPEAKER_PRINT", path):
-            emb, thr = enrol.enrol(self.Mic(self.Stream(0.2)), FakeEmbedder(), log=said.append, pause=lambda s: None)
+            emb, thr = enrol.enrol(self.Mic(self.Stream(0.2)), FakeEmbedder(), log=said.append, pause=lambda s: None, bar=lambda t: None)
         self.assertEqual(len(emb), len(enrol.PHRASES))
         self.assertTrue(path.exists())
         self.assertTrue(0.40 <= thr <= 0.55)
         self.assertTrue(any("Speak now" in line for line in said))
+
+    def test_noise_is_measured_before_speak_now_is_printed(self):
+        """The 1 s of room noise must be read BEFORE 'Speak now!', or the start of the first sentence is eaten."""
+        stream = self.Stream(0.2)
+        events = []
+        real_read = stream.read
+        stream.read = lambda n: (events.append("read"), real_read(n))[1]
+        said = []
+
+        def log(line):
+            said.append(line)
+            events.append("speak" if line.strip() == "Speak now!" else "log")
+
+        with mock.patch.object(config, "SPEAKER_PRINT", Path(tempfile.mkdtemp()) / "vp.npz"):
+            enrol.enrol(self.Mic(stream), FakeEmbedder(), log=log, pause=lambda s: None, phrases=["one"], bar=lambda t: None)
+        reads_before = events[:events.index("speak")].count("read")
+        self.assertGreaterEqual(reads_before, 31)  # 1 s = 31 frames of 32 ms measured first
+
+    def test_enrolment_uses_the_same_auto_gain_as_live(self):
+        quiet = self.Stream(0.004)
+        gained = enrol.GainedStream(quiet)
+        loud = max(np.abs(gained.read(512)[0]).max() for _ in range(40))
+        self.assertGreater(loud, 0.004 * 3)  # a quiet mic is lifted (the room hiss is lifted too: same as live)
+        self.assertIsInstance(gained.gain, __import__("jarvis.gain", fromlist=["AutoGain"]).AutoGain)
+
+    def test_level_bar_shows_the_level(self):
+        self.assertEqual(enrol.level_bar(0.0, width=10), "[----------]")
+        self.assertEqual(enrol.level_bar(0.25, width=10), "[##########]")
+        self.assertEqual(enrol.level_bar(9.0, width=10), "[##########]")
 
     def test_a_whisper_too_quiet_to_hear_is_retried_then_explained(self):
         class Silent(self.Stream):
@@ -306,7 +335,7 @@ class EnrolTests(unittest.TestCase):
 
         with mock.patch.object(config, "SPEAKER_PRINT", Path(tempfile.mkdtemp()) / "vp.npz"):
             with self.assertRaises(RuntimeError) as ctx:
-                enrol.enrol(self.Mic(Silent()), FakeEmbedder(), log=lambda m: None, pause=lambda s: None, phrases=["one"])
+                enrol.enrol(self.Mic(Silent()), FakeEmbedder(), log=lambda m: None, pause=lambda s: None, phrases=["one"], bar=lambda t: None)
         self.assertIn("Sound > Input", str(ctx.exception))
 
 
