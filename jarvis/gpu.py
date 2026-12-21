@@ -2,6 +2,7 @@
 import shutil
 import subprocess
 from collections import namedtuple
+from .winproc import NO_WINDOW
 
 GpuInfo = namedtuple("GpuInfo", "name temp_c used_mb total_mb")
 
@@ -23,7 +24,7 @@ def read():
     try:
         out = subprocess.run(
             [exe, "--query-gpu=name,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=10)
+            capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return None
     return parse(out.stdout) if out.returncode == 0 else None

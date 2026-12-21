@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from ..winproc import NO_WINDOW
 
 IS_WINDOWS = sys.platform == "win32"
 SKIP_DIRS = {"appdata", "node_modules", ".git", "venv", ".venv", "site-packages", "__pycache__", "$recycle.bin", "windows",
@@ -35,7 +36,7 @@ class Host:
         """Run one fixed command. Returns (exit code, text). Never raises: a missing program is (127, "")."""
         try:
             done = subprocess.run(args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
-                                  creationflags=0x08000000 if IS_WINDOWS else 0)  # 0x08000000 = no console window
+                                  creationflags=NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired):
             return 127, ""
         return done.returncode, done.stdout.decode(encoding, errors="replace")
@@ -319,4 +320,4 @@ class Host:
         if hasattr(os, "startfile"):
             os.startfile(str(path))  # opens the folder in Explorer
         else:
-            subprocess.Popen(["xdg-open", str(path)])
+            subprocess.Popen(["xdg-open", str(path)], creationflags=NO_WINDOW)

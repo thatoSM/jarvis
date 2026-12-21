@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from ..winproc import NO_WINDOW
 
 RATE = 16000
 # Several different people. Each is about 60 MB; they are only needed by this test and live in data/humantest/voices.
@@ -139,7 +140,7 @@ class People:
             self.log(f"(downloading the voice {name}, about 60 MB, once)")
             for module in ("piper_tts.download_voices", "piper.download_voices"):
                 done = subprocess.run([sys.executable, "-m", module, name, "--download-dir", str(self.folder)],
-                                      capture_output=True, text=True)
+                                      capture_output=True, text=True, creationflags=NO_WINDOW)
                 if done.returncode == 0 and model.exists():
                     break
             else:
