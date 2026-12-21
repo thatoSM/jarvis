@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 
@@ -126,9 +127,20 @@ def start_dashboard_scan():
     return future
 
 
+CRASH_SENTENCE = "Sorry, I restarted, please ask again."
+
+
 def announce_dashboard(future, speaker):
     """At startup, say ONLY urgent news (see checks.urgent), once, before the first question. Nothing urgent = silence.
-    Any problem is one printed line: the dashboard must never stop Jarvis starting."""
+    Any problem is one printed line: the dashboard must never stop Jarvis starting.
+    After a crash the supervisor restarts us with JARVIS_AFTER_CRASH=1: then ONLY the one sorry sentence is said, no summary."""
+    if os.getenv("JARVIS_AFTER_CRASH") == "1":
+        os.environ.pop("JARVIS_AFTER_CRASH", None)  # once
+        print(f"Jarvis: {CRASH_SENTENCE}")
+        if speaker:
+            speaker.speak(CRASH_SENTENCE)
+            speaker.wait()
+        return
     if future is None or config.DASHBOARD_STARTUP == "off":
         return
     try:

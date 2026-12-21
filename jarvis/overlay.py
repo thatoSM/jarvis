@@ -9,11 +9,10 @@ Rules, all decided in code:
   * in show-me mode no click, key, typing or scroll is ever sent: pc.py's single _call() point turns them into pointing
   * an overlay that cannot start (no desktop, no tkinter) is silently skipped: it must never stop a task
 Drawing is behind a tiny backend (draw / banner / clear / close) so the tests can fake it."""
-import queue
 import sys
 import threading
 
-from . import config
+from . import config, tkhost
 
 TRANSPARENT = "#010101"  # this exact colour is see-through and click-through
 RING = 34  # ring radius in pixels
@@ -127,94 +126,92 @@ WDA_EXCLUDEFROMCAPTURE = 0x11
 
 
 class TkOverlay:
-    """One full-screen, see-through, click-through tkinter window. Needs a Windows desktop; NOT tested on a real PC yet."""
+    """One full-screen, see-through, click-through tkinter window. Needs a Windows desktop. Lives in the shared tk thread
+    (jarvis/tkhost.py) and is only hidden, never destroyed."""
 
     def __init__(self):
-        self._q = queue.Queue()
-        self._thread = None
-        self.excluded_from_capture = None  # set by the window thread: did Windows accept the capture exclusion?
+        self.excluded_from_capture = None  # set by the tk thread: did Windows accept the capture exclusion?
+        self._win = self._canvas = None  # only touched inside the tk thread
+        self._timer = None
+        self._size = (0, 0)
+        self._used = False
+        tkhost.on_shutdown(self._drop)
+
+    def _drop(self):
+        self._win = self._canvas = self._timer = None
 
     def draw(self, x, y, label, hold):
-        self._send(("draw", x, y, label, hold))
+        self._send(lambda root: self._draw(root, x, y, label, hold))
 
     def banner(self, label, hold):
-        self._send(("banner", label, hold))
+        self._send(lambda root: self._banner(root, label, hold))
 
     def clear(self):
-        if self._thread is not None:
-            self._q.put(("clear",))
+        if self._used:
+            tkhost.post(lambda root: self._canvas is not None and self._wipe())
 
     def close(self):
-        if self._thread is not None:
-            self._q.put(("quit",))
+        if self._used:
+            tkhost.post(lambda root: self._win is not None and (self._wipe(), self._win.withdraw()))
 
-    def _send(self, item):
-        self._q.put(item)
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, daemon=True, name="overlay")
-            self._thread.start()
+    def _send(self, fn):
+        self._used = True
+        tkhost.post(fn)
 
-    def _run(self):
-        try:
-            import tkinter as tk
+    def _ensure(self, root):
+        import tkinter as tk
+        if self._win is None:
+            win = tkhost.toplevel(root)
+            win.title("Jarvis overlay")
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.configure(bg=TRANSPARENT)
+            win.attributes("-transparentcolor", TRANSPARENT)
+            w, h = win.winfo_screenwidth(), win.winfo_screenheight()
+            win.geometry(f"{w}x{h}+0+0")
+            self._canvas = tk.Canvas(win, width=w, height=h, bg=TRANSPARENT, highlightthickness=0, bd=0)
+            self._canvas.pack()
+            win.deiconify()
+            win.update()
+            self._harden(win)
+            self._win, self._size = win, (w, h)
+        else:
+            self._win.deiconify()
+
+    def _wipe(self):
+        self._canvas.delete("all")
+
+    def _show_for(self, root, hold):
+        if self._timer is not None:
             try:
-                import ctypes
-                ctypes.windll.shcore.SetProcessDpiAwareness(2)  # WHY: pixel numbers from Windows-MCP are real pixels, not scaled ones
+                root.after_cancel(self._timer)
             except Exception:
                 pass
-            root = tk.Tk()
-            root.title("Jarvis overlay")
-            root.overrideredirect(True)
-            root.attributes("-topmost", True)
-            root.configure(bg=TRANSPARENT)
-            root.attributes("-transparentcolor", TRANSPARENT)
-            w, h = root.winfo_screenwidth(), root.winfo_screenheight()
-            root.geometry(f"{w}x{h}+0+0")
-            canvas = tk.Canvas(root, width=w, height=h, bg=TRANSPARENT, highlightthickness=0, bd=0)
-            canvas.pack()
-            root.update()
-            self._harden(root)
-            timer = {"id": None}
+        self._timer = root.after(int(max(0.2, hold) * 1000), self._wipe) if hold else None
 
-            def wipe():
-                canvas.delete("all")
+    def _text_box(self, label, x, y):
+        canvas = self._canvas
+        t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold"), fill="white")
+        bx = canvas.bbox(t)
+        r = canvas.create_rectangle(bx[0] - 8, bx[1] - 4, bx[2] + 8, bx[3] + 4, fill="#0b5fff", outline="white", width=2)
+        canvas.tag_raise(t, r)
 
-            def show_for(hold):
-                if timer["id"] is not None:
-                    root.after_cancel(timer["id"])
-                timer["id"] = root.after(int(max(0.2, hold) * 1000), wipe) if hold else None
+    def _draw(self, root, x, y, label, hold):
+        self._ensure(root)
+        self._wipe()
+        canvas, (w, h) = self._canvas, self._size
+        canvas.create_oval(x - RING, y - RING, x + RING, y + RING, outline="#ff2d55", width=5)
+        canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill="#ff2d55", outline="")
+        lx = min(max(8, x + RING + 10), w - 360)
+        self._text_box(label, lx, max(8, y - 14))
+        self._show_for(root, hold)
 
-            def text_box(label, x, y):
-                t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold"), fill="white")
-                bx = canvas.bbox(t)
-                r = canvas.create_rectangle(bx[0] - 8, bx[1] - 4, bx[2] + 8, bx[3] + 4, fill="#0b5fff", outline="white", width=2)
-                canvas.tag_raise(t, r)
-
-            def poll():
-                try:
-                    while True:
-                        item = self._q.get_nowait()
-                        if item[0] == "quit":
-                            root.destroy()
-                            return
-                        wipe()
-                        if item[0] == "draw":
-                            _, x, y, label, hold = item
-                            canvas.create_oval(x - RING, y - RING, x + RING, y + RING, outline="#ff2d55", width=5)
-                            canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill="#ff2d55", outline="")
-                            lx = min(max(8, x + RING + 10), w - 360)
-                            text_box(label, lx, max(8, y - 14))
-                            show_for(hold)
-                        elif item[0] == "banner":
-                            text_box(item[1], max(8, w // 2 - 160), 40)
-                            show_for(item[2])
-                except queue.Empty:
-                    pass
-                root.after(40, poll)
-            poll()
-            root.mainloop()
-        except Exception:
-            pass
+    def _banner(self, root, label, hold):
+        self._ensure(root)
+        self._wipe()
+        w = self._size[0]
+        self._text_box(label, max(8, w // 2 - 160), 40)
+        self._show_for(root, hold)
 
     def _harden(self, root):
         """Click-through, never active, not in the task bar, and not in screen captures."""

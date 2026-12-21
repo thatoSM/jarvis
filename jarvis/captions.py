@@ -11,7 +11,6 @@ How it fits together (three small parts, so the logic can be tested without a sc
 Nothing here may stop Jarvis: every failure becomes one printed line and Jarvis carries on without subtitles.
 
 Toggle: CAPTIONS=0 in .env, or the tray menu "Show captions" (writes data/captions.json, which wins over .env)."""
-import gc
 import json
 import sys
 import threading
@@ -20,7 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import config
+from . import config, tkhost
 
 SAMPLE_RATE = 16000
 # Colours: you = white, words Whisper was unsure of = grey, Jarvis = yellow (the classic subtitle colour)
@@ -193,22 +192,22 @@ def make_click_through(root):
 
 
 class CaptionBar:
-    """The tkinter window. It runs in its own thread: tkinter objects must only be touched by the thread that made them,
-    so other threads only ever write to the CaptionModel and this thread reads it ~15 times a second."""
+    """The caption window. It lives in the shared tk thread (jarvis/tkhost.py): tkinter objects must only be touched by the thread
+    that made them, so other threads only ever write to the CaptionModel and the tk thread reads it ~15 times a second.
+    Closing only hides the window (it is never destroyed), so a later bar reuses the same tk thread safely."""
 
     def __init__(self, model, enabled=is_enabled, log=print, tick_ms=60):
         self.model, self.enabled, self.log, self.tick_ms = model, enabled, log, tick_ms
         self.error = None
-        self._ready = threading.Event()
         self._closing = threading.Event()
-        self._thread = None
 
     def start(self, timeout=5.0):
         """Open the window. Returns True when it is up, False (with a printed reason) when there is no screen etc."""
-        self._thread = threading.Thread(target=self._run, daemon=True, name="caption-bar")
-        self._thread.start()
-        self._ready.wait(timeout)
-        if self.error:
+        self._closing.clear()
+        try:
+            tkhost.run(self._build, wait=True, timeout=timeout)
+        except Exception as err:
+            self.error = err
             self.log(f"Captions off: {self.error}")
             return False
         return True
@@ -216,43 +215,36 @@ class CaptionBar:
     def close(self):
         self._closing.set()
 
-    def _run(self):
+    def _build(self, root):
+        import tkinter as tk
+        win = tkhost.toplevel(root)  # hidden: no flash at the wrong place while it is being set up
+        win.overrideredirect(True)  # no title bar or border
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", 0.0)
+        win.configure(bg=BACKGROUND)
+        text = tk.Text(win, height=self.model.max_lines, width=self.model.line_chars + 6, wrap="none", bd=0,
+                       highlightthickness=0, bg=BACKGROUND, fg=COLORS["heard"], cursor="none", state="disabled",
+                       font=("Segoe UI", config.CAPTION_FONT_SIZE, "bold"), padx=18, pady=8, takefocus=0)
+        text.pack()
+        text.tag_configure("center", justify="center")
+        for role, color in COLORS.items():
+            text.tag_configure(role, foreground=color)
+        win.update_idletasks()
+        width, height = win.winfo_reqwidth(), win.winfo_reqheight()
+        x = max(0, (win.winfo_screenwidth() - width) // 2)
+        y = max(0, win.winfo_screenheight() - height - config.CAPTION_BOTTOM_PX)
+        win.geometry(f"{width}x{height}+{x}+{y}")
+        win.deiconify()
+        win.update_idletasks()
         try:
-            import tkinter as tk
-            root = tk.Tk()
-            root.withdraw()  # no flash at the wrong place while it is being set up
-            root.overrideredirect(True)  # no title bar or border
-            root.attributes("-topmost", True)
-            root.attributes("-alpha", 0.0)
-            root.configure(bg=BACKGROUND)
-            text = tk.Text(root, height=self.model.max_lines, width=self.model.line_chars + 6, wrap="none", bd=0,
-                           highlightthickness=0, bg=BACKGROUND, fg=COLORS["heard"], cursor="none", state="disabled",
-                           font=("Segoe UI", config.CAPTION_FONT_SIZE, "bold"), padx=18, pady=8, takefocus=0)
-            text.pack()
-            text.tag_configure("center", justify="center")
-            for role, color in COLORS.items():
-                text.tag_configure(role, foreground=color)
-            root.update_idletasks()
-            width, height = root.winfo_reqwidth(), root.winfo_reqheight()
-            x = max(0, (root.winfo_screenwidth() - width) // 2)
-            y = max(0, root.winfo_screenheight() - height - config.CAPTION_BOTTOM_PX)
-            root.geometry(f"{width}x{height}+{x}+{y}")
-            root.deiconify()
-            root.update_idletasks()
-            try:
-                make_click_through(root)
-            except Exception as err:  # a bar you can click is still a working bar
-                self.log(f"(Captions: not click-through: {err})")
-        except Exception as err:
-            self.error = err
-            self._ready.set()
-            return
-        self._ready.set()
+            make_click_through(win)
+        except Exception as err:  # a bar you can click is still a working bar
+            self.log(f"(Captions: not click-through: {err})")
         state = {"lines": None, "alpha": None}
 
         def tick():
             if self._closing.is_set():
-                root.destroy()
+                win.withdraw()  # hidden, not destroyed: only the tk thread frees tk objects, at exit
                 return
             try:
                 view = self.model.view() if self.enabled() else View([], 0.0)
@@ -270,16 +262,12 @@ class CaptionBar:
                 alpha = round(view.alpha * MAX_ALPHA, 2)
                 if alpha != state["alpha"]:
                     state["alpha"] = alpha
-                    root.attributes("-alpha", alpha)
+                    win.attributes("-alpha", alpha)
             except Exception as err:  # never let a drawing problem kill the bar silently
                 self.log(f"(Captions: {err})")
             root.after(self.tick_ms, tick)
 
         root.after(self.tick_ms, tick)
-        root.mainloop()
-        # WHY: tkinter must be cleaned up by the thread that made it, or Python aborts at exit ("Tcl_AsyncDelete")
-        del tick, text, root, state
-        gc.collect()
 
 
 # ---------- partial words while you are still talking ----------

@@ -37,6 +37,7 @@ Then: only fix bugs and benchmark failures.
 | PR | Group | Status |
 |----|-------|--------|
 | 1 | Protect my files (no typing into open documents, no .env/key/password files, no Enter unless asked) | doing |
+| 6a | Crash fix first: one shared tk thread (jarvis/tkhost.py) for sign/overlay/captions, 'Sorry, I restarted' after a crash | doing |
 | 2 | Hear me (voice lock, wake scores, mic choice, live.py follow-up countdown after playback) | todo |
 | 3 | Subtitles from Live transcripts | todo |
 | 4 | Speed, yes/no by risk, thinking per task | todo |

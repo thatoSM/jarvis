@@ -121,6 +121,7 @@ class Supervisor:
         self.status = "starting"
         self.child = None
         self.fast_crashes = 0
+        self.after_crash = False  # the next Jarvis replaces one that crashed: it must not repeat the start-up summary
         self._wake = threading.Event()  # set to cut a wait short (restart or quit)
         self._quit = False
         self._restart = False
@@ -181,6 +182,9 @@ class Supervisor:
         # after the first rotation on Windows, and a child writing to a file buffers its prints for minutes (the log went
         # silent after a restart). Here ONE writer (this process) logs every line, and the child is told not to buffer.
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "JARVIS_SUPERVISED": "1"}
+        if self.after_crash:
+            env["JARVIS_AFTER_CRASH"] = "1"
+        self.after_crash = False
         try:
             self.child = self.popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, creationflags=flags, env=env)
@@ -236,6 +240,7 @@ class Supervisor:
                 self._set("stopped", "Jarvis ended normally. Use Restart in the tray to start him again.")
                 self._wake.wait()  # idle until Restart or Quit
                 continue
+            self.after_crash = True
             if self.clock() - started < FAST_CRASH_SECONDS:
                 self.fast_crashes += 1
             else:
