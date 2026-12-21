@@ -6,7 +6,7 @@ import inspect
 import re
 import time
 
-from . import stopflag
+from . import stopflag, verify
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
@@ -43,6 +43,7 @@ def begin_turn(heard: str = "") -> None:
     global _turn_open, _turn_asked, _heard
     _turn_open, _turn_asked, _heard = True, False, heard.strip()
     _declined.clear()
+    verify.reset()  # the "did that step really work?" evidence is per request
 
 
 def end_turn() -> bool:

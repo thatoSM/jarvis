@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from .. import config, sight, stopflag
+from .. import config, sight, stopflag, verify
 from ..confirm import destructive
 from .. import pcmcp
 
@@ -24,6 +24,7 @@ LOOK_CHARS = 7000  # a page can have thousands of elements; the model only needs
 
 # What was on screen at the last pc_look: (x, y, kind, name, extra). Clicks are judged by the element under the cursor.
 _elements = []
+_shot = frozenset()  # what the last screen read contained, without positions: the evidence for "did the screen change?"
 _last_dom = False  # how the last pc_look was asked, so a quiet re-look sees the same kind of list
 # real line (from the Windows CI): ├── (309,744) split button "New Tab"  [action: click]  [toggle:off]
 _ELEMENT = re.compile(r'\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s+([a-z][a-z ]*?)\s+"(.*)"\s+\[action:[^\]]*\](.*)$')
@@ -59,7 +60,7 @@ def plain_text(text: str) -> str:
 
 def remember_screen(text: str) -> None:
     """Read the element lines of a snapshot so later clicks can be judged by what they hit."""
-    global _elements
+    global _elements, _shot
     text = plain_text(text)
     found = []
     window = ""
@@ -70,11 +71,16 @@ def remember_screen(text: str) -> None:
         elif w := _WINDOW.search(line):
             window = w.group(1)
     _elements = found
+    if found:  # positions are left out: a page that only scrolled by a few pixels is still the same page
+        _shot = frozenset((e[2], e[3], e[5]) for e in found)
+    else:
+        _shot = frozenset(("line", ln.strip()) for ln in text.splitlines() if ln.strip() and "Cursor Position" not in ln)
 
 
 def forget_screen() -> None:
-    global _elements
+    global _elements, _shot
     _elements = []
+    _shot = frozenset()
 
 
 def element_at(x: int, y: int, tolerance: int = 6):
@@ -170,8 +176,60 @@ def _read_screen(dom: bool, cap: int) -> str:
     return _cap(plain_text(text), cap)
 
 
-def _finish(label: str, result: str, state_on_fail: bool = False) -> str:
-    """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look."""
+_NO_VISIBLE_CHANGE = {"ctrl+c", "ctrl+a", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+s", "shift", "ctrl", "alt"}  # keys that often change nothing we can see
+
+
+def _describe_change(before, after) -> str:
+    new = sorted({name for kind, name, _w in after - before if kind != "line" and name})[:3]
+    gone = sorted({name for kind, name, _w in before - after if kind != "line" and name})[:3]
+    bits = ([f"new: {', '.join(repr(n[:40]) for n in new)}"] if new else []) + ([f"gone: {', '.join(repr(n[:40]) for n in gone)}"] if gone else [])
+    return "; ".join(bits) or f"{len(after ^ before)} things differ"
+
+
+def _typed_visible(typed: str, state: str) -> bool:
+    return bool(typed.strip()) and typed.strip()[:30].lower() in state.lower()
+
+
+def _verify(label, state, before, typed, retry):
+    """Compare the screen read after a step with the one before it. Returns (verdict line, newest screen text).
+
+    Not a proof of success: it says whether the screen visibly changed (or the typed words appeared). If it did not, wait a moment
+    (slow redraw), then retry the click once when that is safe, and only then report 'NOT VERIFIED'."""
+    if not before and not _shot:
+        return "Check: cannot tell (the screen list was empty).", state
+    if _shot != before:
+        return f"Check: VERIFIED. The screen changed ({_describe_change(before, _shot)}).", state
+    if typed and _typed_visible(typed, state):
+        return "Check: VERIFIED. The typed words are on the screen.", state
+    how = ""
+    if config.PC_VERIFY_WAIT > 0:
+        time.sleep(config.PC_VERIFY_WAIT)  # many apps redraw late
+        again = _read_screen(_last_dom, config.PC_STATE_CHARS)
+        if not _blocked(again):
+            state = again
+            if _shot != before or (typed and _typed_visible(typed, state)):
+                return "Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", state
+        how = "even after waiting a moment"
+    if retry is not None and stopflag.refusal() is None:
+        sent = retry()  # a second, safe attempt (only ever a plain click that needs no yes/no)
+        if not _blocked(sent):
+            time.sleep(config.PC_SETTLE)
+            again = _read_screen(_last_dom, config.PC_STATE_CHARS)
+            if not _blocked(again):
+                state = again
+                if _shot != before:
+                    return "Check: VERIFIED after clicking a second time (" + _describe_change(before, _shot) + ").", state
+        how = "even after waiting and clicking once more"
+    n = verify.record(False, f"{label}: " + ("the typed words did not appear" if typed else "the screen showed no change"))
+    advice = ("Try ONE different route (another element, a keyboard shortcut, or open_website)." if n < 2
+              else "You have already tried another way: STOP and tell the user honestly what did not work.")
+    what = "the typed words did not appear" if typed else "the screen did not change"
+    return f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", state
+
+
+def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False) -> str:
+    """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
+    With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
     ok = not _blocked(result)
     if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.startswith("PC control failed"))) and stopflag.refusal() is None:
         if config.PC_SETTLE > 0:
@@ -180,7 +238,12 @@ def _finish(label: str, result: str, state_on_fail: bool = False) -> str:
         if _blocked(state):
             result += "\n(I could not read the screen afterwards: " + state + " Use pc_look.)"
         else:
-            result += "\n\nScreen now (read right after this step; check that it really changed):\n" + state
+            verdict = ""
+            if check and ok and config.PC_VERIFY and before is not None:
+                verdict, state = _verify(label, state, before, typed, retry)
+                if verdict.startswith("Check: VERIFIED"):
+                    verify.record(True)
+            result += ("\n" + verdict if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
     _log_step(label, ok)
     return result
 
@@ -231,7 +294,21 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         button: 'left' (default), 'right' or 'middle'.
         double: True for a double click (opens things).
     """
-    return _finish("click", _do_click(x, y, button, double))
+    before, el = _shot, element_at(x, y)
+    return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el))
+
+
+def _safe_retry(x, y, button, double, el):
+    """A function that clicks the same spot once more, or None when a second click could do harm (toggles, double clicks, anything risky)."""
+    if el is None or double or button != "left" or "toggle" in el[4] or _click_risk(x, y, button, double) is not None:
+        return None
+
+    def again():
+        now = element_at(x, y)
+        if now is None or now[3] != el[3]:  # the page moved on: do not click blind
+            return "PC control failed: the target moved"
+        return _call("Click", {"loc": [int(x), int(y)], "button": "left", "clicks": 1})
+    return again
 
 
 def _do_click(x, y, button="left", double=False) -> str:
@@ -306,7 +383,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         press_enter: True to press Enter after typing.
         clear: True to wipe the field first.
     """
-    return _finish("type", _do_type(text, x, y, press_enter, clear))
+    before = _shot
+    return _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True)
 
 
 def _do_type(text, x, y, press_enter=False, clear=False) -> str:
@@ -340,7 +418,8 @@ def pc_press(keys: str) -> str:
     Args:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
-    return _finish("press " + keys.strip(), _do_press(keys))
+    before = _shot
+    return _finish("press " + keys.strip(), _do_press(keys), before=before, check=_norm_keys(keys) not in _NO_VISIBLE_CHANGE)
 
 
 def _do_press(keys) -> str:
@@ -472,6 +551,7 @@ def pc_steps(steps: list[str]) -> str:
     if not _elements and any(kind in ("type", "click") for kind, _a in parsed):
         if err := look_again():
             return err + " Nothing was done."
+    before_batch = _shot
     seen = {i: (el[3] if (el := element_at(a["x"], a["y"])) else None) for i, (kind, a) in enumerate(parsed, 1) if kind in ("type", "click")}
 
     done = []
@@ -519,7 +599,12 @@ def pc_steps(steps: list[str]) -> str:
         if _blocked(result):
             return stop(i, result, screen=not result.startswith(("STOPPED", "CANCELLED", "PAUSED")))
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
-    return _finish("batch screen", f"All {len(parsed)} steps done: " + "; ".join(done) + ".")
+    changing = [(k, a) for k, a in parsed if k in ("click", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
+    typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
+    last_click = parsed[-1][1] if parsed[-1][0] == "click" else None
+    retry = _safe_retry(last_click["x"], last_click["y"], last_click["button"], False, element_at(last_click["x"], last_click["y"])) if last_click else None
+    return _finish("batch screen", f"All {len(parsed)} steps done: " + "; ".join(done) + ".",
+                   before=before_batch, typed=typed, retry=retry, check=bool(changing))
 
 
 PC_TOOLS = [pc_look, pc_click, pc_type, pc_press, pc_scroll, pc_wait_for, pc_steps, pc_wait]
