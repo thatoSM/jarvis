@@ -29,17 +29,53 @@ def _rms(block):
     return float(np.sqrt(np.mean(np.asarray(block, dtype=np.float32) ** 2))) if len(block) else 0.0
 
 
-def record_phrase(stream, patience=6.0, end_quiet=1.0):
+class GainedStream:
+    """Wraps the mic stream and runs the same AutoGain that live listening uses (jarvis/gain.py), so the voiceprint is made from
+    audio at the same level the live check will see. WHY: enrolment used the raw quiet mic while live used a 12-16x lifted one."""
+
+    def __init__(self, stream, gain=None):
+        from .gain import AutoGain
+        self.stream = stream
+        self.gain = gain or AutoGain(block_seconds=speakerid.FRAME / speakerid.RATE)
+
+    def read(self, n):
+        data, overflow = self.stream.read(n)
+        pcm = np.clip(np.asarray(data, dtype=np.float32).reshape(-1) * 32768.0, -32768, 32767).astype(np.int16)
+        return (self.gain.apply(pcm).astype(np.float32) / 32768.0).reshape(-1, 1), overflow
+
+
+def level_bar(level, width=30, full=0.25):
+    """Text bar for a 0-1 level: [#######-----------]. `full` is the level that fills it (speech after gain is about 0.05-0.3)."""
+    filled = int(round(min(1.0, level / full) * width))
+    return "[" + "#" * filled + "-" * (width - filled) + "]"
+
+
+def measure_noise(stream, seconds=NOISE_SECONDS, on_level=None):
+    """Listen to the quiet room BEFORE we say 'Speak now', so none of your sentence is spent on measuring. Returns the median level."""
+    levels = []
+    for _ in range(int(seconds * speakerid.RATE / speakerid.FRAME)):
+        levels.append(_rms(stream.read(speakerid.FRAME)[0]))
+        if on_level:
+            on_level(levels[-1])
+    return float(np.median(levels))
+
+
+def record_phrase(stream, patience=6.0, end_quiet=1.0, ambient=None, on_level=None):
     """One recording: waits up to `patience` s for you to start, stops after `end_quiet` s of quiet. Returns float32 audio.
-    The start level is learnt from the room itself (1 s of quiet first), so a quiet mic and a noisy room both work."""
+    `ambient` is the room level measured earlier by measure_noise (the start level is 3x that, so a quiet mic and a noisy room
+    both work). Without it the room is measured here first (old behaviour)."""
     frames = []
-    ambient = [_rms(stream.read(speakerid.FRAME)[0]) for _ in range(int(NOISE_SECONDS * speakerid.RATE / speakerid.FRAME))]
-    start_level = max(0.002, 3.0 * float(np.median(ambient)))
+    if ambient is None:
+        ambient = measure_noise(stream)
+    start_level = max(0.002, 3.0 * ambient)
     waited = spoke = quiet = 0.0
     t_frame = speakerid.FRAME / speakerid.RATE
     while True:
         block = np.asarray(stream.read(speakerid.FRAME)[0], dtype=np.float32).reshape(-1)
-        loud = _rms(block) >= start_level
+        level = _rms(block)
+        if on_level:
+            on_level(level)
+        loud = level >= start_level
         if not spoke:
             waited += t_frame
             if loud:
@@ -55,17 +91,22 @@ def record_phrase(stream, patience=6.0, end_quiet=1.0):
             return np.concatenate(frames)
 
 
-def enrol(mic, embedder, log=print, phrases=PHRASES, save=True, pause=time.sleep):
+def enrol(mic, embedder, log=print, phrases=PHRASES, save=True, pause=time.sleep, bar=None):
     """Record every phrase (repeating a bad one up to 3 times), save the voiceprint, return (embeddings, threshold)."""
     embeddings = []
     log(f"\nI will show {len(phrases)} sentences. Read each one out loud after you see 'Speak now'.\n")
-    with mic.listen("float32") as stream:
+    bar = bar if bar is not None else (lambda text: print(text, end="\r", flush=True))  # \r redraws the same line
+    with mic.listen("float32") as raw:
+        stream = GainedStream(raw)
         for i, text in enumerate(phrases, 1):
             for attempt in range(3):
                 log(f"[{i}/{len(phrases)}] Say:  \"{text}\"")
                 pause(0.3)
-                log("      ... quiet for a second, then ...  Speak now!")
-                audio = record_phrase(stream)
+                log("      Measuring the room, stay quiet for a second ...")
+                ambient = measure_noise(stream, on_level=lambda lv: bar("      " + level_bar(lv)))
+                log("      Speak now!" + " " * 40)  # only after the noise is measured, so nothing you say is lost
+                audio = record_phrase(stream, ambient=ambient, on_level=lambda lv: bar("      " + level_bar(lv)))
+                bar(" " * 40)
                 voiced = speakerid.voiced_only(audio)[1]
                 vec = embedder.embed(audio) if voiced >= MIN_VOICED else None
                 if vec is not None:

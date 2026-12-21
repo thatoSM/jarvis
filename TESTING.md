@@ -684,3 +684,7 @@ git pull
 1. `.\setup.ps1` (installs the pinned google-genai 3.12.0), then `.\run.ps1 -Mode doctor`.
 2. Expect `[info] Gemini Live connected with gemini-4-live (v1beta)` with NO `GOOGLE_GENAI_API_VERSION` line in `.env`.
 3. To see the new messages: set `GEMINI_LIVE_MODEL=not-a-model` and run the doctor again: it should say MISSING MODEL. Put the setting back.
+
+
+## Fix-first part 2: enrolment (untested on the PC)
+`.\run.ps1 -Mode enrol`. Each sentence: "Measuring the room, stay quiet" (bar moves a little), then "Speak now!". Start talking right away: the first word should be kept and the bar should jump while you speak. Also check Jarvis still ignores the TV afterwards. If it rejects you more than before, send `data\speaker-scores.csv`.

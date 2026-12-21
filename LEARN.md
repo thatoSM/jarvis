@@ -166,6 +166,12 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 - Gemini says 503 now and then, so the doctor tests the main model and the fallback. Main fails but fallback works = WARN; FAIL only if both fail.
 - Interview line: "I made the config explicit in code instead of relying on an environment variable, and I made the health check able to tell two failures apart that look identical."
 
+## 11. Fix-first part 2: enrolment hears the start of your sentence: `jarvis/enrol.py`
+- Bug: it printed "Speak now!" and THEN spent 1 s measuring room noise, so the first words were lost. Now `measure_noise()` runs first (with "stay quiet"), then "Speak now!" is printed, then `record_phrase(ambient=...)` starts.
+- Enrolment read the raw quiet mic, while live listening uses `AutoGain` (12-16x). `GainedStream` wraps the stream in enrolment with the same `AutoGain`, so the voiceprint is made from audio at the level the live check sees.
+- A live bar `[#####-----]` redraws on one line with `\r`, so you can see the mic hears you.
+- Interview line: "I made training and live use the same preprocessing; a mismatch there is a classic cause of a model that works in tests and not in real life."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

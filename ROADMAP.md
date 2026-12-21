@@ -6,8 +6,8 @@ Rules: free tools only, never enable billing, ask before downloads over 500 MB, 
 ## Fix first
 | # | Part | Status |
 |---|------|--------|
-| 1 | v1beta fixed in code for Live (live.py, doctor.py), pinned google-genai, doctor tells wrong API version from missing model, 503 fallback tested (FAIL only if both fail) | done (PR pending) |
-| 2 | Enrol: measure noise BEFORE "Speak now!", same auto-gain as live, level bar | todo |
+| 1 | v1beta fixed in code for Live (live.py, doctor.py), pinned google-genai, doctor tells wrong API version from missing model, 503 fallback tested (FAIL only if both fail) | done (PR #56) |
+| 2 | Enrol: measure noise BEFORE "Speak now!", same auto-gain as live, level bar | done (PR pending) |
 | 3 | live.py: run tools as a separate task so speech/cancel is handled at once | todo (other thread) |
 | 4 | Stop (Esc x2, "Hey Jarvis, stop") cancels Whisper, Gemini text and Ollama paths too | todo (other thread) |
 | 5 | Whisper "jarvis"/"stop" backup for interrupts; fix startup line | todo (other thread) |
