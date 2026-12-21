@@ -741,3 +741,8 @@ Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.
 
 ## File protection (PR 1)
 Close your own Notepad tabs first. Say "open Notepad and type hello": it opens a NEW empty tab. With a saved file open in Notepad, say "type hello": Jarvis must ask yes/no naming the file. With `.env` open, it must refuse and Live sight must pause.
+
+## Hear me (PR 2)
+1. `.\run.ps1 -Mode mic` and read the sentence aloud: it lists every microphone, shows voice vs room noise and clipping, saves the best in data\mic.json (MIC_DEVICE=name in .env overrides). Start Jarvis again: the first lines show `[mic] using: ...`.
+2. Ask a question with a long answer (e.g. "tell me about the moon in detail"), wait until he finishes, then say a follow-up WITHOUT "Hey Jarvis" within 30 s. Say "that's all": the line closes.
+3. Say just "yes" or "no" to Jarvis: it must not be dropped by the voice lock (data\speaker-scores.csv shows reason short_unjudged).

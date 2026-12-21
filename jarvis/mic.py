@@ -27,11 +27,13 @@ class SharedMic:
         self.error = None
         self.opened = 0  # how many times the device stream was opened (tests check it stays 1)
         self.frames = 0  # frames read since start
+        self.last_level = 0.0
 
     @staticmethod
     def _real_stream():
         import sounddevice as sd
-        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=FRAME)
+        from . import micpick
+        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=FRAME, device=micpick.device_index())
 
     def start(self):
         if self._thread:
@@ -55,6 +57,7 @@ class SharedMic:
                     block, _ = stream.read(FRAME)
                     frame = np.asarray(block, dtype=np.float32).reshape(-1)
                     self.frames += 1
+                    self.last_level = 0.9 * self.last_level + 0.1 * float(np.sqrt(np.mean(frame ** 2)))  # smoothed loudness, for the start-up line
                     with self._lock:
                         listeners = list(self._listeners)
                     for q in listeners:

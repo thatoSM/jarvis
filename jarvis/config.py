@@ -95,6 +95,9 @@ WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to p
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
 FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
+FOLLOWUP_DEFAULT = 8.0
+LIVE_FOLLOWUP_SECONDS = float(os.getenv("LIVE_FOLLOWUP_SECONDS", "30"))  # a Live conversation stays open this long after he STOPS TALKING (playback end) or after your last spoken sound
+LIVE_VOICE_LEVEL = float(os.getenv("LIVE_VOICE_LEVEL", "0.02"))  # a mic block louder than this (0-1) is "you are speaking": restarts the countdown before any transcript arrives
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_BEEP = _flag("FOLLOWUP_BEEP", True)  # a short beep when the follow-up window opens = "talk now"
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
@@ -146,6 +149,8 @@ SPEAKER_PRINT = Path(os.getenv("JARVIS_VOICEPRINT", str(DATA_DIR / "voiceprint.n
 SPEAKER_SCORE_LOG = Path(os.getenv("JARVIS_SPEAKER_LOG", str(DATA_DIR / "speaker-scores.csv")))  # one line per check: tune SPEAKER_THRESHOLD with it
 SPEAKER_THRESHOLD = float(os.getenv("SPEAKER_THRESHOLD", "0")) or None  # cosine similarity needed (0-1). Empty = chosen when you enrol, from your own scores
 SPEAKER_SHORT_MARGIN = float(os.getenv("SPEAKER_SHORT_MARGIN", "0.08"))  # clips under 1 s of speech ("yes", "no") are judged this much more gently
+MIC_DEVICE = os.getenv("MIC_DEVICE", "").strip()  # part of a microphone name (see run.ps1 -Mode mic). Empty = the one saved by that command, else the Windows default
+SPEAKER_JUDGE_MIN = float(os.getenv("SPEAKER_JUDGE_MIN", "1.0"))  # clips with less speech than this ("yes", "no") are NOT judged by the voice lock: too little to compare
 SPEAKER_MIN_SPEECH = float(os.getenv("SPEAKER_MIN_SPEECH", "0.25"))  # less voiced audio than this cannot be checked, so it is dropped
 
 USER_NAME = os.getenv("JARVIS_USER_NAME", "Thato")  # fixed on purpose: speech-to-text mishears names

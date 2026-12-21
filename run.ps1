@@ -10,6 +10,7 @@
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
 #   .\run.ps1 -Dashboard        speak the short system summary once, when Jarvis is ready (autostart does this)
 #   .\run.ps1 -Mode enrol     teach Jarvis your voice (about 2 minutes): afterwards only YOUR voice is answered, not the TV
+#   .\run.ps1 -Mode mic      list microphones, measure each one (voice vs room noise) and use the best
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
 #   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini plans; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
@@ -23,7 +24,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "pcbench", "voices", "setvoice")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "pcbench", "voices", "setvoice")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -113,6 +114,10 @@ if ($Mode -eq "pcbench") {
     exit $LASTEXITCODE
 }
 
+if ($Mode -eq "mic") {
+    & $py -m jarvis.micpick
+    exit $LASTEXITCODE
+}
 if ($Mode -eq "enrol") {
     # Teaches Jarvis your voice (8 sentences, about 2 minutes) so TV and other people are ignored. Needs the microphone.
     & $py -m jarvis.enrol

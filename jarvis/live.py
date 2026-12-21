@@ -12,6 +12,7 @@ Privacy: the mic audio of a conversation goes to Google. On the free tier Google
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
 import queue
+import re
 import threading
 import time
 
@@ -188,6 +189,23 @@ class _Convo:
         self.exchanges = 0
         self.error = None
         self.done = False
+        self.turn_done = False  # Google finished SENDING the answer (turn_complete); it may still be playing for many seconds
+        self.quiet_since = None  # when playback really ended after that
+        self.last_voice_at = float("-inf")  # last mic block that sounded like speech (seen locally, no transcript needed)
+        self.closing = False  # you said "that's all": close as soon as the answer has been played
+
+
+END_PHRASES = ("that's all", "thats all", "that is all", "that will be all", "goodbye jarvis", "good bye jarvis")
+
+
+def idle_seconds():
+    """How long the line stays open in silence. FOLLOWUP_SECONDS changed in .env (or a test) wins; the default is the 30 s Thato asked for."""
+    return config.LIVE_FOLLOWUP_SECONDS if config.FOLLOWUP_SECONDS == config.FOLLOWUP_DEFAULT else config.FOLLOWUP_SECONDS
+
+
+def is_end_phrase(text):
+    low = re.sub(r"[^a-z' ]", " ", (text or "").lower())
+    return any(p in " ".join(low.split()) for p in END_PHRASES)
 
 
 class LiveSession:
@@ -295,6 +313,9 @@ class LiveSession:
         gate = speakerid.StreamGate(verifier, self.clock, say=say) if verifier is not None else None  # speaker lock: see StreamGate
 
         def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
+            level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
+            if level > config.LIVE_VOICE_LEVEL:
+                convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
             for out in (gate.feed(chunk) if gate else [chunk]):
                 loop.call_soon_threadsafe(outq.put_nowait, out)
 
@@ -333,6 +354,7 @@ class LiveSession:
             while not convo.done:
                 await asyncio.sleep(0.05)
                 now = self.clock()
+                self._countdown(convo, player, now)
                 if convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running:
                     break
                 self._handle_stop(convo, player, say)
@@ -371,6 +393,19 @@ class LiveSession:
             say(f"(live: the connection broke: {convo.error})")
             self.mark_down()
         return convo.exchanges
+
+    def _countdown(self, convo, player, now):
+        """The follow-up countdown starts when the voice has REALLY stopped (not at turn_complete, which comes while a long answer
+        is still playing) and restarts whenever you are heard speaking."""
+        if not convo.turn_done or convo.tool_running:
+            return
+        if player.busy() or now - self._last_audio_end < config.SPEAK_COOLDOWN:
+            convo.quiet_since = None
+            convo.deadline = None
+            return
+        if convo.quiet_since is None:
+            convo.quiet_since = now
+        convo.deadline = max(convo.quiet_since, convo.last_voice_at) + (0 if convo.closing else idle_seconds())
 
     def _handle_stop(self, convo, player, say):
         """A stop was requested since we last looked: silence now and drop the rest of the old answer."""
@@ -480,6 +515,10 @@ class LiveSession:
         if it is not None and it.text:
             convo.got_anything = True
             convo.user_text += it.text
+            convo.turn_done = False
+            convo.quiet_since = None
+            if is_end_phrase(convo.user_text):
+                convo.closing = True
             if stopflag.is_stop_phrase(convo.user_text[convo.text_at_stop:]) and not stopflag.is_stopped():
                 stopflag.request_stop("you said stop", self.clock())  # slower backup (needs the transcript); the local detector is the fast one
             else:
@@ -504,6 +543,7 @@ class LiveSession:
                         if convo.last_user_text_at:
                             say(f"[live] first sound {convo.first_audio_at - convo.last_user_text_at:.2f}s after your last transcribed word")
                     convo.deadline = None
+                    convo.turn_done = False
                     status.publish("speaking")
                     player.write(data)
                     self._last_audio_end = self.clock()
@@ -511,8 +551,9 @@ class LiveSession:
             convo.drop_audio = False
             self._finish_turn(convo, say)
             convo.audio_seen = False
-            # the line stays open for a follow-up: closes FOLLOWUP_SECONDS after the last word is spoken
-            convo.deadline = self.clock() + config.FOLLOWUP_SECONDS
+            # the line stays open for a follow-up: _countdown closes it idle_seconds() after the last word is really spoken
+            convo.turn_done, convo.quiet_since = True, None
+            convo.deadline = None
             status.publish("listening")
 
     def _finish_turn(self, convo, say):
