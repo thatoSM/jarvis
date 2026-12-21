@@ -39,6 +39,8 @@ class FakeSession:
     def __init__(self, scripts):
         self.scripts = list(scripts)  # one list of messages per receive() call
         self.sent_audio, self.tool_responses = [], []
+        self.wait_for_tool_answer = True
+        self.calls_asked = 0
 
     async def send_realtime_input(self, audio=None, **kw):
         self.sent_audio.append(audio)
@@ -50,8 +52,20 @@ class FakeSession:
         if not self.scripts:
             import asyncio
             await asyncio.sleep(3600)
+        import asyncio
         for m in self.scripts.pop(0):
+            if isinstance(m, (int, float)):  # a pause, in seconds (lets other tasks, e.g. a tool call, run)
+                await asyncio.sleep(m)
+                continue
             yield m
+            if getattr(m, "tool_call", None) is not None:
+                self.calls_asked += len(m.tool_call.function_calls)
+            if getattr(m, "tool_call", None) is not None and self.wait_for_tool_answer:
+                # a real Gemini says nothing more until it has the tool result: wait for it
+                for _ in range(500):
+                    if len(self.tool_responses) >= self.calls_asked:
+                        break
+                    await asyncio.sleep(0.02)
 
 
 class FakeConnect:
