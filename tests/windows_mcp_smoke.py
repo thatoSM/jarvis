@@ -17,6 +17,10 @@ missing = set(pc.SERVER_TOOLS_USED) - set(client.tool_names)
 if missing:
     sys.exit(f"FAIL: Windows-MCP no longer has these tools: {sorted(missing)}. Jarvis's pc_* tools need updating (jarvis/tools/pc.py).")
 print("Wait:", client.call("Wait", {"duration": 1}))
+try:  # WaitFor needs a readable desktop, so this is best effort too (it only has to exist: the missing-tool check above is the hard one)
+    print("WaitFor:", client.call("WaitFor", {"condition": "element_exists", "text": "Start", "timeout": 3, "interval": 0.5}, timeout=30))
+except pcmcp.PcError as err:
+    print("WaitFor not usable on this machine (fine on CI):", err)
 try:  # a CI runner may have no usable desktop, so looking at it is best effort
     text = client.call("Snapshot", {"use_dom": False, "use_vision": False}, timeout=90)
     print("--- Snapshot text (first 2500 characters) ---\n" + text[:2500] + "\n---")

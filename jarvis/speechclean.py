@@ -8,7 +8,7 @@ _NAME = re.compile(r"\b(?:pc_[a-z_]+|[a-z]+(?:_[a-z]+)+)\b")
 
 def _tool_names() -> set:
     from .tools import ALL_TOOLS  # imported late: tools import config, and this module is tiny
-    return {f.__name__ for f in ALL_TOOLS} | {"pc_look", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_wait"}
+    return {f.__name__ for f in ALL_TOOLS} | {"pc_look", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_wait", "pc_wait_for", "pc_steps"}
 
 
 def mentions_tool(text: str) -> bool:
