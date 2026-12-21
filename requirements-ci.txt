@@ -6,3 +6,4 @@ python-dotenv
 psutil
 sherpa-onnx
 mcp<2
+pillow

@@ -16,12 +16,18 @@ def log(name, **args):
 
 
 @mcp.tool(name="Snapshot")
-def snapshot(use_dom: bool = False, use_vision: bool = False) -> str:
+def snapshot(use_dom: bool = False, use_vision: bool = False):
     log("Snapshot", use_dom=use_dom, use_vision=use_vision)
     path = os.getenv("FAKE_MCP_SCREEN_FILE")  # a test can change the screen between calls by rewriting this file
     if path and os.path.exists(path):
-        return open(path, encoding="utf-8").read()
-    return SCREEN or "no screen"
+        text = open(path, encoding="utf-8").read()
+    else:
+        text = SCREEN or "no screen"
+    if use_vision and os.getenv("FAKE_MCP_IMAGE"):  # like the real server: the screenshot comes back as an extra image part
+        from mcp.server.fastmcp.utilities.types import Image
+        with open(os.environ["FAKE_MCP_IMAGE"], "rb") as f:
+            return [text, Image(data=f.read(), format="png")]
+    return text
 
 
 @mcp.tool(name="Click")

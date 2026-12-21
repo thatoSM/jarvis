@@ -15,7 +15,7 @@ GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
-LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order; both free of charge on the Gemini API pricing page
+LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live,gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order. The last two are free on the Gemini API pricing page; gemini-4-live is NOT on that page (a third-party site says free): if your key may not use it, Live skips it (quota/permission/not found) and falls to the next, never to a paid call
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
 LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)
 LIVE_TASK_GRACE = float(os.getenv("LIVE_TASK_GRACE", "60"))  # LIVE_MAX_SECONDS never ends a running PC task: the clock only counts once no tool has run for this long
@@ -204,6 +204,14 @@ def is_name_key(key: str) -> bool:
 
 # PC and browser control: Jarvis runs the Windows-MCP server (MIT) and uses its mouse/keyboard/browser tools.
 # On by default on Windows only. PC_CONTROL=0 in .env turns it off (the pc_* tools then do not exist for the brain).
+SIGHT = _flag("SIGHT", True)  # 1 = while a PC task runs in Live, about 1 picture/s of your screen goes to Gemini (memory only, paused on password / bank pages)
+SIGHT_FPS = float(os.getenv("SIGHT_FPS", "1"))
+SIGHT_WIDTH = int(os.getenv("SIGHT_WIDTH", "1024"))  # pictures are scaled to this many pixels wide before sending
+SIGHT_JPEG_QUALITY = int(os.getenv("SIGHT_JPEG_QUALITY", "60"))
+SIGHT_TAIL = float(os.getenv("SIGHT_TAIL", "8"))  # keep watching this long after a PC step ends (the model is thinking about the next one)
+SIGHT_BLOCK_WORDS = tuple(w.strip().lower() for w in os.getenv("SIGHT_BLOCK_WORDS", "").split(",") if w.strip())  # extra window-title words that pause sight
+SIGHT_SHOTS = _flag("SIGHT_SHOTS", True)  # pc_look also asks for a screenshot (sent to Live only), together with the element list
+SIGHT_SIGN = _flag("SIGHT_SIGN", True)  # the "Jarvis can see your screen" sign
 PC_CONTROL = _flag("PC_CONTROL", os.name == "nt")
 PC_MCP_VERSION = os.getenv("PC_MCP_VERSION", "0.8.5")  # pinned: a new release could rename tools. setup.ps1 and the Windows CI check the names
 PC_MCP_COMMAND = os.getenv("PC_MCP_COMMAND", "").strip()  # advanced: your own command to start an MCP server

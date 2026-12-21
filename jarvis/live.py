@@ -49,9 +49,21 @@ def function_declarations(tools=None):
     return out
 
 
-def live_config(types, tools=None):
-    """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back)."""
+PC_TOOL_NAMES = {"open_app", "open_website"}  # plus everything that starts with pc_: these are "a PC task"
+
+
+def is_pc_tool(name):
+    return name.startswith("pc_") or name in PC_TOOL_NAMES
+
+
+def live_config(types, tools=None, handle=None):
+    """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back).
+    Sessions with video are limited to 2 minutes unless context-window compression is on, and the connection itself is reset
+    every ~10 min: so compression is always on and session resumption keeps the thread (`handle` = the last resume token)."""
     return types.LiveConnectConfig(
+        context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
+        session_resumption=types.SessionResumptionConfig(handle=handle),
+        media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,  # fewer tokens per picture: the free quota lasts longer
         response_modalities=["AUDIO"],
         system_instruction=config.system_prompt() + (
             " You are talking by voice: keep every answer to 1-3 short sentences. "
@@ -156,6 +168,12 @@ class _Convo:
         self.audio_seen = False
         self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
         self.tool_running = False
+        self.pc_running = False  # a pc_* / open_* tool is running: sight (screen pictures) is on
+        self.pc_last_end = float("-inf")
+        self.session = self.cm = None  # the live connection (swapped by a resumption reconnect)
+        self.handle = None  # last session-resumption token from Google
+        self.reconnect = False
+        self.reconnects = 0
         self.last_tool_end = float("-inf")  # LIVE_MAX_SECONDS only counts once no tool has run for LIVE_TASK_GRACE
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
@@ -183,6 +201,8 @@ class LiveSession:
         self.input_watcher_factory = input_watcher_factory  # main.py sets it: Esc twice + mouse pause (pynput, real desktop only)
         self.stop_reactions = []  # seconds from the stop request to "audio cleared": TESTING.md target < 0.5 s
         self._down_until = 0.0
+        self._bad = {}  # model -> time until which it is skipped (it said not found / no quota / no permission)
+        self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
 
@@ -224,14 +244,20 @@ class LiveSession:
         connector = self._connector()
         last = None
         for name in ([self.model] if self.model else []) + [m for m in self.models if m != self.model]:
+            if self._bad.get(name, 0) > self.clock():
+                continue
             cm = connector(model=name, config=cfg_factory())
             try:
                 session = await cm.__aenter__()
             except Exception as err:
                 last = err
                 text = str(err).lower()
-                if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument")):
+                # WHY quota / permission / billing also move on: gemini-4-live may not be free on every key. Jarvis never
+                # enables billing: it just uses the next model on the list (and does not retry this one for an hour).
+                if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument", "quota",
+                                           "429", "exhausted", "permission", "403", "billing", "free tier", "not available")):
                     say(f"(live: model {name} is not available: {str(err)[:120]})")
+                    self._bad[name] = self.clock() + 3600
                     continue
                 raise LiveUnavailable(f"could not connect: {str(err)[:200]}") from err
             self.model = name
@@ -242,7 +268,9 @@ class LiveSession:
         loop = asyncio.get_running_loop()
         convo = _Convo(self.clock)
         types = self._types()
-        cm, session = await self._open(lambda: live_config(types, self.tool_list), say)
+        cm, session = await self._open(lambda: live_config(types, self.tool_list, convo.handle), say)
+        convo.cm, convo.session = cm, session
+        say(f"[live] model: {self.model}")
         player = self._player_factory() if self._player_factory else Player()
         outq = asyncio.Queue()
 
@@ -260,6 +288,15 @@ class LiveSession:
             for out in (gate.feed(chunk) if gate else [chunk]):
                 loop.call_soon_threadsafe(outq.put_nowait, out)
 
+        def picture(jpeg):  # runs on the sight thread: one screen picture, in memory only
+            if not convo.reconnect:
+                loop.call_soon_threadsafe(outq.put_nowait, ("video", jpeg))
+
+        def pc_active():
+            if stopflag.is_stopped():
+                return False  # "stop" means he stops looking too
+            return convo.pc_running or self.clock() - convo.pc_last_end < config.SIGHT_TAIL
+
         for frame in prefix:  # words said in the same breath as "hey jarvis"
             for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
                 outq.put_nowait(out)
@@ -273,12 +310,15 @@ class LiveSession:
                 watchers.append(self.interrupt_factory(mic, on_stop))
             if self.input_watcher_factory is not None:
                 watchers.append(self.input_watcher_factory(on_stop))
+        sight_obj = self.sight_factory(picture, pc_active) if (self.sight_factory is not None and config.SIGHT) else None
+        if sight_obj is not None:
+            watchers.append(sight_obj)
         for w in watchers:
             w.start()
         source.start(to_gemini)
         status.publish("listening")
-        sender = asyncio.create_task(self._send(session, types, outq, convo))
-        receiver = asyncio.create_task(self._receive(session, types, player, convo, say))
+        sender = asyncio.create_task(self._send(types, outq, convo))
+        receiver = asyncio.create_task(self._receive(types, player, convo, say))
         try:
             while not convo.done:
                 await asyncio.sleep(0.05)
@@ -311,7 +351,7 @@ class LiveSession:
             if hasattr(player, "close"):
                 player.close()
             try:
-                await cm.__aexit__(None, None, None)
+                await convo.cm.__aexit__(None, None, None)
             except Exception:
                 pass
             status.publish("idle")
@@ -349,28 +389,69 @@ class LiveSession:
             arr = np.clip(arr * 32768.0, -32768, 32767).astype(np.int16)
         return arr.tobytes()
 
-    async def _send(self, session, types, outq, convo):
+    async def _send(self, types, outq, convo):
         while True:
             chunk = await outq.get()
-            await session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={SEND_RATE}"))
+            if convo.reconnect:
+                continue  # the line is being swapped for a new one: this chunk would go nowhere
+            try:
+                if isinstance(chunk, tuple):  # ("video", jpeg bytes): one picture of the screen
+                    await convo.session.send_realtime_input(video=types.Blob(data=chunk[1], mime_type="image/jpeg"))
+                else:
+                    await convo.session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={SEND_RATE}"))
+            except Exception:
+                if not convo.reconnect:
+                    raise
 
-    async def _receive(self, session, types, player, convo, say):
+    async def _receive(self, types, player, convo, say):
         # session.receive() ends after each finished answer, so it is called again for the next one
         while True:
-            async for msg in session.receive():
-                content = getattr(msg, "server_content", None)
-                if content is not None:
-                    await self._on_content(content, player, convo, say)
-                call = getattr(msg, "tool_call", None)
-                if call is not None and call.function_calls:
-                    await self._on_tool_call(session, types, call, convo)
-                if getattr(msg, "tool_call_cancellation", None) is not None:
-                    stopflag.supersede("Gemini cancelled the tool call")  # you spoke over it: the running task gives up at its next action
-                    say("(live: the running task was cancelled by what you said)")
-                if getattr(msg, "go_away", None) is not None:
-                    say("(live: Google is closing this session soon)")
-                    convo.deadline = self.clock()
+            try:
+                async for msg in convo.session.receive():
+                    content = getattr(msg, "server_content", None)
+                    if content is not None:
+                        await self._on_content(content, player, convo, say)
+                    call = getattr(msg, "tool_call", None)
+                    if call is not None and call.function_calls:
+                        await self._on_tool_call(convo.session, types, call, convo)
+                    if getattr(msg, "tool_call_cancellation", None) is not None:
+                        stopflag.supersede("Gemini cancelled the tool call")  # you spoke over it: the running task gives up at its next action
+                        say("(live: the running task was cancelled by what you said)")
+                    update = getattr(msg, "session_resumption_update", None)
+                    if update is not None and getattr(update, "new_handle", None) and getattr(update, "resumable", True) is not False:
+                        convo.handle = update.new_handle  # kept in memory: lets a reset connection carry on the same conversation
+                    if getattr(msg, "go_away", None) is not None:
+                        if convo.handle:
+                            say("(live: Google is resetting the connection: carrying on in a new one)")
+                            convo.reconnect = True
+                            break
+                        say("(live: Google is closing this session soon)")
+                        convo.deadline = self.clock()
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                if not convo.handle or convo.reconnects >= 3:
+                    raise
+                say(f"(live: the connection broke ({type(err).__name__}): resuming)")
+                convo.reconnect = True
+            if convo.reconnect:
+                await self._reconnect(convo, types, say)
+                continue
             await asyncio.sleep(0.01)
+
+    async def _reconnect(self, convo, types, say):
+        """Open a new connection with the resumption token, so the conversation (and a running PC task) carries on."""
+        convo.reconnects += 1
+        try:
+            await convo.cm.__aexit__(None, None, None)
+        except Exception:
+            pass
+        try:
+            convo.cm, convo.session = await self._open(lambda: live_config(types, self.tool_list, convo.handle), say)
+        except LiveUnavailable as err:
+            raise RuntimeError(f"could not resume the Live session: {err}") from err
+        convo.reconnect = False
+        say(f"[live] resumed (reconnect {convo.reconnects}) on {self.model}")
 
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
@@ -434,6 +515,7 @@ class LiveSession:
 
     async def _on_tool_call(self, session, types, call, convo):
         convo.tool_running = True
+        convo.pc_running = any(is_pc_tool(fc.name) for fc in call.function_calls)
         convo.deadline = None
         try:
             if not convo.turn_open:
@@ -445,8 +527,16 @@ class LiveSession:
             for fc in call.function_calls:
                 result = await self._run_one(fc, heard)
                 responses.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
-            await session.send_tool_response(function_responses=responses)
+            try:
+                await (convo.session or session).send_tool_response(function_responses=responses)
+            except Exception as err:
+                if not convo.reconnect and not convo.handle:
+                    raise
+                print(f"(live: could not hand the tool result back ({type(err).__name__}): the connection was being swapped)")
         finally:
+            if convo.pc_running:
+                convo.pc_last_end = self.clock()
+            convo.pc_running = False
             self._last_audio_end = self.clock()  # the yes/no question is still ringing in the room: wait before listening again
             convo.tool_running = False
             convo.last_tool_end = self.clock()

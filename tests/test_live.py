@@ -103,6 +103,8 @@ class FakeSource:
 
 class FakeTypes:
     """Stand-in for google.genai.types: other test files replace the SDK in sys.modules, so the real one is checked in a subprocess."""
+    MediaResolution = pytypes.SimpleNamespace(MEDIA_RESOLUTION_LOW="LOW")
+
     def __getattr__(self, name):
         return lambda **kw: pytypes.SimpleNamespace(**kw)
 
