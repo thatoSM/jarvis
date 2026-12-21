@@ -203,6 +203,7 @@ class LiveSession:
         self.probe = probe
         # interrupt_factory(mic, on_stop) -> object with start()/stop(): the local "hey jarvis" detector (main.py builds it)
         self.interrupt_factory = interrupt_factory
+        self.spoken_now = lambda: ""  # what he is saying right now (for the Whisper stop backup: his own words are not a stop)
         self.input_watcher_factory = input_watcher_factory  # main.py sets it: Esc twice + mouse pause (pynput, real desktop only)
         self.stop_reactions = []  # seconds from the stop request to "audio cleared": TESTING.md target < 0.5 s
         self._down_until = 0.0
@@ -277,6 +278,7 @@ class LiveSession:
         types = self._types()
         cm, session = await self._open(lambda: live_config(types, self.tool_list, convo.handle), say)
         convo.cm, convo.session = cm, session
+        self.spoken_now = lambda: convo.model_text
         say(f"[live] model: {self.model}")
         player = self._player_factory() if self._player_factory else Player()
         outq = asyncio.Queue()

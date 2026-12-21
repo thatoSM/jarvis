@@ -217,6 +217,21 @@ Who can trigger it: Esc twice (every mode, `main.start_stop_keys`), "hey jarvis"
 
 ---
 
+## 15. Fix-first part 5: a second way to stop him by voice: `jarvis/wordstop.py`
+
+The wake model stops him only at a score of `INTERRUPT_THRESHOLD` (0.70) because his own voice is in the mic and would otherwise trigger it. But your real "hey jarvis" scores 0.19-0.59 (see `data/wake-triggers.csv`), so it often missed. The backup does not use a score at all: `WordStopWatcher` cuts short phrases out of the mic with the voice detector and asks Whisper what they were. If Whisper writes "stop" (or any word in `STOP_PHRASES`) or "jarvis", he stops.
+
+Three filters keep his own voice from triggering it (explain these in an interview, they are the whole design):
+1. **Length:** only 0.2-2.5 s phrases are looked at. His sentences are longer, so they never reach Whisper (cheap too).
+2. **Content:** the text must be a stop command or contain "jarvis", in at most 8 words.
+3. **Not his own words:** `is_his_own` compares the text with the last 15 words he said (`speaker.played_text()` or Live's `model_text`). "I'm Jarvis" from him is ignored, the same words from you when he is not saying them stop him. Known cost: you cannot stop him with the word "stop" in the 15 words after he says "stop" himself; the wake word and Esc twice still work.
+
+The decision (`decide`) is a pure function, so the tests need no mic or Whisper. Switch it off with `WORD_STOP=0`. The old start-up line "talk over Jarvis to stop him" was wrong in wake mode (only the wake word works), so it now says how to stop him.
+
+**Exercise 15.** Why is the 2.5 s limit on a phrase also a *cost* saving, not only an accuracy rule? (Answer: Whisper is never asked about his long speech, so no GPU time is spent transcribing his own voice.)
+
+---
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

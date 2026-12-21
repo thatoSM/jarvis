@@ -90,6 +90,7 @@ WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.50"))  # real "hey jarvis" scores on the PC (10 tries): 0.33 0.37 0.38 0.39 0.45 0.50 0.55 0.58 0.83 0.94. 0.50 trades a few missed wakes for fewer false ones; lower it if he ignores you (see data/wake-triggers.csv)
 WAKE_FRAMES = int(os.getenv("WAKE_FRAMES", "2"))  # this many 80 ms blocks IN A ROW must score above the threshold (one loud click is not a wake)
 WAKE_WORDS = _flag("WAKE_WORDS", True)  # also wake when Whisper hears "jarvis" in a short phrase (backup for the wake model)
+WORD_STOP = _flag("WORD_STOP", True)  # while he thinks or talks, Whisper also listens for "stop" / "jarvis" (backup for the wake model at INTERRUPT_THRESHOLD)
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
