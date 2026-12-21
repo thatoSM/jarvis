@@ -689,3 +689,6 @@ git pull
 
 ## Fix-first part 2: enrolment (untested on the PC)
 `.\run.ps1 -Mode enrol`. Each sentence: "Measuring the room, stay quiet" (bar moves a little), then "Speak now!". Start talking right away: the first word should be kept and the bar should jump while you speak. Also check Jarvis still ignores the TV afterwards. If it rejects you more than before, send `data\speaker-scores.csv`.
+
+## Fix-first part 9: restart when the code changed (untested on the PC)
+1. Start Jarvis (tray autostart or `.\run.ps1`). 2. In another PowerShell, `git pull` that changes a .py file, or just run `(Get-Item jarvis\main.py).LastWriteTime = Get-Date`. 3. Within about 40 s of quiet he should say "My code on disk is newer...". 4. Say "Hey Jarvis, restart yourself", answer yes: he restarts. Tray: the icon goes amber briefly and a new Jarvis starts. By hand (`run.ps1`): a new window output continues in the same console (check it).

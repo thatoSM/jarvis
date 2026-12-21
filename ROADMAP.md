@@ -14,7 +14,7 @@ Rules: free tools only, never enable billing, ask before downloads over 500 MB, 
 | 6 | Screen questions: sharp screenshot first, read back options, no guessing, text path too | todo |
 | 7 | Speed: why pc_look took 6.3 s; fast Screenshot tool for screen questions | todo |
 | 8 | Gemini failure: say why in one sentence + log; offline model never claims to see the screen | todo |
-| 9 | Code on disk newer than running Jarvis: tell and offer restart | todo |
+| 9 | Code on disk newer than running Jarvis: tell and offer restart | done (PR pending) |
 | 10 | Hide windows-mcp console; restart helper once if it dies | todo |
 | 11 | LIVE_VOICE in .env + command that plays voice samples | todo |
 

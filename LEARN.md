@@ -172,7 +172,13 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 - A live bar `[#####-----]` redraws on one line with `\r`, so you can see the mic hears you.
 - Interview line: "I made training and live use the same preprocessing; a mismatch there is a classic cause of a model that works in tests and not in real life."
 
-## 12. Fix-first part 3: a tool must never block the listening: `jarvis/live.py`, `_receive` and `_on_tool_call`
+## 12. Fix-first part 9: "my code is newer than me": `jarvis/codewatch.py`, `jarvis/tools/restart.py`
+- After `git pull` the running Jarvis still holds the OLD code in memory, so a fix seems to do nothing. At start he remembers the newest modified time of every `.py` file; a background thread compares every 30 s.
+- When the code is newer and he has been idle for 10 s, he says it once (and prints it). The sentence has no wake word in it, so his own voice cannot trigger him.
+- "Restart yourself" calls the `restart_jarvis` tool, which asks yes/no first (like every action that ends something) and restarts after 3 s so he can finish talking. Under the tray supervisor he exits with code 75, which the supervisor treats as "start again now" and not as a crash; started by hand he launches a new `python -m jarvis` with the same options and exits.
+- Interview line: "I used a distinct exit code as a tiny protocol between a process and its supervisor."
+
+## 13. Fix-first part 3: a tool must never block the listening: `jarvis/live.py`, `_receive` and `_on_tool_call`
 
 `_receive` is the loop that reads every message Google sends: your transcript, his audio, "tool call", "the tool call was cancelled". If it **awaits** a tool inline, it reads nothing until the tool ends, so "stop" and "no, do this instead" sit unread in the queue. The fix is one line of thinking: start the tool call as its own asyncio task (`asyncio.create_task(self._on_tool_call(...))`) and carry on reading. Three consequences you can explain in an interview:
 
@@ -182,7 +188,7 @@ Quiet by design: the system dashboard (`jarvis/dashboard/`) speaks only urgent i
 
 Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5-second tool runs and checks the conversation ends in under 3 s.
 
-**Exercise 12.** Why would it be wrong to simply replace `tool_running = False` at the end of `_on_tool_call` by the same line if two calls overlap? (Answer: the first to finish would say "no tool running" while the second still runs, and the line would close or the mic would unmute too early.)
+**Exercise 13.** Why would it be wrong to simply replace `tool_running = False` at the end of `_on_tool_call` by the same line if two calls overlap? (Answer: the first to finish would say "no tool running" while the second still runs, and the line would close or the mic would unmute too early.)
 
 ---
 

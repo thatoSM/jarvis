@@ -402,6 +402,8 @@ def main():
                   check_online=connectivity.reachable if "--offline" not in sys.argv else None)  # --new forgets chat history (facts and notes stay)
     print("Brain: " + " then ".join(b.name for b in brain.backends) + " (the first one that works answers)")
     speaker = load_speaker()
+    from . import codewatch
+    codewatch.start(speaker)  # tells you (once, when idle) if the code on disk becomes newer than this running copy
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing

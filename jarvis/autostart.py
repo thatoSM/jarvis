@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import runtime, status
+from . import codewatch, runtime, status
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG_PATH = Path(os.getenv("JARVIS_AUTOSTART_LOG") or ROOT / "logs" / "autostart.log")
@@ -180,7 +180,7 @@ class Supervisor:
         # WHY a pipe and not the log file: two writers (this supervisor's rotating handler and the child) on one file broke
         # after the first rotation on Windows, and a child writing to a file buffers its prints for minutes (the log went
         # silent after a restart). Here ONE writer (this process) logs every line, and the child is told not to buffer.
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "JARVIS_SUPERVISED": "1"}
         try:
             self.child = self.popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, creationflags=flags, env=env)
@@ -229,6 +229,9 @@ class Supervisor:
                 continue
             code = self.child.returncode
             self.child = None
+            if code == codewatch.RESTART_EXIT:  # Jarvis asked to restart (new code on disk): not a crash, no delay
+                self._set("starting", "Restarting Jarvis with the new code")
+                continue
             if code == 0:
                 self._set("stopped", "Jarvis ended normally. Use Restart in the tray to start him again.")
                 self._wake.wait()  # idle until Restart or Quit
