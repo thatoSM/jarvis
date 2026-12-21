@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import test_commands  # noqa: F401  (installs the fake Gemini SDK before jarvis.tools is imported)
 
@@ -54,6 +55,11 @@ class PictureTests(unittest.TestCase):
         self.assertGreater(Image.open(io.BytesIO(jpeg)).width, config.SIGHT_WIDTH)  # the live-video size is far smaller
         self.assertFalse(cropped)
 
+    def test_front_window_crop_is_used_when_there_is_one(self):
+        with mock.patch.object(screenread, "_window_box", lambda size: (100, 50, 1100, 850)):
+            _, size, cropped = screenread.prepare(screenshot())
+        self.assertEqual((size, cropped), ((1000, 800), True))
+
     def test_huge_screen_is_capped(self):
         _, size, _ = screenread.prepare(screenshot(5120, 2880), crop=False)
         self.assertEqual(max(size), screenread.MAX_LONG_SIDE)
@@ -71,6 +77,11 @@ class PictureTests(unittest.TestCase):
 
 
 class AnswerTests(unittest.TestCase):
+    def setUp(self):  # on a Windows runner a real window is in front: the crop would change the picture size these tests check
+        self.nobox = mock.patch.object(screenread, "_window_box", lambda size: None)
+        self.nobox.start()
+        self.addCleanup(self.nobox.stop)
+
     def run_read(self, model, **kw):
         return screenread.read_screen("solve this", grab=screenshot, ask=model, title=lambda: "Quiz - Chrome", **kw)
 
