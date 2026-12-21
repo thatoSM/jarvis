@@ -556,6 +556,25 @@ git pull
 
 Stop time: the `audio cleared X s after the request` number is the local part only (flag to silence). Add about 0.3 s for saying "hey jarvis" and report both. If "hey jarvis" does not stop him while he talks, lower `INTERRUPT_THRESHOLD` (0.70 default) to 0.6 or paste the `[live]` lines. If his own voice stops him, raise it.
 
+## Screen sight in Live mode (15 min, mic, speakers, internet, your PC, nothing private open)
+
+Offline tests cover the rules (`tests/test_live_sight.py`: only during a PC task, unchanged frames skipped, nothing written to disk, paused on password/bank pages, the sign, resumption, model fallback). Nothing below has been run on a real PC or real Gemini.
+
+```powershell
+git pull
+.\setup.ps1                   # installs Pillow if it is missing
+.\run.ps1                     # the console should say "Screen sight on while a PC task runs"
+```
+
+1. Say "hey jarvis, open notepad and type hello". Expected: the console prints `[live] model: gemini-4-live` (or the next model, plus a line saying why), then `[sight] Jarvis can see your screen`, and a red sign shows at the top of the screen while he works and goes away a few seconds after. `[sight] off (N pictures sent, none saved)` closes it.
+2. Say "hey jarvis, what is the colour of the Notepad window title bar?" (a thing the element list cannot tell him). Expected: a sensible answer from the picture.
+3. Ask a plain question ("what time is it"). Expected: no `[sight]` line and no sign: nothing is sent when no PC task runs.
+4. Open a bank site (or any page with "sign in" in the tab title) and say "hey jarvis, scroll down". Expected: `[sight] paused: ... page in front`, the sign turns grey, and no pictures are sent. Same for a password box.
+5. Say "hey jarvis, stop" mid-task: the sign disappears with the task.
+6. Give a task that lasts over 2 minutes (for example "open YouTube and find three videos about ROS 2 and tell me their titles"). Expected: the conversation is NOT cut at 2 minutes. If Google resets the line you see `[live] resumed (reconnect 1)` and he carries on.
+7. Check `data\` and `%TEMP%`: no picture files. `SIGHT=0` in `.env` turns it all off.
+8. Free quota: AI Studio > your project > Usage. If `gemini-4-live` shows charges, set `GEMINI_LIVE_MODEL=gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025` and tell me. Jarvis never enables billing.
+
 ## Speaker lock: only your voice is answered (10 min, mic, speakers, TV or a phone playing a video, your PC)
 
 ```powershell
