@@ -524,7 +524,7 @@ class PcSpeed(PcBase):
         self.assertGreater(action, 0)
         self.assertGreater(screen, 0)  # the screen read after the press is counted
         rows = open(pc.config.PC_STEP_LOG, encoding="utf-8").read().splitlines()
-        self.assertEqual(rows[0], "time,step,action_s,screen_s,total_s,ok")
+        self.assertEqual(rows[0], "time,step,action_s,screen_s,total_s,ok,error")
         self.assertEqual(len(rows), 3)
 
     def test_prompt_points_to_the_fast_tools(self):

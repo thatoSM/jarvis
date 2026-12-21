@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from ..winproc import NO_WINDOW
 
 IS_WIN = os.name == "nt"
 PAGE_TITLE = "Jarvis test page"
@@ -83,7 +84,7 @@ def foreground_title() -> str:
 def pids(image: str) -> set:
     if not IS_WIN:
         return set()
-    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30).stdout
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW).stdout
     return {int(p[1]) for line in out.splitlines() if (p := line.replace('"', "").split(",")) and len(p) > 1 and p[1].strip().isdigit()}
 
 
@@ -128,7 +129,7 @@ def inside_text(title_part: str, timeout: float = 40) -> str:
             f.write(_UIA)
         try:
             run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Title", title_part],
-                                 capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+                                 capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
         except (subprocess.TimeoutExpired, OSError):
             return ""
     return run.stdout
@@ -185,7 +186,7 @@ class Session:
             return
         for image in KILL_IMAGES:
             for pid in pids(image) - self.pids.get(image, set()):
-                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=30)
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=30, creationflags=NO_WINDOW)
         import ctypes
         for hwnd, title, cls in windows():
             if hwnd in self.hwnds:

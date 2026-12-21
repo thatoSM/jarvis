@@ -9,6 +9,7 @@ import threading
 import time
 
 from . import config, status
+from .winproc import NO_WINDOW
 
 RESTART_EXIT = 75  # "restart me": the tray supervisor (autostart.py) starts a new Jarvis at once, without counting a crash
 CHECK_SECONDS = 30.0
@@ -58,7 +59,7 @@ def restart_now(argv=None, popen=subprocess.Popen, exit_=os._exit):
     if supervised():
         exit_(RESTART_EXIT)
         return
-    popen([sys.executable, "-m", "jarvis", *argv])
+    popen([sys.executable, "-m", "jarvis", *argv], creationflags=NO_WINDOW)
     exit_(0)
 
 

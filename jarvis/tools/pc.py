@@ -219,6 +219,7 @@ def _call(name: str, args: dict, timeout=None) -> str:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
             return pcmcp.client().call(name, args, timeout)
     except pcmcp.PcError as err:
+        _spent["error"] = str(err)[:300]  # WHY: the step log only said "(failed)"; now it says why
         return f"PC control failed: {err}"
     finally:
         _spent["screen" if name == "Snapshot" else "action"] += time.perf_counter() - began
@@ -230,22 +231,26 @@ def _log_step(label: str, ok: bool = True) -> None:
         action, screen, ours, picture = _spent["action"], _spent["screen"], _spent["ours"], _spent["picture"]
         _spent["action"] = _spent["screen"] = _spent["ours"] = 0.0
         _spent["picture"] = False
+        error = _spent.pop("error", "")  # cleared every step so an old error never shows on a later one
         step_log.append((label, action, screen, ok))
         thinking.failed_recently = not ok  # a failed step makes the next request think harder
         del step_log[:-200]
     # WHY the extras: a look that took 6.3 s could not be explained from one number. "with picture" = the helper also drew and returned a
     # screenshot (slower); "our reading" = time in Jarvis itself after the helper answered (parsing, sending the picture to Live).
     extra = (" [helper made a picture too]" if picture else "") + (f" [our reading {ours:.2f} s]" if ours >= 0.1 else "")
-    print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s{extra}" + ("" if ok else "  (failed)"))
+    print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s{extra}" + ("" if ok else f"  (failed: {error or 'no error text'})"))
     try:
         path = config.PC_STEP_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
         new = not path.exists()
+        if not new and "error" not in path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]:
+            path.replace(path.with_name("pc-steps-old.csv"))  # an older log without the error column: keep it, start a new file
+            new = True
         with _log_lock, open(path, "a", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             if new:
-                w.writerow(["time", "step", "action_s", "screen_s", "total_s", "ok"])
-            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), label, f"{action:.3f}", f"{screen:.3f}", f"{action + screen:.3f}", int(ok)])
+                w.writerow(["time", "step", "action_s", "screen_s", "total_s", "ok", "error"])
+            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), label, f"{action:.3f}", f"{screen:.3f}", f"{action + screen:.3f}", int(ok), error])
     except OSError:
         pass  # a log that cannot be written must never stop a task
 

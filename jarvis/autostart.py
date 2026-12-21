@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from . import codewatch, runtime, status
+from .winproc import NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG_PATH = Path(os.getenv("JARVIS_AUTOSTART_LOG") or ROOT / "logs" / "autostart.log")
@@ -177,7 +178,7 @@ class Supervisor:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         cmd = child_command()
         status.clear()  # an old colour from the previous run must not show on the new one
-        flags = CREATE_NO_WINDOW if os.name == "nt" else 0
+        flags = NO_WINDOW
         # WHY a pipe and not the log file: two writers (this supervisor's rotating handler and the child) on one file broke
         # after the first rotation on Windows, and a child writing to a file buffers its prints for minutes (the log went
         # silent after a restart). Here ONE writer (this process) logs every line, and the child is told not to buffer.
@@ -279,7 +280,7 @@ def open_log(path=LOG_PATH):
     if hasattr(os, "startfile"):
         os.startfile(str(path))  # opens in Notepad (or whatever .log is set to)
     else:
-        subprocess.Popen(["xdg-open", str(path)])
+        subprocess.Popen(["xdg-open", str(path)], creationflags=NO_WINDOW)
 
 
 def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=open_log, captions=None):
@@ -297,7 +298,7 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
     def run_checks_if_idle():
         """After an update: run checkall, but only when nobody has used the PC for 5 minutes (it plays sounds and moves the mouse)."""
         subprocess.Popen([sys.executable, "-m", "jarvis.checkall", "--when-idle", "--no-wait"], cwd=str(ROOT),
-                         creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
+                         creationflags=NO_WINDOW)
 
     def do_update(icon_):
         """Pull, restart, confirm he is running again (rolls back by itself when he is not). The answer shows as a notification."""
