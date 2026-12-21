@@ -172,6 +172,21 @@ class RunOne(base.PcBase):
         self.assertFalse(r["success"])
         self.assertIn("window not there", " ".join(r["why"]))
 
+    def test_a_run_that_drags_on_is_stopped_by_its_budget(self):
+        import time
+
+        def script(p):
+            end = time.monotonic() + 20
+            while time.monotonic() < end:
+                p.press("shift")  # raises TaskFail the moment the stop switch is flipped
+                time.sleep(0.05)
+        began = time.monotonic()
+        r = run.run_one(self.task(script), "scripted", "http://x/", None, None, budget=0.5)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertFalse(r["success"])
+        self.assertIn("budget", r["error"])
+        self.assertFalse(__import__("jarvis.stopflag", fromlist=["x"]).is_stopped())  # the next run starts clean
+
     def test_a_missing_button_is_a_failed_run_not_a_crash(self):
         def script(p):
             p.look()

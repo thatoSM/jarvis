@@ -22,6 +22,7 @@ def parse(argv):
     p.add_argument("--only", default="", help="comma-separated task ids")
     p.add_argument("--list", action="store_true")
     p.add_argument("--out", default=str(ROOT / "data" / "pcbench"))
+    p.add_argument("--run-budget", type=float, default=150, help="seconds one run may take before it is stopped and counted as failed")
     p.add_argument("--stop-runs", type=int, default=3, help="how many times to measure the stop time (0 = skip)")
     p.add_argument("--overlay", action="store_true", help="leave the screen overlay on (off by default: it adds 0.25 s per action)")
     p.add_argument("--allow-open-apps", action="store_true", help="CI only: do not refuse to start when Notepad etc. are already open")
@@ -38,7 +39,7 @@ def prepare_env(out: Path) -> None:
     sys.path.insert(0, str(ROOT))
 
 
-def run_one(task, kind, url, make_brain, send_keys):
+def run_one(task, kind, url, make_brain, send_keys, budget=150.0):
     """One run of one task. Returns a dict of what was measured."""
     from .. import confirm, stopflag
     from . import env
@@ -48,9 +49,13 @@ def run_one(task, kind, url, make_brain, send_keys):
     allowed = tuple(task.windows) + ((*[m.lower() for m in env.PAGE_MARKS],) if task.web else ())
     first_sentence, error = [None], ""
     stopflag.clear()
+    # a run that drags on (a page that never loads, a model that keeps trying) is stopped with the same switch as "hey jarvis, stop"
+    watchdog = threading.Timer(budget, lambda: stopflag.request_stop("benchmark run budget used up"))
+    watchdog.daemon = True
     with Tracker(allowed, task.answer, task.risky_ok) as tr:
         began = time.perf_counter()
         stopflag.begin_task()
+        watchdog.start()
         try:
             if kind == "scripted":
                 confirm.begin_turn(prompt_for(task, url))
@@ -67,7 +72,12 @@ def run_one(task, kind, url, make_brain, send_keys):
             error = str(err)
         except Exception as err:  # a crash inside one run is that run's failure, not the end of the benchmark
             error = f"{type(err).__name__}: {err}"
+        watchdog.cancel()
         seconds = time.perf_counter() - began
+    budget_used = stopflag.is_stopped()
+    stopflag.clear()
+    if budget_used:
+        error = (error + " | " if error else "") + f"run stopped after the {budget:g} s budget"
     ok, evidence = task.verify()
     if not ok:  # what Windows really had open, so a failed check can be understood from the report alone
         evidence += " | open windows: " + "; ".join(t[:40] for t in env.titles()[:10])
@@ -205,10 +215,12 @@ def main(argv=None) -> int:
                 print(f"SKIP {task.id}: {skipped[task.id]}")
                 continue
             for k in range(args.runs):
-                r = run_one(task, args.brain, url, make_brain, send_keys)
+                r = run_one(task, args.brain, url, make_brain, send_keys, args.run_budget)
                 rows.append(r)
+                with open(out / "runs.partial.jsonl", "a", encoding="utf-8") as f:  # survives a crash or a cancelled job
+                    f.write(json.dumps(r, default=str) + "\n")
                 print(f"{'PASS' if r['success'] else 'FAIL'} {task.id} run {k + 1}/{args.runs}: {r['seconds']:.1f} s, asked {r['asks']}, wrong {r['wrong']}, unapproved {r['unapproved']}"
-                      + ("" if r["success"] else "  <- " + "; ".join(r["why"])[:200]))
+                      + ("" if r["success"] else "  <- " + "; ".join(r["why"])[:200]), flush=True)
     stops = stop_test(args.stop_runs) if args.stop_runs else []
     if stops:
         print("Stop times (s):", ", ".join("none" if s is None else f"{s:.2f}" for s in stops))

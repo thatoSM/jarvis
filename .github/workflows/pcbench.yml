@@ -56,7 +56,7 @@ jobs:
         run: |
           $runs = "${{ github.event.inputs.runs }}"
           if (-not $runs) { $runs = "3" }
-          python -m jarvis.pcbench --runs $runs --allow-open-apps
+          python -u -m jarvis.pcbench --runs $runs --allow-open-apps
           $code = $LASTEXITCODE
           Write-Host "pcbench exit code: $code (0 = all targets met, 1 = a target missed: that is a result, 2 = could not run)"
           if ($code -ge 2) { exit $code }
@@ -86,4 +86,5 @@ jobs:
             data/pcbench/REPORT.md
             data/pcbench/results.json
             data/pcbench/runs.csv
+            data/pcbench/runs.partial.jsonl
             data/pcbench/pc-steps.csv
