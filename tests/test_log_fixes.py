@@ -63,13 +63,15 @@ class HelperStart(unittest.TestCase):
 class SlowTool(unittest.TestCase):
     def test_gives_up_after_the_limit_and_says_still_working_once(self):
         s = live.LiveSession()
-        spoken = []
+        spoken, cues = [], []
         s.local_speak = spoken.append
+        s.soft_cue = lambda: cues.append(1)  # one voice: a soft tick, never a second voice saying a sentence
         s._run_tool = lambda name, args, heard: time.sleep(1.5) or "late"
         with mock.patch.object(config, "TOOL_STILL_WORKING", 0.2), mock.patch.object(config, "TOOL_GIVE_UP", 0.6):
             out = asyncio.run(s._run_one(NS(name="pc_look", args={}), "x"))
         self.assertIn("did not finish", out)
-        self.assertEqual(spoken, ["Still working on it."])
+        self.assertEqual(spoken, [])
+        self.assertEqual(cues, [1])
 
 
 if __name__ == "__main__":
