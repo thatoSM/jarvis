@@ -265,6 +265,10 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     if live:
         from .live import LiveVoiceLoop
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
+        if getattr(listener, "wake", None) is not None:
+            live.interrupt_factory = live_voice_stop(listener)
+        from .interrupt import InputWatcher
+        live.input_watcher_factory = lambda on_stop: InputWatcher(on_stop)  # Esc twice + mouse pause
         print(f"Online ears: Gemini Live ({config.LIVE_MODELS[0]}) after the wake word; Whisper when offline or if it fails.")
     else:
         loop_cls, extra = VoiceLoop, {}
@@ -288,6 +292,19 @@ def share_mic(listener, stt, barge=None, mic=None):
                 lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
                 boost=lambda chunk: listener._boost(chunk, speech=False))
     return mic
+
+
+def live_voice_stop(listener):
+    """The local "hey jarvis" detector that runs during a Live conversation (it can stop him while he talks or works).
+    The wake listener is idle then (it waits for the conversation to end), so the detector borrows its wake model."""
+    from .bargein import WakeInterrupt
+    from .interrupt import VoiceStopWatcher
+
+    def make(mic, on_stop):
+        detector = WakeInterrupt(lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
+                                 boost=lambda chunk: listener._boost(chunk, speech=False))
+        return VoiceStopWatcher(mic, detector, on_stop)
+    return make
 
 
 def start_captions(speaker, argv):

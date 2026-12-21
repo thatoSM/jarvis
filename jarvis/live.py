@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from . import config, confirm, intent, memory, speakerid, status
+from . import config, confirm, intent, memory, speakerid, status, stopflag
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -156,6 +156,10 @@ class _Convo:
         self.audio_seen = False
         self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
         self.tool_running = False
+        self.last_tool_end = float("-inf")  # LIVE_MAX_SECONDS only counts once no tool has run for LIVE_TASK_GRACE
+        self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
+        self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
+        self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
         self.last_user_text_at = None
         self.first_audio_at = None
         self.exchanges = 0
@@ -167,13 +171,17 @@ class LiveSession:
     """connect: a function(model, config) -> async context manager, normally client.aio.live.connect (tests pass a fake)."""
 
     def __init__(self, connect=None, source_factory=None, player_factory=None, clock=time.monotonic,
-                 tools=None, models=None, probe=None):
+                 tools=None, models=None, probe=None, interrupt_factory=None, input_watcher_factory=None):
         self._connect, self._source_factory, self._player_factory = connect, source_factory, player_factory
         self.clock = clock
         self.tools = {f.__name__: f for f in (tools or ALL_TOOLS)}
         self.tool_list = tools
         self.models = models or list(dict.fromkeys(config.LIVE_MODELS))
         self.probe = probe
+        # interrupt_factory(mic, on_stop) -> object with start()/stop(): the local "hey jarvis" detector (main.py builds it)
+        self.interrupt_factory = interrupt_factory
+        self.input_watcher_factory = input_watcher_factory  # main.py sets it: Esc twice + mouse pause (pynput, real desktop only)
+        self.stop_reactions = []  # seconds from the stop request to "audio cleared": TESTING.md target < 0.5 s
         self._down_until = 0.0
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
@@ -239,7 +247,10 @@ class LiveSession:
         outq = asyncio.Queue()
 
         def muted():
-            return (convo.tool_running or player.busy() or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
+            # WHY a running tool no longer mutes: you must be able to say "no, do this instead" while it works.
+            # Only a yes/no question (answered through the local recorder) and his own voice mute the line.
+            return ((convo.tool_running and confirm.is_asking()) or player.busy()
+                    or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
 
         source = self._source_factory(mic, muted) if self._source_factory else MicSource(mic, muted)
         verifier = speakerid.current()
@@ -252,6 +263,18 @@ class LiveSession:
         for frame in prefix:  # words said in the same breath as "hey jarvis"
             for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
                 outq.put_nowait(out)
+        def on_stop(reason):  # any thread: voice watcher, pynput listeners
+            stopflag.request_stop(reason, self.clock())
+            say(f"[live] stop requested ({reason})")
+
+        watchers = []
+        if config.LIVE_INTERRUPT:
+            if self.interrupt_factory is not None:
+                watchers.append(self.interrupt_factory(mic, on_stop))
+            if self.input_watcher_factory is not None:
+                watchers.append(self.input_watcher_factory(on_stop))
+        for w in watchers:
+            w.start()
         source.start(to_gemini)
         status.publish("listening")
         sender = asyncio.create_task(self._send(session, types, outq, convo))
@@ -262,7 +285,11 @@ class LiveSession:
                 now = self.clock()
                 if convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running:
                     break
-                if now - convo.start > config.LIVE_MAX_SECONDS:
+                self._handle_stop(convo, player, say)
+                age = now - convo.start
+                task_running = convo.tool_running or now - convo.last_tool_end < config.LIVE_TASK_GRACE
+                # WHY: LIVE_MAX_SECONDS is for a chat that drags on, it must not cut a PC task in half
+                if (age > config.LIVE_MAX_SECONDS and not task_running) or age > config.LIVE_HARD_SECONDS:
                     break
                 if sender.done() and sender.exception():
                     convo.error = sender.exception()
@@ -271,6 +298,8 @@ class LiveSession:
                     convo.error = receiver.exception()
                     break
         finally:
+            for w in watchers:
+                w.stop()
             source.stop()
             for task in (sender, receiver):
                 task.cancel()
@@ -293,6 +322,27 @@ class LiveSession:
             self.mark_down()
         return convo.exchanges
 
+    def _handle_stop(self, convo, player, say):
+        """A stop was requested since we last looked: silence now and drop the rest of the old answer."""
+        at = stopflag.stopped_at()
+        if not stopflag.is_stopped() or at <= convo.handled_stop:
+            return
+        convo.handled_stop = at
+        player.clear()
+        convo.drop_audio = True
+        convo.text_at_stop = len(convo.user_text)
+        self._last_audio_end = 0.0  # no echo is coming any more: the mic (and your next instruction) goes through at once
+        status.publish("listening")
+        took = self.clock() - at
+        self.stop_reactions.append(took)
+        say(f"[live] stopped: audio cleared {took:.2f}s after the request")
+
+    def _clear_stop_if_new_instruction(self, convo):
+        """You said something new after the stop: lift the stop so the new task can run."""
+        if stopflag.is_stopped() and stopflag.is_new_instruction(convo.user_text[convo.text_at_stop:]):
+            stopflag.clear()
+            convo.drop_audio = False
+
     def _pcm(self, frame):
         arr = np.asarray(frame)
         if arr.dtype != np.int16:
@@ -314,6 +364,9 @@ class LiveSession:
                 call = getattr(msg, "tool_call", None)
                 if call is not None and call.function_calls:
                     await self._on_tool_call(session, types, call, convo)
+                if getattr(msg, "tool_call_cancellation", None) is not None:
+                    stopflag.supersede("Gemini cancelled the tool call")  # you spoke over it: the running task gives up at its next action
+                    say("(live: the running task was cancelled by what you said)")
                 if getattr(msg, "go_away", None) is not None:
                     say("(live: Google is closing this session soon)")
                     convo.deadline = self.clock()
@@ -322,10 +375,15 @@ class LiveSession:
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
             player.clear()  # Gemini noticed you talking over it
+            convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
         if it is not None and it.text:
             convo.got_anything = True
             convo.user_text += it.text
+            if stopflag.is_stop_phrase(convo.user_text[convo.text_at_stop:]) and not stopflag.is_stopped():
+                stopflag.request_stop("you said stop", self.clock())  # slower backup (needs the transcript); the local detector is the fast one
+            else:
+                self._clear_stop_if_new_instruction(convo)
             convo.deadline = None
             convo.last_user_text_at = self.clock()
             status.publish("thinking")
@@ -337,6 +395,8 @@ class LiveSession:
         if turn is not None:
             for part in turn.parts or []:
                 data = part.inline_data.data if part.inline_data else None
+                if data and convo.drop_audio:
+                    continue
                 if data:
                     if not convo.audio_seen:
                         convo.audio_seen = convo.got_anything = True
@@ -348,6 +408,7 @@ class LiveSession:
                     player.write(data)
                     self._last_audio_end = self.clock()
         if getattr(content, "turn_complete", False):
+            convo.drop_audio = False
             self._finish_turn(convo, say)
             convo.audio_seen = False
             # the line stays open for a follow-up: closes FOLLOWUP_SECONDS after the last word is spoken
@@ -369,6 +430,7 @@ class LiveSession:
         if convo.turn_open:
             confirm.end_turn()
         convo.user_text, convo.model_text, convo.turn_open = "", "", False
+        convo.text_at_stop = 0
 
     async def _on_tool_call(self, session, types, call, convo):
         convo.tool_running = True
@@ -378,20 +440,48 @@ class LiveSession:
                 confirm.begin_turn(convo.user_text.strip())  # yes/no questions are allowed only while answering THIS utterance
                 convo.turn_open = True
             heard = convo.user_text.strip()
+            self._clear_stop_if_new_instruction(convo)  # a new instruction said after a stop lets this call through
             responses = []
             for fc in call.function_calls:
-                result = await asyncio.to_thread(self._run_tool, fc.name, dict(fc.args or {}), heard)
+                result = await self._run_one(fc, heard)
                 responses.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
             await session.send_tool_response(function_responses=responses)
         finally:
             self._last_audio_end = self.clock()  # the yes/no question is still ringing in the room: wait before listening again
             convo.tool_running = False
+            convo.last_tool_end = self.clock()
+
+    async def _run_one(self, fc, heard):
+        """Run one tool call in a thread, but stop WAITING for it the moment a stop is requested: the answer goes back to
+        Gemini at once (queued calls after it are never started). The thread itself ends at its next PC action."""
+        if (stopped := stopflag.refusal(sleep=lambda s: None)) is not None:
+            return stopped  # queued call, stop came first: never started
+        loop = asyncio.get_running_loop()
+        task = loop.create_future()
+
+        def work():  # our own daemon thread (not to_thread): a stuck tool must never keep asyncio.run, or the program, from ending
+            try:
+                result = self._run_tool(fc.name, dict(fc.args or {}), heard)
+            except BaseException as err:  # _run_tool catches everything itself; this is the last safety net
+                result = f"{fc.name} failed: {err}"
+            try:
+                loop.call_soon_threadsafe(lambda: task.done() or task.set_result(result))
+            except RuntimeError:  # the conversation ended while this stopped task was still finishing: nobody is waiting
+                pass
+        threading.Thread(target=work, daemon=True, name=f"live-tool-{fc.name}").start()
+        while not task.done():
+            await asyncio.wait({task}, timeout=0.02)
+            if stopflag.is_stopped():
+                return (f"STOPPED by the user ({stopflag.reason()}) while {fc.name} was running. Do nothing more on the PC. "
+                        "Say you stopped and wait for the next instruction.")
+        return task.result()
 
     def _run_tool(self, name, args, heard):
         fn = self.tools.get(name)
         if fn is None:
             return f"There is no tool called {name}."
         intent.set_user_text(heard)  # thread-local, so it is set here, in the thread that runs the tool
+        stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
         try:
             return fn(**args)  # @destructive tools ask yes/no inside the function: Gemini can't skip it
         except TypeError as err:

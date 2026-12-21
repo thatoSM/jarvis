@@ -537,6 +537,25 @@ git pull
 
 If it fails, paste the console lines starting with `(live`. Then `git pull` is the only thing to run again.
 
+## Stopping him in Live mode (10 min, mic, speakers, mouse, keyboard, internet, your PC)
+
+Offline tests cover the logic (`tests/test_live_interrupt.py`). What only your PC can show: the real stop time and the real mouse and Esc behaviour. Nothing here is measured yet.
+
+```powershell
+git pull
+.\run.ps1                     # Live on; the first lines say "Online ears: Gemini Live"
+```
+
+1. Say "hey jarvis, tell me about the solar system". While he talks, say "hey jarvis". Expected: he goes quiet within about half a second; the console shows `[live] stop requested (voice: hey jarvis)` and `[live] stopped: audio cleared 0.0x s after the request`. Then say "what time is it": answered (the mic is open at once).
+2. Say "hey jarvis, tell me a long story". While he talks, press Esc twice quickly. Expected: quiet at once, `stop requested (Esc twice)`. One Esc alone does nothing.
+3. Say "hey jarvis, open notepad and type hello world" (answer yes/no as asked). While it works say "hey jarvis, stop". Expected: no further clicks or typing after the one in progress; he says he stopped.
+4. During a task move the mouse a few cm. Expected: the next click or key waits (nothing happens while you move), then carries on about 2 s after you let go. Keep moving for 30 s: he says it is paused and did not act.
+5. During a task say "no, open the calculator instead". Expected: the old task stops at its next action and the calculator is opened.
+6. Start a PC task that takes more than 5 minutes (or set `LIVE_MAX_SECONDS=20` in `.env` and give a 1-minute task). Expected: the conversation is not cut while it works; it ends once nothing has run for `LIVE_TASK_GRACE` seconds.
+7. `LIVE_INTERRUPT=0` in `.env` turns all of this off.
+
+Stop time: the `audio cleared X s after the request` number is the local part only (flag to silence). Add about 0.3 s for saying "hey jarvis" and report both. If "hey jarvis" does not stop him while he talks, lower `INTERRUPT_THRESHOLD` (0.70 default) to 0.6 or paste the `[live]` lines. If his own voice stops him, raise it.
+
 ## Speaker lock: only your voice is answered (10 min, mic, speakers, TV or a phone playing a video, your PC)
 
 ```powershell

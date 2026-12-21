@@ -18,6 +18,13 @@ LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "o
 LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order; both free of charge on the Gemini API pricing page
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
 LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)
+LIVE_TASK_GRACE = float(os.getenv("LIVE_TASK_GRACE", "60"))  # LIVE_MAX_SECONDS never ends a running PC task: the clock only counts once no tool has run for this long
+LIVE_HARD_SECONDS = float(os.getenv("LIVE_HARD_SECONDS", "1800"))  # absolute ceiling, so a stuck task cannot keep the line (and your mic stream) open forever
+LIVE_INTERRUPT = os.getenv("LIVE_INTERRUPT", "1").strip().lower() in {"1", "true", "yes", "on"}  # 1 = during a Live conversation "hey jarvis" (at INTERRUPT_THRESHOLD) and Esc twice stop audio and PC actions
+ESC_TWICE_SECONDS = float(os.getenv("ESC_TWICE_SECONDS", "1.0"))  # two Esc presses within this long = stop
+MOUSE_MOVE_PX = int(os.getenv("MOUSE_MOVE_PX", "40"))  # you moved the mouse this far (not caused by Jarvis) = pause PC actions
+MOUSE_PAUSE_SECONDS = float(os.getenv("MOUSE_PAUSE_SECONDS", "2.0"))  # actions stay paused until the mouse has been still this long
+PAUSE_GIVE_UP = float(os.getenv("PAUSE_GIVE_UP", "30"))  # a pause longer than this ends the action with "paused" (so it cannot hang)
 # Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")  # 3B = small enough to share the 6GB GPU safely; bigger models are opt-in via .env
