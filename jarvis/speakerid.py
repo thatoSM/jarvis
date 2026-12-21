@@ -133,6 +133,11 @@ class Verifier:
     def check(self, audio, where=""):
         """Is this you? `where` ("request", "follow-up", "confirm", "live") only goes in the score log."""
         voiced = voiced_only(audio)[1]
+        if config.SPEAKER_MIN_SPEECH <= voiced < config.SPEAKER_JUDGE_MIN and where != "confirm":  # a yes/no to a risky question is always judged
+            # WHY: "yes" / "no" are too short for a voiceprint (real scores 0.09-0.60 for the same voice): let them through
+            verdict = Verdict(True, 0.0, voiced, "short_unjudged")
+            self._log(where, verdict, audio)
+            return verdict
         vec = self.embedder.embed(audio)
         if vec is None:
             verdict = Verdict(False, 0.0, voiced, "too_short")
@@ -140,19 +145,21 @@ class Verifier:
             score = float(np.max(self.embeddings @ vec))
             limit = self.threshold - (config.SPEAKER_SHORT_MARGIN if voiced < 1.0 else 0.0)
             verdict = Verdict(score >= limit, score, voiced, "" if score >= limit else "not_you")
-        self._log(where, verdict)
+        self._log(where, verdict, audio)
         return verdict
 
-    def _log(self, where, v):
+    def _log(self, where, v, audio=None):
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             new = not self.log_path.exists()
             with open(self.log_path, "a", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 if new:
-                    w.writerow(["time", "where", "score", "voiced_seconds", "threshold", "accepted", "reason"])
+                    w.writerow(["time", "where", "score", "voiced_seconds", "threshold", "accepted", "reason", "peak", "clipped_pct"])
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.clock())), where, f"{v.score:.3f}",
-                            f"{v.voiced:.2f}", f"{self.threshold:.2f}", int(v.ok), v.reason])
+                            f"{v.voiced:.2f}", f"{self.threshold:.2f}", int(v.ok), v.reason,
+                            f"{float(np.max(np.abs(audio))):.3f}" if audio is not None and len(audio) else "",
+                            f"{float(np.mean(np.abs(audio) >= 0.99)) * 100:.1f}" if audio is not None and len(audio) else ""])
         except OSError:
             pass  # a log problem must never stop a conversation
 

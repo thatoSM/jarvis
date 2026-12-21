@@ -343,6 +343,12 @@ def share_mic(listener, stt, barge=None, mic=None):
     Also lets the wake listener use Whisper as a second way to hear "jarvis"."""
     from .mic import SharedMic
     mic = (mic or SharedMic()).start()  # `mic` is given only by the human-like test (a microphone that plays audio files)
+    try:
+        from . import micpick
+        time.sleep(0.6)  # a moment of audio, so the line can say how loud the room is
+        print(micpick.startup_report(level=getattr(mic, 'last_level', None)))
+    except Exception:
+        pass
     listener.mic = mic
     listener.transcribe = stt.transcribe
     if barge is not None:
