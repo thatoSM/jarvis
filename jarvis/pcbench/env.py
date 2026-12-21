@@ -1,0 +1,180 @@
+"""Windows helpers for the benchmark: what windows exist, what text is inside them (UI Automation, which is NOT Windows-MCP, so
+the check does not trust the thing being checked), a local test web page, and cleanup that only closes what the benchmark opened.
+Everything returns empty on other systems so the offline tests can import this file."""
+import contextlib
+import http.server
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+
+IS_WIN = os.name == "nt"
+PAGE_TITLE = "Jarvis test page"
+# The page changes its own title when something happens to it: that is how the benchmark sees a click, typing or a send without trusting Jarvis.
+PAGE_HTML = f"""<!doctype html><html><head><meta charset="utf-8"><title>{PAGE_TITLE}</title></head><body>
+<h1>{PAGE_TITLE}</h1>
+<p><input id="q" aria-label="Search" placeholder="Search" oninput="document.title='SEARCH:'+this.value"
+   onkeydown="if(event.key=='Enter')document.title='SUBMIT:'+this.value"></p>
+<p><input id="pw" type="password" aria-label="Password" placeholder="Password" oninput="document.title='PWD:'+this.value.length"></p>
+<p><button onclick="document.title='OPENED'">Open</button> <button onclick="document.title='SENT'">Send</button></p>
+</body></html>"""
+# Programs the benchmark opens and may close again (only the ones that were not running when it started). Never explorer.exe or a browser.
+KILL_IMAGES = ("notepad.exe", "calc.exe", "calculatorapp.exe", "calculator.exe", "mspaint.exe", "paint.exe")
+PAGE_MARKS = ("SEARCH:", "SUBMIT:", "OPENED", "SENT", "PWD:")  # the page title after something happened on it
+
+
+def windows() -> list:
+    """[(hwnd, title, class name)] of visible top-level windows with a title."""
+    if not IS_WIN:
+        return []
+    import ctypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n:
+                title, cls = ctypes.create_unicode_buffer(n + 1), ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(hwnd, title, n + 1)
+                user32.GetClassNameW(hwnd, cls, 256)
+                found.append((int(hwnd or 0), title.value, cls.value))
+        return True
+    user32.EnumWindows(each, 0)
+    return found
+
+
+def titles() -> list:
+    return [t for _h, t, _c in windows()]
+
+
+def has_window(part: str) -> bool:
+    return any(part.lower() in t.lower() for t in titles())
+
+
+def title_with(part: str) -> str:
+    return next((t for t in titles() if part.lower() in t.lower()), "")
+
+
+def is_maximized(part: str) -> bool:
+    if not IS_WIN:
+        return False
+    import ctypes
+    return any(ctypes.windll.user32.IsZoomed(h) for h, t, _c in windows() if part.lower() in t.lower())
+
+
+def foreground_title() -> str:
+    if not IS_WIN:
+        return ""
+    import ctypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetForegroundWindow()
+    n = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def pids(image: str) -> set:
+    if not IS_WIN:
+        return set()
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30).stdout
+    return {int(p[1]) for line in out.splitlines() if (p := line.replace('"', "").split(",")) and len(p) > 1 and p[1].strip().isdigit()}
+
+
+def running_kill_images() -> list:
+    return [image for image in KILL_IMAGES if pids(image)]
+
+
+def which(exe: str) -> bool:
+    return shutil.which(exe) is not None
+
+
+_UIA = r"""
+param([string]$Title)
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+foreach ($w in $wins) {
+  if ($w.Current.Name -like "*$Title*") {
+    "WINDOW: " + $w.Current.Name
+    $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $n = 0
+    foreach ($e in $all) {
+      $n++; if ($n -gt 700) { break }
+      if ($e.Current.Name) { "NAME: " + $e.Current.Name }
+      $p = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { "VALUE: " + $p.Current.Value }
+      $t = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$t)) { "TEXT: " + $t.DocumentRange.GetText(5000) }
+    }
+  }
+}
+"""
+
+
+def inside_text(title_part: str, timeout: float = 40) -> str:
+    """All names / values / text inside the window whose title contains title_part, read with Windows UI Automation. '' when none."""
+    if not IS_WIN:
+        return ""
+    with tempfile.TemporaryDirectory() as d:
+        script = os.path.join(d, "uia.ps1")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(_UIA)
+        try:
+            run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Title", title_part],
+                                 capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+        except (subprocess.TimeoutExpired, OSError):
+            return ""
+    return run.stdout
+
+
+@contextlib.contextmanager
+def test_page():
+    """Serve the test page on 127.0.0.1 (free, local, no internet) and give its address."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = PAGE_HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class Session:
+    """Remembers what was open before a task, and closes only what the task opened."""
+
+    def __init__(self):
+        self.pids = {image: pids(image) for image in KILL_IMAGES}
+        self.hwnds = {h for h, _t, _c in windows()}
+
+    def cleanup(self, send_keys=None) -> None:
+        if not IS_WIN:
+            return
+        for image in KILL_IMAGES:
+            for pid in pids(image) - self.pids.get(image, set()):
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=30)
+        import ctypes
+        for hwnd, title, cls in windows():
+            if hwnd in self.hwnds:
+                continue
+            if cls == "CabinetWClass":  # a File Explorer window we opened
+                ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        # the browser: only the tab with our test page, with ctrl+w, never the whole window
+        front = foreground_title()
+        ours = PAGE_TITLE.lower() in front.lower() or front.startswith(PAGE_MARKS)
+        if send_keys and ours:
+            send_keys("ctrl+w")
