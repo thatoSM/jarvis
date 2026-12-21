@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, intent, memory, offline, speechclean
+from . import config, confirm, connectivity, intent, memory, offline, speechclean, verify
 from .ollama_brain import OllamaBrain
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
@@ -247,6 +247,10 @@ class Brain:
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                 continue
             answer = speechclean.scrub(answer) or answer
+            if extra := verify.correction(answer):  # the last PC step could not be confirmed but the answer sounds sure: say so
+                answer = f"{answer} {extra}"
+                if on_sentence:
+                    on_spoken(extra)
             self.active = backend.name
             self._refresh_mode()
             # Saved only after success, so a failed call never leaves a lone user turn

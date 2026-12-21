@@ -445,7 +445,14 @@ class PcSpeed(PcBase):
 
     def test_batch_may_end_with_a_safe_click(self):
         self.look()
-        out = pc.pc_steps(["press ctrl+t", "click 650,400"])
+        original = pc._do_click
+
+        def click_then_change(*a):  # the page changes after the click, so the click is verified and not repeated
+            r = original(*a)
+            self.set_screen(AFTER)
+            return r
+        with mock.patch.object(pc, "_do_click", click_then_change):
+            out = pc.pc_steps(["press ctrl+t", "click 650,400"])
         self.assertIn("All 2 steps done", out)
         self.assertEqual([t for t in self.tools() if t in ("Shortcut", "Click")], ["Shortcut", "Click"])
 

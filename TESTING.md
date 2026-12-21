@@ -448,6 +448,17 @@ git pull
 6. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
 7. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
 
+### Verify steps (does he tell the truth about what worked?)
+
+Offline tests: `tests/test_pc_verify.py` (fake server: verified click, slow redraw, one safe retry, never repeating risky/toggle/double clicks or typing, second failure says stop, batches, final-answer correction). **Untested on a real PC:** the checks below are for you to run.
+
+1. "hey jarvis, open notepad and type hello". Expected in the console/reply: `Check: VERIFIED` after the type. Say what the Check line printed.
+2. Make a step fail on purpose: "click the Banana button" in an app with no such button, or open a page, then say "click the tab at the far right" while only one tab exists. Expected: he does NOT say it worked. He says he could not do it (NOT VERIFIED, one different attempt at most, then stop).
+3. Ask "scroll down" on a short page. Expected: no false claim that the page moved.
+4. Click a harmless button that does nothing visible. Check the log/console: only ONE extra click (the retry), and none at all for Send, Delete, a toggle switch, or a double click.
+5. Say "type hi in the message box" in a draft email that has no visible text change. He must not claim it was typed unless the words show.
+6. `PC_VERIFY=0` in `.env`: the Check lines disappear.
+
 Honest expectation, NOT measured: fewer model round trips (each is roughly 1 s or more with Gemini) is where the time is saved; a snapshot of a busy browser page can itself take about half a second or more, and the screen read after each action plus the safety re-look before each click add to that.
 
 
