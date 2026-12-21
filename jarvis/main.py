@@ -466,6 +466,8 @@ def load_speaker():
 
 
 def main():
+    from . import logtee
+    logtee.install()  # everything printed also goes to logs\jarvis.log (rotating, keys and passwords hidden)
     unknown = [a for a in sys.argv[1:] if a not in KNOWN_FLAGS]
     if unknown:  # a typo like --voce would otherwise silently start text mode
         sys.exit(f"Unknown option: {' '.join(unknown)}\nValid options: {' '.join(sorted(KNOWN_FLAGS))}")

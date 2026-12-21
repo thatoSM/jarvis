@@ -755,3 +755,9 @@ Say (Whisper path, `-NoLive`): "what time is it", "set a timer for 1 minute", "v
 
 ## Tray Update and recovery (PR 6)
 Right-click the tray J and choose "Update Jarvis". You get a notification: "already up to date", or "updated and running again", or "put the old version back". Calculator: say "open calculator and add 12 and 30": the check must say VERIFIED by picture (PC_PICTURE_VERIFY=0 turns this off).
+
+## Check everything (PR 7)
+1. Close your documents and leave the PC alone (it plays sounds and moves the mouse for a few minutes).
+2. `.\run.ps1 -Mode checkall`
+3. Open `data\CHECK.md`. PASS means it really happened; FAIL says why; NOT TESTED says what stopped the test (headphones, wrong device, quiet mic, no key).
+4. The log of everything Jarvis printed is `logs\jarvis.log` (never contains keys or passwords). Do not paste screenshots or voice recordings anywhere.
