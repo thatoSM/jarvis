@@ -14,6 +14,7 @@ from test_pc_control import AFTER, SCREEN  # noqa: E402
 from jarvis import confirm, verify  # noqa: E402
 from jarvis.tools import pc  # noqa: E402
 
+LINK = SCREEN + '├── (650,500) hyperlink "Read more"  [action: click]\n'
 TOGGLE = SCREEN + '├── (900,100) button "Wi-Fi"  [action: click]  [toggle:off]\n'
 
 
@@ -75,13 +76,23 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
         self.assertIn("VERIFIED after waiting", out)
         self.assertEqual(self.count("Click"), 1)
 
-    def test_unchanged_safe_click_is_retried_once_then_reported_honestly(self):
+    def test_unchanged_link_click_is_retried_once_then_reported_honestly(self):
+        self.set_screen(LINK)
         self.look()
-        out = pc.pc_click(650, 400)  # the fake screen never changes
+        out = pc.pc_click(650, 500)  # the fake screen never changes
         self.assertEqual(self.count("Click"), 2)  # the click and exactly one retry
         self.assertIn("Check: NOT VERIFIED", out)
         self.assertIn("Do NOT tell the user it worked", out)
         self.assertIn("even after waiting and clicking once more", out)
+
+    def test_a_button_is_never_clicked_a_second_time(self):
+        """Found by the Windows benchmark: a Calculator key changes nothing in the screen list, and the retry typed every digit twice."""
+        self.look()
+        out = pc.pc_click(650, 400)  # "Open", a button, on a screen that never changes
+        self.assertEqual(self.count("Click"), 1)
+        self.assertIn("Check: NOT VERIFIED", out)
+        self.assertIn("Do NOT click the same thing again", out)
+        self.assertNotIn("clicking once more", out)
 
     def test_risky_click_is_never_repeated(self):
         self.look()
@@ -151,9 +162,10 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
         self.assertIn("Check: VERIFIED", out)
         self.assertEqual(self.count("Click"), 1)
 
-    def test_batch_with_an_unchanged_final_click_retries_it_once(self):
+    def test_batch_with_an_unchanged_final_link_click_retries_it_once(self):
+        self.set_screen(LINK)
         self.look()
-        out = pc.pc_steps(["press ctrl+t", "click 650,400"])
+        out = pc.pc_steps(["press ctrl+t", "click 650,500"])
         self.assertEqual(self.count("Click"), 2)
         self.assertIn("NOT VERIFIED", out)
 
