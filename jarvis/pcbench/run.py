@@ -79,6 +79,8 @@ def run_one(task, kind, url, make_brain, send_keys, budget=150.0):
     if budget_used:
         error = (error + " | " if error else "") + f"run stopped after the {budget:g} s budget"
     ok, evidence = task.verify()
+    if not ok:
+        evidence += " | actions: " + "; ".join(a[2] for a in tr.actions[:14])
     if not ok:  # what Windows really had open, so a failed check can be understood from the report alone
         evidence += " | open windows: " + "; ".join(t[:40] for t in env.titles()[:10])
     lo, hi = task.asks
