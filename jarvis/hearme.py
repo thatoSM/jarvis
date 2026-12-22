@@ -1,4 +1,4 @@
-"""`.\run.ps1 -Mode hearme`: does Jarvis hear YOU? (realtest uses a clean computer voice, so it cannot tell.)
+r"""`.\run.ps1 -Mode hearme`: does Jarvis hear YOU? (realtest uses a clean computer voice, so it cannot tell.)
 
 You read 30 everyday sentences into your own microphone, once. Each recording is kept in data\hearme on this PC and checked
 four ways: the microphone itself, the wake word, Whisper (on this PC) and Google (only if you say yes: the sound is then sent
