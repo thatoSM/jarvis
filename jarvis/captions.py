@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import config, tkhost
+from . import config, look, tkhost
 
 SAMPLE_RATE = 16000
 # Colours: you = white, words Whisper was unsure of = grey, Jarvis = yellow (the classic subtitle colour)
@@ -424,12 +424,19 @@ def start(log=print):
     so the bar is created whenever captions aren't impossible; it simply stays invisible while switched off."""
     try:
         model = CaptionModel()
-        bar = CaptionBar(model, log=log)
-        if not bar.start():
-            return None
+        captions = Captions(model)
+
+        def old_bar():  # the new look broke while running: the classic subtitles take over
+            captions.bar = CaptionBar(model, log=log)
+            threading.Thread(target=captions.bar.start, daemon=True).start()  # not from inside the tk thread
+        captions.bar = look.open_bar(model, log=log, on_fail=old_bar)
+        if captions.bar is None:
+            captions.bar = CaptionBar(model, log=log)
+            if not captions.bar.start():
+                return None
         log("Captions on: movie-style subtitles at the bottom of the screen" if is_enabled() else
             "Captions are switched off (tray menu: Show captions, or CAPTIONS=1 in .env)")
-        return Captions(model, bar)
+        return captions
     except Exception as err:
         log(f"Captions off: {err}")
         return None

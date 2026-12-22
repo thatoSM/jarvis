@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag, thinking
+from . import config, confirm, geminilog, intent, look, memory, speakerid, status, stopflag, thinking
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -177,6 +177,7 @@ class Player:
                 continue
             self._playing = True
             try:
+                look.now.voice(np.frombuffer(pcm, dtype=np.int16), RECV_RATE)
                 self._stream.write(pcm)
             except Exception:
                 pass

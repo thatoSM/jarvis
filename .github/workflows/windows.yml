@@ -13,6 +13,7 @@ on:
       - "tests/windows_smoke.py"
       - "tests/windows_mcp_smoke.py"
       - "tests/windows_practice_smoke.py"
+      - "tests/windows_look_smoke.py"
       - "tests/windows_pythonw_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
@@ -71,6 +72,9 @@ jobs:
       - name: Daily 30 practice window - can it be shown and read
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_practice_smoke.py
+      - name: The new bar - opens, keeps out of focus, processor use
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_look_smoke.py
       - name: Measure the speech-to-first-sound parts
         shell: cmd
         run: .\venv\Scripts\python.exe tests\latency_smoke.py

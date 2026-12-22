@@ -12,6 +12,8 @@ import threading
 
 import numpy as np
 
+from . import look
+
 SAMPLE_RATE = 16000
 FRAME = 512  # 32 ms: one silero-vad window
 READ_TIMEOUT = 2.0  # no audio for this long = the mic thread died; better an error than a frozen Jarvis
@@ -99,6 +101,7 @@ class SharedMic:
                 if self.lost:
                     self.lost = False
                     print("(The microphone is back.)")
+                look.now.mic = float(np.sqrt(np.mean(frame ** 2)))
                 self.last_level = 0.9 * self.last_level + 0.1 * float(np.sqrt(np.mean(frame ** 2)))  # smoothed loudness, for the start-up line
                 with self._lock:
                     listeners = list(self._listeners)

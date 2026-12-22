@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import codewatch, runtime, status
+from . import codewatch, runtime, status, look
 from .winproc import NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -262,14 +262,23 @@ COLORS = {"running": (46, 160, 67), "starting": (210, 153, 34), "waiting": (210,
           "stopped": (139, 148, 158), "blocked": (218, 54, 51)}
 
 
+LOOK_COLORS = {"listening": look.NORMAL, "thinking": look.NORMAL, "speaking": look.NORMAL, "running": look.NORMAL,
+               "waiting": look.NEEDS_YES, "starting": look.NEEDS_YES, "problem": look.PROBLEM, "blocked": look.PROBLEM}
+
+
 def make_icon_image(status="running", size=64):
     """A round coloured dot with a white J. Drawn in code, so there is no image file to ship or lose."""
     from PIL import Image, ImageDraw
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    color = STATE_COLORS.get(status) or COLORS.get(status, COLORS["stopped"])
-    draw.ellipse((2, 2, size - 2, size - 2), fill=color + (255,))
-    draw.text((size * 0.38, size * 0.25), "J", fill=(255, 255, 255, 255))
+    if look.classic():
+        color = STATE_COLORS.get(status) or COLORS.get(status, COLORS["stopped"])
+        draw.ellipse((2, 2, size - 2, size - 2), fill=color + (255,))
+        draw.text((size * 0.38, size * 0.25), "J", fill=(255, 255, 255, 255))
+        return image
+    color = LOOK_COLORS.get(status, look.BORDER)  # idle and stopped: the quiet dark dot
+    draw.ellipse((2, 2, size - 2, size - 2), fill=color, outline=look.TEXT, width=max(2, size // 24))
+    draw.text((size * 0.38, size * 0.25), "J", fill=look.BACKGROUND if color != look.BORDER else look.TEXT)
     return image
 
 

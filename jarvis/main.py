@@ -452,9 +452,9 @@ def watch_mic(mic, listener, speaker):
 
 def make_sight(send, active):
     """The screen watcher of one Live conversation: pictures go to `send`, only while `active()` (a PC task is running)."""
-    from . import sight
+    from . import look, sight
     from .tools import pc
-    return sight.Sight(send, active, elements=lambda: pc._elements, sign=sight.TkSign() if config.SIGHT_SIGN else None)
+    return sight.Sight(send, active, elements=lambda: pc._elements, sign=(sight.TkSign() if config.SIGHT_SIGN else None) if look.classic() else look.Sign(sight.TkSign))
 
 
 def live_voice_stop(listener, stt=None, live=None):
