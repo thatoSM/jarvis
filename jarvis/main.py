@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, config, confirm, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
+from . import cancel, config, confirm, correction, interruptlog, latency, localcmd, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -15,7 +15,11 @@ KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline",
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     with stopflag.busy():  # Esc twice / "hey jarvis" only count while a request is being worked on
-        return _reply(brain, text, speaker, turn, barge, wake_at)
+        answer = _reply(brain, text, speaker, turn, barge, wake_at)
+        corrected = confirm.take_correction()
+        if corrected and not stopflag.is_stopped():
+            answer = _reply(brain, corrected, speaker, None, barge, None)
+        return answer
 
 
 def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
@@ -235,6 +239,9 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 speaker.wait()
                 time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
         print(f"You: {text or '(heard nothing)'}")
+        if correction.parse(text):
+            confirm.set_correction(text)  # "no, I said X": this question is a no, and X is handled next
+            return False
         return confirm.is_yes(text)
     return ask
 
@@ -324,6 +331,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     listener = WakeListener()
     stt = Transcriber()
     mic = share_mic(listener, stt, barge)
+    watch_mic(mic, listener, speaker)
     if captions:
         stt.want_words = True
         captions.attach_mic(mic)  # live words while you talk
@@ -346,6 +354,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         from .live import LiveVoiceLoop
         live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
         live.hard_handler = lambda t: brain.ask(t)  # maths-type questions: the text model, high thinking (brain picks the level)
+        live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
@@ -389,7 +398,20 @@ def share_mic(listener, stt, barge=None, mic=None):
                 boost=lambda chunk: listener._boost(chunk, speech=False))
             if config.WORD_STOP:  # the Whisper backup: "stop" / "jarvis" heard as words (his own words are filtered out)
                 barge.word_stop_factory = lambda on_stop, spoken: word_stop_watcher(mic, listener, stt, on_stop, spoken)
+    from . import names
+    names.warm()
     return mic
+
+
+def watch_mic(mic, listener, speaker):
+    """Say once, with the fix, when the microphone is wrong, muted, too quiet or distorting."""
+    from . import michealth, micpick
+    health = michealth.MicHealth(lambda words: speaker.speak(words) if speaker else None)
+    if (config.MIC_DEVICE or micpick.saved_choice()) and micpick.device_index() is None:
+        health.tell("wrong_device")
+    health.watch(mic)
+    listener.health = health
+    return health
 
 
 def make_sight(send, active):

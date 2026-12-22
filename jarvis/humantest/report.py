@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from . import audio
 
 WAKE_SLACK = 3.0  # a wake counts if it happens from the start of the phrase to this long after its end
+CLARIFY = re.compile(r"say that again|did you mean|could not check|two different things| or [A-Z][\w ]+\?$")
 REPEAT = re.compile(r"say that again|say it again|repeat|didn.t (?:catch|hear)|pardon|sorry", re.I)
 BARGE_AFTER = 4.0  # an interruption counts as deliberate if you started talking this recently
 
@@ -37,6 +38,7 @@ class Result:
     interruptions: list = field(default_factory=list)  # (outcome, trigger, numbers) from Jarvis's own interruption log
     seconds: float = 0.0
     bed: str = ""
+    clarifications: int = 0
 
 
 def evaluate(rec) -> Result:
@@ -126,6 +128,7 @@ def evaluate(rec) -> Result:
             r.cut_off = r.wakes_hit >= r.wakes_expected and not r.missed_asks
             if r.cut_off:
                 r.problems.append(f"reply cut off: only {said} of {exp['spoken_sentences']} sentences were spoken")
+    r.clarifications = sum(bool(CLARIFY.search(text)) for _t, text in rec.spoken)
     r.asked_again = any(REPEAT.search(text) for _t, text in rec.spoken)
     r.unclear = bool(exp.get("unclear"))  # right outcomes: "say that again" or silence. Wrong: an answer or an action (checked above)
 
@@ -175,6 +178,9 @@ def summarize(results, noise=None):
         wers=[w for r in counted for bed, w in r.wer if bed == "silence"],
         wers_noisy=[w for r in counted for bed, w in r.wer if bed != "silence"],
         noise=noise,
+        clarifications=sum(r.clarifications for r in counted),
+        needless=sum(r.clarifications for r in counted if r.category in ("hearing", "chat", "action") and r.bed == "silence"),
+        missed=sum(len(r.missed_asks) for r in counted),
     )
     m["wake_rate"] = m["wake_hits"] / m["wake_trials"] if m["wake_trials"] else 0.0
     return m
@@ -216,6 +222,13 @@ def target_rows(m):
             rows.append((label, target, value + " (fewer than 20 trials)", "NOT MEASURED"))
         else:
             rows.append((label, target, value, "PASS" if test(m) else "FAIL"))
+    quiet = f"{sum(m['wers']) / len(m['wers']):.1%} ({len(m['wers'])} synthetic clips)" if m["wers"] else "not measured"
+    rows.append(("Hearing: word errors in a quiet room (synthetic voices)", "under 5%", quiet,
+                 "NOT MEASURED" if not m["wers"] else ("PASS" if sum(m["wers"]) / len(m["wers"]) < 0.05 else "FAIL")))
+    rows.append(("Hearing: wrong actions", "0", f"{m['wrong_actions']}", "PASS" if m["wrong_actions"] == 0 else "FAIL"))
+    rows.append(("Hearing: needless questions on clear commands in a quiet room", "0", f"{m['needless']}", "PASS" if m["needless"] == 0 else "FAIL"))
+    rows.append(("Hearing: clarifying questions asked in all", "report only", f"{m['clarifications']}", "INFO"))
+    rows.append(("Hearing: requests missed", "report only", f"{m['missed']}", "INFO"))
     if m["interrupt_trials"]:
         rows.append(("'Hey Jarvis, stop' really stops him (the only allowed interruption)", "report only", f"{m['interrupt_ok']}/{m['interrupt_trials']}", "INFO"))
     if m["unclear_clips"]:

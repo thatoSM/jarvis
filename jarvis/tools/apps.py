@@ -1,7 +1,9 @@
 import re
+import shutil
 import subprocess
 import webbrowser
 
+from .. import names
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -44,7 +46,17 @@ def open_app(app_name: str) -> str:
         app_name: The plain name of the app, as it appears in the Start Menu.
     """
     key = app_name.strip().lower()
-    target = EASY_APPS.get(key) or ALIASES.get(key) or app_name.strip()
+    target = EASY_APPS.get(key) or ALIASES.get(key)
+    if not target:
+        listed = names.installed()
+        verdict, found = names.resolve(app_name, listed + list(EASY_APPS) + list(ALIASES))
+        if verdict == "ask":
+            question = names.ask(found, open_app)
+            return f"Nothing was opened. Ask the user exactly this: {question}"
+        if verdict == "unknown" and len(listed) >= names.FULL_LIST and not shutil.which(key):
+            return f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again."
+        key = found.lower() if verdict == "act" else key
+        target = EASY_APPS.get(key) or ALIASES.get(key) or (found if verdict == "act" else app_name.strip())
     try:
         # 'start' (via cmd) finds apps on the Windows PATH/App Paths/Start Menu; no shell=True, and the name
         # was checked above to contain no characters that cmd treats as commands.

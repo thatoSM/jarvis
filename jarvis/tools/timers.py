@@ -69,6 +69,18 @@ def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open
     return f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)"
 
 
+def newest_number() -> int:
+    return _next[0] - 1
+
+
+def cancel_number(number) -> None:
+    """Cancel one timer by its number (used to undo a timer that was just set)."""
+    with _lock:
+        entry = _timers.pop(number, None)
+    if entry:
+        entry["timer"].cancel()
+
+
 def list_timers() -> str:
     """List the running timers and how long each has left."""
     with _lock:

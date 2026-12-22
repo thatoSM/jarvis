@@ -103,6 +103,13 @@ def kitchen(seconds, rng, rms=0.01):
     return (out / (np.sqrt(np.mean(out ** 2)) + 1e-9) * rms).astype(np.float32)
 
 
+def fan(seconds, rng, rms=0.01):
+    """A desk fan or air conditioner: a low, steady rush with a motor hum."""
+    n = int(seconds * RATE)
+    x = shaped_noise(seconds, rng, 1.2, 40, 2500)[:n] + 0.15 * np.sin(2 * np.pi * 100 * np.arange(n) / RATE).astype(np.float32)
+    return set_rms(x, rms)
+
+
 def mix_into(base, clip, at_sample):
     """Add `clip` to `base` starting at `at_sample` (cut off at the end of base)."""
     end = min(len(base), at_sample + len(clip))

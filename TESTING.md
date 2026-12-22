@@ -787,3 +787,11 @@ You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (
 1. Say "Hey Jarvis, open notepad", then answer with a quick "yes". Either he opens it, or he asks you to say "yes, go ahead please". He must never open it without a yes.
 2. Say "Hey Travis, pass the salt" and "Hey service, what is on". He should stay asleep.
 3. Turn your speakers right up, ask "tell me about the moon", and while he talks say "Hey Jarvis, stop". He should stop. `INTERRUPT_CHECK=0` in `.env` turns the new second check off.
+
+## Master plan hearing block: never act on a misheard word (your PC, 10 min)
+
+1. Say "Hey Jarvis, open chrom". If two names are close he asks, for example "Chrome or Chromecast?". Answer with one name.
+2. Say "Hey Jarvis, set a timer for 50 minutes", then "Hey Jarvis, no, I said set a timer for 15 minutes". The first timer is cancelled.
+3. Say a command with a number, such as "delete note 3", and listen: he reads the number back and waits for yes.
+4. Mute your microphone for a minute: he says once that it is sending silence, and how to fix it.
+5. NOT TESTED anywhere else: your own South African English, Sesotho names, whispering, your fan and your TV. `.\run.ps1 -Mode humantest` uses synthetic voices only.

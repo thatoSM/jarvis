@@ -1,6 +1,7 @@
 """Confirm-before-destructive-actions. Tools that change or delete things are
 wrapped with @destructive: Jarvis asks you yes/no and only runs the tool on yes.
 The check lives in the tool itself, so Gemini can't skip it by wording things cleverly."""
+import difflib
 import functools
 import inspect
 import re
@@ -21,6 +22,42 @@ NO = {"no", "nope", "nah", "cancel", "stop", "dont", "don't", "negative", "never
 
 
 MAX_ANSWER_WORDS = 6  # "yes please do it" fits; a whole sentence does not
+
+
+_second_opinion = None  # Live: a function returning what local Whisper heard of the same words
+_correction = None  # "no, I said X" given as the answer to a yes/no question
+NUMBER_WORDS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+
+
+def set_second_opinion(fn) -> None:
+    global _second_opinion
+    _second_opinion = fn
+
+
+def set_correction(text) -> None:
+    global _correction
+    _correction = text
+
+
+def take_correction():
+    global _correction
+    text, _correction = _correction, None
+    return text
+
+
+def _plain(text):
+    words = re.findall(r"[a-z0-9']+", (text or "").lower())
+    return [NUMBER_WORDS.get(w, w) for w in words if w not in ("jarvis", "hey", "please")]
+
+
+def disagree(one, two) -> bool:
+    """True when two transcripts of the same words differ in a number, or differ a lot."""
+    a, b = _plain(one), _plain(two)
+    if not a or not b:
+        return False
+    if [w for w in a if w.isdigit()] != [w for w in b if w.isdigit()]:
+        return True
+    return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() < 0.6
 
 
 def set_confirmer(fn) -> None:
@@ -79,6 +116,14 @@ def ask(question: str) -> bool:
     try:
         # Read back what was heard, then the action: a mishearing is caught here, before anything runs
         spoken = f'I heard: "{_heard}". {question}' if _heard else question
+        other = None
+        if _second_opinion is not None:
+            try:
+                other = _second_opinion()
+            except Exception as err:
+                print(f"(second hearing check failed: {err})")
+        if other and disagree(_heard, other):
+            spoken = f'I heard two different things: "{_heard}" and "{other.strip()}". Check carefully. {question}'
         ok = bool(_confirmer(spoken))
         if not ok:
             _declined.add(question)

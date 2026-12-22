@@ -130,6 +130,7 @@ ECHO_MEMORY_SECONDS = float(os.getenv("ECHO_MEMORY_SECONDS", "15"))  # Live: wor
 SPEAK_COOLDOWN = float(os.getenv("SPEAK_COOLDOWN", "0.8"))  # seconds the mic stays ignored after he finishes talking (room echo dies away)
 MIN_SPEECH_SECONDS = float(os.getenv("MIN_SPEECH_SECONDS", "0.3"))  # less voiced audio than this is a click or cough, never a request
 MIN_PEAK_LEVEL = float(os.getenv("MIN_PEAK_LEVEL", "0.002"))  # a recording whose loudest moment is quieter than this is room noise
+UNSURE_LOGPROB = float(os.getenv("UNSURE_LOGPROB", "-0.75"))  # Whisper this unsure (but not rejected): simple commands ask "did you mean ...?" first
 NO_SPEECH_MAX = float(os.getenv("NO_SPEECH_MAX", "0.6"))  # Whisper segment dropped if it thinks "no speech" this strongly...
 LOGPROB_MIN = float(os.getenv("LOGPROB_MIN", "-1.0"))  # ...or its average log-probability is lower than this (Whisper's own "unsure" mark)
 COMPRESSION_MAX = float(os.getenv("COMPRESSION_MAX", "2.4"))  # repetitive text ("you you you you") compresses too well: Whisper's loop sign

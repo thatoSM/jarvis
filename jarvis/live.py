@@ -11,6 +11,7 @@ and VoiceLoop falls back to the normal Whisper + Gemini-text/Ollama path for tha
 Privacy: the mic audio of a conversation goes to Google. On the free tier Google may use it to improve its products
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
+from collections import deque
 import queue
 import re
 import threading
@@ -253,6 +254,8 @@ class LiveSession:
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
+        self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
+        self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
         self.hard_handler = None  # main.py sets it: text -> answer from the TEXT model with high thinking (maths etc.)
         self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
@@ -389,6 +392,7 @@ class LiveSession:
         gate = speakerid.StreamGate(verifier, self.clock, say=say) if verifier is not None else None  # speaker lock: see StreamGate
 
         def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
+            self._recent.append(chunk)
             level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
             if level > config.LIVE_VOICE_LEVEL:
                 convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
@@ -722,6 +726,7 @@ class LiveSession:
 
     def _finish_turn(self, convo, say):
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
+        self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
         if user or model:
             if user:
@@ -811,6 +816,7 @@ class LiveSession:
         if fn is None:
             return f"There is no tool called {name}."
         intent.set_user_text(heard)  # thread-local, so it is set here, in the thread that runs the tool
+        confirm.set_second_opinion(self._local_hearing)  # only asked for if the tool asks a yes/no
         stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
         try:
             return fn(**args)  # @destructive tools ask yes/no inside the function: Gemini can't skip it
@@ -820,6 +826,14 @@ class LiveSession:
             return f"{name} failed: {err}"
         finally:
             intent.set_user_text(None)
+            confirm.set_second_opinion(None)
+
+    def _local_hearing(self):
+        """Local Whisper's version of your latest words (from the same microphone audio Gemini got)."""
+        if self.transcribe is None or not self._recent:
+            return None
+        audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
+        return self.transcribe(audio)
 
 
 class LiveVoiceLoop(VoiceLoop):

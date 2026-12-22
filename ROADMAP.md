@@ -26,13 +26,13 @@ Status: `todo`, `doing`, `done (PR #)`.
 ### Hearing: a misheard word must never cause a wrong action (straight after item 2)
 | # | Item | Status |
 |---|------|--------|
-| A | Clear: act. Unsure: one short question ("Chrome or Chromecast?"). Very unclear: "say that again". Never guess | todo |
-| B | Match app, site, file and contact names against what really exists on the PC. Two close ones: ask | todo |
-| C | Before a risky action read back the exact name, number or file and wait for yes. In Live, also compare with local Whisper; if they disagree, ask | todo |
-| D | "No, I said X": cancel, undo if possible, do X. Save the correction only after a confirm | todo |
-| E | Mic health (wrong device, muted, too quiet, clipping, auto-gain at maximum): say it once, with the fix | todo |
-| F | Tests: South African English, Sesotho names, fast speech, whispering, TV, fan noise, similar-sounding words. Synthetic voices are marked synthetic | todo |
-| G | Report word error rate, clarifying questions, wrong actions and missed requests separately. Targets: 0 wrong risky actions, under 5% word errors in a quiet room, no needless question on clear commands | todo |
+| A | Clear: act. Unsure: one short question ("Chrome or Chromecast?"). Very unclear: "say that again". Never guess | done (this PR): close app names and unsure hearing ask one question; unreadable speech already asked again. NOT TESTED on PC |
+| B | Match app, site, file and contact names against what really exists on the PC. Two close ones: ask | done for apps and sites (this PR). Jarvis has no contacts and no open-a-file-by-name feature, so there are no such names to match |
+| C | Before a risky action read back the exact name, number or file and wait for yes. In Live, also compare with local Whisper; if they disagree, ask | done (this PR); Live second hearing NOT TESTED on the real service |
+| D | "No, I said X": cancel, undo if possible, do X. Save the correction only after a confirm | done (this PR): timers, volume and scroll are undone; an opened app is not closed for you |
+| E | Mic health (wrong device, muted, too quiet, clipping, auto-gain at maximum): say it once, with the fix | done (this PR), NOT TESTED on a real microphone |
+| F | Tests: South African English, Sesotho names, fast speech, whispering, TV, fan noise, similar-sounding words. Synthetic voices are marked synthetic | done with synthetic voices (this PR). Real South African English and Sesotho speech NOT TESTED (no free voice exists for them in Piper) |
+| G | Report word error rate, clarifying questions, wrong actions and missed requests separately. Targets: 0 wrong risky actions, under 5% word errors in a quiet room, no needless question on clear commands | report rows added (this PR); numbers from the Windows CI run are in HUMANTEST.md |
 
 ### Everything else that can go wrong (after the hearing block)
 | # | Item | Status |

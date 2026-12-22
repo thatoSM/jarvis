@@ -5,7 +5,7 @@ Only exact, short phrases match, so a long sentence that merely contains "open" 
 import re
 import sys
 
-from . import stopflag
+from . import confirm, correction, names, stopflag
 from .tools import apps, time_tool, timers
 
 SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
@@ -45,16 +45,49 @@ def _number(token):
     return float(WORDS.get(token, token)) if token in WORDS else float(token)
 
 
+_state = {"unsure": False}
 ENABLED = True  # the human-like test switches this off: it measures the model path
 
 
 def try_local(text):
     """The spoken answer for a command we can do ourselves, or None (ask the model)."""
+    answered = names.answer(text)  # "Chrome or Chromecast?" -> "Chrome"
+    if answered is not None:
+        return answered
+    meant = correction.parse(text)
+    if meant:
+        return _correct(meant)
+    unsure, _state["unsure"] = _state["unsure"], False
     if not ENABLED:
         return None
     t = re.sub(rf"^{FILLER}", "", _clean(text)).strip()
     if not t:
         return None
+    if unsure and re.match(r"(open|go to|launch|start|set|turn|volume|mute|scroll)\b", t):
+        # Whisper itself was not sure of these words: one short question instead of a guess
+        return names.ask([t], _run)
+    return _run(t)
+
+
+def mark_unsure():
+    _state["unsure"] = True
+
+
+def _correct(meant):
+    """"No, I said X". Returns the reply, or None so the model gets your words (it sees the whole correction)."""
+    names.forget_question()
+    before, undone = correction.last_command, correction.undo()
+    done = try_local(meant)
+    if done is None:
+        return None
+    if before and before != meant:
+        heard_name, meant_name = (re.sub(r"^(open|go to|launch|start)( up)?( the)? ", "", s) for s in (before, _clean(meant)))
+        if heard_name != meant_name and confirm.ask(f"Should I take {heard_name} to mean {meant_name} from now on?"):
+            names.save_correction(heard_name, meant_name)
+    return f"{undone} {done}".strip()
+
+
+def _run(t):
     if stopflag.is_stop_phrase(t):
         return "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
     if re.fullmatch(r"(what('s| is) the time|what time is it|tell me the time|the time|time please)( now)?", t):
@@ -62,12 +95,17 @@ def try_local(text):
     m = re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t)
     if m:
         n, unit = _number(m.group(1)), m.group(2)
-        return timers.set_timer(**{"seconds": n} if unit == "second" else {"minutes": n * (60 if unit == "hour" else 1)})
+        reply = timers.set_timer(**{"seconds": n} if unit == "second" else {"minutes": n * (60 if unit == "hour" else 1)})
+        number = timers.newest_number()
+        correction.did(t, lambda: timers.cancel_number(number))
+        return reply
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(up|louder)|turn (?:it|the volume) up|volume up", t):
         press_volume("up", 5)
+        correction.did(t, lambda: press_volume("down", 5))
         return "Louder."
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(down|quieter)|turn (?:it|the volume) down|volume down", t):
         press_volume("down", 5)
+        correction.did(t, lambda: press_volume("up", 5))
         return "Quieter."
     if re.fullmatch(r"(mute|unmute)( the sound| the volume| it)?|toggle mute", t):
         press_volume("mute")
@@ -81,12 +119,25 @@ def try_local(text):
     m = re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t)
     if m:
         scroll(m.group(1))
+        correction.did(t, lambda: scroll("down" if m.group(1) == "up" else "up"))
         return "Scrolled."
     m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9 ]{2,30}?)(?: website| site| app)?", t)
     if m:
         name = m.group(1).strip()
-        if name in SITES:
-            return apps.open_website(SITES[name])
-        if len(name.split()) <= 2 and name not in ("it", "that", "this", "something", "a file", "file"):
-            return apps.open_app(name)
+        if len(name.split()) <= 3 and name not in ("it", "that", "this", "something", "a file", "file"):
+            return _open(t, name)
     return None
+
+
+def _open(command, name):
+    """A site or an app by name, matched against what exists. Two close ones: ask."""
+    def go(chosen):
+        correction.did(command, cannot=f"I did not close {chosen}; close it yourself if you do not want it.")
+        return apps.open_website(SITES[chosen]) if chosen in SITES else apps.open_app(chosen)
+    known = list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
+    verdict, found = names.resolve(name, known)
+    if verdict == "act":
+        return go(found)
+    if verdict == "ask":
+        return names.ask(found, go)
+    return go(name)  # open_app itself refuses a name that is not on Windows' own list
