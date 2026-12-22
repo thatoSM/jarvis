@@ -5,6 +5,7 @@ import os
 import tempfile
 import types as pytypes
 import unittest
+from datetime import datetime
 from unittest import mock
 
 os.environ.setdefault("JARVIS_DB", os.path.join(tempfile.mkdtemp(), "realtest.db"))
@@ -77,8 +78,8 @@ class World:
     def begin(self):
         pass
 
-    def cleanup(self):
-        pass
+    def cleanup(self, opens=()):
+        return []
 
 
 class Harness(unittest.TestCase):
@@ -196,6 +197,61 @@ class Scoring(unittest.TestCase):
         self.assertEqual(len(cases.CASES), 40)
         for phrase in ("League of Legends", "Speedtest, GitHub, Google, and YouTube", "Solve", "calculator", "search bar"):
             self.assertIn(phrase, said_)
+
+
+class StrictChecks(unittest.TestCase):
+    """Each check is given a right state, then wrong ones that the looser checks let through."""
+
+    def check(self, case_id, answer="", inside="", front="", now=None):
+        case = next(c for c in cases.CASES if c.id == case_id)
+        with mock.patch.object(cases.env, "inside_text", lambda *a: inside), mock.patch.object(cases.env, "foreground_title", lambda: front), \
+                mock.patch.object(cases.env, "has_window", lambda part: True), mock.patch.object(cases, "_wait", lambda test, seconds=8.0: test()), \
+                mock.patch.object(cases, "_now", lambda: now or datetime(2026, 12, 22, 14, 5)):
+            return case.check(answer)[0]
+
+    def test_calculator_needs_the_sum_or_the_result(self):
+        for right in ("NAME: Display is 2", "NAME: Expression is 1 + 1=\nNAME: Display is 2", "NAME: Expression is 1+1"):
+            self.assertTrue(self.check("log_calc_sum", inside=right), right)
+        for wrong in ("NAME: Display is 1", "NAME: Display is 21", "NAME: Display is 0\nNAME: 1\nNAME: 2\nNAME: One",
+                      "NAME: Expression is 1 +\nNAME: Display is 1", "NAME: Expression is 1 + 12\nNAME: Display is 12"):
+            self.assertFalse(self.check("log_calc_sum", inside=wrong), wrong)
+        self.assertFalse(self.check("calc_add", inside="NAME: Display is 420"))
+
+    def test_the_search_box_must_hold_the_word(self):
+        self.assertTrue(self.check("log_search_bar", inside="VALUE: notepad", front="Search"))
+        for inside, front in (("NAME: Notepad\nVALUE: ", "Search"), ("VALUE: note", "Search"), ("VALUE: notepad", "Untitled - Notepad")):
+            self.assertFalse(self.check("log_search_bar", inside=inside, front=front), (inside, front))
+
+    def test_the_time_must_match_the_pc_clock(self):
+        for right in ("It is 14:05.", "It's 2:06 PM.", "It is five past two.", "14:03"):
+            self.assertTrue(self.check("log_time", right), right)
+        for wrong in ("It is 12:05.", "It is 14:08.", "It's 2:05 AM.", "It is half past two.", "I am not sure.", "It is 14:05, or 15:05."):
+            self.assertFalse(self.check("log_time", wrong), wrong)
+        self.assertFalse(self.check("log_time_notepad", "Opened Notepad. It is 09:00."))
+        self.assertTrue(self.check("log_time_notepad", "Opened Notepad. It is 14:05."))
+        self.assertTrue(self.check("log_time", "It is 23:59.", now=datetime(2026, 12, 23, 0, 0)))  # across midnight
+
+    def test_the_day_must_be_today(self):
+        self.assertTrue(self.check("date", "Today is Tuesday, 22 December."))
+        for wrong in ("Today is Monday.", "It is Tuesday or Wednesday.", "It is the 22nd."):
+            self.assertFalse(self.check("date", wrong), wrong)
+
+
+class Cleanup(unittest.TestCase):
+    def test_only_the_windows_the_request_meant_to_open_are_closed(self):
+        world = run.World.__new__(run.World)
+        world.browsers, world.session = [], pytypes.SimpleNamespace(hwnds={1}, tabs=set())
+        closed = []
+        world._close = closed.append
+        screen = [(1, "Untitled - Notepad", "Notepad"), (2, "Calculator", "ApplicationFrameWindow"),
+                  (3, "My chat - WhatsApp", "Chrome_WidgetWin_1"), (4, "essay.docx - Word", "OpusApp")]
+        with mock.patch.object(run.env, "windows", lambda: screen), mock.patch.object(run.env, "IS_WIN", False), \
+                mock.patch.object(run.env, "foreground_title", lambda: ""):
+            left = world.cleanup(("Calculator",))
+        self.assertEqual(closed, [2])
+        self.assertEqual(left, ["My chat - WhatsApp", "essay.docx - Word"])
+        row = dict(score.judge(cases.CASES[0], True, "", ["Done."], 0, [], 1.0), left_open=left)
+        self.assertIn("essay.docx - Word (after", score.report([[row]]))
 
 
 if __name__ == "__main__":

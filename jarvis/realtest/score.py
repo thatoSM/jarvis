@@ -58,6 +58,9 @@ def report(runs, skipped=()):
                 out.append(f"| {r['id']} | {cell(r['said'])} | {'yes' if r['correct'] else 'NO'} | {'yes' if r['spoke_once'] else 'NO'} | "
                            f"{r['seconds']} | {cell(r['answer'])} | {cell(r['evidence'])} |")
         out.append("")
+    left = sorted({f"{title} (after {r['id']})" for rows in runs for r in rows for title in r.get("left_open", ())})
+    if left:
+        out += ["## New windows I did not close (not what the request was meant to open)", ""] + [f"- {entry}" for entry in left] + [""]
     if skipped:
         out.append("Not run here: " + ", ".join(skipped))
     return "\n".join(out) + "\n"

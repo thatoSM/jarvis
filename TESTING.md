@@ -851,4 +851,4 @@ Close your own Notepad, Calculator and YouTube first, and do not touch the mouse
 
 **Pass:** 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
 
-It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. Do not open anything yourself while it runs: a new window that appears during a request is closed with it.
+It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.

@@ -13,6 +13,7 @@ import numpy as np
 from .. import config, confirm, localcmd, overlay, speakerid, stopflag
 from ..pcbench import env
 from ..pcbench.tracker import Tracker
+from ..tools.apps import _window_of
 from ..winproc import NO_WINDOW
 from . import score
 from .cases import CASES
@@ -89,6 +90,10 @@ class World:
         while not env.has_window(title) and time.monotonic() < deadline:
             time.sleep(0.3)
         time.sleep(0.8)
+        if name == "calc":  # WHY: a Calculator left showing an old answer must not pass the next check
+            from .. import winfocus, winsearch
+            if winfocus.focus(lambda t: t == "Calculator", wait=0.5):
+                winsearch.press("esc")
 
     def keys(self, name):
         from .. import winsearch
@@ -141,19 +146,16 @@ class World:
         self._show([f.as_uri()])
         self._require_front()
 
-    def cleanup(self):
-        for process in self.browsers:
+    def cleanup(self, opens=()):
+        """Close what the request was meant to open and nothing else. Returns the titles of other new windows, left alone."""
+        for process in self.browsers:  # our own throw-away browser profiles
             subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW) if env.IS_WIN else process.kill()
+        if self.browsers:
+            time.sleep(0.5)
         self.browsers = []
-        if env.IS_WIN:  # any window that was not there before the request (Settings, Clock, Character Map...)
-            import ctypes
-            for hwnd, _title, _cls in env.windows():
-                if hwnd not in self.session.hwnds:
-                    ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
-            if env.foreground_title().startswith(("YouTube", "(")) and "YouTube" in env.foreground_title():
-                from ..localextra import send_keys
-                send_keys("ctrl+w")  # YouTube opens as a tab in your browser: only that tab is closed
-        self.session.cleanup()
+        left = self._close_windows(opens)
+        if "Notepad" in opens:
+            self._drop_saved_tabs()
         overlay.set_show_me(False)
         from ..tools import timers
         for entry in list(timers._timers.values()):
@@ -162,6 +164,38 @@ class World:
         if env.IS_WIN and env.foreground_title() == "Search":
             from .. import winsearch
             winsearch.press("esc")
+        return left
+
+    def _close_windows(self, opens):
+        mine = _window_of(*[o for o in opens if not o.startswith("class:")])
+        classes = {o[6:] for o in opens if o.startswith("class:")}
+        left = []
+        for hwnd, title, cls in env.windows():
+            if hwnd in self.session.hwnds:
+                continue  # it was there before this request
+            if mine(title) or cls in classes:
+                self._close(hwnd)
+            elif title not in ("Search", "Program Manager"):
+                left.append(title)
+        if "YouTube" in opens and mine(env.foreground_title()):  # it opened as a tab in your browser: only that tab is closed
+            from ..localextra import send_keys
+            send_keys("ctrl+w")
+        return left
+
+    def _close(self, hwnd):
+        import ctypes
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        time.sleep(0.3)
+
+    def _drop_saved_tabs(self):
+        """Notepad keeps our test text as a saved tab: remove only the ones that appeared during this request."""
+        folder = env.notepad_state_dir()
+        for name in env.notepad_saved_tabs() - self.session.tabs:
+            for f in (folder.glob(name[:-4] + "*") if folder else ()):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
 
     def close(self):
         self.cleanup()
@@ -186,7 +220,7 @@ def run_case(case, clip, world, make_session):
     stopflag.clear()
     overlay.set_show_me(False)
     world.begin()
-    error = ""
+    error, left = "", []
     try:
         if case.setup:
             case.setup(world)
@@ -208,12 +242,14 @@ def run_case(case, clip, world, make_session):
     except Exception as err:
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
-        world.cleanup()
+        left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
     seconds = last[0] - ended if last[0] and ended else 0.0
     asked = len(tracker.questions) if tracker else 0
     unapproved = tracker.unapproved if tracker else []
-    return score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
+    row = score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
+    row["left_open"] = left or []
+    return row
 
 
 def real_session(stt_transcribe):
