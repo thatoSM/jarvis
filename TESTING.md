@@ -836,3 +836,17 @@ Both show a small practice window for the screen tasks and only pass when the re
 4. Open 5 tabs. "Close the Speedtest, GitHub, Google and YouTube tabs." Expected: one answer, "Closed 4 tabs.", and you are back on your tab.
 5. "Show me how to open Settings". Expected: nothing is clicked or typed.
 6. Afterwards open `data\tool-calls.jsonl`. Expected: one line per tool call, without the text you typed.
+
+## realtest: 40 spoken requests checked on your PC (about 20 minutes)
+
+```powershell
+cd <your jarvis folder>
+git checkout main
+git pull
+.\setup.ps1
+.\run.ps1 -Mode realtest
+```
+
+Close your own Notepad, Calculator and YouTube first, and do not touch the mouse or keyboard. The first run downloads one test voice (about 60 MB). It uses your free Gemini quota; if Google says the quota is used up, run it again later. Send me `data\realtest\REPORT.md`.
+
+**Pass:** 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
