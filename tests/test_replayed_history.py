@@ -92,7 +92,7 @@ class ReplayTests(unittest.TestCase):
     def test_confirmation_needs_a_current_utterance(self):
         confirm.end_turn()  # no utterance in progress
         with mock.patch.object(apps.subprocess, "Popen") as popen:
-            self.assertIn("said no", apps.open_app("notepad"))
+            self.assertIn("could not ask", apps.open_app("notepad"))
         popen.assert_not_called()
         self.assertEqual(self.questions, [])
 

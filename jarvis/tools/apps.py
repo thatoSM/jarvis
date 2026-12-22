@@ -1,9 +1,11 @@
 import re
 import shutil
 import subprocess
+import sys
+import time
 import webbrowser
 
-from .. import actionlog, names
+from .. import actionlog, names, overlay, winfocus
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -26,7 +28,58 @@ ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": 
 _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or path tricks: cmd would treat them as commands
 
 
+FILLER_WORDS = {"game", "app", "application", "program", "the", "a", "my", "please", "for", "me", "up", "now"}
+APPEAR_SECONDS = 6.0
+_can_verify = sys.platform == "win32"  # tests switch it on with a fake window list
+
+
+def clean_name(spoken: str) -> str:
+    """"open League of Legends game for me" -> "League of Legends". An installed name that matches as said is kept."""
+    said = spoken.strip().rstrip(".!?")
+    if names.key(said) in {names.key(n) for n in names.installed()}:
+        return said
+    words = said.split()
+    while words and words[0].lower() in FILLER_WORDS:
+        words.pop(0)
+    while words and words[-1].lower() in FILLER_WORDS:
+        words.pop()
+    return " ".join(words) or said
+
+
+def resolves(listed=None):
+    """(how many installed apps their own name finds, how many there are, the ones it does not)."""
+    listed = names.installed() if listed is None else listed
+    known = listed + list(EASY_APPS) + list(ALIASES)
+    missed = []
+    for name in listed:
+        verdict, found = names.resolve(clean_name(name), known)
+        if verdict != "act" or names.key(found) != names.key(name):
+            missed.append(name)
+    return len(listed) - len(missed), len(listed), missed
+
+
+def _window_of(*wanted):
+    """A matcher for window titles that belong to the app (not any web page that mentions it)."""
+    keys = [w.lower() for w in wanted if w]
+
+    def match(title):
+        t = (title or "").lower().replace("\u200b", "")
+        return any(t == k or t.startswith(k + " - ") or t.endswith("- " + k) or t.endswith(" " + k) for k in keys)
+    return match
+
+
+def _appeared(before, sleep=time.sleep) -> bool:
+    end = time.monotonic() + APPEAR_SECONDS
+    while time.monotonic() < end:
+        if any(h not in before for h, _t in winfocus.windows()):
+            return True
+        sleep(0.1)
+    return False
+
+
 def _check_app(app_name: str):
+    if overlay.show_me_on():
+        return f"Show-me mode is on, so I opened nothing. Tell the user: press the Windows key, type {app_name}, press Enter."
     key = app_name.strip().lower()
     if key in BLOCKED_APPS or key.removesuffix(".exe") in BLOCKED_APPS:
         return f"I won't open '{app_name}': command lines and system tools stay closed to me."
@@ -45,7 +98,10 @@ def open_app(app_name: str) -> str:
     Args:
         app_name: The plain name of the app, as it appears in the Start Menu.
     """
+    app_name = clean_name(app_name)
     key = app_name.strip().lower()
+    if problem := _check_app(app_name):
+        return problem
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
@@ -54,17 +110,56 @@ def open_app(app_name: str) -> str:
             question = names.ask(found, open_app)
             return f"Nothing was opened. Ask the user exactly this: {question}"
         if verdict == "unknown" and len(listed) >= names.FULL_LIST and not shutil.which(key):
-            return f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again."
+            return _by_search(app_name) or f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again."
         key = found.lower() if verdict == "act" else key
         target = EASY_APPS.get(key) or ALIASES.get(key) or (found if verdict == "act" else app_name.strip())
+    before = set()
+    if _can_verify:
+        if winfocus.focus(_window_of(key, str(target))):
+            return f"{key} was already open: I brought it to the front."
+        before = {h for h, _t in winfocus.windows()}
+    appid = names.app_id(key) or names.app_id(str(target))
     try:
         # 'start' (via cmd) finds apps on the Windows PATH/App Paths/Start Menu; no shell=True, and the name
         # was checked above to contain no characters that cmd treats as commands.
-        subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
+        if appid:  # every Start Menu app, Store apps included, opens through the AppsFolder
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + appid], creationflags=NO_WINDOW)
+        else:
+            subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
     except OSError as err:
         return f"Couldn't open {key}: {err}"
+    if _can_verify and not _appeared(before):
+        if winfocus.focus(_window_of(key, str(target))):
+            return f"{key} was already open: I brought it to the front."
+        return _by_search(key) or f"I could not confirm that {key} opened: no new window appeared, so do not say it is open."
     actionlog.record(f"opened {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
     return f"Opened {key}."
+
+
+def _by_search(name: str):
+    """The backup: Windows search. None when it cannot be used here."""
+    if not _can_verify or _check_app(name):
+        return None
+    from .. import winsearch
+    result = winsearch.run(name)
+    if result.startswith("Opened"):
+        actionlog.record(f"opened {name}", cannot=f"I did not close {name}; close it yourself if you do not want it.")
+    return result
+
+
+def windows_search(query: str) -> str:
+    """Open something with Windows search: presses the Windows key, types the name, checks the top result and presses Enter. Use it when open_app could not open an app, or when the user says "search for X on the taskbar / in Windows".
+
+    Args:
+        query: The name of the app, setting or file to open.
+    """
+    from .. import stopflag, winsearch
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    query = clean_name(query)
+    if problem := _check_app(query):
+        return problem
+    return winsearch.run(query)
 
 
 def _check_url(url: str):

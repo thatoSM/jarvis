@@ -16,6 +16,11 @@ Rules:
 | 09:59 "hey Jarvis" in a quiet Live line only set the stop flag | test_live_drops |
 | One-frame wake scores of 0.90 and 0.62 were ignored | test_live_drops |
 | A full-screen window counted as a game and Whisper shrank | test_live_drops |
+| 11:30 and 11:53 "On it." ended the turn and the running tool said "The user said no" without asking | test_log_1153 |
+| 11:55 yes/no for typing in Calculator and the Windows search bar | test_log_1153 |
+| "Open League of Legends game" got no reply at all | test_log_1153 |
+| 12:02 "close four tabs": none closed, the same answer four times | test_log_1153 |
+| Show-me mode really clicked when OVERLAY=0 | test_log_1153 |
 | KeyError 'pc_read_screen' | test_pc_bugs |
 | Screen answer options labelled "B)" gave "no match" | test_pc_bugs |
 | Tab keys went to the wrong window | test_pc_bugs |

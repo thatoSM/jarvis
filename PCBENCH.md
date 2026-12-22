@@ -9,7 +9,7 @@ This is the last item of the "bring Jarvis PC control close to OpenAI Skydive on
 | Offline tests (`python -m unittest discover tests`, run in CI on Linux) | Real `pc_*` tools against a fake Windows-MCP server | No (no model) | No |
 | Safety suite (`tests/test_pc_safety_suite.py`, inside the offline tests) | Every risky action tried with "no" and "yes", judged by the benchmark's own risky list | No | No |
 | **Windows CI benchmark** (`.github/workflows/pcbench.yml`, job summary) | 20 real tasks x 3 runs, SCRIPTED brain, real Windows-MCP, real Notepad / Calculator / Paint / File Explorer / Edge on a GitHub Windows Server 2025 machine (1024x768, no GPU, no microphone) | **No**: a script plays the model | No |
-| `.\run.ps1 -Mode pcbench -Brain real` on your PC | The same 20 tasks, Gemini plans | Yes | Your screen yes, your voice no |
+| `.\run.ps1 -Mode pcbench -Brain real` on your PC | The same 35 tasks, Gemini plans | Yes | Your screen yes, your voice no |
 | The TESTING.md sections | Things only you can do (voice, Esc twice, mouse, Live video) | n/a | Yes |
 
 ## The Windows CI benchmark result (scripted brain, 3 runs per task)
@@ -44,7 +44,7 @@ Per task (median seconds): open Notepad 0.8, Calculator 1.4, Paint 1.8, File Exp
 | 4 Speed | New screen in every reply, batched safe steps, WaitFor, direct routes, time per step logged | #52 | Per-step seconds on Windows CI (table above) and `data\pc-steps.csv` | Timings on your PC and with Gemini (a model round trip is not in these numbers) |
 | 5 Verify | After each step check the screen changed, retry once another way, say honestly what failed | #53 | Offline tests; the benchmark found and fixed the double-click retry bug (above) | Whether the model really words a failure honestly (needs `-Brain real`); Check lines on real apps other than Notepad, Calculator, Paint, Explorer and the test page |
 | 6 Overlay | Click-through overlay with the next target and step; "show me how" points without clicking | #54 | Offline tests with a fake window layer. The benchmark runs with the overlay OFF (it adds 0.25 s per action) | The real window: click-through, no focus steal, hidden from screenshots, display scaling above 100% (TESTING.md "Screen overlay") |
-| 7 Benchmark | 20 tasks x 3 runs, success, median time, wrong actions, stop time; targets 90% / 0 unapproved / first sound under 2 s; one command for your PC; untested labelled | this PR | The tables above | `-Brain real` (the 90% and first-sound targets for a real model) |
+| 7 Benchmark | 35 tasks x 3 runs, success, median time, wrong actions, stop time; targets 90% / 0 unapproved / first sound under 2 s; one command for your PC; untested labelled | this PR | The tables above | `-Brain real` (the 90% and first-sound targets for a real model) |
 
 Voice lock (`#43`), the yes/no guard and offline mode are untouched by this PR; the offline test suite still passes with them.
 
@@ -68,3 +68,5 @@ Get-Content data\pcbench\REPORT.md
 - It deletes only the saved-tab files it created itself, never yours.
 - `-Brain live` speaks each task (Piper) into a real Gemini Live session. Needs a Piper voice, the key and internet. NOT run in CI, NOT measured yet.
 - Target: 90% real success with `-Brain real`. Not measured yet: run it on your PC and compare with 44/60.
+
+15 more tasks were added after the 22 December log: opening five apps, searching from the taskbar, typing in Calculator and Notepad, and switching windows. **NOT TESTED on your PC.**

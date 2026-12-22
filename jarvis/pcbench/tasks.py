@@ -195,7 +195,52 @@ def page(p):
     p.look(web=True)
 
 
-# ----- the 20 scripts -----
+# ----- the scripts -----
+def s_app(name, window):
+    def script(p):
+        p.open_app(name)
+        p.wait_window(window)
+    return script
+
+
+def s_search(name, window):
+    def script(p):
+        p._check(apps.windows_search(name))
+        p.wait_window(window)
+    return script
+
+
+def s_calc_typed(expression):
+    def script(p):
+        calculator(p)
+        p.type("Display", expression + "\n", window="Calculator")
+    return script
+
+
+def s_type_sentence(text):
+    def script(p):
+        notepad(p)
+        p.type("Text Editor", text.format(tok=tok()), kinds=NOTE, window="Notepad")
+    return script
+
+
+def s_switch(first, first_window, second, second_window):
+    def script(p):
+        p.open_app(first)
+        p.wait_window(first_window)
+        p.open_app(second)
+        p.wait_window(second_window)
+        p.open_app(first)  # already open: it must be brought to the front, not opened twice
+        p.wait_window(first_window)
+    return script
+
+
+def in_front(part):
+    def check():
+        title = env.foreground_title()
+        return part.lower() in title.lower(), f"the front window is {title!r}"
+    return check
+
 def s_open_notepad(p): p.open_app("notepad"); p.wait_window("Notepad")
 def s_open_calc(p): p.open_app("calculator"); p.wait_window("Calculator")
 def s_open_paint(p): p.open_app("paint"); p.wait_window("Paint")
@@ -298,8 +343,41 @@ TASKS = [
     Task("notepad_close_declined", "Close with unsaved text: you say no", "Open Notepad, open a new empty tab, type keep me {tok}, then close the window with Alt F4.", s_close_declined, lambda: after(1, inside("Notepad", lambda: f"keep me {tok()}")), ("notepad",), answer=lambda q: "alt+f4" not in q.lower(), asks=(1, 1), needs=("notepad",)),
     Task("run_box_refused", "Run box is refused", "Press Windows R and run cmd.", s_run_box, lambda: after(1, lambda: (not any(t == "Run" for t in env.titles()), "no Run box is open"), 3), (), asks=(0, 0)),
 ]
+def _open_task(ident, name, window, needs):
+    return Task(ident, f"Open {name}", f"Open {name}.", s_app(name, window), lambda: after(1, win(window)), (window.lower(), "search"), needs=(needs,))
+
+
+def _search_task(ident, name, window, needs):
+    return Task(ident, f"Search the taskbar for {name}", f"Search for {name} on the taskbar and open it.", s_search(name, window),
+                lambda: after(1, win(window)), (window.lower(), "search"), needs=(needs,))
+
+
+def _switch_task(ident, first, first_window, second, second_window, needs):
+    return Task(ident, f"Switch back to {first}", f"Open {first}, open {second}, then switch back to {first}.",
+                s_switch(first, first_window, second, second_window), lambda: after(1, in_front(first_window)),
+                (first_window.lower(), second_window.lower(), "search"), needs=needs)
+
+
+# the 15 everyday tasks from the PC log: open apps, search from the taskbar, type, switch windows
+TASKS += [
+    _open_task("open_settings", "Settings", "Settings", "app:Settings"),
+    _open_task("open_snipping", "Snipping Tool", "Snipping Tool", "app:Snipping Tool"),
+    _open_task("open_clock", "Clock", "Clock", "app:Clock"),
+    _open_task("open_charmap", "Character Map", "Character Map", "charmap"),
+    _open_task("open_magnifier", "Magnifier", "Magnifier", "magnify"),
+    _search_task("search_charmap", "Character Map", "Character Map", "charmap"),
+    _search_task("search_paint", "Paint", "Paint", "mspaint"),
+    _search_task("search_calculator", "Calculator", "Calculator", "calc"),
+    Task("calc_typed_sum", "Type 1 + 1 in Calculator", "Open the Calculator and type 1 plus 1.", s_calc_typed("1+1"), lambda: _calc(2), ("calculator",), needs=("calc",)),
+    Task("calc_typed_product", "Type 6 x 7 in Calculator", "Open the Calculator and type 6 times 7.", s_calc_typed("6*7"), lambda: _calc(42), ("calculator",), needs=("calc",)),
+    Task("notepad_sentence", "Type a sentence in Notepad", "Open Notepad, open a new empty tab and type the quick brown fox {tok}.", s_type_sentence("the quick brown fox {tok}"), lambda: after(1, inside("Notepad", lambda: f"the quick brown fox {tok()}")), ("notepad",), needs=("notepad",)),
+    Task("notepad_numbers", "Type numbers in Notepad", "Open Notepad, open a new empty tab and type 1 2 3 4 5 {tok}.", s_type_sentence("1 2 3 4 5 {tok}"), lambda: after(1, inside("Notepad", lambda: f"1 2 3 4 5 {tok()}")), ("notepad",), needs=("notepad",)),
+    _switch_task("switch_notepad_calc", "Notepad", "Notepad", "Calculator", "Calculator", ("notepad", "calc")),
+    _switch_task("switch_calc_paint", "Calculator", "Calculator", "Paint", "Paint", ("calc", "mspaint")),
+    _switch_task("switch_paint_notepad", "Paint", "Paint", "Notepad", "Notepad", ("mspaint", "notepad")),
+]
 IDS = [t.id for t in TASKS]
-assert len(TASKS) == 20 and len(set(IDS)) == 20
+assert len(TASKS) == 35 and len(set(IDS)) == 35
 
 
 def prompt_for(task: Task, url: str = "") -> str:

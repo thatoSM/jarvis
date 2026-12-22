@@ -628,14 +628,14 @@ git pull
 
 ## Screen overlay and "show me how" (10 min, your PC, a quiet desk: he uses your real mouse)
 
-Offline tests cover the rules (`tests/test_overlay.py`, a fake window layer: every click/type/key is announced first with a step number, show-me mode sends no click/key/typing/scroll and asks no yes/no, passwords are still refused, a stop clears the ring, `OVERLAY=0` changes nothing). **Nothing below has been run on a real PC**: the real window (`jarvis/overlay.py`, tkinter + Win32 flags) is untested.
+Offline tests cover the rules (`tests/test_overlay.py`, a fake window layer: nothing is drawn in normal control, show-me mode sends no click/key/typing/scroll and asks no yes/no, passwords are still refused, a stop clears the ring, show-me never acts with `OVERLAY=0`). **Nothing below has been run on a real PC**: the real window (`jarvis/overlay.py`, tkinter + Win32 flags) is untested.
 
 ```powershell
 git pull
 .\run.ps1
 ```
 
-1. Say "hey jarvis, open notepad and type hello". Expected: before each click or typing a red ring and a blue label ("Step 2: type 'hello' in 'Text editor'") show for about 1.5 s, and the action happens right after (a 0.25 s pause, `OVERLAY_LEAD`).
+1. Say "hey jarvis, open notepad and type hello". Expected: no ring and no label; only the "Can see your screen" sign in the bar.
 2. While he works, click and type in another window. Expected: the overlay never takes your click or your typing (it is click-through) and never takes the focus (the title bar of your window does not turn grey).
 3. Open Task Manager and look at "Apps": Jarvis' overlay should not show as an app (tool window). If a window called "Jarvis overlay" shows in the Windows-MCP screen list, tell me.
 4. Screenshots: press Win+Shift+S (or the Snipping Tool) while a ring shows. Expected: the ring is NOT in the picture. If it is, the console printed `[overlay] Windows would not hide the overlay...`: the pictures Gemini gets may then contain the ring (needs Windows 10 version 2004 or newer).
@@ -825,3 +825,14 @@ Both show a small practice window for the screen tasks and only pass when the re
 3. Ask him to close a tab with a draft. **Expected:** steady amber, "Say yes or no".
 4. Ask a screen question. **Expected:** an eye and "Can see your screen".
 5. Task Manager: the python process stays under 3% while he talks and near 0% when quiet.
+
+## Urgent fix: your log of 22 December (NOT TESTED on your PC)
+
+`tests/test_log_1153.py` replays your sentences with the "On it." timing against a fake Google and a fake screen. Real Google, real apps and your voice are not covered. Try:
+
+1. `.\run.ps1 -Mode apps` (opens nothing). Expected: "N of M installed apps resolve to the right app by name".
+2. "Open calculator", then "type 1 plus 1". Expected: no yes/no, and it types.
+3. "Open League of Legends game". Expected: it opens, or he says in one sentence that it did not.
+4. Open 5 tabs. "Close the Speedtest, GitHub, Google and YouTube tabs." Expected: one answer, "Closed 4 tabs.", and you are back on your tab.
+5. "Show me how to open Settings". Expected: nothing is clicked or typed.
+6. Afterwards open `data\tool-calls.jsonl`. Expected: one line per tool call, without the text you typed.

@@ -30,7 +30,7 @@ def enabled() -> bool:
 
 
 def visible() -> bool:
-    """True when a real overlay is drawing (the short 'see it first' pause is skipped otherwise)."""
+    """True when a real overlay is drawing."""
     return _backend is not None or not _backend_tried and sys.platform == "win32"
 
 

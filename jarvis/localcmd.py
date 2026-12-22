@@ -5,7 +5,7 @@ Only exact, short phrases match, so a long sentence that merely contains "open" 
 import re
 import sys
 
-from . import confirm, correction, names, stopflag
+from . import confirm, correction, names, overlay, stopflag
 from .tools import apps, time_tool, timers
 
 SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
@@ -96,6 +96,10 @@ def _run(t, original=""):
         return "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
     if re.fullmatch(r"(what('s| is) the time|what time is it|tell me the time|the time|time please)( now)?", t):
         return "It is " + time_tool.get_time().split(", ")[-1] + "."
+    if re.fullmatch(r"(what('s| is) (the |today's )?date|what day is (it|today)|today's date)( today)?( please)?", t):
+        return "It is " + time_tool.get_time().rsplit(", ", 1)[0] + "."
+    if overlay.show_me_on() and re.search(r"\b(volume|mute|unmute|louder|quieter|scroll)\b", t):
+        return "Show-me mode is on, so I did not press anything. Say stop show me and ask again."
     m = re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t)
     if m:
         n, unit = _number(m.group(1)), m.group(2)
@@ -125,10 +129,13 @@ def _run(t, original=""):
         scroll(m.group(1))
         correction.did(t, lambda: scroll("down" if m.group(1) == "up" else "up"))
         return "Scrolled."
-    m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9 ]{2,30}?)(?: website| site| app)?", t)
+    m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9' ]{2,60}?)(?: website| site| app| game| program)?(?: for me)?(?: please)?", t)
     if m:
         name = m.group(1).strip()
-        if len(name.split()) <= 3 and name not in ("it", "that", "this", "something", "a file", "file"):
+        name = apps.clean_name(name)
+        # WHY the second test: a long name is only a command when it really is an installed app, not a sentence
+        if name not in ("it", "that", "this", "something", "a file", "file") and (
+                len(name.split()) <= 3 or names.key(name) in {names.key(n) for n in names.installed()}):
             return _open(t, name)
     return None
 

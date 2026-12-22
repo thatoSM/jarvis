@@ -252,10 +252,12 @@ def voice_confirmer(listen, stt, speaker, barge=None):
             status.publish("thinking")
             if not len(audio):
                 print("You: (heard nothing)")
+                confirm.no_answer("I heard no answer")
                 return False  # silence counts as no
             who = verifier.check(audio, "confirm") if verifier is not None else None
             if who is not None and not who.ok and who.voiced >= SHORT_ANSWER_SECONDS:
                 print("You: (not your voice, counts as no)")
+                confirm.no_answer("the answer was not in your voice")
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
             text = stt.transcribe(audio)
             if who is None or (who.ok and text):
@@ -264,6 +266,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 return False
             if attempt == 2:
                 print("You: (could not check that answer, counts as no)")
+                confirm.no_answer("I could not check that the answer was you")
                 return False
             # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
             again = 'I could not check that. Say "yes, go ahead please", or "no".'

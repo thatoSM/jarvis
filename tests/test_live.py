@@ -11,6 +11,7 @@ from unittest import mock
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "live.db")
 
 from jarvis import config, confirm, live, memory
+from jarvis.request import Request
 from jarvis.tools import ALL_TOOLS
 from jarvis.voiceloop import State
 
@@ -216,8 +217,8 @@ class LiveTests(unittest.TestCase):
 
     def test_unknown_tool_and_bad_arguments_do_not_crash(self):
         s, _ = make(FakeSession([]))
-        self.assertIn("no tool", s._run_tool("nope", {}, ""))
-        self.assertIn("Wrong arguments", s._run_tool("get_time", {"bogus": 1}, ""))
+        self.assertIn("no tool", s._run_tool("nope", {}, Request()))
+        self.assertIn("Wrong arguments", s._run_tool("get_time", {"bogus": 1}, Request()))
 
     def test_second_model_is_tried_when_the_first_is_not_found(self):
         session = FakeSession([[msg(server_content=content(input_transcription=said("hi"))),

@@ -7,14 +7,12 @@ import inspect
 import re
 import time
 
-from . import overlay, stopflag, verify, look
+from . import overlay, request, stopflag, verify, look
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
-_turn_open = False  # True only while one user utterance is being answered
-_turn_asked = False  # did this utterance trigger a yes/no question?
-_heard = ""  # what the speech-to-text wrote for this utterance: read back before any action
-_declined = set()  # questions already answered "no" in this utterance
+_current = request.Request()  # the request of the non-Live paths; a tool thread in Live has its own (request.bound())
+_no_reason = None  # why the last question did not get a yes, when it was not the word "no"
 _waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
@@ -78,63 +76,96 @@ def says_no(text: str) -> bool:
     return bool(set(re.findall(r"[a-z']+", (text or "").lower())) & NO)
 
 
+def current():
+    return request.bound() or _current
+
+
+def new_request_reset() -> None:
+    verify.reset()  # the "did that step really work?" evidence is per request
+    overlay.new_task()  # step numbers start at 1 again
+
+
 def begin_turn(heard: str = "") -> None:
     """Called when a new user utterance starts. Nothing carries over from earlier ones.
     `heard` is the words as the computer understood them: it is read back with every action question."""
-    global _turn_open, _turn_asked, _heard
-    _turn_open, _turn_asked, _heard = True, False, heard.strip()
-    _declined.clear()
-    verify.reset()  # the "did that step really work?" evidence is per request
-    overlay.new_task()  # step numbers on the screen overlay start at 1 again
+    global _current
+    _current = request.Request(heard)
+    _current.turn_open = True
+    new_request_reset()
 
 
 def end_turn() -> bool:
     """Close the utterance; returns True if it asked a yes/no question."""
-    global _turn_open
-    _turn_open = False
-    _declined.clear()
-    return _turn_asked
+    _current.turn_open = False
+    _current.declined.clear()
+    return _current.asked
 
 
 def turn_asked() -> bool:
-    return _turn_asked
+    return current().asked
 
 
 def is_asking() -> bool:
     return _asking
 
 
-def ask(question: str) -> bool:
-    global _waited, _asking, _turn_asked
-    if _confirmer is None or not _turn_open:
-        return False  # no way to ask, or no current utterance behind this call: no permission
-    if question in _declined:
-        return False  # the user already said no to this in this utterance: don't nag
-    _turn_asked = True
+def no_answer(why: str) -> None:
+    """The confirmer calls this when the answer was not a spoken "no" (silence, not your voice)."""
+    global _no_reason
+    _no_reason = why
+
+
+SAID_NO = "The user said no, so nothing was changed. Do not try again unless they ask."
+COULD_NOT_ASK = ("I could not ask you, so nothing was changed. This is NOT a refusal by the user: call this tool again, "
+                 "so that they can be asked properly.")
+
+
+def permission(question: str):
+    """None = yes, go ahead. Otherwise the honest sentence about why not (and it is logged)."""
+    global _waited, _asking, _no_reason
+    req = current()
+
+    def refuse(why, text):
+        request.log_refusal(question, why)
+        return text
+
+    if _confirmer is None:
+        return refuse("could not ask: nothing is set up to ask with", COULD_NOT_ASK)
+    if not req.open():
+        return refuse("could not ask: " + ("stopped" if req.stopped else "no request is waiting for this"), COULD_NOT_ASK)
+    if question in req.declined:
+        return refuse("already answered no in this request", SAID_NO)  # don't nag
+    req.asked, _no_reason = True, None
     start = time.perf_counter()
     _asking = True
     look.waiting(True)
     try:
         # Read back what was heard, then the action: a mishearing is caught here, before anything runs
-        spoken = f'I heard: "{_heard}". {question}' if _heard else question
+        spoken = f'I heard: "{req.words}". {question}' if req.words else question
         other = None
         if _second_opinion is not None:
             try:
                 other = _second_opinion()
             except Exception as err:
                 print(f"(second hearing check failed: {err})")
-        if other and disagree(_heard, other):
-            spoken = f'I heard two different things: "{_heard}" and "{other.strip()}". Check carefully. {question}'
-        ok = bool(_confirmer(spoken))
-        if not ok:
-            _declined.add(question)
-        return ok
-    except (EOFError, KeyboardInterrupt):
-        return False
+        if other and disagree(req.words, other):
+            spoken = f'I heard two different things: "{req.words}" and "{other.strip()}". Check carefully. {question}'
+        if _confirmer(spoken):
+            return None
+        req.declined.add(question)
+        if _no_reason:
+            return refuse(_no_reason, f"I did not get a yes ({_no_reason}), so nothing was changed. The user did not say no.")
+        return refuse("the user said no", SAID_NO)
+    except (EOFError, KeyboardInterrupt) as err:
+        return refuse(f"could not ask: {type(err).__name__}", COULD_NOT_ASK)
     finally:
         _asking = False
         look.waiting(False)
         _waited += time.perf_counter() - start
+
+
+def ask(question: str) -> bool:
+    return permission(question) is None
 
 
 def take_wait_time() -> float:
@@ -166,8 +197,8 @@ def destructive(question, precheck=None, ask_if=None):
             if ask_if and not ask_if(**bound.arguments):
                 return fn(*args, **kwargs)
             text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
-            if not ask(text):
-                return "The user said no, so nothing was changed. Do not try again unless they ask."
+            if (refused := permission(text)) is not None:
+                return refused
             if (stopped := stopflag.refusal()) is not None:  # stopped while the yes/no question was open
                 return stopped
             return fn(*args, **kwargs)

@@ -12,7 +12,7 @@ from . import config
 
 MIN_FREE_GB = 2.0
 LOCKED = "your screen is locked, so nothing was done; unlock it and ask again"
-ELEVATED = "the window in front runs as administrator, which Windows does not let me control; do that step yourself"
+ELEVATED = "the window in front runs as administrator, so Windows blocks my clicks and keys there; minimise it and ask again"
 
 
 def disk_problem(path=None, min_gb=MIN_FREE_GB, usage=shutil.disk_usage):
