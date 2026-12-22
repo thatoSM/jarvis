@@ -39,19 +39,17 @@ def _search_words(query: str):
 
 
 def search_notes(query: str) -> str:
-    """Search study notes by meaning (works offline through Ollama) or, if that is unavailable, by a
-    word in the note text or subject."""
+    """Search study notes by a word or phrase in the note text or subject, and if none has it, by meaning (through Ollama)."""
+    words = _search_words(query)
+    if words:  # instant and exact: no need to ask the local model
+        return _format(words)
     try:
         rows = rag.search(query)
     except ollama_api.OllamaUnavailable:
-        rows = None
+        return "No notes have those words. (The search by meaning was not available just now.)"
     if rows:
         return "(Matched by meaning, using the local model.)\n" + _format(rows)
-    words = _search_words(query)
-    found = _format(words)
-    if rows is None and words:
-        return "(Ollama is not running, so this is a plain word search.)\n" + found
-    return found
+    return _format(rows)
 
 
 def _find_note(note_id: int):

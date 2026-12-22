@@ -119,13 +119,13 @@ class GeminiBrain:
         raise error
 
     def _request_config(self, text):
-        """Per request: only the tools it needs and the thinking level it deserves (see jarvis/thinking.py)."""
+        """Per request: the thinking level it deserves (see jarvis/thinking.py). The tools are never trimmed: the prompt names them,
+        the model calls what it was told about, and the SDK raises KeyError for a tool that is not in this request."""
         try:
             base = self.chat._config
             level = thinking.level_for(text)
             self.last_thinking = level
-            return base.model_copy(update={"tools": thinking.select_tools(base.tools or ALL_TOOLS, text),
-                                           "thinking_config": types.ThinkingConfig(thinking_level=level)})
+            return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
         except Exception:
             return None  # an SDK change must never break asking: fall back to the chat's own settings
 

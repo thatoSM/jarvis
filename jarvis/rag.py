@@ -3,11 +3,13 @@
 Everything here is best effort: if Ollama is not running, callers fall back to word search."""
 import array
 import math
+import time
 
 from . import memory, ollama_api
 
 MIN_SCORE = 0.55  # cosine similarity below this is "not really about that"
 TOP_K = 5
+BUDGET = 2.5  # seconds for the whole meaning search: you are waiting for the answer
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS note_vectors (
@@ -46,7 +48,16 @@ def _note_text(subject: str, text: str) -> str:
     return f"{subject}: {text}"
 
 
-def sync() -> int:
+def _embed(texts, deadline):
+    if deadline is None:
+        return ollama_api.embed(texts)
+    left = deadline - time.monotonic()
+    if left <= 0.1:
+        raise ollama_api.OllamaUnavailable("the search by meaning took too long")
+    return ollama_api.embed(texts, timeout=left)
+
+
+def sync(deadline=None) -> int:
     """Embed notes that have no vector yet (or whose text/model changed) and drop vectors of deleted
     notes. Returns how many were embedded. Raises OllamaUnavailable if Ollama cannot be reached."""
     conn = _db()
@@ -60,7 +71,7 @@ def sync() -> int:
         batch = todo[start:start + 16]
         texts = [_note_text(s, t) for _, s, t in batch]
         # nomic-embed-text was trained with these prefixes: documents and queries differ
-        vectors = ollama_api.embed(["search_document: " + t for t in texts])
+        vectors = _embed(["search_document: " + t for t in texts], deadline)
         with conn:
             for (note_id, _, _), text, vector in zip(batch, texts, vectors):
                 conn.execute("INSERT OR REPLACE INTO note_vectors VALUES (?, ?, ?, ?)",
@@ -68,11 +79,16 @@ def sync() -> int:
     return len(todo)
 
 
-def search(query: str):
+def search(query: str, budget: float = BUDGET):
     """Notes closest in meaning to the query, as (id, subject, text, created) rows, best first.
     Raises OllamaUnavailable when the embedding model cannot be used."""
-    sync()
-    query_vector = ollama_api.embed(["search_query: " + query])[0]
+    deadline = time.monotonic() + budget
+    try:
+        sync(deadline)
+        query_vector = _embed(["search_query: " + query], deadline)[0]
+    except ollama_api.OllamaUnavailable:
+        ollama_api.warm_embed()  # most likely the model was still loading
+        raise
     scored = []
     for note_id, blob in _db().execute("SELECT note_id, vector FROM note_vectors WHERE model = ?", (_model(),)):
         score = _cosine(query_vector, _unpack(blob))

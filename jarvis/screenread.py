@@ -225,15 +225,32 @@ def _norm(s) -> str:
     return re.sub(r"[\s\u2212\u2013\u2014]+", lambda m: "-" if m.group(0).strip() else "", str(s or "").lower()).replace("−", "-")
 
 
+_LABEL = re.compile(r"^\s*(?:\(\s*([a-h1-9])\s*\)|([a-h1-9])[).:](?=\s))\s*", re.I)  # "B) ", "(b) ", "2. " but not "1.5"
+_PICK = re.compile(r"^\s*(?:option|answer)?\s*\(?\s*([a-h])\s*[).:]?\s*$", re.I)  # "B", "(b)", "option B"
+
+
+def _split_label(option):
+    m = _LABEL.match(option)
+    return ((m.group(1) or m.group(2)).lower(), option[m.end():]) if m else ("", option)
+
+
 def matches_option(data: dict) -> bool:
-    """True when there are no options (open question) or the answer is one of them."""
-    options = [_norm(o) for o in data.get("options") or [] if str(o).strip()]
-    if not options:
+    """True when there are no options (open question) or the answer is one of them, with or without its "B) " label."""
+    raw = [str(o) for o in data.get("options") or [] if str(o).strip()]
+    if not raw:
         return True
-    chosen, answer = _norm(data.get("matching_option")), _norm(data.get("answer"))
-    if chosen and chosen in options:
-        return True
-    return any(o and (o == answer or o in answer) for o in options)
+    pairs = [_split_label(o) for o in raw]
+    labels = [label for label, _ in pairs if label] or list("abcdefgh"[:len(raw)])
+    texts = [_norm(t) for _, t in pairs]
+    for value in (data.get("matching_option"), data.get("answer")):
+        value = str(value or "")
+        picked = _PICK.match(value)
+        if picked and picked.group(1).lower() in labels:
+            return True
+        if _norm(value) in [_norm(o) for o in raw] + texts and _norm(value):
+            return True
+    answer = _norm(_split_label(str(data.get("answer") or ""))[1])
+    return any(t and t in answer for t in texts)
 
 
 def solve(question: str, jpeg: bytes, ask=_model_call) -> dict:
