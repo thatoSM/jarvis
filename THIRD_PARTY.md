@@ -29,6 +29,8 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Package | Licence |
 |---|---|
 | google-genai, sherpa-onnx | Apache-2.0 |
+| python-chess (`chess`, chess coach) | GPL-3.0 |
+| Stockfish (program, downloaded only if you run `-Mode chess-setup`) | GPL-3.0 |
 | piper-tts | GPL-3.0-or-later |
 | pynput, pystray | LGPL-3.0 |
 | faster-whisper, ctranslate2, ddgs, sounddevice, silero-vad-lite, onnxruntime, mcp | MIT |

@@ -1,0 +1,64 @@
+"""On/off switches for the optional features. Every one is OFF until you turn it on: "turn on chess coach" (or FEATURE_CHESS=1 in
+.env). With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
+import importlib
+import json
+import os
+import re
+
+from . import config
+from . import result as res
+
+# name: (what you call it, spoken names, module with try_local(t, original) -> reply or None)
+FEATURES = {
+    "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
+}
+
+
+def _file():
+    return config.DATA_DIR / "features.json"
+
+
+def _saved() -> dict:
+    try:
+        return json.loads(_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def on(name: str) -> bool:
+    forced = os.getenv(f"FEATURE_{name.upper()}", "").strip().lower()
+    if forced:
+        return forced in ("1", "true", "on", "yes")
+    return bool(_saved().get(name))
+
+
+def set_on(name: str, value: bool) -> None:
+    saved = _saved()
+    saved[name] = bool(value)
+    _file().parent.mkdir(parents=True, exist_ok=True)
+    _file().write_text(json.dumps(saved), encoding="utf-8")
+
+
+def _switch(t: str):
+    for name, (label, spoken, _) in FEATURES.items():
+        m = re.fullmatch(rf"(?:turn|switch) (on|off) (?:the )?(?:{spoken})|(?:turn|switch) (?:the )?(?:{spoken}) (on|off)", t)
+        if m:
+            value = (m.group(1) or m.group(2)) == "on"
+            set_on(name, value)
+            if on(name) != value:
+                return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
+            return res.ok(f"{label} is {'on' if value else 'off'}.", "read the setting back")
+    return None
+
+
+def try_local(t: str, original: str = ""):
+    """The reply of a switch command or of a feature that is on, else None."""
+    reply = _switch(t)
+    if reply is not None:
+        return reply
+    for name, (_, _, module) in FEATURES.items():
+        if on(name):
+            reply = importlib.import_module(module).try_local(t, original or t)
+            if reply is not None:
+                return reply
+    return None

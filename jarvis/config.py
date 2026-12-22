@@ -284,3 +284,5 @@ PC_VERIFY = _flag("PC_VERIFY", True)  # after a click / typing / key, say whethe
 PC_PICTURE_VERIFY = _flag("PC_PICTURE_VERIFY", True)  # an unchanged element list is also compared by screen PICTURE (Calculator digits are pixels, not list items)
 PC_VERIFY_WAIT = float(os.getenv("PC_VERIFY_WAIT", "0.8"))  # an unchanged screen is read once more after this long before it counts as "not verified"
 PC_STEP_LOG = Path(os.getenv("JARVIS_PC_STEP_LOG", str(DATA_DIR / "pc-steps.csv")))  # one line per PC action: seconds for the action and for the screen read
+
+CHESS_ENGINE = os.getenv("CHESS_ENGINE", "")  # path to stockfish.exe; empty = the one -Mode chess-setup put in engines\

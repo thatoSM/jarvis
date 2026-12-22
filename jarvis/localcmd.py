@@ -89,7 +89,10 @@ def _correct(meant):
 
 
 def _run(t, original=""):
-    from . import localextra
+    from . import features, localextra
+    feature = features.try_local(t, original or t)  # optional features; all off by default, so this answers nothing
+    if feature is not None:
+        return feature
     extra = localextra.run(t, original or t)
     if extra is not None:
         return extra

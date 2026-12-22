@@ -44,6 +44,13 @@ if ($Ask -eq 'textarea') {
   }
   exit 0
 }
+if ($Ask -eq 'page') {
+  # the web page itself: the first Document under the browser window
+  $doc = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)))
+  $p = $null
+  if ($doc -and $doc.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$p)) { ConvertTo-Json -Compress @{ text = "$($p.DocumentRange.GetText(100000))" } }
+  exit 0
+}
 if ($Ask -eq 'display') {
   $found = Find $window $A::AutomationIdProperty 'CalculatorResults'
   if ($found.Count) { ConvertTo-Json -Compress @{ display = "$($found[0].Current.Name)" } }
@@ -99,6 +106,11 @@ def display(handle):
     """What the Calculator shows ("42"), or None."""
     name = (_ask("display", handle) or {}).get("display")
     return None if name is None else name.replace("Display is", "").strip()
+
+
+def page_text(handle):
+    """All the text of the web page in the browser window, or None."""
+    return (_ask("page", handle) or {}).get("text")
 
 
 def text_area(handle):
