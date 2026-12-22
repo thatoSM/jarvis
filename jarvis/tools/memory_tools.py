@@ -1,5 +1,6 @@
 """Tools for long-term facts. They only touch the SQLite database, never the system."""
 from .. import config, memory
+from .. import result as res
 from ..confirm import destructive
 
 
@@ -9,15 +10,15 @@ def remember_fact(key: str, value: str) -> str:
     key = key.strip().lower()
     if config.is_name_key(key):  # names heard by the microphone are unreliable ("Travis")
         if config.USER_NAME:
-            return f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says."
-        return "Not saved: speech can mishear names. Put JARVIS_USER_NAME=yourname in the .env file."
+            return res.refused(f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says.", "name")
+        return res.refused("Not saved: speech can mishear names. Put JARVIS_USER_NAME=yourname in the .env file.", "name")
     with memory.db():
         memory.db().execute(
             "INSERT INTO facts (key, value, updated) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated",
             (key, value.strip(), memory._now()),
         )
-    return f"Saved: {key} = {value}"
+    return res.ok(f"Saved: {key} = {value}", "written to the database", say="Saved.")
 
 
 def recall_facts(query: str = "") -> str:
@@ -27,8 +28,8 @@ def recall_facts(query: str = "") -> str:
         (memory.like(query), memory.like(query)),
     ).fetchall()
     if not rows:
-        return "No matching facts saved."
-    return "\n".join(f"{k}: {v}" for k, v in rows)
+        return res.ok("No matching facts saved.", "the facts database")
+    return res.ok("\n".join(f"{k}: {v}" for k, v in rows), "the facts database")
 
 
 def _fact_value(key: str):
@@ -38,7 +39,7 @@ def _fact_value(key: str):
 
 def _forget_precheck(key: str):
     if _fact_value(key) is None:
-        return f"No saved fact called '{key}'."
+        return res.failed(f"No saved fact called '{key}'.", "not_found")
 
 
 @destructive(lambda key: f"Forget that {key.strip().lower()} is {_fact_value(key)}?", precheck=_forget_precheck)
@@ -46,11 +47,11 @@ def forget_fact(key: str) -> str:
     """Delete one saved fact about the user, by its exact key (use recall_facts to find it)."""
     with memory.db():
         memory.db().execute("DELETE FROM facts WHERE key = ?", (key.strip().lower(),))
-    return f"Forgot {key.strip().lower()}."
+    return res.ok(f"Forgot {key.strip().lower()}.", "removed from the database")
 
 
 @destructive("Erase the whole saved chat history? Your facts and notes stay.")
 def clear_chat_history() -> str:
     """Erase the saved conversation history. Facts and notes are not touched."""
     memory.clear_messages()
-    return "Chat history erased (the current conversation ends when Jarvis restarts)."
+    return res.ok("Chat history erased (the current conversation ends when Jarvis restarts).", "removed from the database", say="Chat history erased.")

@@ -8,6 +8,7 @@ import test_live
 from jarvis import config, live, localcmd, screenread
 from jarvis.realtest import cases, run
 from jarvis.tools import apps
+from jarvis import result as res
 
 m, c = test_live.msg, test_live.content
 CHROME, CONSOLE = "Chrome_WidgetWin_1", "ConsoleWindowClass"
@@ -89,7 +90,7 @@ class PromisedAndDidNothing(unittest.TestCase):
 
         def pc_click() -> str:
             """Click."""
-            return "Clicked."
+            return res.ok("Clicked.", "the screen changed")
         s, _ = test_live.make(session, tools=[pc_click])
         spoken = []
         s._player_factory, s.say_local = test_live.FakePlayer, spoken.append

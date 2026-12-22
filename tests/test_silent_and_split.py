@@ -6,6 +6,7 @@ import test_commands  # noqa: F401  (installs the offline fakes)
 import test_live
 
 from jarvis import config, live, request
+from jarvis import result as res
 from jarvis.realtest import score
 
 m, c = test_live.msg, test_live.content
@@ -18,12 +19,12 @@ NEED = [-7.0, -3.0, -15.0, 0.0]
 def pc_read_screen() -> str:
     """Read the screen."""
     request.bound().figures = (NEED, NEED, RIGHT)
-    return "Question as read: q\nCheck: ok\nAnswer: domain from -7 to -3, range from -15 to 0"
+    return res.ok("Question as read: q\nCheck: ok\nAnswer: domain from -7 to -3, range from -15 to 0", "read")
 
 
 def pc_click() -> str:
     """Click."""
-    return "Clicked 'Open'."
+    return res.ok("Clicked 'Open'.", "the screen changed")
 
 
 def heard(text):

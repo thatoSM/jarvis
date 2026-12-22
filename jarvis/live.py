@@ -22,8 +22,9 @@ from pathlib import Path
 import numpy as np
 
 from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking
-from . import request
-from .clocktime import exact, times_said
+from . import checkpoint, request
+from . import result as res
+from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
@@ -54,8 +55,7 @@ BROKE = "The connection dropped, so I may not have finished; check what was done
 
 
 # Tools that only read: running one twice changes nothing. Everything else is never run again after a dropped connection.
-REPEATABLE = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
-              "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait"}
+REPEATABLE = request.READS  # safe to run again after a dropped line
 ALREADY_RUN = ("Not run again: this was already started before the connection dropped, so it may be done. "
                "Tell the user in one sentence and ask them to check.")
 ACTION_MEMORY = 60.0  # seconds an action counts as "may just have happened" when the line is replaced
@@ -70,21 +70,9 @@ RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
 # tool names and plans ("I'll use the window tool") are never for your ears
-_TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
-                         r"\b(i'?ll|i will|i'?m going to|i am going to|let me)\s+(use|call)\b[^.!?]*(?<!snipping )\b(tool|function)\b", re.I)
-# once a tool has been used, any "I'll try / let me click" is a plan: only the result is for your ears
-_PLAN = re.compile(_TOOL_NAMES.pattern + r"|\b(i'?ll|i will|i'?m going to|i am going to|i need to|let me)\s+(now\s+|first\s+|then\s+|just\s+)?"
-                   r"(try|use|call|check|look|click|type|take|press|switch|open|search|find|scroll|move|attempt)\b|"
-                   r"\b(different|another) (route|approach|method)\b|\bcoordinates?\b", re.I)
-# "at coordinates 106, 254": screen positions are never said
-_COORDS = re.compile(r"\s*(\b(at|on)\s+)?(\bthe\s+)?(\bscreen\s+)?\b(coordinates?|position)\s*:?\s*\(?\s*\d{1,4}\s*(,|and|by|x)\s*\d{1,4}\s*\)?|"
-                     r"\s*\bat\s+\(?\d{2,4},\s+\d{2,4}\b\)?", re.I)
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
-_VAGUE = re.compile(r"\b(just gone|just after|just before|about|around|almost|nearly|roughly)\b", re.I)
 HOLD_FAILED = 8.0  # longer after a failed action: the whole sentence is checked against what happened before it is played
-# Words that only say work is starting. A turn made of these is not yet the answer.
-_PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
@@ -254,6 +242,7 @@ class _Convo:
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
         self.answer_due = None  # when to say the outcome ourselves if he says nothing
+        self.silent_due = None  # your words got a finished turn with no sound at all: say so after this
         self.truth = None  # a line waiting to be handed to Gemini to say (e.g. what really happened)
         self.truth_at = None
         self.relay = None  # the line Gemini has been asked to say: {"line", "at", "started", "recorded"}
@@ -689,6 +678,9 @@ class LiveSession:
                     convo.turn_done = True  # Google may never close this turn: without this the line would stay open
                 if convo.answer_due is not None and now >= convo.answer_due:
                     self._say_outcome(player, convo, say)
+                if convo.silent_due is not None and now >= convo.silent_due and not player.busy() and not convo.tools_active:
+                    convo.silent_due = None
+                    self._have_said(convo, NO_ANSWER)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
@@ -852,9 +844,11 @@ class LiveSession:
         self._local_finish(convo, text, answer, self.clock() - spoke_at, "command", say)
 
     def _local_finish(self, convo, text, answer, took, kind, say):
-        convo.local_answer = answer or ""
+        bad = isinstance(answer, res.Result) and failed(answer)
+        answer = checkpoint.local(answer) if answer else ""
+        convo.local_answer = answer
         self.local_log.append(took)
-        request.log_call("local command", {}, str(answer or "no answer")[:160], failed(str(answer or "")))
+        request.log_call("local command", {}, (answer or "no answer")[:160], bad or not answer)
         say(f"[live] {kind} done locally {took:.2f}s after the last transcribed word ({text[:40]!r}; target under 1 s for commands)")
         try:
             Path(config.DATA_DIR).mkdir(parents=True, exist_ok=True)
@@ -1052,6 +1046,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.got_anything = True
+            convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
@@ -1117,6 +1112,7 @@ class LiveSession:
                 convo.relay = None
             if not convo.local_handled and convo.relay is None:
                 self._check_promise(convo)
+                self._check_silent(convo)
             if convo.local_handled:
                 if convo.local_answer:
                     convo.model_text = convo.local_answer
@@ -1216,6 +1212,7 @@ class LiveSession:
                 say(f"[live] first sound {convo.first_audio_at - convo.last_user_text_at:.2f}s after your last transcribed word")
         convo.deadline = None
         convo.turn_done = False
+        convo.silent_due = None
         status.publish("speaking")
         start = max(self.clock(), convo.play_end)
         convo.last_chunk_start, convo.play_end = start, start + len(data) / (2.0 * RECV_RATE)  # 16-bit mono
@@ -1226,26 +1223,10 @@ class LiveSession:
         convo.answer.ends, self._last_answer = convo.play_end, convo.answer
 
     def _speakable(self, convo, text):
-        """`text` as it may be said: no screen positions, no tool names or plans, and the clock time exactly as the PC gave it."""
-        clean = _COORDS.sub("", text or "")
-        pattern = _PLAN if convo.request is not None else _TOOL_NAMES
-        if pattern.search(clean):
-            clean = " ".join(s for s in re.split(r"(?<=[.!?])\s+", clean.strip()) if not pattern.search(s))
-            clean = "" if _PREAMBLE.match(clean) else clean
-        req = convo.request
-        real = req and next((c[2] for c in reversed(req.calls) if c[0] == "get_time" and not c[3]), None)
-        clock = real and re.search(r"(\d\d):(\d\d)$", real)
-        if clock and clean and not _PREAMBLE.match(clean):
-            hour, minute = int(clock[1]), int(clock[2])
-            said = times_said(clean)
-            wrong = not all(exact(t, hour, minute) for t in said) or bool(said and _VAGUE.search(clean))
-            if wrong or (not said and re.search(r"\btime\b", req.words, re.I)):
-                return f"The time is {hour:02d}:{minute:02d}."
-        if req and req.figures and clean and not _PREAMBLE.match(clean):
-            need, known, line = req.figures
-            if not figures.same_numbers(clean, need, known):
-                return line  # his voice changed a number: the screen reader's own answer is said instead
-        return clean
+        """`text` as it may be said: the shared checkpoint (jarvis/checkpoint.py)."""
+        if convo.request is not None:
+            convo.request.strict = True
+        return checkpoint.clean(convo.request, text)
 
     def _voice_mode(self, convo):
         """What to do with his voice now: "play", "hold" (decide when the answer is whole) or "drop"."""
@@ -1304,8 +1285,18 @@ class LiveSession:
     def _owes_answer(self, convo):
         """True while something you asked for has not been said yet: the line must not close."""
         req = convo.request
-        waiting = convo.truth or convo.relay or convo.held or convo.held_text or convo.gate.audio or convo.promise_due is not None
+        waiting = (convo.truth or convo.relay or convo.held or convo.held_text or convo.gate.audio or convo.promise_due is not None
+                   or convo.silent_due is not None)
         return bool(waiting or (convo.answer_due is not None and req is not None and not req.stopped))
+
+    def _check_silent(self, convo):
+        """A turn with your words ended and nothing at all came back: never leave you with silence."""
+        words = convo.user_text.strip()
+        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.closing or convo.drop_audio
+                or convo.request is not None or convo.truth or convo.keep_local or convo.tools_active
+                or is_end_phrase(words) or stopflag.is_stop_phrase(words)):
+            return
+        convo.silent_due = self.clock() + self.no_answer_seconds
 
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
@@ -1377,12 +1368,13 @@ class LiveSession:
         if convo.request is not None:
             convo.request.stop()
         convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth, convo.relay = [], "", None, None, None, None
-        convo.promise_due, convo.nudged = None, False
+        convo.promise_due, convo.nudged, convo.silent_due = None, False, None
 
     def _request_for_call(self, convo):
         req = convo.request
         if req is None or req.stopped:
             req = convo.request = Request(convo.user_text.strip() or convo.last_words)
+            req.strict = True
             confirm.new_request_reset()
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
             convo.answered = False
@@ -1392,7 +1384,7 @@ class LiveSession:
         convo.releasing = convo.repeat = False
         req.final, convo.truth, convo.relay = False, None, None
         convo.promise_due, convo.nudged = None, False
-        convo.answer_due = None
+        convo.answer_due = convo.silent_due = None
         return req
 
     async def _on_tool_call(self, session, types, call, convo):
@@ -1416,7 +1408,7 @@ class LiveSession:
                 key = (fc.name, json.dumps(dict(fc.args or {}), sort_keys=True, default=str))
                 if fc.name not in REPEATABLE and (convo.block_all or key in convo.blocked):
                     print(f"(live: not running {fc.name} again after the reconnect)")
-                    result = ALREADY_RUN
+                    result = res.unconfirmed(ALREADY_RUN, "already_run", say="That may already be done, so please check.")
                 elif (result := req.gave_up(fc.name)) is None:
                     if fc.name in REPEATABLE:
                         result = await self._run_one(fc, req)
@@ -1426,8 +1418,6 @@ class LiveSession:
                             convo.turn_actions += 1
                             result = await self._run_one(fc, req)
                     req.record(fc.name, dict(fc.args or {}), result)
-                    req.reads = fc.name in REPEATABLE
-                    req.heard_back = str(result)
                 convo.outbox.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
         finally:
             convo.tools_active -= 1
@@ -1478,7 +1468,7 @@ class LiveSession:
             try:
                 result = self._run_tool(fc.name, dict(fc.args or {}), req)
             except BaseException as err:  # _run_tool catches everything itself; this is the last safety net
-                result = f"{fc.name} failed: {err}"
+                result = res.failed(f"{fc.name} failed: {err}", "error", say="That did not work.")
             try:
                 loop.call_soon_threadsafe(lambda: task.done() or task.set_result(result))
             except RuntimeError:  # the conversation ended while this stopped task was still finishing: nobody is waiting
@@ -1492,8 +1482,9 @@ class LiveSession:
                 warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
                 self.soft_cue()  # one voice: a soft tick, not the local voice saying a sentence
             if took > config.TOOL_GIVE_UP:
-                return (f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
-                        "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.")
+                return res.unconfirmed(f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
+                                       "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.",
+                                       "timeout", say="That took too long, so I stopped waiting; it may not be finished.")
             if stopflag.is_stopped():
                 return (f"STOPPED by the user ({stopflag.reason()}) while {fc.name} was running. Do nothing more on the PC. "
                         "Say you stopped and wait for the next instruction.")
@@ -1502,17 +1493,17 @@ class LiveSession:
     def _run_tool(self, name, args, req):
         fn = self.tools.get(name)
         if fn is None:
-            return f"There is no tool called {name}."
+            return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
         confirm.set_second_opinion(self._local_hearing)  # only asked for if the tool asks a yes/no
         stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
         try:
             with req.tool():  # the permission to ask you lasts exactly as long as this tool runs
-                return fn(**args)  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+                return res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
         except TypeError as err:
-            return f"Wrong arguments for {name}: {err}"
+            return res.failed(f"Wrong arguments for {name}: {err}", "bad_arguments")
         except Exception as err:
-            return f"{name} failed: {err}"
+            return res.failed(f"{name} failed: {err}", "error", say="That did not work.")
         finally:
             intent.set_user_text(None)
             confirm.set_second_opinion(None)

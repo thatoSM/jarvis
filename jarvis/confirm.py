@@ -7,7 +7,7 @@ import inspect
 import re
 import time
 
-from . import overlay, request, stopflag, verify, look
+from . import overlay, request, result, stopflag, verify, look
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
@@ -125,16 +125,16 @@ def permission(question: str):
     global _waited, _asking, _no_reason
     req = current()
 
-    def refuse(why, text):
+    def refuse(why, text, reason="could_not_ask", say="I could not ask you, so I changed nothing."):
         request.log_refusal(question, why)
-        return text
+        return result.refused(text, reason, say)
 
     if _confirmer is None:
         return refuse("could not ask: nothing is set up to ask with", COULD_NOT_ASK)
     if not req.open():
         return refuse("could not ask: " + ("stopped" if req.stopped else "no request is waiting for this"), COULD_NOT_ASK)
     if question in req.declined:
-        return refuse("already answered no in this request", SAID_NO)  # don't nag
+        return refuse("already answered no in this request", SAID_NO, "user_no", "You said no, so I changed nothing.")  # don't nag
     req.asked, _no_reason = True, None
     start = time.perf_counter()
     _asking = True
@@ -154,8 +154,9 @@ def permission(question: str):
             return None
         req.declined.add(question)
         if _no_reason:
-            return refuse(_no_reason, f"I did not get a yes ({_no_reason}), so nothing was changed. The user did not say no.")
-        return refuse("the user said no", SAID_NO)
+            return refuse(_no_reason, f"I did not get a yes ({_no_reason}), so nothing was changed. The user did not say no.", "no_yes",
+                          "I did not get a yes, so I changed nothing.")
+        return refuse("the user said no", SAID_NO, "user_no", "You said no, so I changed nothing.")
     except (EOFError, KeyboardInterrupt) as err:
         return refuse(f"could not ask: {type(err).__name__}", COULD_NOT_ASK)
     finally:
@@ -193,7 +194,8 @@ def destructive(question, precheck=None, ask_if=None):
             if (stopped := stopflag.refusal()) is not None:  # stopped by voice / Esc: do not even ask
                 return stopped
             if precheck and (problem := precheck(**bound.arguments)):
-                return problem
+                # a precheck that only returned words refused; one that did the work itself returns its own Result
+                return problem if isinstance(problem, result.Result) else result.refused(problem, "not_allowed")
             if ask_if and not ask_if(**bound.arguments):
                 return fn(*args, **kwargs)
             text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)

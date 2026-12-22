@@ -6,6 +6,7 @@ import time
 import webbrowser
 
 from .. import actionlog, config, intent, names, overlay, winfocus
+from .. import result as res
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -92,12 +93,12 @@ def _appeared(before, sleep=time.sleep, seconds=None) -> bool:
 
 def _check_app(app_name: str):
     if overlay.show_me_on():
-        return f"Show-me mode is on, so I opened nothing. Tell the user: press the Windows key, type {app_name}, press Enter."
+        return res.refused(f"Show-me mode is on, so I opened nothing. Tell the user: press the Windows key, type {app_name}, press Enter.", "show_me")
     key = app_name.strip().lower()
     if key in BLOCKED_APPS or key.removesuffix(".exe") in BLOCKED_APPS:
-        return f"I won't open '{app_name}': command lines and system tools stay closed to me."
+        return res.refused(f"I won't open '{app_name}': command lines and system tools stay closed to me.", "blocked_app")
     if not _PLAIN_NAME.match(app_name.strip()):
-        return f"'{app_name}' is not a plain app name, so I won't open it."
+        return res.refused(f"'{app_name}' is not a plain app name, so I won't open it.", "bad_name")
 
 
 def _needs_question(app_name: str) -> bool:
@@ -116,19 +117,20 @@ def open_app(app_name: str) -> str:
     if problem := _check_app(app_name):
         return problem
     if intent.tab_only() and key in BROWSERS:
-        return NO_NEW_TAB
+        return res.refused(NO_NEW_TAB, "asked_tab")
     if intent.search_type_only():
         from .. import winsearch
-        return winsearch.type_only(app_name) if _can_verify else "I did not open anything: you asked me only to type in search."
+        return winsearch.type_only(app_name) if _can_verify else res.refused("I did not open anything: you asked me only to type in search.", "asked_only_type")
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
         verdict, found = names.resolve(app_name, listed + list(EASY_APPS) + list(ALIASES))
         if verdict == "ask":
             question = names.ask(found, open_app)
-            return f"Nothing was opened. Ask the user exactly this: {question}"
+            return res.asked(f"Nothing was opened. Ask the user exactly this: {question}", say=question)
         if verdict == "unknown" and len(listed) >= names.FULL_LIST and not shutil.which(key):
-            return _by_search(app_name) or f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again."
+            return _by_search(app_name) or res.failed(f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again.",
+                                                     "not_found", "the installed apps", say=f"There is no app called {app_name} on this PC.")
         key = found.lower() if verdict == "act" else key
         target = EASY_APPS.get(key) or ALIASES.get(key) or (found if verdict == "act" else app_name.strip())
     before = set()
@@ -136,7 +138,7 @@ def open_app(app_name: str) -> str:
     launcher = key in LAUNCHERS
     if _can_verify:
         if winfocus.focus(wanted):
-            return f"{key} was already open: I brought it to the front."
+            return res.ok(f"{key} was already open: I brought it to the front.", "its window is in front")
         before = {h for h, _t in winfocus.windows()}
     appid = None if config.UNDER_TEST else names.app_id(key) or names.app_id(str(target))
     try:
@@ -147,16 +149,17 @@ def open_app(app_name: str) -> str:
         else:
             subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
     except OSError as err:
-        return f"Couldn't open {key}: {err}"
+        return res.failed(f"Couldn't open {key}: {err}", "start_failed", say=f"I could not open {key}.")
     if _can_verify and not _appeared(before, seconds=LAUNCHER_SECONDS if launcher else None):
         if winfocus.focus(wanted):
-            return f"{key} was already open: I brought it to the front."
+            return res.ok(f"{key} was already open: I brought it to the front.", "its window is in front")
         if launcher:  # WHY: searching and starting it again would only start a second launcher
             actionlog.record(f"started {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
-            return f"I started {key}, but its window is not up yet: launchers can take a minute."
-        return _by_search(key) or f"I could not confirm that {key} opened: no new window appeared, so do not say it is open."
+            return res.unconfirmed(f"I started {key}, but its window is not up yet: launchers can take a minute.", "no_window_yet", say=f"I started {key}, but its window is not up yet.")
+        return _by_search(key) or res.unconfirmed(f"I could not confirm that {key} opened: no new window appeared, so do not say it is open.", "no_window",
+                                                   say=f"I could not confirm that {key} opened.")
     actionlog.record(f"opened {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
-    return f"Opened {key}."
+    return res.ok(f"Opened {key}.", "a new window appeared" if _can_verify else "Windows took the start command")
 
 
 def _by_search(name: str):
@@ -165,7 +168,7 @@ def _by_search(name: str):
         return None
     from .. import winsearch
     result = winsearch.run(name)
-    if result.startswith("Opened"):
+    if res.of(result).status == res.OK:
         actionlog.record(f"opened {name}", cannot=f"I did not close {name}; close it yourself if you do not want it.")
     return result
 
@@ -189,7 +192,7 @@ def windows_search(query: str) -> str:
 
 def _check_url(url: str):
     if not re.match(r"^https?://[^\s]+$", url.strip(), re.I):
-        return "I can only open web addresses that start with http:// or https://."
+        return res.refused("I can only open web addresses that start with http:// or https://.", "bad_address")
 
 
 def open_website(url: str) -> str:
@@ -201,8 +204,8 @@ def open_website(url: str) -> str:
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
     if intent.tab_only():
-        return NO_NEW_TAB
+        return res.refused(NO_NEW_TAB, "asked_tab")
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
-        return "I could not start a web browser on this PC, so nothing opened."
+        return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
-    return f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look."
+    return res.ok(f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look.", "the browser took the address", say="Opened it in the browser.")

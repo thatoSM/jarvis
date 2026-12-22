@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag
+from . import cancel, checkpoint, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -55,6 +55,9 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     def say(sentence):
         if (barge and barge.interrupted) or stopflag.cancelled():
             raise Interrupted()  # stops the model writing a reply nobody is listening to
+        sentence = checkpoint.clean(None, sentence)  # positions and tool names, also on paths that skip the brain
+        if not sentence:
+            return
         spoken.append(sentence)
         speaker.speak_part(sentence)
 
@@ -65,7 +68,7 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             # WHY a thread: the model call cannot be interrupted, but WAITING for it can. A stop (Esc twice, "hey jarvis")
             # ends the wait at once, even while the model is still thinking and nothing has been said yet.
             local = localcmd.try_local(text)  # time, timer, volume, scroll, stop, open: no model, no internet, well under 1 s
-            answer = local if local is not None else cancel.run(
+            answer = checkpoint.local(local) if local is not None else cancel.run(
                 lambda: _answer(brain, text, say if speaker else None), extra=lambda: bool(barge and barge.interrupted),
                 slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)), give_up=config.TOOL_GIVE_UP,
                 paused=confirm.is_asking, progress=lambda: len(spoken))
@@ -78,6 +81,8 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         for key, value in (timings if isinstance(timings, dict) else {}).items():
             turn.set("llm_" + key, value - waited)
         turn.backend = getattr(brain, "active", None)
+        if not (answer or "").strip():
+            answer = checkpoint.NO_ANSWER  # every request ends in something said
         print(f"Jarvis: {answer}")
         if not correction.parse(text) and not text.lower().startswith(("fix that", "that was wrong", "that is wrong")):
             mistakes.note(text, answer)

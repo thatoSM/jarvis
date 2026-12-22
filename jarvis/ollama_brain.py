@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean
+from . import config, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -29,7 +29,7 @@ class OllamaBrain:
         # WHY no pc_*: llama3.2:3b answered "pc_look ... the channel is now visible" without running anything.
         # A tool it does not have cannot be faked as a real action.
         local_tools = [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")]
-        self.tools = {f.__name__: f for f in local_tools}
+        self.tools = {f.__name__: request.recorded(f) for f in local_tools}
         self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
 

@@ -15,6 +15,7 @@ import numpy as np
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "run1.db")
 os.environ["PC_CONTROL"] = "1"
 
+from jarvis import result as res
 from jarvis import config, confirm, intent, live, names, screenread, stopflag, winfocus, winsearch
 from jarvis.realtest import cases, run, score
 from jarvis.request import Request
@@ -189,8 +190,8 @@ class Claims(Base):
 
     def test_a_later_success_of_the_same_kind_clears_it(self):
         req = Request("open it")
-        req.record("open_app", {}, "Nothing was opened: there is no app called x.")
-        req.record("windows_search", {}, "Opened X.")
+        req.record("open_app", {}, res.failed("Nothing was opened: there is no app called x.", "not_found"))
+        req.record("windows_search", {}, res.ok("Opened X.", "a new window"))
         self.assertFalse(req.false_claim("X is open."))
 
     def test_live_says_what_really_happened_instead(self):
@@ -235,13 +236,13 @@ class OneAnswer(Base):
 
     def test_open_settings_is_answered_once(self):
         def open_app(app_name: str) -> str:
-            return "Opened settings."
+            return res.ok("Opened settings.", "checked")
         self.assertEqual(self.run_it([("open_app", {"app_name": "Settings"})], "I've opened Settings.",
                                      "The Settings window is on your screen now.", tools=[open_app]), [1, 11])
 
     def test_reading_the_screen_is_answered_once(self):
         def pc_read_screen(question: str = "") -> str:
-            return "Question as read: f has domain [-4, 0]."
+            return res.ok("Question as read: f has domain [-4, 0].", "checked")
         self.assertEqual(self.run_it([("pc_read_screen", {})], "It says f has a domain from minus four to zero.",
                                      "On screen is a question about a function's domain and range.", tools=[pc_read_screen]), [1, 11])
 
@@ -609,7 +610,7 @@ class Voice(Base):
 
     def test_a_tool_name_or_plan_is_not_said(self):
         def open_app(app_name: str) -> str:
-            return "Opened notepad."
+            return res.ok("Opened notepad.", "checked")
         gemini = Gemini("open notepad", [("open_app", {"app_name": "Notepad"})], "I'll use the window tool to open it.")
         audio, _local, lines = self.run_it(gemini, [open_app])
         self.assertNotIn(11, audio)
@@ -675,9 +676,9 @@ class Conversation(Base):
 
     def test_typed_and_stopped_is_not_logged_as_failed(self):
         req = Request("type notepad in search")
-        req.record("pc_type_window", {}, "Typed 'notepad' in Windows search. I did not press Enter or open anything.")
+        req.record("pc_type_window", {}, res.ok("Typed 'notepad' in Windows search. I did not press Enter or open anything.", "read back"))
         self.assertFalse(req.calls[-1][3])
-        req.record("pc_press", {}, "I did not press Enter: you asked me only to type in search.")
+        req.record("pc_press", {}, res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type"))
         self.assertTrue(req.calls[-1][3])
 
 
@@ -769,7 +770,7 @@ class Speech(Base):
             self.assertTrue(self.release(text)[1], text)
 
     def test_the_time_said_is_the_time_the_tool_gave(self):
-        calls = [("get_time", "Tuesday 22 December 2026, 17:13")]
+        calls = [("get_time", res.ok("Tuesday 22 December 2026, 17:13", "the PC clock"))]
         for text in ("It's just gone five past five.", "It is 5:15 PM.", "It's about quarter past five."):
             c, heard = self.release(text, ("get_time",), "what time is it", calls)
             self.assertEqual((heard, c.truth), (False, "The time is 17:13."), text)
@@ -784,7 +785,7 @@ class Speech(Base):
 
     def test_opening_something_and_saying_nothing_is_not_the_end(self):
         def open_app(app_name: str) -> str:
-            return "Opened youtube."
+            return res.ok("Opened youtube.", "checked")
         gemini = Gemini("could you get youtube up", [("open_app", {"app_name": "YouTube"})], "On it.")
         told = []
 

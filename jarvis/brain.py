@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, geminilog, intent, memory, offline, screenread, speechclean, thinking, verify
+from . import checkpoint, config, confirm, connectivity, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .streaming import Interrupted, SentenceStreamer
@@ -61,7 +61,7 @@ class GeminiBrain:
             history=history,
             config=types.GenerateContentConfig(
                 system_instruction=config.system_prompt(),
-                tools=ALL_TOOLS,
+                tools=[request.recorded(f) for f in ALL_TOOLS],  # the SDK runs these itself: each keeps the request's record
                 # PC control chains many calls (look, click, type, look...); the SDK stops at 10 by default
                 automatic_function_calling={"maximum_remote_calls": config.PC_MAX_STEPS},  # a dict: the SDK turns it into AutomaticFunctionCallingConfig
             ),
@@ -237,6 +237,7 @@ class Brain:
 
         def on_spoken(sentence):
             sentence = speechclean.scrub(sentence)  # a raw tool name is never read aloud
+            sentence = checkpoint.sentence(confirm.current(), sentence) if sentence else ""
             if not sentence:
                 return
             spoken.append(sentence)
@@ -278,7 +279,12 @@ class Brain:
             if extra := verify.correction(answer):  # the last PC step could not be confirmed but the answer sounds sure: say so
                 answer = f"{answer} {extra}"
                 if on_sentence:
-                    on_spoken(extra)
+                    spoken.append(extra)
+                    on_sentence(extra)
+            if spoken:
+                answer = " ".join(spoken)  # already through the checkpoint: what you heard is what is kept
+            else:
+                answer = checkpoint.answer(confirm.current(), answer)
             self.active = backend.name
             self._refresh_mode()
             # Saved only after success, so a failed call never leaves a lone user turn

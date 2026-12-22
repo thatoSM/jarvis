@@ -4,6 +4,7 @@ import sys
 import time
 
 from . import names, sight, uia, winfocus
+from . import result as res
 
 SEARCH_TITLES = ("search", "start")
 
@@ -58,11 +59,12 @@ def bring_up(sleep=time.sleep) -> bool:
 def type_only(text: str, sleep=time.sleep) -> str:
     """Put text in the Windows search box and stop there."""
     if not bring_up(sleep):
-        return "Nothing was typed: Windows search did not come up."
+        return res.failed("Nothing was typed: Windows search did not come up.", "no_search")
     type_text(text)
     if not read_back(text, sleep):
-        return f"I could not confirm that {text!r} is in the search box, so do not say it was typed. {NOT_OPENED}"
-    return f"Typed {text!r} in Windows search. {NOT_OPENED}"
+        return res.unconfirmed(f"I could not confirm that {text!r} is in the search box, so do not say it was typed. {NOT_OPENED}", "not_read_back",
+                               say="I could not confirm that it is in the search box.")
+    return res.ok(f"Typed {text!r} in Windows search. {NOT_OPENED}", "read back from the search box")
 
 
 def read_back(text: str, sleep=time.sleep, tries=4) -> bool:
@@ -94,17 +96,17 @@ def run(query: str, sleep=time.sleep) -> str:
         from . import health
         if health.window_is_elevated():
             elevated = " The window in front runs as administrator and blocked it: minimise it and ask again."
-        return "Nothing was opened: Windows search did not come up." + elevated
+        return res.failed("Nothing was opened: Windows search did not come up." + elevated, "no_search")
     type_text(query)
     sleep(1.0)
     found = top_result(query)
     if found is None:
         press("esc")
-        return f"Nothing was opened: there is no installed app called {query!r} in Windows search, so I did not press Enter."
+        return res.failed(f"Nothing was opened: there is no installed app called {query!r} in Windows search, so I did not press Enter.", "not_found", "the search results")
     press("enter")
     for _ in range(60):
         sleep(0.1)
         new = [t for h, t in winfocus.windows() if h not in before and t.strip().lower() not in SEARCH_TITLES]
         if new or sys.platform != "win32":
-            return f"Opened {found}."
-    return f"I pressed Enter on {found}, but no new window appeared, so I cannot say it opened."
+            return res.ok(f"Opened {found}.", "a new window appeared")
+    return res.unconfirmed(f"I pressed Enter on {found}, but no new window appeared, so I cannot say it opened.", "no_window")

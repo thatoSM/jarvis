@@ -3,12 +3,15 @@ and what was said back. Nothing about one request lives anywhere else, so an old
 permission, and one request is answered once."""
 import contextlib
 import difflib
+import functools
+import inspect
 import json
 import re
 import threading
 import time
 
 from . import config, verify
+from . import result as res
 
 _local = threading.local()
 
@@ -16,43 +19,24 @@ _local = threading.local()
 PRIVATE_ARGS = ("text", "content", "note", "fact", "value", "steps", "instruction", "query", "question", "body", "password")
 # Tools whose result is what is on your screen or in your memory: only "ok" or the failure is logged.
 PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search")
-_FAILED = re.compile(r"^\W*(?:nothing|pc control failed|not run|not opened|i won't|i could not|i did not|i cannot|could ?n.t|cannot|"
-                     r"stopped|cancelled|paused|the user said no|i did not get a yes|wrong arguments|there is no|that is|the tab in front|"
-                     r"i can only|the screen|closed 0|i won.t|i never|show-me)|\bfailed\b|did not finish|not verified|no new window appeared|"
-                     r"remaining steps were not done|did not (?:click|type|press)|i could not (?:find|switch|confirm|read)", re.I)
-
 # One failed action is made good only by a later action of the same kind that works.
 _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
            "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_press": "input"}
+# Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
+READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
+         "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait"}
 _ADMITTED = re.compile(r"\b(no|not|nothing|won't|refused|only|stopped|never)\b|n't\b", re.I)
 
 
-def _truth(result) -> str:
-    """The failed result as one sentence you can be told."""
-    result = str(result)
-    if "Check: NOT VERIFIED" in result:
-        return "I could not confirm that it worked, so it may not have."
-    if result.startswith("The user said no"):
-        return "You said no, so I changed nothing."
-    line = result.split("\n", 1)[0]
-    if "remaining steps were not done" in line.lower():
-        return "I only did part of that: it stopped before the end."
-    first = re.split(r"(?<=[.!?])\s", line.strip())[0]
-    if len(first) > 160 or re.search(r"pc_|tell the user|not run|wrong arguments|_", first, re.I):
-        return "That did not work."
-    return first
-
-
-# said after a SUCCESS in Windows search ("typed it and stopped, as asked"): not a failure
-_AS_ASKED = "I did not press Enter or open anything."
-
-
-def failed(result) -> bool:
-    return bool(_FAILED.search(str(result).split("\n", 1)[0].replace(_AS_ASKED, ""))) or "Check: NOT VERIFIED" in str(result)
+def failed(value) -> bool:
+    """True when a tool's STATUS says the action cannot be called done."""
+    return res.bad(value)
 
 
 def reason_of(result) -> str:
-    """The failure in one line, without the quoted names, so the same problem with another name counts as the same reason."""
+    """Why it failed; for a tool that gave no reason code, its first line without the quoted names, so the same problem with another name counts as the same reason."""
+    if isinstance(result, res.Result) and result.reason not in ("", "no status"):
+        return result.reason
     line = str(result).split("\n", 1)[0]
     return re.sub(r"'[^']*'|\"[^\"]*\"|\d+", "_", line)[:80]
 
@@ -64,7 +48,7 @@ def safe_args(args: dict) -> dict:
 def safe_result(name, args, result) -> str:
     line = str(result).split("\n", 1)[0]
     if name in PRIVATE_RESULTS:
-        return line[:120] if failed(line) else "ok"
+        return line[:120] if failed(result) else "ok"
     if name.startswith("pc_"):
         line = re.sub(r"'[^']{0,200}'|\"[^\"]{0,200}\"", "'...'", line)  # element names and typed words
     for k, v in (args or {}).items():
@@ -84,11 +68,13 @@ class Request:
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.calls = []  # (name, safe arguments, safe result, failed)
+        self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
+        self.admitted = False  # you have been told that something did not work
+        self.strict = False  # Live: every plan is left unsaid, also before the first tool
         self.fails = {}  # (tool, reason) -> how often
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
-        self.reads, self.heard_back = False, ""  # the newest tool only looked, and what it answered (never written to a log)
         self.figures = None  # (answer's numbers, every number read, the answer as a sentence): his voice must match
         self._lock = threading.Lock()
 
@@ -114,23 +100,38 @@ class Request:
             _local.request = before
 
     # --- tool calls ---
+    @property
+    def reads(self) -> bool:
+        """The newest tool only looked something up."""
+        return bool(self.results) and self.results[-1][0] in READS
+
+    def clock(self):
+        """(hour, minute) as the PC gave it to this request, else None."""
+        for name, result in reversed(self.results):
+            if name == "get_time" and result.status == res.OK and (found := re.search(r"(\d\d):(\d\d)$", result)):
+                return int(found[1]), int(found[2])
+        return None
+
     def gave_up(self, name):
         """Text to return instead of running `name` again, once it has failed twice for the same reason."""
         for (tool, reason), count in self.fails.items():
             if tool == name and count >= 2:
-                return (f"NOT RUN: {name} already failed twice for the same reason ({reason}). Do not call it again for this request. "
-                        "Use a different way, or tell the user once what did not work.")
+                return res.failed(f"NOT RUN: {name} already failed twice for the same reason ({reason}). Do not call it again for this request. "
+                                  "Use a different way, or tell the user once what did not work.", reason, "not run")
         return None
 
     def record(self, name, args, result) -> None:
+        result = res.of(result)
+        self.results.append((name, result))
+        self.admitted = False
         bad = failed(result)
         entry = (name, safe_args(args), safe_result(name, args, result), bad)
         self.calls.append(entry)
-        family = _FAMILY.get(name)
+        family = None if name in READS else _FAMILY.get(name, name)
         if family and bad:
             self.problems.pop(family, None)  # the newest one goes last
-            self.problems[family] = _truth(result)
-        elif family:
+            self.problems[family] = result.say
+        elif family and result.status == res.OK:
             self.problems.pop(family, None)
             if family == "type":
                 self.problems.pop("input", None)
@@ -141,17 +142,14 @@ class Request:
 
     def outcome(self) -> str:
         """One plain sentence about the last tool, for when nothing else said how it went."""
-        if not self.calls:
+        if not self.results:
             return ""
         if self.figures:
             return self.figures[2]
-        if self.reads:
-            return _read_outcome(self.calls[-1][0], self.heard_back)
-        name, _args, result, bad = self.calls[-1]
-        first = re.split(r"(?<=[.!?])\s", result.strip())[0]
-        if result == "ok":
-            return "Done."
-        return first if len(first) < 140 else ("That did not work." if bad else "Done.")
+        name, result = self.results[-1]
+        if name in READS:
+            return _read_outcome(name, result)
+        return result.say
 
     # --- what is said back ---
     def problem(self) -> str:
@@ -160,7 +158,12 @@ class Request:
 
     def false_claim(self, text: str) -> bool:
         """True when `text` sounds like it worked although the record says it did not."""
-        return bool(self.problem() and (text or "").strip()) and not (_ADMITTED.search(text) or verify._ADMITS.search(text))
+        text = (text or "").strip()
+        return bool(self.problem() and text) and not (self.admitted or self.admits(text) or text.endswith("?"))
+
+    @staticmethod
+    def admits(text: str) -> bool:
+        return bool(_ADMITTED.search(text or "") or verify._ADMITS.search(text or ""))
 
     def already_said(self, text: str) -> bool:
         new = _plain(text)
@@ -169,14 +172,10 @@ class Request:
 
 def _read_outcome(name, result) -> str:
     """What to say when something was looked up and no answer came: never "Done.", which answers nothing."""
-    if failed(result):
-        return _truth(result)
-    if name == "pc_read_screen":
-        answer = re.search(r"^Answer: (.+?)(?: \(option [^)]*\))?$", result, re.M)
-        if answer:
-            return f"The answer is {answer[1].strip().rstrip('.')}."
-        if "NOT SURE" in result or "matched none" in result:
-            return "I am not sure I read that correctly, so please read it out to me or zoom in."
+    if result.status != res.OK:
+        return result.say
+    if name == "pc_read_screen" and result._say:
+        return result._say
     if name == "get_time" and (clock := re.search(r"(\d\d:\d\d)$", result)):
         return f"The time is {clock[1]}."
     return "I looked it up, but I could not put the answer into words. Please ask me again."
@@ -189,6 +188,31 @@ def _plain(text) -> str:
 def bound():
     """The request whose tool is running in this thread, else None."""
     return getattr(_local, "request", None)
+
+
+def recorded(fn):
+    """For the brains that call tools themselves (typed text, offline): the same record Live keeps, so the checkpoint knows."""
+    signature = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        from . import confirm  # late: confirm imports this module
+        req = confirm.current()
+        name = fn.__name__
+        if (stop := req.gave_up(name)) is not None:
+            return stop
+        try:
+            given = dict(signature.bind_partial(*args, **kwargs).arguments)
+        except TypeError:
+            given = {}
+        try:
+            value = res.of(fn(*args, **kwargs))
+        except Exception as err:
+            value = res.failed(f"Tool {name} failed: {err}", "error", say="That did not work.")
+        req.record(name, given, value)
+        return value
+
+    return run
 
 
 def log_call(name, args, result, bad) -> None:

@@ -1,6 +1,7 @@
 """System dashboard tools. Two read-only tools and ONE action tool that only accepts names from a fixed list
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
 from .. import intent
+from .. import result as res
 from ..confirm import destructive
 from ..dashboard import CACHE, actions, checks, host as hostmod
 
@@ -15,8 +16,8 @@ def system_check(refresh: bool = False) -> str:
         refresh: True to scan again now, False to reuse a scan from the last 5 minutes.
     """
     if not intent.asked_about_pc():
-        return intent.NOT_ASKED
-    return checks.spoken_summary(CACHE.get(refresh=bool(refresh)))
+        return res.refused(intent.NOT_ASKED, "not_asked")
+    return res.ok(checks.spoken_summary(CACHE.get(refresh=bool(refresh))), "scanned this PC")
 
 
 def system_details(topic: str, filter: str = "") -> str:
@@ -28,14 +29,14 @@ def system_details(topic: str, filter: str = "") -> str:
         filter: Optional word that the name must contain, e.g. 'chrome' for apps.
     """
     if not intent.asked_about_pc():
-        return intent.NOT_ASKED
-    return checks.details(CACHE.get(), topic, filter)
+        return res.refused(intent.NOT_ASKED, "not_asked")
+    return res.ok(checks.details(CACHE.get(), topic, filter), "scanned this PC")
 
 
 def _precheck(action: str, target: str = ""):
     spec = actions.ACTIONS.get(action.strip().lower())
     if spec is None:
-        return "I can only do these: " + ", ".join(f"{name} (target: {s['target']})" for name, s in actions.ACTIONS.items()) + "."
+        return res.refused("I can only do these: " + ", ".join(f"{name} (target: {s['target']})" for name, s in actions.ACTIONS.items()) + ".", "unknown_action")
     return spec["check"](HOST, target)
 
 

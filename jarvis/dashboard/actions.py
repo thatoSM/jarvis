@@ -5,6 +5,7 @@ is built here from facts, and confirm.py asks it before `run` is called."""
 from pathlib import Path
 
 from . import host as hostmod
+from .. import result as res
 from .scanner import CACHE
 
 MB = 1024 ** 2
@@ -43,7 +44,7 @@ def run_close(host, target):
     p = _running_app(_snapshot(), target)
     n = host.terminate_named(p["name"])
     CACHE.get(refresh=True)
-    return f"Asked {n} {p['name']} process(es) to close."
+    return res.unconfirmed(f"Asked {n} {p['name']} process(es) to close.", "not_checked", say=f"I asked {p['name']} to close, but I have not checked that it did.")
 
 
 def check_unload(host, target):
@@ -63,7 +64,9 @@ def run_unload(host, target):
         if host.http_json(config.OLLAMA_URL.rstrip("/") + "/api/generate", data={"model": m["name"], "keep_alive": 0}, timeout=10) is not None:
             done.append(m["name"])
     CACHE.get(refresh=True)
-    return ("Unloaded " + ", ".join(done) + ".") if done else "Ollama did not accept the request."
+    if done:
+        return res.ok("Unloaded " + ", ".join(done) + ".", "Ollama accepted it")
+    return res.failed("Ollama did not accept the request.", "not_accepted")
 
 
 def _temp_files(host, target):
@@ -97,7 +100,7 @@ def run_temp(host, target):
             deleted += 1
             freed += size
     CACHE.get(refresh=True)
-    return f"Deleted {deleted} old temp files and freed about {freed / MB:.0f} megabytes."
+    return res.ok(f"Deleted {deleted} old temp files and freed about {freed / MB:.0f} megabytes.", "each deleted file was counted")
 
 
 def _startup_item(target, want_enabled):
@@ -122,7 +125,7 @@ def _run_startup(host, target, enabled):
     e = _startup_item(target, enabled)
     host.set_startup_enabled(e, enabled)
     CACHE.get(refresh=True)
-    return f"{e['name']} will {'now' if enabled else 'no longer'} start with Windows. You can undo this in Task Manager > Startup apps."
+    return res.ok(f"{e['name']} will {'now' if enabled else 'no longer'} start with Windows. You can undo this in Task Manager > Startup apps.", "the startup entry was written")
 
 
 def check_folder(host, target):
@@ -142,7 +145,7 @@ def _folder_for(target):
 
 def run_folder(host, target):
     host.open_folder(_folder_for(target))
-    return f"Opened {target} in the file explorer."
+    return res.ok(f"Opened {target} in the file explorer.", "Windows took the command")
 
 
 ACTIONS = {

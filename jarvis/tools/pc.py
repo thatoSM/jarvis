@@ -17,7 +17,8 @@ import sys
 import threading
 import time
 
-from .. import config, confirm, fileguard, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import config, confirm, fileguard, figures, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import result as res
 from ..confirm import destructive
 from ..tool_schema import as_list
 from .. import pcmcp
@@ -167,7 +168,7 @@ def _money_page(el=None):
     title = front_window(el)
     why = sight.is_sensitive(title) if title else None
     if why and not why.startswith("a secret file"):
-        return f"This looks like a banking, payment or sign-in page ({why}). I stop here: please do this part yourself, then tell me to carry on."
+        return res.refused(f"This looks like a banking, payment or sign-in page ({why}). I stop here: please do this part yourself, then tell me to carry on.", "money_page")
     return None
 
 
@@ -189,13 +190,13 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
 _spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # seconds spent in server calls since the last log line
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
-_BLOCKED = ("PC control failed", "STOPPED", "CANCELLED", "PAUSED", "SHOW-ME")
-_NO_SCREEN = ("STOPPED", "CANCELLED", "PAUSED", "SHOW-ME")  # results after which nothing more is read from the screen
+_NO_SCREEN = ("stopped", "cancelled", "paused", "show_me")  # reasons after which nothing more is read from the screen
+_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated")
 
 
 def _blocked(text: str) -> bool:
     """True when a result is not a normal answer from the screen: it failed, or the user stopped / paused us."""
-    return text.startswith(_BLOCKED)
+    return isinstance(text, res.Result) and text.reason in _BLOCKED
 
 
 _ACTIONS = ("Click", "Type", "Shortcut", "Scroll")  # the server tools that change something: the overlay shows them first
@@ -221,11 +222,11 @@ def _point_instead(name: str, args: dict) -> str:
     verb, what, x, y = _target(name, args)
     label = overlay.label_for("you " + verb, what)
     if not overlay.enabled():
-        return (f"SHOW-ME mode: I did NOT do it, and I cannot draw a pointer. Tell the user in words what to do ({label}), "
-                "then wait until they say they are done, then pc_look.")
+        return res.refused(f"SHOW-ME mode: I did NOT do it, and I cannot draw a pointer. Tell the user in words what to do ({label}), "
+                           "then wait until they say they are done, then pc_look.", "show_me", "Show-me mode is on, so I did not do it.")
     overlay.point(x, y, label, hold=8) if x is not None else overlay.banner(label, hold=8)
-    return (f"SHOW-ME mode: I pointed at it ({label}) and did NOT do it. Tell the user in one short sentence what to do there, "
-            "then wait until they say they are done, then pc_look.")
+    return res.refused(f"SHOW-ME mode: I pointed at it ({label}) and did NOT do it. Tell the user in one short sentence what to do there, "
+                       "then wait until they say they are done, then pc_look.", "show_me", "I pointed at it for you, and did not do it myself.")
 
 
 def _call(name: str, args: dict, timeout=None) -> str:
@@ -236,16 +237,17 @@ def _call(name: str, args: dict, timeout=None) -> str:
         return _point_instead(name, args)
     if name in _ACTIONS:  # input sent to a locked screen or an administrator window goes nowhere: say so, never "done"
         if health.screen_locked():
-            return f"PC control failed: {health.LOCKED}"
+            return res.failed(f"PC control failed: {health.LOCKED}", "locked", say="I could not do it: the screen is locked.")
         if health.window_is_elevated():
-            return f"PC control failed: {health.ELEVATED}"
+            return res.failed(f"PC control failed: {health.ELEVATED}", "elevated",
+                              say="I could not do it: the window in front runs as administrator.")
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
-            return pcmcp.client().call(name, args, timeout)
+            return res.ok(pcmcp.client().call(name, args, timeout), "Windows took the command")
     except pcmcp.PcError as err:
         _spent["error"] = str(err)[:300]  # WHY: the step log only said "(failed)"; now it says why
-        return f"PC control failed: {err}"
+        return res.failed(f"PC control failed: {err}", "pc", say="I could not do that on the PC.")
     finally:
         _spent["screen" if name == "Snapshot" else "action"] += time.perf_counter() - began
 
@@ -296,7 +298,7 @@ def _read_screen(dom: bool, cap: int) -> str:
         if image:
             watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
     _spent["ours"] += time.perf_counter() - after
-    return _cap(plain_text(text), cap)
+    return res.ok(_cap(plain_text(text), cap), "the screen was read")
 
 
 _NO_VISIBLE_CHANGE = {"ctrl+c", "ctrl+a", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+s", "shift", "ctrl", "alt"}  # keys that often change nothing we can see
@@ -319,13 +321,14 @@ def _verify(label, state, before, typed, retry):
     Not a proof of success: it says whether the screen visibly changed (or the typed words appeared). If it did not, wait a moment
     (slow redraw), then retry the click once when that is safe, and only then report 'NOT VERIFIED'."""
     if not before and not _shot:
-        return "Check: cannot tell (the screen list was empty).", state
+        return res.unconfirmed("Check: cannot tell (the screen list was empty).", "cannot_tell"), state
     if _shot != before:
-        return f"Check: VERIFIED. The screen changed ({_describe_change(before, _shot)}).", state
+        return res.ok(f"Check: VERIFIED. The screen changed ({_describe_change(before, _shot)}).", "the screen changed"), state
     if picture_changed():
-        return "Check: VERIFIED. The screen picture changed (the list of elements did not: read the result from the picture or the screen text).", state
+        return res.ok("Check: VERIFIED. The screen picture changed (the list of elements did not: read the result from the picture or the screen text).",
+                      "the screen picture changed"), state
     if typed and _typed_visible(typed, state):
-        return "Check: VERIFIED. The typed words are on the screen.", state
+        return res.ok("Check: VERIFIED. The typed words are on the screen.", "the typed words are on the screen"), state
     how = ""
     if config.PC_VERIFY_WAIT > 0:
         wait_for_change(_pic_now, config.PC_VERIFY_WAIT)  # many apps redraw late
@@ -333,7 +336,7 @@ def _verify(label, state, before, typed, retry):
         if not _blocked(again):
             state = again
             if _shot != before or picture_changed() or (typed and _typed_visible(typed, state)):
-                return "Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", state
+                return res.ok("Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", "the screen changed"), state
         how = "even after waiting a moment"
     if retry is not None and stopflag.refusal() is None:
         sent = retry()  # a second, safe attempt (only ever a plain click that needs no yes/no)
@@ -343,7 +346,7 @@ def _verify(label, state, before, typed, retry):
             if not _blocked(again):
                 state = again
                 if _shot != before:
-                    return "Check: VERIFIED after clicking a second time (" + _describe_change(before, _shot) + ").", state
+                    return res.ok("Check: VERIFIED after clicking a second time (" + _describe_change(before, _shot) + ").", "the screen changed"), state
         how = "even after waiting and clicking once more"
     n = verify.record(False, f"{label}: " + ("the typed words did not appear" if typed else "the screen showed no change"))
     advice = ("Try ONE different route (another element, a keyboard shortcut, or open_website)." if n < 2
@@ -351,29 +354,40 @@ def _verify(label, state, before, typed, retry):
     what = "the typed words did not appear" if typed else "the screen did not change"
     if retry is None and not typed:
         advice += " Do NOT click the same thing again just to be sure: a button can do its job twice (a calculator key would type its digit twice). Look at the screen picture or read the screen again for another sign first."
-    return f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", state
+    return res.unconfirmed(f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", "no_change"), state
 
 
 def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False) -> str:
     """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
+    result = res.of(result)
     ok = not _blocked(result)
-    if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.startswith("PC control failed"))) and stopflag.refusal() is None:
+    outcome = result  # the status this step ends with; only a check or a frozen app can change it
+    if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.reason not in _NO_SCREEN)) and stopflag.refusal() is None:
         windows_before = {e[5] for e in _elements}
         wait_for_change(_pic_now, config.PC_SETTLE)  # returns as soon as the window has redrawn
         state = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if _blocked(state):
-            result += "\n(I could not read the screen afterwards: " + state + " Use pc_look.)"
+            text = result + "\n(I could not read the screen afterwards: " + state + " Use pc_look.)"
+            if ok and check:
+                outcome = res.unconfirmed("", "no_screen")
         else:
+            text = str(result)
             verdict = ""
             if check and ok and config.PC_VERIFY and before is not None:
                 verdict, state = _verify(label, state, before, typed, retry)
-                if verdict.startswith("Check: VERIFIED"):
+                if verdict.status == res.OK:
                     verify.record(True)
-            verdict += _app_trouble(windows_before)
-            result += ("\n" + verdict.lstrip("\n") if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
+                outcome = verdict
+            trouble = _app_trouble(windows_before)
+            if ok and res.of(trouble).reason == "hung":
+                outcome = trouble
+            verdict += trouble
+            text += ("\n" + verdict.lstrip("\n") if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
+    else:
+        text = str(result)
     _log_step(label, ok)
-    return result
+    return res.Result(text, outcome.status, outcome.reason, outcome.checked, outcome._say or res.plain(outcome.status))
 
 
 # ---------- clicking ----------
@@ -386,17 +400,18 @@ def _click_precheck(x, y, button="left", double=False):
     if _in_calculator(seen):
         return USE_KEYBOARD
     if intent.search_type_only():
-        return "I did not click: you asked me only to type in search."
+        return res.refused("I did not click: you asked me only to type in search.", "asked_only_type")
     if err := _money_page():
         return err
     if err := look_again():
-        return err + " I did not click."
+        return res.failed(err + " I did not click.", "no_screen")
     now = element_at(x, y)
     if seen is not None and (now is None or now[3] != seen[3]):
         if moved := _moved_to(seen):  # never clicked for you: the model must ask for the new spot, so every check runs again
-            return f"'{seen[3]}' moved, so I did not click. It is now at {moved[0]}, {moved[1]}: call pc_click there if it is still what you want."
-        return (f"The screen changed: '{seen[3]}' is no longer at {x}, {y}, so I did not click. "
-                "Use pc_look and pick the target again.")
+            return res.failed(f"'{seen[3]}' moved, so I did not click. It is now at {moved[0]}, {moved[1]}: call pc_click there if it is still what you want.",
+                              "moved", say="It moved, so I did not click.")
+        return res.failed(f"The screen changed: '{seen[3]}' is no longer at {x}, {y}, so I did not click. "
+                          "Use pc_look and pick the target again.", "screen_changed", say="The screen changed, so I did not click.")
     _judged[(int(x), int(y))] = (now[3] if now else None, time.monotonic())
     return None
 
@@ -414,12 +429,13 @@ def _app_trouble(windows_before):
     """A crashed or frozen app, said plainly. The step is never repeated."""
     titles = " | ".join({e[5] for e in _elements}).lower()  # window titles only: page text saying "not responding" is not a crash
     if any(word in titles for word in HUNG):
-        return ("\nAn app has stopped responding. The last step was NOT repeated and may not have happened. Tell the user in one sentence "
-                "and offer to close it and open it again (closing can lose unsaved work, so ask first).")
+        return res.unconfirmed("\nAn app has stopped responding. The last step was NOT repeated and may not have happened. Tell the user in one sentence "
+                               "and offer to close it and open it again (closing can lose unsaved work, so ask first).", "hung",
+                               say="An app stopped responding, so that may not have happened.")
     gone = windows_before - {e[5] for e in _elements}
     if gone and _elements:
-        return (f"\nThe window {sorted(gone)[0]!r} is no longer there. If you did not mean to close it, it may have crashed: do not repeat the step; "
-                "open the app again with open_app, then pc_look.")
+        return res.unconfirmed(f"\nThe window {sorted(gone)[0]!r} is no longer there. If you did not mean to close it, it may have crashed: do not repeat the step; "
+                               "open the app again with open_app, then pc_look.", "window_gone")
     return ""
 
 
@@ -469,7 +485,7 @@ def _safe_retry(x, y, button, double, el):
     def again():
         now = element_at(x, y)
         if now is None or now[3] != el[3]:  # the page moved on: do not click blind
-            return "PC control failed: the target moved"
+            return res.failed("PC control failed: the target moved", "pc")
         return _call("Click", {"loc": [int(x), int(y)], "button": "left", "clicks": 1})
     return again
 
@@ -480,10 +496,10 @@ def _do_click(x, y, button="left", double=False) -> str:
     name, when = _judged.pop((int(x), int(y)), (None, 0.0))
     if time.monotonic() - when > RECHECK_AFTER:  # a yes/no question took time: the page may have moved on
         if err := look_again():
-            return err + " I did not click."
+            return res.failed(err + " I did not click.", "no_screen")
         now = element_at(x, y)
         if (now[3] if now else None) != name:
-            return "The screen changed while I was waiting, so I did not click. Use pc_look and try again."
+            return res.failed("The screen changed while I was waiting, so I did not click. Use pc_look and try again.", "screen_changed")
     global _safe_typed
     _safe_typed = None  # the focus may have moved away from the search box
     return _call("Click", {"loc": [int(x), int(y)], "button": button, "clicks": 2 if double else 1})
@@ -499,16 +515,28 @@ def _in_editor(el) -> bool:
     return el is not None and el[2] in EDITOR_KINDS and any(w in el[5].lower() for w in EDITOR_WINDOWS)
 
 
+def _no(words):
+    """A guard's words as a refusal (None stays None)."""
+    return res.refused(words, "protected") if words else None
+
+
+def _exact_answer(need, typed, line) -> None:
+    """A figure that was read from the screen: what is said about this request must have these numbers."""
+    req = confirm.current()
+    if need and req is not None:
+        req.figures = (need, need + typed, line)
+
+
 def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: bool = False):
     if element_at(x, y) is None:  # not in the last look: the page may have changed (a password box would be missed)
         if err := look_again():
-            return err + " I did not type."
+            return res.failed(err + " I did not type.", "no_screen")
     el = element_at(x, y)
     if _in_calculator(el) and el[2] == "button":
         return USE_KEYBOARD
     if _is_secret_field(el):
-        return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
-    return fileguard.refusal_for_secret(front_window(el)) or _money_page(el)
+        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password")
+    return _no(fileguard.refusal_for_secret(front_window(el))) or _money_page(el)
 
 
 # (window, when) of the last text typed into a search box, address bar or Calculator: Enter right after it sends nothing
@@ -594,7 +622,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     note = ""
     if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
         press_enter, note = False, "\n" + winsearch.NOT_OPENED
-    return _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True) + note
+    done = _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True)
+    return done.with_text(done + note)
 
 
 def _do_type(text, x, y, press_enter=False, clear=False) -> str:
@@ -619,13 +648,13 @@ def _norm_keys(keys: str) -> str:
 
 def _key_refusal(keys: str):
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n", "ctrl+shift+n") and intent.tab_only():
-        return "I did not press it: you asked to close or switch a tab, not to open one."
+        return res.refused("I did not press it: you asked to close or switch a tab, not to open one.", "asked_tab")
     if _norm_keys(keys) in ("enter", "return") and intent.search_type_only():
-        return "I did not press Enter: you asked me only to type in search."
+        return res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type")
     if _norm_keys(keys) in _REFUSED_KEYS:
-        return f"I won't press {keys}: it opens a command box or a system screen."
+        return res.refused(f"I won't press {keys}: it opens a command box or a system screen.", "blocked_key")
     if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:
-        return fileguard.refusal_for_secret(front_window())
+        return _no(fileguard.refusal_for_secret(front_window()))
 
 
 def _key_needs_question(keys: str) -> bool:
@@ -690,23 +719,24 @@ def _type_in_notepad(text: str) -> str:
     _log_cursor("in Notepad before typing")
     area = uia.text_area(handle)
     if area is None:
-        return "I could not put the cursor in Notepad's text area, so I did not type."
+        return res.failed("I could not put the cursor in Notepad's text area, so I did not type.", "no_cursor")
     print(f"[cursor] typing into: {area.get('name') or 'unnamed'!r}")
     request = confirm.current()
     words = _squash(text)
     if words in request.unconfirmed:
         if words in _squash(area.get("text", "")):
             request.unconfirmed.discard(words)
-            return "Typed it into Notepad: the box shows it now. I did not type it again."
-        return "I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice."
+            return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
+        return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
     winsearch.type_text(text.replace("\r\n", "\n"))
     for _ in range(3):
         time.sleep(0.4)
         area = uia.text_area(handle)
         if area and words in _squash(area.get("text", "")):
-            return "Typed it into Notepad: the box shows it."
+            return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
-    return "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user."
+    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                           "not_read_back", say="I could not confirm the text in Notepad.")
 
 
 USE_KEYBOARD = ("I did not click: Calculator is typed on the keyboard, not clicked. Call pc_type_window with window 'Calculator' and "
@@ -748,27 +778,27 @@ def calculator_keys(text: str):
 def _front_window_refusal(window: str, text: str):
     """Bring the window to the front and check it is safe to type there. A refusal text, or None."""
     if not window.strip() or not text:
-        return "Say which window and what to type."
+        return res.failed("Say which window and what to type.", "bad_arguments")
     if window.strip().lower() in ("search", "windows search"):
         return None  # typed by winsearch, which never presses Enter here
     if health.screen_locked():
-        return f"PC control failed: {health.LOCKED}"
+        return res.failed(f"PC control failed: {health.LOCKED}", "locked", say="I could not type: the screen is locked.")
     if not winfocus.focus(_named(window)):
-        return f"I did not type: there is no window called {window!r} that I could bring to the front."
+        return res.failed(f"I did not type: there is no window called {window!r} that I could bring to the front.", "no_window")
     title = sight.foreground_title()
     if health.window_is_elevated():
-        return f"PC control failed: {health.ELEVATED}"
+        return res.failed(f"PC control failed: {health.ELEVATED}", "elevated", say="I could not type: that window runs as administrator.")
     low = title.strip().lower()
     if low == "run" or any(word in low for word in COMMAND_WINDOWS):
-        return "I won't type there: it would run commands."
+        return res.refused("I won't type there: it would run commands.", "command_window")
     if why := sight.is_sensitive(title):
-        return f"I did not type: {why}."
+        return res.refused(f"I did not type: {why}.", "sensitive")
     if low == "calculator" and calculator_keys(text) is None:
-        return "I did not type: give the Calculator the sum as keys, like '12+30='."
+        return res.failed("I did not type: give the Calculator the sum as keys, like '12+30='.", "bad_arguments")
     box = uia.focused()
     if box and box.get("password"):
-        return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
-    return fileguard.refusal_for_secret(title)
+        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password")
+    return _no(fileguard.refusal_for_secret(title))
 
 
 def _window_type_reason(window: str, text: str):
@@ -797,12 +827,12 @@ def pc_type_window(window: str, text: str) -> str:
     if (stopped := stopflag.refusal()) is not None:
         return stopped
     if overlay.show_me_on():
-        return "Show-me mode is on, so I typed nothing. Tell the user what to type."
+        return res.refused("Show-me mode is on, so I typed nothing. Tell the user what to type.", "show_me")
     if window.strip().lower() in ("search", "windows search"):
         return winsearch.type_only(text)
     title = sight.foreground_title()
     if not _named(window)(title):
-        return f"I did not type: {window!r} is not in front any more."
+        return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
     if title.strip().lower() == "calculator":
         keys = calculator_keys(text)
         winsearch.press("esc")  # clear an old sum, or it would be added to
@@ -810,8 +840,9 @@ def pc_type_window(window: str, text: str) -> str:
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
         if shown is None:
-            return f"I could not read the Calculator's display after typing {keys}, so I cannot say the result."
-        return f"Calculator shows {shown} after typing {keys}."
+            return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result.", "not_read_back")
+        _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
+        return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
     if _is_notepad(title):
         if fileguard.new_and_empty(title):
             fileguard.mark_ours(title)
@@ -820,10 +851,10 @@ def pc_type_window(window: str, text: str) -> str:
     time.sleep(0.4)
     box = uia.focused()
     if box is None:
-        return f"Typed it into {window}, but I could not read it back."
+        return res.unconfirmed(f"Typed it into {window}, but I could not read it back.", "not_read_back")
     if _squash(text) not in _squash(box.get("text", "")):
-        return f"I could not confirm the text in {window}: the box does not show what I typed."
-    return f"Typed it into {window}: the box shows it."
+        return res.unconfirmed(f"I could not confirm the text in {window}: the box does not show what I typed.", "not_read_back")
+    return res.ok(f"Typed it into {window}: the box shows it.", "read back from the box")
 
 
 # ---------- closing a browser tab ----------
@@ -837,9 +868,9 @@ def _unsaved_risk(title: str) -> bool:
 
 def _tab_refusal(title_contains: str):
     if not title_contains.strip():
-        return "Tell me which tab to close, for example 'Gmail'."
+        return res.asked("Tell me which tab to close, for example 'Gmail'.")
     if not sight.foreground_title():
-        return "I cannot read the window title here, so I did not close anything."
+        return res.failed("I cannot read the window title here, so I did not close anything.", "no_title")
     return None
 
 
@@ -876,7 +907,7 @@ def pc_close_tab(title_contains: str) -> str:
         from . import tabs
         return tabs.close([title_contains], front_title=title)
     result = _call("Shortcut", {"shortcut": "ctrl+w"})
-    return f'Closed the tab "{title}". ' + result if "fail" not in result.lower() else result
+    return result if _blocked(result) else res.ok(f'Closed the tab "{title}". ' + result, "the close key was sent to that tab")
 
 
 # ---------- looking ----------
@@ -893,7 +924,7 @@ def pc_look(web_page_only: bool = False) -> str:
     text = _read_screen(bool(web_page_only), LOOK_CHARS)
     if secret := fileguard.refusal_for_secret(front_window()):
         forget_screen()
-        return "PAUSED: " + secret
+        return res.refused("PAUSED: " + secret, "sensitive", "I did not look: that page looks private.")
     _log_step("look", not _blocked(text))
     return text
 
@@ -944,7 +975,7 @@ def pc_wait(seconds: int = 2) -> str:
 def _do_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: bool = False) -> str:
     text, window = (text or "").strip(), (window or "").strip()
     if not text and not window:
-        return "Say what to wait for: some text that should appear on the screen, or the name of a window."
+        return res.failed("Say what to wait for: some text that should appear on the screen, or the name of a window.", "bad_arguments")
     seconds = max(1, min(int(seconds), 60))
     args = {"condition": "text_exists" if text else "active_window", "timeout": float(seconds), "interval": 0.25, "use_dom": bool(web_page)}
     if text:
@@ -1014,34 +1045,36 @@ def pc_steps(steps: list[str]) -> str:
         steps: The steps, in order, as short text lines.
     """
     if overlay.show_me_on():
-        return "SHOW-ME mode is on: do not batch. Point at ONE step at a time with pc_point (or pc_click / pc_type / pc_press, which only point), and wait for the user. Nothing was done."
+        return res.refused("SHOW-ME mode is on: do not batch. Point at ONE step at a time with pc_point (or pc_click / pc_type / pc_press, which only point), and wait for the user. Nothing was done.", "show_me")
     steps = as_list(steps, _STEP_SPLIT)
     if not steps or len(steps) > MAX_BATCH:
-        return f"Give between 1 and {MAX_BATCH} steps. " + _STEP_HELP
+        return res.failed(f"Give between 1 and {MAX_BATCH} steps. " + _STEP_HELP, "bad_arguments")
     parsed = []
     for i, line in enumerate(steps, 1):
         try:
             parsed.append(_parse_step(line))
         except ValueError as err:
-            return f"Step {i} ('{line}') was not understood: {err}. Nothing was done."
+            return res.failed(f"Step {i} ('{line}') was not understood: {err}. Nothing was done.", "bad_arguments")
     if any(kind == "click" for kind, _a in parsed[:-1]):
-        return "A click may only be the LAST step (it changes the screen). Nothing was done. " + _STEP_HELP
+        return res.failed("A click may only be the LAST step (it changes the screen). Nothing was done. " + _STEP_HELP, "bad_arguments")
     if not _elements and any(kind in ("type", "click") for kind, _a in parsed):
         if err := look_again():
-            return err + " Nothing was done."
+            return res.failed(err + " Nothing was done.", "no_screen")
     before_batch = _shot
     seen = {i: (el[3] if (el := element_at(a["x"], a["y"])) else None) for i, (kind, a) in enumerate(parsed, 1) if kind in ("type", "click")}
     if any(_in_calculator(element_at(a["x"], a["y"])) for kind, a in parsed if kind in ("type", "click")):
-        return USE_KEYBOARD + " Nothing was done."
+        return res.failed(USE_KEYBOARD + " Nothing was done.", "use_keyboard")
 
     done = []
 
     def stop(i, why, screen=True):
         text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
+        kind = res.partial if done else (res.failed if not isinstance(why, res.Result) else None)
+        outcome = kind(text, "stopped_early") if kind else res.Result(text, why.status, why.reason, why.checked)
         if not screen:
             _log_step("batch stopped", False)
-            return text
-        return _finish("batch screen", text)
+            return outcome
+        return _finish("batch screen", outcome)
 
     for i, (kind, a) in enumerate(parsed, 1):
         if kind in ("type", "click") and i > 1:  # earlier steps may have moved things: is the target still the same element?
@@ -1079,13 +1112,13 @@ def pc_steps(steps: list[str]) -> str:
             result = _do_wait_for(a.get("text", ""), a.get("window", ""), 10)
         _log_step(f"batch {kind}", not _blocked(result))
         if _blocked(result):
-            return stop(i, result, screen=not result.startswith(_NO_SCREEN))
+            return stop(i, result, screen=result.reason not in _NO_SCREEN)
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
     changing = [(k, a) for k, a in parsed if k in ("click", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
     last_click = parsed[-1][1] if parsed[-1][0] == "click" else None
     retry = _safe_retry(last_click["x"], last_click["y"], last_click["button"], False, element_at(last_click["x"], last_click["y"])) if last_click else None
-    return _finish("batch screen", f"All {len(parsed)} steps done: " + "; ".join(done) + ".",
+    return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
                    before=before_batch, typed=typed, retry=retry, check=bool(changing))
 
 
@@ -1098,10 +1131,11 @@ def pc_point(x: int, y: int, instruction: str) -> str:
         instruction: What the user should do there, a few words, like "Click Settings".
     """
     if not overlay.enabled():
-        return "The screen overlay is switched off (OVERLAY=0), so I cannot point. Describe where it is in words instead (use the names from pc_look)."
+        return res.failed("The screen overlay is switched off (OVERLAY=0), so I cannot point. Describe where it is in words instead (use the names from pc_look).", "no_overlay")
     el = element_at(x, y)
     overlay.point(x, y, overlay.label_for(str(instruction)[:60] or "here"), hold=8)
-    return f"Pointed at {('%r' % el[3]) if el else 'that spot'} on the screen. I did not click. Tell the user what to do there, then wait for them."
+    return res.ok(f"Pointed at {('%r' % el[3]) if el else 'that spot'} on the screen. I did not click. Tell the user what to do there, then wait for them.",
+                  "the ring was drawn")
 
 
 def pc_show_me_how(on: bool = True) -> str:
@@ -1112,9 +1146,9 @@ def pc_show_me_how(on: bool = True) -> str:
     """
     overlay.set_show_me(on)
     if on and not overlay.enabled():
-        return "Show-me mode ON, but I cannot draw a pointer (OVERLAY=0): explain each step in words. Nothing is clicked or typed."
-    return ("Show-me mode ON: you only point now; nothing is clicked or typed. Say one step at a time and wait for the user to say done." if on
-            else "Show-me mode OFF: you act on the PC again.")
+        return res.ok("Show-me mode ON, but I cannot draw a pointer (OVERLAY=0): explain each step in words. Nothing is clicked or typed.", "mode switched")
+    return res.ok("Show-me mode ON: you only point now; nothing is clicked or typed. Say one step at a time and wait for the user to say done." if on
+                  else "Show-me mode OFF: you act on the PC again.", "mode switched")
 
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
