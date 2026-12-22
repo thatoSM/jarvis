@@ -4,7 +4,7 @@
          waiting for your yes = steady amber, problem = steady red
     an eye and "Can see your screen" whenever he can see the screen. That is never hidden, not even in a full-screen game.
 
-The voice threads only write a few values into `now` (never wait, never draw). One timer in the tk thread reads them, draws with
+The voice threads only write a few values into `now` (never wait, never draw). The bar's own thread reads them, draws with
 Pillow and hands the picture to a click-through Windows window with see-through edges that can never take the keyboard.
 LOOK=classic in .env brings back the old subtitle bar and red sign. If this bar cannot start or breaks, the old ones are used."""
 import math
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import config, gpumanager, tkhost
+from . import config, gpumanager
 
 BACKGROUND, BORDER, TEXT, MINE = "#111A24", "#2B3A4A", "#EEF4FA", "#9FB0C0"
 NORMAL, NEEDS_YES, PROBLEM = "#4CC9F0", "#F5B942", "#FF7A70"
@@ -235,6 +235,10 @@ class Window:
         import ctypes
         from ctypes import wintypes as w
         self.c, self.w = ctypes, w
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # real pixels, so the bar is sharp when Windows scaling is on
+        except Exception:
+            pass
         u, g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
         u.CreateWindowExW.restype = w.HWND
         u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [ctypes.c_int] * 4 + [w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
@@ -256,6 +260,13 @@ class Window:
         self.screen = u.GetDC(None)
         self.memory = g.CreateCompatibleDC(self.screen)
         self.bitmap, self.bits, self.size, self.shown = None, ctypes.c_void_p(), None, False
+
+    def pump(self):
+        """Answer Windows' messages, or it would call the window "not responding"."""
+        msg = self.w.MSG()
+        while self.u.PeekMessageW(self.c.byref(msg), None, 0, 0, 1):
+            self.u.TranslateMessage(self.c.byref(msg))
+            self.u.DispatchMessageW(self.c.byref(msg))
 
     def scale(self):
         try:
@@ -332,43 +343,49 @@ class LookBar:
         self._closing = threading.Event()
 
     def start(self, timeout=5.0):
+        """The bar gets its own thread. WHY not the tk thread: making tk's hidden root window could take the keyboard focus."""
         if sys.platform != "win32" and self.window_factory is Window:
             self.error = "needs Windows"
             return False
         self._closing.clear()
+        ready = threading.Event()
+        threading.Thread(target=self._run, args=(ready,), daemon=True, name="look-bar").start()
+        if not ready.wait(timeout):
+            self.error = "timed out"
+            self.close()
+        if self.error is not None:
+            self.log(f"(New bar not available: {self.error})")
+            return False
+        return True
 
-        def build(root):
+    def _run(self, ready):
+        """A window belongs to the thread that made it: it is created, drawn and answered to only here."""
+        try:
             self.window = self.window_factory()
             self.renderer = Renderer(self.window.scale(), self.window.screen_width())
             self.tick()  # a drawing problem shows now, while the old bar can still take over
-
-            def again():
-                if self._closing.is_set():
-                    self.window.hide()
-                    return
-                try:
-                    busy = self.tick()
-                except Exception as err:
-                    self.log(f"(New bar stopped: {err}. Using the old subtitles.)")
-                    self.window.hide()
-                    if self.on_fail:
-                        self.on_fail()
-                    return
-                root.after(40 if busy else 60, again)
-            root.after(40, again)
-        try:
-            tkhost.run(build, wait=True, timeout=timeout)
         except Exception as err:
             self.error = err
-            self.log(f"(New bar not available: {err})")
-            return False
-        return True
+            ready.set()
+            return
+        ready.set()
+        pump = getattr(self.window, "pump", lambda: None)
+        try:
+            while not self._closing.is_set():
+                pump()
+                time.sleep(0.04 if self.tick() else 0.06)
+            self.window.hide()
+        except Exception as err:
+            self.log(f"(New bar stopped: {err}. Using the old subtitles.)")
+            self.window.hide()
+            if self.on_fail:
+                self.on_fail()
 
     def close(self):
         self._closing.set()
 
     def tick(self):
-        """One step, in the tk thread. True while there is something on screen."""
+        """One step, in the bar's thread. True while there is something on screen."""
         t = self.clock()
         if t - self._checked >= 1.0:
             self._checked, self._fullscreen, self._animate = t, self.window.fullscreen(), self.window.animations()

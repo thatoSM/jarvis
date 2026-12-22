@@ -106,6 +106,16 @@ class LookTests(unittest.TestCase):
         self.assertEqual((look.BACKGROUND, look.BORDER, look.TEXT, look.MINE, look.NORMAL, look.NEEDS_YES, look.PROBLEM),
                          ("#111A24", "#2B3A4A", "#EEF4FA", "#9FB0C0", "#4CC9F0", "#F5B942", "#FF7A70"))
 
+    def test_the_bar_runs_in_its_own_thread_and_falls_back_when_it_cannot_draw(self):
+        window = FakeWindow()
+        bar = look.LookBar(captions.CaptionModel(), enabled=lambda: True, window=lambda: window, log=lambda *_: None)
+        self.assertTrue(bar.start())
+        bar.close()
+
+        def broken():
+            raise OSError("no window")
+        self.assertFalse(look.LookBar(captions.CaptionModel(), window=broken, log=lambda *_: None).start())
+
     def test_classic_look_opens_no_new_bar(self):
         with mock.patch.object(config, "LOOK", "classic"):
             self.assertIsNone(look.open_bar(captions.CaptionModel()))
