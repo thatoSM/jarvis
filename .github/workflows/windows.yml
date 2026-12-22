@@ -12,6 +12,7 @@ on:
       - "jarvis/**"
       - "tests/windows_smoke.py"
       - "tests/windows_mcp_smoke.py"
+      - "tests/windows_practice_smoke.py"
       - "tests/windows_pythonw_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
@@ -67,6 +68,9 @@ jobs:
           if (-not $r.pythonw) { throw "the test did not run under pythonw.exe" }
           if (-not $r.ok) { throw "handshake did not complete: $($r.error)" }
           if ($r.command -join " " -match "pythonw") { throw "the helper was started through pythonw: $($r.command -join ' ')" }
+      - name: Daily 30 practice window - can it be shown and read
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_practice_smoke.py
       - name: Measure the speech-to-first-sound parts
         shell: cmd
         run: .\venv\Scripts\python.exe tests\latency_smoke.py

@@ -4,6 +4,7 @@ and writes data\\CHECK.md with PASS, FAIL or NOT TESTED and the reason for each.
 The rule that matters: NOTHING HEARD IS NEVER A PASS. If the microphone cannot hear a test tone, everything that depends on the
 microphone is NOT TESTED (with the likely reason), not PASS and not FAIL.
 Run it when the PC is idle and your documents are closed: it plays sounds and (PC control) takes over the mouse and keyboard for a minute."""
+import contextlib
 import json
 import re
 import sys
@@ -356,21 +357,46 @@ def check_screen(state, say):
     return Result("Screen reading", FAIL, f"status {data.get('status')}, answer {data.get('answer')!r} (correct: domain [-7,-3], range [-15,0])")
 
 
+class _Tee:
+    """Shows what is printed and keeps it."""
+
+    def __init__(self, stream):
+        self.stream, self.text = stream, ""
+
+    def write(self, s):
+        self.text += s
+        return self.stream.write(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def last_line(self):
+        lines = [line.strip() for line in self.text.splitlines() if line.strip()]
+        return lines[-1] if lines else ""
+
+
 def check_pc(state, say):
     if sys.platform != "win32":
         return Result("PC control", SKIP, "needs Windows")
     from .pcbench import run as pcrun
     out = config.DATA_DIR / "pcbench-check"
+    (out / "results.json").unlink(missing_ok=True)  # an old run's result must never count as this one
     say("  PC control: opening Notepad and Calculator by itself. Do not touch the mouse or keyboard (about 1 minute) ...")
+    printed = _Tee(sys.stdout)
     try:
-        code = pcrun.main(["--runs", "1", "--only", "notepad_type,calc_add", "--stop-runs", "0", "--out", str(out)])
+        with contextlib.redirect_stdout(printed):
+            code = pcrun.main(["--runs", "1", "--only", "notepad_type,calc_add", "--stop-runs", "0", "--out", str(out)])
     except SystemExit as err:
         return Result("PC control", SKIP, f"did not start: {err}")
+    except Exception as err:
+        return Result("PC control", FAIL, f"could not run: {type(err).__name__}: {str(err)[:200]}")
     try:
         data = json.loads((out / "results.json").read_text(encoding="utf-8"))
         rows = data["runs"]
     except (OSError, ValueError, KeyError):
-        return Result("PC control", SKIP if code else FAIL, "no result file was written")
+        # the benchmark prints why it gave up ("Close these first: notepad.exe"): show that, not just "no file"
+        why = printed.last_line() or "it stopped without saying why"
+        return Result("PC control", SKIP if code else FAIL, f"did not run: {why[:250]}")
     ok = [r for r in rows if r.get("success")]
     if rows and len(ok) == len(rows):
         return Result("PC control", PASS, f"{len(ok)}/{len(rows)} real tasks done (Notepad typing, Calculator 12+30), nothing unapproved")
