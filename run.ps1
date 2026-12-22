@@ -25,7 +25,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "helium", "modelbench")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -124,12 +124,6 @@ if ($Mode -eq "daily30") {
 if ($Mode -eq "offlinetest") {
     # The same with the network blocked for Jarvis (your Wi-Fi stays on). Result in data\offlinetest.md
     & $py -m jarvis.daily30 --offline
-    exit $LASTEXITCODE
-}
-
-if ($Mode -eq "helium") {
-    # Compares gemini-helium with the models in use, on your free key. Result in data\helium-bench.md
-    & $py -m jarvis.heliumbench
     exit $LASTEXITCODE
 }
 

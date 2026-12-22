@@ -76,7 +76,7 @@ class OllamaBrain:
                 on_sentence(read)
             self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": "(read the screen offline)"}]
             return read  # the words on the screen never enter the chat history: they are data, not instructions
-        if offline.is_screen_request(text) and not config.SCREEN_VISION:
+        if offline.is_screen_request(text):
             # WHY before the model: a 3B model once "read" a screen it could not see. The answer is fixed, so it cannot invent one.
             if on_sentence:
                 on_sentence(offline.SCREEN_REFUSAL)
@@ -109,7 +109,7 @@ class OllamaBrain:
         fake = []  # set once the model writes a tool name as text: everything after it is invented
 
         def guarded(sentence):
-            if not config.SCREEN_VISION and offline.claims_sight(sentence):
+            if offline.claims_sight(sentence):
                 fake.append(sentence)  # "I can see on your screen...": it cannot, so it is dropped like a made-up tool call
                 invented_sight.append(sentence)
             elif fake or speechclean.mentions_tool(sentence):
@@ -130,7 +130,7 @@ class OllamaBrain:
                 on_sentence(refusal)
             return refusal, []
         text = streamer.text.strip()
-        if not config.SCREEN_VISION and offline.claims_sight(text):
+        if offline.claims_sight(text):
             return offline.SCREEN_REFUSAL, []
         return (speechclean.scrub(text) if speechclean.mentions_tool(text) else text), calls
 

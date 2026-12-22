@@ -7,7 +7,7 @@ import sys
 from . import config, gpu
 
 NEED_MB = {"large-v3-turbo": 1800, "medium.en": 1600, "small.en": 900, "base.en": 500, "tiny.en": 400,
-           "llama3.2:3b": 2600, "qwen3.5:4b": 4300, "moondream": 2000}
+           "llama3.2:3b": 2600, "qwen3.5:4b": 4300}
 SPARE_MB = 500  # for the desktop, the browser and Windows itself
 HOT_C = config.GPU_WARN_C  # 80 by default
 

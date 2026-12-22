@@ -11,7 +11,6 @@ from .studystash import search_studystash
 from .system import system_action, system_check, system_details
 from .time_tool import get_time
 from .timers import cancel_timer, list_timers, set_timer
-from .wikipedia import wikipedia_lookup
 
 
 def offline_help() -> str:
@@ -20,7 +19,7 @@ def offline_help() -> str:
 
 
 ALL_TOOLS = [
-    get_time, open_app, open_website, web_search, wikipedia_lookup,
+    get_time, open_app, open_website, web_search,
     remember_fact, recall_facts,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
@@ -30,8 +29,5 @@ ALL_TOOLS = [
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS
     ALL_TOOLS.extend(PC_TOOLS)
-if config.SCREEN_VISION:  # opt-in, needs `ollama pull moondream`
-    from .vision import describe_screen
-    ALL_TOOLS.append(describe_screen)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)
 DESTRUCTIVE = [f.__name__ for f in ALL_TOOLS if getattr(f, "destructive", False)]

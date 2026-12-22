@@ -44,7 +44,7 @@ def health(snapshot):
     net = data.get("network")
     if net is not None:
         if not net["internet"]:
-            out.append(("warn", "there is no internet, so Gemini, Wikipedia and StudyStash are offline and I am using local answers only"))
+            out.append(("warn", "there is no internet, so Gemini, web search and StudyStash are offline and I am using local answers only"))
         elif not net["gemini"]:
             out.append(("warn", "the internet works but Gemini cannot be reached, so I am using the local model"))
     tools = data.get("tools")

@@ -24,7 +24,7 @@ except ImportError:
 
 from jarvis import brain as brain_module, config, confirm, main, offline, ollama_api  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain  # noqa: E402
-from jarvis.tools import ALL_TOOLS, apps, notes, search, studystash, timers, wikipedia  # noqa: E402
+from jarvis.tools import ALL_TOOLS, apps, notes, search, studystash, timers  # noqa: E402
 
 try:
     from test_dashboard import FakeHost, scan_with  # noqa: E402
@@ -109,11 +109,6 @@ class DoesNotWorkOffline(OfflineBase):
         self.assertIn("offline", text)
         self.assertIn("timers", text)  # and says what still works
 
-    def test_wikipedia_is_labelled_unverified(self):
-        with mock.patch.object(wikipedia, "_get", side_effect=urllib.error.URLError("x")), \
-                mock.patch.object(ollama_api, "answer", return_value="A thing."):
-            self.assertIn("UNVERIFIED", wikipedia.wikipedia_lookup("thing"))
-
     def test_studystash_falls_back_to_local_notes_and_says_so(self):
         notes.add_note("maths", "derivative of x squared is 2x")
         env = {"STUDYSTASH_URL": "https://stash.test", "STUDYSTASH_TOKEN": "t", "STUDYSTASH_EMAIL": "", "STUDYSTASH_PASSWORD": ""}
@@ -127,7 +122,7 @@ class DoesNotWorkOffline(OfflineBase):
 
     def test_the_list_of_what_does_not_work_names_all_three(self):
         joined = " ".join(offline.DOES_NOT).lower()
-        for word in ("web search", "wikipedia", "studystash"):
+        for word in ("web search", "studystash"):
             self.assertIn(word, joined)
 
 
@@ -167,7 +162,7 @@ class ModeNoticeTests(unittest.TestCase):
         self.assertFalse(b.offline)
 
     def test_the_spoken_notice_lists_both_sides(self):
-        for word in ("chat", "notes", "PC actions", "timers", "system status", "web search", "Wikipedia", "StudyStash"):
+        for word in ("chat", "notes", "PC actions", "timers", "system status", "web search", "StudyStash"):
             self.assertIn(word, offline.SPOKEN_OFFLINE)
 
     def test_the_prompt_tells_the_local_model_when_offline(self):
@@ -191,31 +186,6 @@ class ModeNoticeTests(unittest.TestCase):
         with mock.patch("builtins.print"), mock.patch.object(main.time, "sleep"):
             main.timer_notifier(speaker)("Your timer is done.")
         speaker.speak.assert_called_once_with("Your timer is done.")
-
-
-class VisionOptInTests(unittest.TestCase):
-    def test_off_by_default_and_not_a_tool(self):
-        self.assertFalse(config.SCREEN_VISION)
-        self.assertNotIn("describe_screen", {f.__name__ for f in ALL_TOOLS})
-
-    def test_describe_screen_sends_the_picture_to_local_ollama_only(self):
-        from jarvis.tools import vision
-        with mock.patch.object(vision, "_grab_png", return_value=b"png"), \
-                mock.patch.object(ollama_api, "_post", return_value={"message": {"content": "A code editor."}}) as post:
-            text = vision.describe_screen("what is this?")
-        self.assertIn("A code editor.", text)
-        path, body, _ = post.call_args[0]
-        self.assertEqual(path, "/api/chat")
-        self.assertEqual(body["model"], config.VISION_MODEL)
-        self.assertEqual(len(body["messages"][0]["images"]), 1)
-
-    def test_a_missing_model_is_explained(self):
-        from jarvis.tools import vision
-        ollama_api._down_until = 0
-        with mock.patch.object(vision, "_grab_png", return_value=b"png"), \
-                mock.patch.object(ollama_api, "_post", side_effect=urllib.error.URLError("down")):
-            self.assertIn("ollama pull moondream", vision.describe_screen())
-        ollama_api._down_until = 0
 
 
 if __name__ == "__main__":

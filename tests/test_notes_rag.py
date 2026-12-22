@@ -1,4 +1,4 @@
-"""Wikipedia tool and local notes search. No network and no Ollama: _get / _post are replaced."""
+"""Local notes search. No network and no Ollama: _get / _post are replaced."""
 import io
 import os
 import sys
@@ -15,52 +15,11 @@ sys.modules["dotenv"].load_dotenv = lambda *a, **k: None
 sys.modules["ddgs"].DDGS = object
 
 from jarvis import memory, ollama_api, rag  # noqa: E402
-from jarvis.tools import studystash, wikipedia  # noqa: E402
+from jarvis.tools import studystash  # noqa: E402
 from jarvis.tools.notes import add_note, search_notes  # noqa: E402
 
 OFFLINE = urllib.error.URLError("no wifi")
 
-
-def http_error(code):
-    return urllib.error.HTTPError("https://x.test", code, "x", {}, io.BytesIO(b""))
-
-
-class WikipediaTests(unittest.TestCase):
-    def test_online_returns_the_article_summary(self):
-        replies = [{"pages": [{"key": "Alan_Turing"}]}, {"title": "Alan Turing", "extract": "English mathematician."}]
-        urls = []
-        with mock.patch.object(wikipedia, "_get", side_effect=lambda url: urls.append(url) or replies.pop(0)):
-            result = wikipedia.wikipedia_lookup("alan turing")
-        self.assertEqual(result, "Alan Turing (Wikipedia): English mathematician.")
-        self.assertIn("/search/title?q=alan+turing", urls[0])
-        self.assertTrue(urls[1].endswith("/page/summary/Alan_Turing"))
-
-    def test_no_article(self):
-        with mock.patch.object(wikipedia, "_get", return_value={"pages": []}):
-            self.assertIn("no article", wikipedia.wikipedia_lookup("qwertyzzz"))
-        with mock.patch.object(wikipedia, "_get", side_effect=http_error(404)):
-            self.assertIn("no article", wikipedia.wikipedia_lookup("x"))
-
-    def test_offline_uses_ollama_and_says_unverified(self):
-        with mock.patch.object(wikipedia, "_get", side_effect=OFFLINE), \
-                mock.patch.object(ollama_api, "answer", return_value="A thing.") as ans:
-            result = wikipedia.wikipedia_lookup("thing")
-        self.assertIn("Offline", result)
-        self.assertIn("UNVERIFIED", result)
-        self.assertIn("A thing.", result)
-        self.assertEqual(ans.call_count, 1)
-
-    def test_offline_and_no_ollama_says_so(self):
-        with mock.patch.object(wikipedia, "_get", side_effect=OFFLINE), \
-                mock.patch.object(ollama_api, "answer", side_effect=ollama_api.OllamaUnavailable("down")):
-            result = wikipedia.wikipedia_lookup("thing")
-        self.assertIn("Offline", result)
-        self.assertNotIn("UNVERIFIED answer", result)
-
-    def test_rate_limit_counts_as_unavailable_not_missing(self):
-        with mock.patch.object(wikipedia, "_get", side_effect=http_error(429)), \
-                mock.patch.object(ollama_api, "answer", return_value="ok"):
-            self.assertIn("UNVERIFIED", wikipedia.wikipedia_lookup("thing"))
 
 
 def fake_embed(texts, timeout=30):
