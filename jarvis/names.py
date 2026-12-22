@@ -24,16 +24,37 @@ def key(name):
     return "".join(c for c in (name or "").lower() if c.isalnum())
 
 
+_ids = {}  # app name (lower case) -> AppID, from Get-StartApps
+
+
+def parse_start_apps(text):
+    """Get-StartApps as JSON -> [(name, AppID)]. One app comes back as an object, not a list."""
+    try:
+        data = json.loads(text or "[]")
+    except ValueError:
+        return []
+    data = [data] if isinstance(data, dict) else data
+    return [(str(d["Name"]).strip(), str(d["AppID"]).strip()) for d in data if d.get("Name") and d.get("AppID")]
+
+
+def app_id(name):
+    installed()
+    return _ids.get((name or "").strip().lower())
+
+
 def _start_apps():
     """Every app in the Start Menu, Store apps included (Windows only; [] elsewhere or when it fails)."""
     if sys.platform != "win32":
         return []
     try:
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-StartApps | Select-Object -ExpandProperty Name"],
-                             capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW).stdout
-    except (OSError, subprocess.SubprocessError):
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=NO_WINDOW).stdout
+    except (OSError, ValueError, subprocess.SubprocessError):
         return []
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    apps = parse_start_apps(out)
+    _ids.update({name.lower(): appid for name, appid in apps})
+    return [name for name, _appid in apps]
 
 
 def installed():

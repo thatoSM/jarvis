@@ -80,7 +80,8 @@ class CloseTabTests(unittest.TestCase):
     def test_wrong_tab_is_refused_without_pressing(self):
         with mock.patch.object(pc.sight, "foreground_title", return_value="Inbox - Gmail - Google Chrome"), \
                 mock.patch.object(pc, "_call") as call:
-            self.assertIn("not", pc._tab_refusal("YouTube"))
+            with mock.patch("jarvis.tools.tabs.read_tabs", return_value=[]):
+                self.assertIn("did not close", pc.pc_close_tab("YouTube"))
             self.assertIsNone(pc._tab_refusal("gmail"))
             call.assert_not_called()
 

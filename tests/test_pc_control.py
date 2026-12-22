@@ -174,7 +174,7 @@ class PcTools(PcBase):
     def test_asking_is_impossible_outside_a_turn(self):
         confirm.end_turn()
         self.look()
-        self.assertIn("said no", pc.pc_click(600, 400))  # no open utterance = no permission
+        self.assertIn("could not ask", pc.pc_click(600, 400))  # no open utterance = no permission
 
     # ----- refusals -----
     def test_never_types_into_a_password_field(self):
@@ -473,7 +473,7 @@ class PcSpeed(PcBase):
 
     def test_batch_never_asks_it_stops_where_a_yes_no_would_be_needed(self):
         self.look()
-        out = pc.pc_steps(["press ctrl+l", "type 100,50 hello\nworld", "press tab"])
+        out = pc.pc_steps(["press ctrl+l", "type 400,300 hello\nworld", "press tab"])
         self.assertIn("Stopped at step 2", out)
         self.assertIn("pc_type", out)
         self.assertNotIn("Type", [t for t in self.tools()])  # nothing typed

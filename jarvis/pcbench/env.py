@@ -93,6 +93,9 @@ def running_kill_images() -> list:
 
 
 def which(exe: str) -> bool:
+    if exe.startswith("app:"):  # a Store app has no program on PATH: it must be on the Start Menu list
+        from .. import names
+        return names.app_id(exe[4:]) is not None
     return shutil.which(exe) is not None
 
 

@@ -45,7 +45,7 @@ class Overlay(base.PcBase):
         self.addCleanup(overlay.close)
         self.addCleanup(overlay.set_show_me, False)
         self.fake.events.clear()
-        for name, value in (("OVERLAY", True), ("OVERLAY_LEAD", 0.0)):
+        for name, value in (("OVERLAY", True),):
             patcher = mock.patch.object(config, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -53,45 +53,40 @@ class Overlay(base.PcBase):
     def tools(self):
         return [c["tool"] for c in self.calls()]
 
-    def test_click_rings_the_target_with_a_step_number(self):
+    def test_normal_control_draws_no_rings_no_step_text_and_no_names(self):
         self.look()
         pc.pc_click(650, 400)
-        self.assertEqual(self.fake.events[0][:4], ("draw", 650, 400, "Step 1: click 'Open'"))
-        self.assertIn("Click", self.tools())
-
-    def test_typing_and_keys_are_shown_too_and_steps_count_up(self):
-        self.look()
         pc.pc_type("cats", 300, 200)
         pc.pc_press("ctrl+l")
-        labels = [e[3] if e[0] == "draw" else e[1] for e in self.fake.events if e[0] != "clear"]
-        self.assertEqual(labels, ["Step 1: type 'cats' in 'Search'", "Step 2: press ctrl+l"])
-        self.assertEqual(self.fake.events[1][0], "banner")  # a key press has no spot to ring
+        pc.pc_wait(1)
+        self.assertEqual(self.fake.events, [])
+        self.assertIn("Click", self.tools())
 
-    def test_new_turn_starts_at_step_one_again(self):
+    def test_show_me_labels_the_target_with_a_step_number_that_restarts_per_request(self):
         self.look()
+        pc.pc_show_me_how(True)
         pc.pc_click(650, 400)
         base.confirm.begin_turn("again")
         pc.pc_click(650, 400)
-        self.assertEqual([e[3] for e in self.fake.events if e[0] == "draw"], ["Step 1: click 'Open'", "Step 1: click 'Open'"])
+        self.assertEqual([e[3] for e in self.fake.events if e[0] == "draw"], ["Step 1: you click 'Open'", "Step 1: you click 'Open'"])
 
-    def test_looking_and_waiting_draw_nothing(self):
-        self.look()
-        pc.pc_wait(1)
-        self.assertEqual(self.fake.events, [])
-
-    def test_overlay_off_means_no_drawing_and_normal_clicking(self):
+    def test_show_me_with_the_overlay_off_never_clicks_types_or_presses(self):
         self.look()
         with mock.patch.object(config, "OVERLAY", False):
-            pc.pc_click(650, 400)
-            self.assertIn("not available", pc.pc_show_me_how(True).replace("switched off", "not available"))
+            self.assertIn("words", pc.pc_show_me_how(True))
+            out = pc.pc_click(600, 400)  # the Send button
+            pc.pc_type("hi", 400, 300, press_enter=True)
+            pc.pc_press("enter")
+            pc.pc_scroll()
+        self.assertIn("did NOT do it", out)
+        self.assertEqual([t for t in self.tools() if t in ("Click", "Type", "Shortcut", "Scroll")], [])
         self.assertEqual(self.fake.events, [])
-        self.assertIn("Click", self.tools())
 
     def test_a_broken_overlay_never_stops_the_task(self):
-        self.fake.draw = mock.Mock(side_effect=RuntimeError("no desktop"))
+        self.fake.banner = mock.Mock(side_effect=RuntimeError("no desktop"))
         self.look()
-        pc.pc_click(650, 400)
-        self.assertIn("Click", self.tools())
+        pc.pc_show_me_how(True)
+        self.assertIn("SHOW-ME", pc.pc_click(650, 400))
 
     def test_stopped_task_clears_the_ring_and_does_nothing(self):
         self.look()

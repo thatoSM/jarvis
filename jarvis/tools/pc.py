@@ -131,7 +131,8 @@ def remember_screen(text: str) -> None:
 
 
 def forget_screen() -> None:
-    global _elements, _shot
+    global _elements, _shot, _safe_typed
+    _safe_typed = None
     _elements = []
     _shot = frozenset()
 
@@ -215,17 +216,12 @@ def _target(name: str, args: dict):
     return "scroll", "", None, None
 
 
-def _point_at(name: str, args: dict) -> None:
-    verb, what, x, y = _target(name, args)
-    label = overlay.label_for(verb, what)
-    overlay.point(x, y, label) if x is not None else overlay.banner(label)
-    if config.OVERLAY_LEAD > 0 and overlay.visible():
-        time.sleep(config.OVERLAY_LEAD)  # a moment to see where it is going
-
-
 def _point_instead(name: str, args: dict) -> str:
     verb, what, x, y = _target(name, args)
     label = overlay.label_for("you " + verb, what)
+    if not overlay.enabled():
+        return (f"SHOW-ME mode: I did NOT do it, and I cannot draw a pointer. Tell the user in words what to do ({label}), "
+                "then wait until they say they are done, then pc_look.")
     overlay.point(x, y, label, hold=8) if x is not None else overlay.banner(label, hold=8)
     return (f"SHOW-ME mode: I pointed at it ({label}) and did NOT do it. Tell the user in one short sentence what to do there, "
             "then wait until they say they are done, then pc_look.")
@@ -235,10 +231,8 @@ def _call(name: str, args: dict, timeout=None) -> str:
     if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
         overlay.clear()
         return stopped
-    if name in _ACTIONS and overlay.enabled():
-        if overlay.show_me_on():  # "show me how": point, never act
-            return _point_instead(name, args)
-        _point_at(name, args)
+    if name in _ACTIONS and overlay.show_me_on():  # "show me how": never act, even with the overlay switched off
+        return _point_instead(name, args)
     if name in _ACTIONS:  # input sent to a locked screen or an administrator window goes nowhere: say so, never "done"
         if health.screen_locked():
             return f"PC control failed: {health.LOCKED}"
@@ -485,6 +479,8 @@ def _do_click(x, y, button="left", double=False) -> str:
         now = element_at(x, y)
         if (now[3] if now else None) != name:
             return "The screen changed while I was waiting, so I did not click. Use pc_look and try again."
+    global _safe_typed
+    _safe_typed = None  # the focus may have moved away from the search box
     return _call("Click", {"loc": [int(x), int(y)], "button": button, "clicks": 2 if double else 1})
 
 
@@ -508,9 +504,32 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
     return fileguard.refusal_for_secret(front_window(el)) or _money_page(el)
 
 
+# (window, when) of the last text typed into a search box, address bar or Calculator: Enter right after it sends nothing
+_safe_typed = None
+SAFE_TYPED_SECONDS = 30.0
+_KEEPS_FOCUS = ("backspace", "ctrl+a", "delete", "del")  # keys after which the cursor is still in that box
+
+
+def _just_typed_safely(title: str) -> bool:
+    return _safe_typed is not None and _safe_typed[0] == title and time.monotonic() - _safe_typed[1] < SAFE_TYPED_SECONDS
+
+
+def _is_tool_window(title: str) -> bool:
+    """Calculator and the Windows search box: nothing typed there is sent anywhere."""
+    return (title or "").strip().lower() in ("calculator", "search")
+
+
+def _is_safe_field(el) -> bool:
+    return _is_tool_window(front_window(el)) or (el is not None and el[2] in ("edit", "combo box", "document", "text")
+                                                 and _has_word(el[3], SAFE_ENTER_WORDS))
+
+
 def _type_reason(text, x, y, press_enter=False, clear=False):
     """Why typing needs a yes/no, or None."""
     el = element_at(x, y)
+    if _is_safe_field(el):
+        other = _control_chars(text.replace("\r\n", "\n")) - {"\n"}  # a new line only runs the search; Tab or Esc leave the box
+        return ("Tab" if "\t" in other else "a control key") if other else None
     if el is not None and el[2] in EDITOR_KINDS and (why := fileguard.change_reason(front_window(el))):
         return why  # an existing document: never typed into or cleared unasked
     keys = _control_chars(text.replace("\r\n", "\n"))
@@ -563,6 +582,8 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
     el = element_at(x, y)
     if el is not None and el[2] in EDITOR_KINDS and fileguard.new_and_empty(front_window(el)):
         fileguard.mark_ours(front_window(el))  # from now on this document holds only text we wrote
+    global _safe_typed
+    _safe_typed = (front_window(el), time.monotonic()) if _is_safe_field(el) else None
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
 
 
@@ -588,6 +609,11 @@ def _key_needs_question(keys: str) -> bool:
     if overlay.show_me_on():
         return False
     k = _norm_keys(keys)
+    title = front_window()
+    if k in ("enter", "return") and (_is_tool_window(title) or _just_typed_safely(title)):
+        return False  # Enter in a search box, address bar or Calculator sends nothing
+    if k in ("delete", "del") and _is_tool_window(title):
+        return False
     return k in _ASK_KEYS or (k in fileguard.TEXT_CHANGING_KEYS and _key_text_reason() is not None)
 
 
@@ -613,6 +639,9 @@ def pc_press(keys: str) -> str:
 
 
 def _do_press(keys) -> str:
+    global _safe_typed
+    if _norm_keys(keys) not in _KEEPS_FOCUS:
+        _safe_typed = None
     return _call("Shortcut", {"shortcut": keys.strip()})
 
 
@@ -626,19 +655,28 @@ def _unsaved_risk(title: str) -> bool:
 
 
 def _tab_refusal(title_contains: str):
-    want = title_contains.strip().lower()
-    title = sight.foreground_title()
-    if not want:
+    if not title_contains.strip():
         return "Tell me which tab to close, for example 'Gmail'."
-    if not title:
+    if not sight.foreground_title():
         return "I cannot read the window title here, so I did not close anything."
-    if want not in title.lower():
-        return f'The tab in front is "{title}", not "{title_contains}". I did not close anything. Switch to it first, or tell me to.'
     return None
 
 
+_BROWSER_NAME = re.compile(r"\s*[-–—]\s*(google chrome|chrome|brave|microsoft\u200b? edge|edge|mozilla firefox|firefox|opera)\s*$", re.I)
+
+
+def page_title(title: str) -> str:
+    """A window title without the browser's name at the end."""
+    return _BROWSER_NAME.sub("", title or "")
+
+
+def _front_match(title_contains: str) -> bool:
+    # WHY strip the browser's name: "Google" must not match every tab of "... - Google Chrome"
+    return title_contains.strip().lower() in page_title(sight.foreground_title()).lower()
+
+
 def _tab_needs_question(title_contains: str) -> bool:
-    return _unsaved_risk(sight.foreground_title())
+    return _front_match(title_contains) and _unsaved_risk(sight.foreground_title()) and not overlay.show_me_on()
 
 
 def _tab_question(title_contains: str) -> str:
@@ -647,12 +685,15 @@ def _tab_question(title_contains: str) -> str:
 
 @destructive(_tab_question, precheck=_tab_refusal, ask_if=_tab_needs_question)
 def pc_close_tab(title_contains: str) -> str:
-    """Close the browser tab in front, but only if its title contains title_contains (like 'Gmail'). Checks the window title only: no screen reading, so it is fast. Asks the user first only when the title suggests unsaved text (a draft or a compose window).
+    """Close ONE browser tab whose title contains title_contains (like 'Gmail'), in front or not. For several tabs use pc_tabs with all the names at once.
 
     Args:
         title_contains: A word from the tab's title, for example 'Gmail'.
     """
     title = sight.foreground_title()
+    if not _front_match(title_contains):
+        from . import tabs
+        return tabs.close([title_contains], front_title=title)
     result = _call("Shortcut", {"shortcut": "ctrl+w"})
     return f'Closed the tab "{title}". ' + result if "fail" not in result.lower() else result
 
@@ -880,13 +921,15 @@ def pc_show_me_how(on: bool = True) -> str:
     Args:
         on: True to only point, False to act again.
     """
-    if on and not overlay.enabled():
-        return "The screen overlay is switched off (OVERLAY=0), so I cannot point at things. Tell the user, and explain the steps in words."
     overlay.set_show_me(on)
+    if on and not overlay.enabled():
+        return "Show-me mode ON, but I cannot draw a pointer (OVERLAY=0): explain each step in words. Nothing is clicked or typed."
     return ("Show-me mode ON: you only point now; nothing is clicked or typed. Say one step at a time and wait for the user to say done." if on
             else "Show-me mode OFF: you act on the PC again.")
 
 
-PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_press, pc_close_tab, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
+from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
+
+PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

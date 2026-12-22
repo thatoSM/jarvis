@@ -5,6 +5,7 @@
 #   .\run.ps1 -Mode voice     hold F9 to talk
 #   .\run.ps1 -Mode wake      say "hey jarvis"
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
+#   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
@@ -25,7 +26,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -76,6 +77,12 @@ if ($Menu -and -not $Mode) {
 }
 
 if (-not $Mode) { $Mode = "wake" }  # no -Mode: listen for "hey jarvis"
+
+if ($Mode -eq "apps") {
+    # Counts how many installed apps resolve by name; opens nothing and needs no key
+    & $py -m jarvis.appcheck
+    exit $LASTEXITCODE
+}
 
 if ($Mode -eq "doctor") {
     & $py -m jarvis.doctor

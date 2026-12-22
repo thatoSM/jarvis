@@ -458,7 +458,7 @@ class ToolTests(unittest.TestCase):
 
     def test_no_confirmer_or_no_utterance_means_no_action_at_all(self):
         confirm.end_turn()  # no utterance is open: nobody asked for anything
-        self.assertIn("said no", self.act("close_program", "zorblax.exe"))
+        self.assertIn("could not ask", self.act("close_program", "zorblax.exe"))
         self.assertEqual(self.host.asked_to_close, [])
 
     def test_the_source_never_uses_a_shell_or_a_model_supplied_command(self):

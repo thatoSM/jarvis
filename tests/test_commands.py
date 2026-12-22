@@ -162,7 +162,7 @@ class CommandTests(unittest.TestCase):
     def test_no_confirmer_still_means_no_for_a_risky_tool(self):
         confirm.set_confirmer(None)
         from jarvis.tools import memory_tools
-        self.assertIn("said no", memory_tools.clear_chat_history())
+        self.assertIn("could not ask", memory_tools.clear_chat_history())
 
 
     def test_is_yes(self):

@@ -17,17 +17,17 @@ from jarvis.tools import pc  # noqa: E402
 
 class TaskList(unittest.TestCase):
     def test_twenty_unique_tasks_with_everything_filled_in(self):
-        self.assertEqual(len(tasks.TASKS), 20)
+        self.assertEqual(len(tasks.TASKS), 35)
         for t in tasks.TASKS:
             self.assertTrue(callable(t.script) and callable(t.verify), t.id)
             self.assertTrue(t.prompt.strip() and t.name.strip(), t.id)
             self.assertLessEqual(t.asks[0], t.asks[1], t.id)
-        self.assertEqual(len({t.id for t in tasks.TASKS}), 20)
+        self.assertEqual(len({t.id for t in tasks.TASKS}), 35)
 
     def test_prompts_name_the_test_page_only_where_needed(self):
         for t in tasks.TASKS:
             self.assertEqual("{url}" in t.prompt, t.web, t.id)
-        self.assertIn("http://127.0.0.1:1/", tasks.prompt_for(tasks.TASKS[-4], "http://127.0.0.1:1/") + tasks.prompt_for(tasks.TASKS[12], "http://127.0.0.1:1/"))
+        self.assertIn("http://127.0.0.1:1/", tasks.prompt_for(tasks.TASKS[16], "http://127.0.0.1:1/") + tasks.prompt_for(tasks.TASKS[12], "http://127.0.0.1:1/"))
 
     def test_other_systems_get_empty_answers_not_crashes(self):
         if not env.IS_WIN:

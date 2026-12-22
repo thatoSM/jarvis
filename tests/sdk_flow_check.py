@@ -14,6 +14,7 @@ from unittest import mock
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "sdk.db")
 os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log")
 os.environ["GEMINI_API_KEY"] = "fake-key"
+os.environ["JARVIS_UNDER_TEST"] = "1"  # a real Windows PC must not get key presses from a test
 
 REQUESTS = []
 GATE = threading.Event()  # opened by the client once it has received the first sentence

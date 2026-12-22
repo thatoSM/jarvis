@@ -7,7 +7,7 @@ import sys
 import time
 from urllib.parse import quote_plus
 
-from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, sight, winfocus
+from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, winfocus
 from .tools import apps, memory_tools, notes, studystash, timers
 from .winproc import NO_WINDOW
 
@@ -44,6 +44,8 @@ def send_keys(combo):
 
 def _blocked():
     """Why keys must not be sent right now, or None."""
+    if overlay.show_me_on():
+        return "Show-me mode is on, so I pressed nothing. Say stop show me and ask again."
     if health.screen_locked():
         return f"Nothing was done: {health.LOCKED}."
     if health.window_is_elevated():

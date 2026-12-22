@@ -2,7 +2,7 @@
 import it here and add it to ALL_TOOLS. Gemini reads the hints/docstring to
 learn what the tool does, so keep them accurate."""
 from .. import config, offline
-from .apps import open_app, open_website
+from .apps import open_app, open_website, windows_search
 from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .restart import restart_jarvis
@@ -29,5 +29,6 @@ ALL_TOOLS = [
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS
     ALL_TOOLS.extend(PC_TOOLS)
+    ALL_TOOLS.append(windows_search)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)
 DESTRUCTIVE = [f.__name__ for f in ALL_TOOLS if getattr(f, "destructive", False)]
