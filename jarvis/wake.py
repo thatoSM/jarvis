@@ -74,6 +74,7 @@ class WakeListener:
         end = None if timeout is None else time.monotonic() + timeout
         shown = 0.0
         streak = 0  # how many 80 ms blocks in a row scored above the threshold
+        phrase_score = 0.0  # best score during the phrase Whisper is about to read
         pending = np.zeros(0, dtype=np.int16)
         phrase, voiced, quiet = [], 0, 0
         before = deque(maxlen=PRE_ROLL_FRAMES)  # the start of a word is soft: keep a little audio from before it
@@ -94,7 +95,9 @@ class WakeListener:
                         shown = score  # near misses explain "I said it and nothing happened"
                         self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={self._gain_now():.1f}")
                     streak = streak + 1 if score >= config.WAKE_THRESHOLD else 0
-                    if streak >= config.WAKE_FRAMES:  # one lone spike (a click, a TV word) is not enough
+                    phrase_score = max(phrase_score, score)
+                    # two medium blocks or one strong one: a lone medium spike (a click, a TV word) is not enough
+                    if streak >= config.WAKE_FRAMES or score >= config.WAKE_STRONG:
                         self.woke_by = "model"
                         wakelog.log_trigger("model", self.last_score, config.WAKE_THRESHOLD, streak, self._gain_now())
                         self._debug_result()
@@ -112,24 +115,27 @@ class WakeListener:
                     quiet += 1
                 else:
                     before.append(frame)
+                    phrase_score = 0.0
                 if phrase and (quiet >= WORDS_PAUSE_FRAMES or len(phrase) >= WORDS_MAX_FRAMES):
-                    if voiced >= WORDS_MIN_FRAMES and self._phrase_has_wake(phrase):
+                    if voiced >= WORDS_MIN_FRAMES and self._phrase_has_wake(phrase, phrase_score):
                         self.woke_by = "words"
                         wakelog.log_trigger("words", self.last_score, config.WAKE_THRESHOLD, 0, self._gain_now(), self.wake_text)
                         self._debug_result()
                         return True
-                    phrase, voiced, quiet = [], 0, 0
+                    phrase, voiced, quiet, phrase_score = [], 0, 0, 0.0
                     before.clear()
         self._debug_result()
         return False
 
-    def _phrase_has_wake(self, phrase):
+    def _phrase_has_wake(self, phrase, score=0.0):
         audio = np.concatenate(phrase)
         text = self.transcribe(audio) or ""
         # WHY .last: Whisper's "not sure" filter returns "" for a mumbled "hey James", but still keeps the words
         raw = text or getattr(getattr(getattr(self.transcribe, "__self__", None), "last", None), "text", "")
         found = followup.mentions_wake(raw)
-        if not found and followup.near_name(raw):
+        if not found and followup.near_name(raw) and score >= config.WAKE_THRESHOLD:
+            found = True  # the wake model half heard it too
+        elif not found and followup.near_name(raw):
             now = self.clock()
             found = now - self._near_at <= followup.NEAR_SECONDS  # the second try within 15 s: you are calling him
             self._near_at = float("-inf") if found else now

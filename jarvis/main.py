@@ -389,6 +389,8 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
+        from silero_vad_lite import SileroVAD
+        live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:

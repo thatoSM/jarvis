@@ -13,7 +13,9 @@ HOT_C = config.GPU_WARN_C  # 80 by default
 
 
 def game_running(query=None):
-    """True while a full-screen Direct3D program (a game) is running. Windows' own notification state says so."""
+    """True while a game owns the screen (exclusive Direct3D full screen). Windows' own notification state says so.
+    WHY only state 3: state 2 is ANY full-screen window (a video, a browser) and dropped Whisper to the small model for
+    nothing. A borderless game that shows as state 2 is still covered by the free video memory check."""
     if query is None:
         if sys.platform != "win32":
             return False
@@ -23,7 +25,7 @@ def game_running(query=None):
             state = ctypes.c_int()
             return state.value if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 else 0
     try:
-        return query() in (2, 3, 4)  # busy full-screen, D3D full-screen, presentation mode
+        return query() == 3  # QUNS_RUNNING_D3D_FULL_SCREEN
     except Exception:
         return False
 
@@ -34,7 +36,7 @@ def heavy_work_allowed(info=None, gaming=None):
     if info is not None and info.temp_c >= HOT_C:
         return False, f"the graphics card is at {info.temp_c} degrees"
     if game_running() if gaming is None else gaming:
-        return False, "a game or full-screen program is running"
+        return False, "a full-screen game is running"
     return True, ""
 
 

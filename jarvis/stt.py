@@ -113,16 +113,17 @@ class Transcriber:
                 limit = config.GPU_WARN_C - (self.COOL_MARGIN_C if self.device == "CPU" else 0)
                 gaming = gpumanager.game_running()
                 hot = info.temp_c >= limit or gaming  # a game gets the whole card
+                why = "a full-screen game is running" if gaming else f"the GPU is at {info.temp_c} C"
                 if hot and self.device == "GPU":
-                    print(f"(GPU at {info.temp_c} C: using the CPU model {self._cpu_name()} until it cools)")
+                    print(f"(using the CPU model {self._cpu_name()} because {why})")
                     if self._cpu_model is None:
                         self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
                     self.device, self.model_name = "CPU", self._cpu_name()
-                    self._report("CPU fallback", f"{self.model_name} on the CPU because: GPU at {info.temp_c} C")
+                    self._report("CPU fallback", f"{self.model_name} on the CPU because: {why}")
                 elif not hot and self.device == "CPU":
-                    print(f"(GPU cooled to {info.temp_c} C: back to {WHISPER_MODEL} on the GPU)")
+                    print(f"(back to {WHISPER_MODEL} on the GPU, {info.temp_c} C)")
                     self.device, self.model_name = "GPU", WHISPER_MODEL
-                    self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU (cooled to {info.temp_c} C)")
+                    self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU ({info.temp_c} C, no game)")
         if self.device == "GPU":
             return self._gpu_model, None
         return self._cpu_model, config.WHISPER_CPU_BEAM

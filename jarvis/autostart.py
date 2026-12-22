@@ -257,7 +257,7 @@ class Supervisor:
 
 # ---------- tray icon ----------
 # What Jarvis is doing while he runs (read from data/state.txt, see jarvis/status.py)
-STATE_COLORS = {"idle": (139, 148, 158), "listening": (46, 160, 67), "thinking": (47, 129, 247), "speaking": (240, 136, 62)}
+STATE_COLORS = {"idle": (139, 148, 158), "listening": (46, 160, 67), "thinking": (47, 129, 247), "speaking": (240, 136, 62), "reconnecting": (245, 185, 66)}
 COLORS = {"running": (46, 160, 67), "starting": (210, 153, 34), "waiting": (210, 153, 34),
           "stopped": (139, 148, 158), "blocked": (218, 54, 51)}
 
