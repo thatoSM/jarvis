@@ -20,3 +20,4 @@ sherpa-onnx  # speaker lock: small neural network that tells voices apart (no Py
 mcp<2  # PC control: talks to the Windows-MCP server (v2 changed the API)
 uv  # runs Windows-MCP in its own Python (jarvis/pcmcp.py)
 chess  # python-chess (GPL-3): the chess coach's board and its link to Stockfish
+pywebview; sys_platform == "win32"  # the Jarvis app window (WebView2)
