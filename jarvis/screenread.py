@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import config, winhide, figures, look, request, sight
+from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
 MIN_CROP = 240  # a "window" smaller than this (tooltip, tray popup) is not worth cropping to
@@ -486,7 +487,12 @@ def describe(data: dict, size, cropped: bool) -> str:
     else:
         lines.append(f"My answer ({data.get('answer', '')}) matched none of the options even after reading again.")
         lines.append("Do NOT say the question is wrong. Say you may have misread it, read back what you saw, and ask the user to check.")
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    if status != "ok":
+        return res.unconfirmed(text, "unsure_reading", "the reading did not pass its own check",
+                               say="I am not sure I read that correctly, so please read it out to me or zoom in.")
+    answer = str(data.get("answer", "")).strip().rstrip(".")
+    return res.ok(text, "the answer passed the reader's own check", say=f"The answer is {answer}." if answer else "")
 
 
 SPOKEN_PROMPT = """You are reading ONE screenshot aloud for a voice assistant. The user asked: "{question}"
@@ -553,7 +559,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     """The whole job. grab() -> raw screenshot bytes (injectable), title() -> front window title."""
     why = sight.is_sensitive((title or sight.foreground_title)())
     if why:
-        return f"I did not look: {why}. Open something else, or tell me what it says."
+        return res.refused(f"I did not look: {why}. Open something else, or tell me what it says.", "sensitive")
     began = time.perf_counter()
     alone = not _stages  # Live calls the tool directly: time it here
     if alone:
@@ -571,13 +577,13 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         if on_read is not None:
             on_read(data or {"answer": spare})
         if spare:
-            return spare
+            return res.ok(spare, "read with the backup reader", say=spare)
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
-        return str(err)
+        return res.failed(str(err), "not_read")
     except Exception as err:
-        return f"I couldn't look at the screen: {type(err).__name__}."
+        return res.failed(f"I couldn't look at the screen: {type(err).__name__}.", "not_read", say="I could not look at the screen.")
     finally:
         look.now.reading -= 1
         if alone:

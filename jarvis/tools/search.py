@@ -1,6 +1,7 @@
 from ddgs import DDGS
 
 from .. import offline
+from .. import result as res
 
 
 def web_search(query: str) -> str:
@@ -13,8 +14,8 @@ def web_search(query: str) -> str:
         results = DDGS().text(query, max_results=5)
     except Exception as err:  # network/rate-limit errors shouldn't crash the chat
         if offline.is_offline():
-            return "I'm offline, so I can't search the web. " + offline.CAPABILITIES
-        return f"Search failed: {err}"
+            return res.failed("I'm offline, so I can't search the web. " + offline.CAPABILITIES, "offline")
+        return res.failed(f"Search failed: {err}", "search_failed", say="The web search failed.")
     if not results:
-        return "No results found."
-    return "\n".join(f"- {r['title']}: {r['body']} ({r['href']})" for r in results)
+        return res.ok("No results found.", "the search service")
+    return res.ok("\n".join(f"- {r['title']}: {r['body']} ({r['href']})" for r in results), "the search service")

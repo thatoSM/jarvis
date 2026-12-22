@@ -4,6 +4,18 @@ This plan replaces every earlier brief, including the old "STOP until the PC tes
 
 **Goal:** the best free Windows voice assistant for daily use: fast, honest, safe, useful offline, and better than OpenAI Skydive on the tasks actually done.
 
+## Overnight 22-23 December (the freeze and the PC-test stops are lifted for this night)
+
+One PR per step, in order. Nothing here is proven on the PC.
+
+| Step | What | Status |
+|---|---|---|
+| 0 | Tag `stable-107` on commit 2bef5de | blocked: this session's GitHub access refuses tags (HTTP 403). Run the two commands in the last reply on the PC |
+| 1 | Reliability: every tool has a status, one checkpoint before speech, no silent endings | done (this PR). NOT TESTED on PC |
+| 2 | Honest tests: pass and fail cases, one trace per request, 5 wordings | todo |
+| 3 | Hearing me: 30 sentences into your own mic | todo |
+| 4 | Build brief: chess coach, app, control everything, usage and internet, fast engine, 9, 10, 11, phone page, comparison table (each new feature OFF) | todo |
+
 ## Feature freeze
 
 No new features (PR 4, the new look, and Phase 5) until Jarvis is **stable**: 7 days of normal use with no cut answers, no wrong actions and no crashes.

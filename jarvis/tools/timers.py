@@ -4,6 +4,7 @@ import threading
 import time
 
 from .. import actionlog
+from .. import result as res
 
 MAX_SECONDS = 24 * 3600
 _timers = {}  # number -> {"label", "ends", "timer"}
@@ -51,14 +52,14 @@ def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open
     """
     total = float(minutes) * 60 + float(seconds)
     if total < 1:
-        return "Tell me how long, for example 10 minutes."
+        return res.asked("Tell me how long, for example 10 minutes.")
     if total > MAX_SECONDS:
-        return "Timers can be at most 24 hours."
+        return res.failed("Timers can be at most 24 hours.", "too_long")
     url = then_open_website.strip()
     if url:
         from .apps import _check_url
         if problem := _check_url(url):
-            return problem + " The timer was not set."
+            return res.refused(problem + " The timer was not set.", "bad_address")
     with _lock:
         number = _next[0]
         _next[0] += 1
@@ -69,7 +70,8 @@ def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open
     actionlog.record(f"set a timer for {_say_duration(total)}", undo=lambda: cancel_number(number))
     name = f" called {label.strip()}" if label.strip() else ""
     then = f" It will open {url} when it ends." if url else ""
-    return f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)"
+    return res.ok(f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)", "the countdown started",
+                  say=f"Timer{name} set for {_say_duration(total)}.")
 
 
 def newest_number() -> int:
@@ -89,8 +91,9 @@ def list_timers() -> str:
     with _lock:
         entries = sorted(_timers.items())
     if not entries:
-        return "No timers are running."
-    return "; ".join(f"{e['label'] or 'timer ' + str(n)}: {_say_duration(max(0, e['ends'] - time.time()))} left" for n, e in entries)
+        return res.ok("No timers are running.", "the timer list")
+    left = "; ".join(f"{e['label'] or 'timer ' + str(n)}: {_say_duration(max(0, e['ends'] - time.time()))} left" for n, e in entries)
+    return res.ok(left, "the timer list", say=left)
 
 
 def cancel_timer(label: str = "") -> str:
@@ -102,7 +105,9 @@ def cancel_timer(label: str = "") -> str:
     with _lock:
         matches = [n for n, e in _timers.items() if label.strip().lower() in e["label"].lower()] if label.strip() else list(_timers)
         if len(matches) != 1:
-            return "No timers are running." if not _timers else "Which timer? " + list_timers()
+            if not _timers:
+                return res.failed("No timers are running.", "not_found")
+            return res.asked("Which timer? " + list_timers(), say="Which timer: " + list_timers() + "?")
         entry = _timers.pop(matches[0])
     entry["timer"].cancel()
-    return f"Cancelled the {entry['label'] or 'timer'}."
+    return res.ok(f"Cancelled the {entry['label'] or 'timer'}.", "removed from the timer list")

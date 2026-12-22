@@ -1,6 +1,7 @@
 """StudyStash notes tool (first guess: simple notes grouped by subject).
 Stored in the same SQLite file as the rest of Jarvis's memory."""
 from .. import memory, ollama_api, rag
+from .. import result as res
 from ..confirm import destructive
 
 
@@ -11,13 +12,13 @@ def add_note(subject: str, text: str) -> str:
             "INSERT INTO notes (subject, text, created) VALUES (?, ?, ?)",
             (subject.strip().lower(), text.strip(), memory._now()),
         )
-    return f"Note saved under '{subject.strip().lower()}'."
+    return res.ok(f"Note saved under '{subject.strip().lower()}'.", "written to the database", say="Note saved.")
 
 
 def _format(rows) -> str:
     if not rows:
-        return "No notes found."
-    return "\n".join(f"#{i} [{subject}] {created}: {text}" for i, subject, text, created in rows)
+        return res.ok("No notes found.", "the notes database")
+    return res.ok("\n".join(f"#{i} [{subject}] {created}: {text}" for i, subject, text, created in rows), "the notes database")
 
 
 def list_notes(subject: str = "") -> str:
@@ -46,9 +47,9 @@ def search_notes(query: str) -> str:
     try:
         rows = rag.search(query)
     except ollama_api.OllamaUnavailable:
-        return "No notes have those words. (The search by meaning was not available just now.)"
+        return res.ok("No notes have those words. (The search by meaning was not available just now.)", "the words in your notes", say="No notes have those words.")
     if rows:
-        return "(Matched by meaning, using the local model.)\n" + _format(rows)
+        return res.ok("(Matched by meaning, using the local model.)\n" + _format(rows), "the notes database")
     return _format(rows)
 
 
@@ -58,7 +59,7 @@ def _find_note(note_id: int):
 
 def _delete_precheck(note_id: int):
     if not _find_note(note_id):
-        return f"There is no note #{note_id}."
+        return res.failed(f"There is no note #{note_id}.", "not_found")
 
 
 def _delete_question(note_id: int) -> str:
@@ -71,4 +72,4 @@ def delete_note(note_id: int) -> str:
     """Delete one study note by its number (the #id shown by list_notes or search_notes)."""
     with memory.db():
         memory.db().execute("DELETE FROM notes WHERE id = ?", (note_id,))
-    return f"Deleted note #{note_id}."
+    return res.ok(f"Deleted note #{note_id}.", "removed from the database")

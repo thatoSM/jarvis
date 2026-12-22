@@ -2,6 +2,7 @@
 import it here and add it to ALL_TOOLS. Gemini reads the hints/docstring to
 learn what the tool does, so keep them accurate."""
 from .. import config, offline
+from .. import result as res
 from .apps import open_app, open_website, windows_search
 from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
@@ -15,7 +16,7 @@ from .timers import cancel_timer, list_timers, set_timer
 
 def offline_help() -> str:
     """Say what works with no internet and what does not. Use when the user asks what you can do offline."""
-    return offline.CAPABILITIES
+    return res.ok(offline.CAPABILITIES, "a fixed list")
 
 
 ALL_TOOLS = [

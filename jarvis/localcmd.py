@@ -6,6 +6,7 @@ import re
 import sys
 
 from . import confirm, correction, names, overlay, stopflag
+from . import result as res
 from .tools import apps, time_tool, timers
 
 SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
@@ -146,7 +147,11 @@ def _open(command, name):
     """A site or an app by name, matched against what exists. Two close ones: ask."""
     def go(chosen):
         correction.did(command, cannot=f"I did not close {chosen}; close it yourself if you do not want it.", log=False)
-        return apps.open_website(SITES[chosen]).split(" Wait a moment")[0] if chosen in SITES else apps.open_app(chosen)
+        if chosen not in SITES:
+            return apps.open_app(chosen)
+        done = apps.open_website(SITES[chosen])
+        rest = done.split(" Wait a moment")[0]
+        return done.with_text(rest) if isinstance(done, res.Result) else rest
     known = list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
     verdict, found = names.resolve(name, known)
     if verdict == "act":

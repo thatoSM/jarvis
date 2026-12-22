@@ -7,6 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .. import result as res
 from .notes import search_notes
 
 # Render's free tier sleeps when idle, so the first call can take ~30-60 s to wake it.
@@ -61,16 +62,17 @@ def _search(base: str, query: str, token: str, timeout: float) -> dict:
 
 def _format(items: list) -> str:
     if not items:
-        return "StudyStash has no items matching that."
+        return res.ok("StudyStash has no items matching that.", "asked StudyStash")
     lines = []
     for it in items[:10]:
         text = (it.get("snippet") or it.get("excerpt") or "").replace("\n", " ")
         lines.append(f"[{it.get('type', 'item')}] {it.get('title', 'Untitled')}" + (f": {text}" if text else ""))
-    return "\n".join(lines)
+    return res.ok("\n".join(lines), "asked StudyStash")
 
 
 def _fallback(query: str, why: str) -> str:
-    return f"(StudyStash unavailable: {why}. Showing your local notes instead, searched offline.)\n{search_notes(query)}"
+    return res.partial(f"(StudyStash unavailable: {why}. Showing your local notes instead, searched offline.)\n{search_notes(query)}", "studystash_unavailable",
+                       "your local notes only", say="StudyStash is not available, so I searched your local notes.")
 
 
 def _try(base: str, query: str, token: str, timeout: float) -> dict:

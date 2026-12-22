@@ -12,7 +12,7 @@ import contextlib
 import threading
 import time
 
-from . import config, overlay
+from . import config, overlay, result
 
 _lock = threading.Lock()
 _stopped = False
@@ -163,16 +163,17 @@ def refusal(sleep=time.sleep, now=time.monotonic) -> str | None:
     """Call before an action. None = go ahead. Otherwise the text to return to the model instead of acting.
     A mouse pause is waited out here (in the tool's own thread), so nothing else is blocked."""
     if _stopped:
-        return f"STOPPED by the user ({_reason}). Do nothing more on the PC. Say you stopped and wait for the next instruction."
+        return result.refused(f"STOPPED by the user ({_reason}). Do nothing more on the PC. Say you stopped and wait for the next instruction.", "stopped", "I stopped.")
     if getattr(_ctx, "gen", _generation) != _generation:
-        return "CANCELLED: the user gave a newer instruction. Do nothing more for the old task."
+        return result.refused("CANCELLED: the user gave a newer instruction. Do nothing more for the old task.", "cancelled", "I dropped that for your newer request.")
     give_up = now() + config.PAUSE_GIVE_UP
     while is_paused(now()):
         if _stopped:
             break
         if now() > give_up:
-            return "PAUSED: the user is using the mouse and did not stop. I did not act. Ask them to say when to carry on."
+            return result.refused("PAUSED: the user is using the mouse and did not stop. I did not act. Ask them to say when to carry on.", "paused",
+                                  "You were using the mouse, so I did not act. Say when to carry on.")
         sleep(0.05)
     if _stopped:
-        return f"STOPPED by the user ({_reason}). Do nothing more on the PC. Say you stopped and wait for the next instruction."
+        return result.refused(f"STOPPED by the user ({_reason}). Do nothing more on the PC. Say you stopped and wait for the next instruction.", "stopped", "I stopped.")
     return None

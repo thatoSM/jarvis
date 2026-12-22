@@ -1,0 +1,115 @@
+"""The ONE checkpoint before anything is said, for Live, typed text, the offline model and the local voice.
+
+What may be said must match how the tools went (their status, never their wording), carry the same numbers and clock time,
+hold no screen positions, tool names or plans, and say nothing twice."""
+import re
+
+from . import figures, request, result as res
+from .clocktime import exact, times_said
+
+_TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
+                         r"\b(i'?ll|i will|i'?m going to|i am going to|let me)\s+(use|call)\b[^.!?]*(?<!snipping )\b(tool|function)\b", re.I)
+# once a tool has been used, any "I'll try / let me click" is a plan: only the result is for your ears
+_PLAN = re.compile(_TOOL_NAMES.pattern + r"|\b(i'?ll|i will|i'?m going to|i am going to|i need to|let me)\s+(now\s+|first\s+|then\s+|just\s+)?"
+                   r"(try|use|call|check|look|click|type|take|press|switch|open|search|find|scroll|move|attempt)\b|"
+                   r"\b(different|another) (route|approach|method)\b|\bcoordinates?\b", re.I)
+# "at coordinates 106, 254": screen positions are never said
+_COORDS = re.compile(r"\s*(\b(at|on)\s+)?(\bthe\s+)?(\bscreen\s+)?\b(coordinates?|position)\s*:?\s*\(?\s*\d{1,4}\s*(,|and|by|x)\s*\d{1,4}\s*\)?|"
+                     r"\s*\bat\s+\(?\d{2,4},\s+\d{2,4}\b\)?", re.I)
+# words that only say work is starting: not yet the answer
+_PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
+_VAGUE = re.compile(r"\b(just gone|just after|just before|about|around|almost|nearly|roughly)\b", re.I)
+_SENTENCES = re.compile(r"(?<=[.!?])\s+")
+NO_ANSWER = "Sorry, I did not get an answer to that. Please ask me again."
+ANSWERED, DONE, FAILED, ASKED = "answered", "done", "failed", "asked"
+
+
+def clean(req, text: str, whole: bool = True) -> str:
+    """`text` without positions, tool names or plans, and with the time and figures exactly as the PC gave them.
+    `whole` is False for one sentence of a longer answer: then only a WRONG time or number is replaced."""
+    out = _COORDS.sub("", text or "")
+    pattern = _PLAN if req is not None and (req.strict or req.calls) else _TOOL_NAMES
+    if pattern.search(out):
+        out = " ".join(s for s in _SENTENCES.split(out.strip()) if not pattern.search(s))
+        out = "" if _PREAMBLE.match(out) else out
+    if req is None or not out or _PREAMBLE.match(out):
+        return out
+    clock = req.clock()
+    if clock:
+        hour, minute = clock
+        said = times_said(out)
+        wrong = not all(exact(t, hour, minute) for t in said) or bool(said and _VAGUE.search(out))
+        if wrong or (whole and not said and re.search(r"\btime\b", req.words, re.I)):
+            return f"The time is {hour:02d}:{minute:02d}."
+    if req.figures:
+        need, known, line = req.figures
+        if whole and not figures.same_numbers(out, need, known):
+            return line  # a number was changed on the way: the tool's own answer is said instead
+        if not whole and not figures.same_numbers(out, [], known):
+            return line
+    return out
+
+
+def unrepeated(text: str) -> str:
+    """The same sentence is never said twice in one answer."""
+    kept, seen = [], set()
+    for sentence in _SENTENCES.split((text or "").strip()):
+        key = " ".join(re.findall(r"[a-z0-9]+", sentence.lower()))
+        if not key or len(key) < 12 or key not in seen:  # "No. No." is speech; a whole sentence twice is a fault
+            kept.append(sentence)
+        seen.add(key)
+    return " ".join(kept)
+
+
+def _checked(req, text: str, whole: bool) -> str:
+    out = clean(req, text, whole)
+    if not out:
+        return ""
+    if req is not None and req.false_claim(out):
+        out = req.problem()  # it sounded like it worked and the tool says otherwise
+    if req is not None and req.admits(out):
+        req.admitted = True
+    return unrepeated(out)
+
+
+def sentence(req, text: str) -> str:
+    """One sentence of a streamed answer, on its way to the voice. "" = say nothing."""
+    out = _checked(req, text, whole=False)
+    if req is None or not out:
+        return out
+    if len(out) >= 12 and req.already_said(out):
+        return ""
+    req.spoken.append(out)
+    return out
+
+
+def answer(req, text: str) -> str:
+    """A whole answer. It is never empty: when there is nothing to say, what happened is said instead."""
+    text = "" if (text or "").strip() == "(no reply)" else (text or "")
+    out = _checked(req, text, whole=True)
+    if req is not None and req.problem() and not req.admitted:
+        out = req.problem() if not out else out
+    return out or (req.outcome() if req is not None else "") or NO_ANSWER
+
+
+def local(reply) -> str:
+    """What a command done on this PC may say: a failure in its plain sentence, never words meant for the model."""
+    if isinstance(reply, res.Result) and (reply.status not in (res.OK, res.PARTIAL) or re.search(r"pc_|tell the user", reply, re.I)):
+        text = reply.say
+    else:
+        text = str(reply or "")
+    return clean(None, text) or NO_ANSWER
+
+
+def ending(req, said: str) -> str:
+    """How this request ended: answered, done, failed or asked. Decided from the tools' statuses."""
+    results = req.results if req is not None else []
+    if results and results[-1][1].status == res.ASKED:
+        return ASKED
+    if (req is not None and req.problem()) or not (said or "").strip() or said == NO_ANSWER:
+        return FAILED
+    if said.rstrip().endswith("?"):
+        return ASKED
+    if any(name not in request.READS and r.status == res.OK for name, r in results):
+        return DONE
+    return ANSWERED

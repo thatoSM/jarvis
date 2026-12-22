@@ -7,6 +7,7 @@ import sys
 import time
 from urllib.parse import quote_plus
 
+from . import result as res
 from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, winfocus
 from .tools import apps, memory_tools, notes, studystash, timers
 from .winproc import NO_WINDOW
@@ -92,7 +93,9 @@ def _folder(name):
 
 
 def _web(url):
-    return apps.open_website(url).split(" Wait a moment")[0]  # the rest of that sentence is for the model, not for your ears
+    done = apps.open_website(url)
+    rest = done.split(" Wait a moment")[0]
+    return done.with_text(rest) if isinstance(done, res.Result) else rest  # the rest of that sentence is for the model, not for your ears
 
 
 def _facts():
