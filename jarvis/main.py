@@ -33,11 +33,7 @@ def _still_working(speaker):
 def _answer(brain, text, on_sentence):
     """A screen question is read and spoken sentence by sentence; everything else goes to the model."""
     from . import screenread
-    if on_sentence is not None and screenread.can_stream(text, brain):
-        answer = screenread.stream_answer(text, on_sentence)
-        if answer is not None:
-            return answer
-    return brain.ask(text, on_sentence=on_sentence)
+    return screenread.answer(brain, text, on_sentence)
 
 
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):

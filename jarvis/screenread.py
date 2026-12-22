@@ -36,6 +36,56 @@ class ScreenReadError(Exception):
     """Something stopped the look. str(err) is ONE sentence, safe to say aloud."""
 
 
+# ---------- where the time goes ----------
+_stages = []  # [(name, time)] of the screen question being answered now
+last_timing = ""  # the finished line, for reports
+
+
+def start_timing():
+    _stages[:] = [("start", time.perf_counter())]
+
+
+def mark(name):
+    if _stages:
+        _stages.append((name, time.perf_counter()))
+
+
+def end_timing():
+    """Print and save how long each stage took, as one line."""
+    global last_timing
+    if not _stages:
+        return ""
+    steps = [f"{name} +{when - before:.1f}" for (_n, before), (name, when) in zip(_stages, _stages[1:])]
+    last_timing = f"{', '.join(steps)}, total {_stages[-1][1] - _stages[0][1]:.1f} s"
+    _stages.clear()
+    print(f"[screen-time] {last_timing}")
+    try:
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(config.DATA_DIR / "screen-times.csv", "a", encoding="utf-8") as f:
+            f.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")},"{last_timing}"\n')
+    except OSError:
+        pass  # a log must not break an answer
+    return last_timing
+
+
+def answer(brain, text, on_sentence=None):
+    """One request. A plain screen question goes straight to one reading call (no model round before and after it);
+    anything else goes to the brain. Screen questions are timed."""
+    if not is_screen_question(text):
+        return brain.ask(text, on_sentence=on_sentence)
+    start_timing()
+    try:
+        if on_sentence is not None and can_stream(text, brain):
+            said = stream_answer(text, on_sentence)
+            if said is not None:
+                return said
+        reply = brain.ask(text, on_sentence=on_sentence)
+        mark("second answer")
+        return reply
+    finally:
+        end_timing()
+
+
 # ---------- taking the picture ----------
 OWN_TITLES = ("jarvis", "windows-mcp", "uv.exe", "pythonw", "tk")  # Jarvis's own windows (sign, overlay, subtitles, helper): never the one to read
 
@@ -175,6 +225,7 @@ _think = _threading.local()
 HARD_SCREEN = re.compile(r"\b(solve|calculate|equation|maths?|domain|range|integral|derivative|prove|graph|function|step by step|explain why)\b|g\(x\)|f\(x\)", re.I)
 SCREEN_QUESTION = re.compile(
     r"(question|quiz|problem|exercise|test|options?|answers?)\b.*\b(on|in)\b.*\b(screen|window|page)|\b(on|in) (the|my|this) (screen|window)\b.*\b(question|say|says|read|solve|answer)"
+    r"|what (does|is) (this|the|that) (error|message|warning|pop-?up)( message| box)? (say|mean)"
     r"|what('s| is| does) (on )?(the|my) screen|what does (this|it|that) say|read (this|that|the screen|my screen|it)( to me| out)?|solve this|answer (this|the|that) question|\bscreen question\b", re.I)
 
 
@@ -337,10 +388,14 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
         on_sentence(sentence)
     try:
         jpeg, _size, _cropped = prepare((grab or (lambda: _grab_helper() or _grab_local()))())
+        mark("screenshot")
         stream = SentenceStreamer(emit)
-        for piece in ask([jpeg], SPOKEN_PROMPT.format(question=question.replace('"', "'")[:300])):
+        for n, piece in enumerate(ask([jpeg], SPOKEN_PROMPT.format(question=question.replace('"', "'")[:300]))):
+            if n == 0:
+                mark("Gemini first words")
             stream.feed(piece)
         stream.flush()
+        mark("Gemini done")
     except (Interrupted, Stopped, GaveUp):
         raise
     except Exception as err:
@@ -359,15 +414,24 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     if why:
         return f"I did not look: {why}. Open something else, or tell me what it says."
     began = time.perf_counter()
+    alone = not _stages  # Live calls the tool directly: time it here
+    if alone:
+        start_timing()
+    mark("tool call")
     try:
         raw = (grab or (lambda: _grab_helper() or _grab_local()))()
         jpeg, size, cropped = prepare(raw)
+        mark("screenshot")
         data = solve(question, jpeg, ask)
+        mark("Gemini")
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
         return str(err)
     except Exception as err:
         return f"I couldn't look at the screen: {type(err).__name__}."
+    finally:
+        if alone:
+            end_timing()
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
     return describe(data, size, cropped)
