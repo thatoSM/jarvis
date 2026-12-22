@@ -92,5 +92,12 @@ class EveryCheckCanPassAndFail(unittest.TestCase):
         self.assertFalse(self.run_check(lambda: by_id["no_such_app"].check, World(), "Opened it for you."))
 
 
+class TypedTwice(unittest.TestCase):
+    def test_a_second_copy_on_the_next_line_is_seen(self):
+        with mock.patch.object(cases.env, "inside_text", lambda title: "WINDOW: Notepad\nVALUE: bundles\nbundles"), \
+                mock.patch.object(cases, "_wait", lambda test: test()):
+            self.assertFalse(cases.once_in("Notepad", "bundles")("")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

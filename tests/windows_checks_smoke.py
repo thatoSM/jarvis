@@ -68,7 +68,7 @@ def main():
             world.cleanup()
 
             world.begin()
-            page(world, "Clock", "<p>bundles</p><p>bundles</p>")
+            page(world, "Clock", "<p>bundles bundles</p>")
             expect(browser, "clock_app (a web page is not the Clock app)", cases.clock_app, False)
             expect(browser, "once_in (there twice)", cases.once_in("Clock jarvis-test", "bundles"), False)
             world.cleanup()
