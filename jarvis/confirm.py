@@ -7,7 +7,7 @@ import inspect
 import re
 import time
 
-from . import overlay, stopflag, verify
+from . import overlay, stopflag, verify, look
 
 _confirmer = None  # set by main.py: a function(question) -> bool for text or voice
 _asking = False  # True while a yes/no question is open (backchannels stay quiet then)
@@ -113,6 +113,7 @@ def ask(question: str) -> bool:
     _turn_asked = True
     start = time.perf_counter()
     _asking = True
+    look.waiting(True)
     try:
         # Read back what was heard, then the action: a mishearing is caught here, before anything runs
         spoken = f'I heard: "{_heard}". {question}' if _heard else question
@@ -132,6 +133,7 @@ def ask(question: str) -> bool:
         return False
     finally:
         _asking = False
+        look.waiting(False)
         _waited += time.perf_counter() - start
 
 

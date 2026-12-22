@@ -105,6 +105,7 @@ LIVE_VOICE_LEVEL = float(os.getenv("LIVE_VOICE_LEVEL", "0.02"))  # a mic block l
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
 FOLLOWUP_BEEP = _flag("FOLLOWUP_BEEP", True)  # a short beep when the follow-up window opens = "talk now"
 FOLLOWUP_SETTLE = float(os.getenv("FOLLOWUP_SETTLE", "0.4"))  # quiet gap before the follow-up mic opens, so his room echo has died away
+LOOK = os.getenv("LOOK", "new").strip().lower()  # "classic" = the old subtitle bar, red sign and colours (jarvis/look.py)
 # Live subtitles (a click-through bar at the bottom of the screen; CPU only). The tray menu "Show captions" overrides CAPTIONS.
 CAPTIONS = _flag("CAPTIONS", True)
 CAPTION_PARTIALS = _flag("CAPTION_PARTIALS", True)  # show your words while you are still talking (tiny Whisper on the CPU); 0 = only when you finish

@@ -817,3 +817,11 @@ Both show a small practice window for the screen tasks and only pass when the re
 3. With the line open and quiet, say "hey Jarvis". It prints `he is listening` and he answers your next words.
 4. Say "hey Jarvis" while he is talking: he stops, as before.
 5. Watch a video full screen, then talk to him: no `because a full-screen game is running` line should appear.
+
+## The new bar (LOOK)
+
+1. `.\run.ps1`, say "hey jarvis, what is the time". **Expected:** the bar fades in above the taskbar; bars follow your voice, then a turning ring, then bars follow his voice; it fades out.
+2. Keep typing in Notepad while he talks. **Expected:** typing is never interrupted, and clicks go through the bar.
+3. Ask him to close a tab with a draft. **Expected:** steady amber, "Say yes or no".
+4. Ask a screen question. **Expected:** an eye and "Can see your screen".
+5. Task Manager: the python process stays under 3% while he talks and near 0% when quiet.

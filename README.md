@@ -28,6 +28,20 @@ improve its products, so do not show him passwords or private pages.
 
 Once: `powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow`. From then on Jarvis starts at logon, runs in the background (no console window) and lives in the tray. Right-click the **J** icon: **Open log**, **Restart Jarvis**, **Update Jarvis** (pulls the new code, restarts, checks he is running again, and puts the old version back if he is not; it refuses when you have unsaved changes in the folder), **Show captions**, **Quit**. The log is `logs\autostart.log`. `run.ps1` is only for setup, tests and diagnostics (doctor, mic, enrol), never for normal use.
 
+## The look
+
+One bar at the bottom, above the taskbar: an orb, what he is doing, and the subtitles. It never takes your clicks or keyboard, is left out of screenshots, and hides in full-screen games (except while he can see your screen). `LOOK=classic` in `.env` brings the old subtitle bar, red sign and colours back. The pictures below are drawn by the bar's own code on Linux, so your font will look a little different.
+
+| State | Bar |
+|---|---|
+| Idle (only while subtitles linger) | ![idle](docs/look/idle.png) |
+| Listening | ![listening](docs/look/listening.png) |
+| Thinking | ![thinking](docs/look/thinking.png) |
+| Speaking | ![speaking](docs/look/speaking.png) |
+| Waiting for your yes | ![waiting](docs/look/waiting.png) |
+| Problem | ![problem](docs/look/problem.png) |
+| He can see your screen | ![can see](docs/look/thinking-can-see.png) |
+
 ## Quick start (Windows PowerShell)
 
 ```powershell
