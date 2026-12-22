@@ -888,3 +888,12 @@ git pull
 5. Close the window: Jarvis must keep listening.
 
 Not done yet: Whisper speed and video memory with the app open and closed are not measured.
+
+## Control commands (NOT TESTED on a real PC)
+
+Run `.\setup.ps1`, then `.\run.ps1`, and say "turn on pc control". Then try, checking the PC after each one:
+"volume 30", "undo that", "brightness 50", "turn on dark mode", "balanced power plan", "set the refresh rate to 60" (say "keep it" or it goes back after 15 s),
+"turn off bluetooth" (it must ask first), "connect to network <a saved one>", "night light" (opens Settings), "lock the pc".
+Time each from the end of your words: target under 1 second (Wi-Fi and Bluetooth use PowerShell and will be slower).
+
+**Fans are not built.** To build them safely send your FanControl configuration file (FanControl: menu, then save the current configuration; it holds fan curves, no passwords).
