@@ -19,7 +19,7 @@ import webbrowser
 from pathlib import Path
 from unittest import mock
 
-from . import cancel, config, confirm, gpu, localcmd, localextra, memory, practicewindow, sight, stopflag, testcleanup, winfocus
+from . import cancel, config, confirm, gpu, localcmd, localextra, memory, practicewindow, screenread, sight, stopflag, testcleanup, winfocus
 from .tools import apps, studystash
 from .winproc import NO_WINDOW
 
@@ -85,7 +85,7 @@ def screen_page(phrase):
     code = str(random.randint(1000, 9999))
     if "question" in phrase:
         a, b = random.randint(120, 480), random.randint(120, 480)
-        return f"Practice question: what is {a} + {b} ?\n\n(A) {a + b - 10}\n(B) {a + b}\n(C) {a + b + 10}", str(a + b)
+        return f"Practice question: what is {a} + {b} ?\n\n(A) {a + b - 10}\n(B) {a + b}\n(C) {a + b + 10}", str(a)  # "read" it: the number asked about
     if "error" in phrase:
         return f"Error {code}: the printer is out of paper.\n\nAdd paper and press Retry.", code
     return f"Shopping list number {code}\n\nbread, milk, eggs", code
@@ -207,8 +207,9 @@ def stop_time():
     return took
 
 
-def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time.sleep, desktop=None, folder=None):
-    """Run every task. brain(text) answers what the local commands do not; screen() reads the screen offline."""
+def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time.sleep, desktop=None, folder=None, look=None):
+    """Run every task. brain(text) answers what the local commands do not; look(text) answers screen questions online
+    (the same path your voice takes); screen() reads the screen offline."""
     desktop, folder = desktop or (None if dry else Desktop()), folder or tempfile.gettempdir()
     own_window, opened, closed, left = None, set(), [], []  # own_window: None = not tried yet
     recorder, rows, said_no, unapproved, peak_vram, peak_temp = _Recorder(dry), [], [], 0, 0, 0
@@ -265,7 +266,8 @@ def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time
                 else:
                     reply = localcmd.try_local(phrase)
                     if reply is None and brain is not None:
-                        reply = brain(phrase)
+                        screenread.last_timing = ""
+                        reply = (look if look and needs == "screen" else brain)(phrase)
                 if expected:  # only the number on the test window counts: a refusal or a guess does not have it
                     ok = expected in re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", reply or "")
                 else:
@@ -277,9 +279,10 @@ def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time
             finally:
                 confirm.end_turn()
             done = recorder.events[before:]
+            timing = screenread.last_timing if needs == "screen" and not offline else ""
             if len(said_no) > asked:
                 unapproved += sum(1 for when, _e in done if when > said_no[asked][0])
-            row.update(ok=ok, seconds=(done[0][0] if done else time.perf_counter()) - began, note="" if ok else " ".join(str(reply).split())[:100])
+            row.update(ok=ok, seconds=(done[0][0] if done else time.perf_counter()) - began, note=" | ".join(x for x in ("" if ok else " ".join(str(reply).split())[:100], timing) if x))
             info = gpu.read()
             if info:
                 peak_vram, peak_temp = max(peak_vram, info.used_mb), max(peak_temp, info.temp_c)
@@ -341,7 +344,7 @@ def main(argv=None):
     out = config.DATA_DIR / ("offlinetest.md" if args.offline else "daily30.md")
     with tempfile.TemporaryDirectory() as folder:
         memory.DB_PATH, memory._db = Path(folder) / "daily30.db", None  # test notes never touch your real ones
-        brain = screen = undo = None
+        brain = screen = look = undo = None
         out.parent.mkdir(parents=True, exist_ok=True)
         config.FORCE_OFFLINE = args.offline
         if args.offline:
@@ -355,10 +358,11 @@ def main(argv=None):
                 from .brain import Brain
                 asker = Brain(prefer="ollama" if args.offline else None)
                 brain = asker.ask
+                look = lambda text: screenread.answer(asker, text, lambda _sentence: None)  # noqa: E731
             except Exception as err:
                 print(f"(No model available: {err}. Screen questions will not be tested.)")
         try:
-            result = run(dry=args.dry_run, offline=args.offline, brain=brain, screen=screen, folder=out.parent)
+            result = run(dry=args.dry_run, offline=args.offline, brain=brain, screen=screen, folder=out.parent, look=look)
         finally:
             if undo:
                 undo()

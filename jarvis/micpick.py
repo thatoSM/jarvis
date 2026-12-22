@@ -11,6 +11,7 @@ import time
 import numpy as np
 
 from . import config
+from .gain import AutoGain
 
 RATE = 16000
 CHOICE = config.DATA_DIR / "mic.json"
@@ -82,7 +83,7 @@ def input_devices():
         if d["max_input_channels"] > 0 and d["name"] not in seen and sd.query_hostapis(d["hostapi"])["name"] == api_default:
             seen.add(d["name"])
             out.append((i, d["name"]))
-    return out
+    return real_devices(out)
 
 
 def record_all(devices, seconds=SECONDS):
@@ -102,6 +103,27 @@ def record_all(devices, seconds=SECONDS):
         st.stop()
         st.close()
     return {n: (np.concatenate(c).reshape(-1) if c else np.zeros(0, dtype=np.float32)) for n, c in chunks.items() if n in streams}, failed
+
+
+def after_gain(samples):
+    """The recording as Jarvis hears it: through the same auto-gain the wake word and Live use."""
+    pcm = np.clip(np.asarray(samples, dtype=np.float32).reshape(-1) * 32768, -32768, 32767).astype(np.int16)
+    gain = AutoGain()
+    out = [gain.apply(pcm[i:i + 1280]) for i in range(0, len(pcm), 1280)]
+    return np.concatenate(out).astype(np.float32) / 32768 if out else np.zeros(0, dtype=np.float32)
+
+
+def verdict(raw, gained):
+    """"quiet" (a problem even after gain), "louder" (works, but could be louder) or "fine". raw / gained are measure() dicts."""
+    if gained["signal"] < MIN_SIGNAL or gained["snr"] < MIN_SNR:
+        return "quiet"
+    return "louder" if raw["signal"] < MIN_SIGNAL else "fine"
+
+
+def real_devices(devices):
+    """Drop Windows' "Sound Mapper" style stand-ins when a real microphone is listed."""
+    real = [d for d in devices if not d[1].lower().startswith(("microsoft sound mapper", "primary sound capture"))]
+    return real or devices
 
 
 def describe(m):
@@ -138,8 +160,14 @@ def main(argv=None, say=print):
     m = results[pick]
     save_choice(pick)
     say(f"\nBest: {pick}. Saved in data\\mic.json: Jarvis uses it from now on (start him again). To force another, put MIC_DEVICE=part of its name in .env.")
-    if m["signal"] < MIN_SIGNAL or m["snr"] < MIN_SNR:
-        say("Your voice is still quiet there. I did NOT change your Windows volume. If you agree, raise it yourself: Settings > System > Sound > Input > your mic > volume 70-90, then run this again.")
+    how = verdict(m, measure(after_gain(recorded[pick])))
+    raise_it = "Settings > System > Sound > Input > your mic > volume 70-90, then run this again. I did NOT change your Windows volume."
+    if how == "quiet":
+        say(f"Your voice is too quiet there, even after my auto-gain. Raise it: {raise_it}")
+    elif how == "louder":
+        say(f"It works, but could be louder. Optional: {raise_it}")
+    else:
+        say("Your voice level is fine.")
     if m["clipped"] > 0.005:
         say("The mic clips (too loud): lower the Windows input volume a little.")
     return 0

@@ -64,7 +64,7 @@ class HonestDaily30(unittest.TestCase):
         def brain(text):
             numbers = re.findall(r"\d+", desktop.text)
             if "question" in desktop.text:
-                return f"It says what is {numbers[0]} + {numbers[1]}, the answer is {int(numbers[0]) + int(numbers[1])}."
+                return f"It says what is {numbers[0]} + {numbers[1]}."
             return f"It shows number {numbers[0]}."
         self.assertEqual([r["ok"] for r in rows(run(desktop, brain), "screen")], [True] * 3)
 
