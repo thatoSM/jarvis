@@ -191,7 +191,7 @@ _spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # second
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
 _NO_SCREEN = ("stopped", "cancelled", "paused", "show_me")  # reasons after which nothing more is read from the screen
-_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated")
+_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode")
 
 
 def _blocked(text: str) -> bool:
@@ -230,6 +230,10 @@ def _point_instead(name: str, args: dict) -> str:
 
 
 def _call(name: str, args: dict, timeout=None) -> str:
+    if name in _ACTIONS or name in ("Screenshot",) or args.get("use_vision"):
+        from .. import gamemode
+        if (game := gamemode.why()) is not None:
+            return res.refused(f"Nothing was done: {game}.", "game_mode", f"Nothing was done: {game}.")
     if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
         overlay.clear()
         return stopped
@@ -937,7 +941,9 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
-    from .. import screenread
+    from .. import gamemode, screenread
+    if (game := gamemode.why()) is not None:
+        return res.refused(f"Nothing was looked at: {game}.", "game_mode", f"Nothing was looked at: {game}.")
     return screenread.read_screen(question)
 
 

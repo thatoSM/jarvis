@@ -14,6 +14,7 @@ FEATURES = {
     "app": ("The Jarvis app", r"(?:jarvis )?app", "jarvis.appcommands"),
     "control": ("PC control commands", r"(?:pc|system) controls?", "jarvis.control"),
     "usage": ("Usage and internet", r"usage(?: and internet| tracking)?", "jarvis.usage"),
+    "rules": ("Fast rules and game mode", r"(?:fast )?rules(?: engine)?", "jarvis.rules"),
 }
 
 
