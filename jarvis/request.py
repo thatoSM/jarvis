@@ -8,7 +8,7 @@ import re
 import threading
 import time
 
-from . import config
+from . import config, verify
 
 _local = threading.local()
 
@@ -18,7 +18,29 @@ PRIVATE_ARGS = ("text", "content", "note", "fact", "value", "steps", "instructio
 PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search")
 _FAILED = re.compile(r"^\W*(?:nothing|pc control failed|not run|not opened|i won't|i could not|i did not|i cannot|could ?n.t|cannot|"
                      r"stopped|cancelled|paused|the user said no|i did not get a yes|wrong arguments|there is no|that is|the tab in front|"
-                     r"i can only|the screen|closed 0)|\bfailed\b|did not finish|not verified", re.I)
+                     r"i can only|the screen|closed 0|i won.t|i never|show-me)|\bfailed\b|did not finish|not verified|no new window appeared|"
+                     r"remaining steps were not done|did not (?:click|type|press)|i could not (?:find|switch|confirm|read)", re.I)
+
+# One failed action is made good only by a later action of the same kind that works.
+_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
+           "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_press": "input"}
+_ADMITTED = re.compile(r"\b(no|not|nothing|won't|refused|only|stopped|never)\b|n't\b", re.I)
+
+
+def _truth(result) -> str:
+    """The failed result as one sentence you can be told."""
+    result = str(result)
+    if "Check: NOT VERIFIED" in result:
+        return "I could not confirm that it worked, so it may not have."
+    if result.startswith("The user said no"):
+        return "You said no, so I changed nothing."
+    line = result.split("\n", 1)[0]
+    if "remaining steps were not done" in line.lower():
+        return "I only did part of that: it stopped before the end."
+    first = re.split(r"(?<=[.!?])\s", line.strip())[0]
+    if len(first) > 160 or re.search(r"pc_|tell the user|not run|wrong arguments|_", first, re.I):
+        return "That did not work."
+    return first
 
 
 def failed(result) -> bool:
@@ -53,10 +75,13 @@ class Request:
         self.turn_open = False  # the non-Live paths: open while one spoken request is being answered
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False
+        self.handed_back = False  # tool results have gone back to Google
+        self.final = False  # it has had its answer
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.fails = {}  # (tool, reason) -> how often
+        self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
         self._lock = threading.Lock()
 
@@ -94,6 +119,14 @@ class Request:
         bad = failed(result)
         entry = (name, safe_args(args), safe_result(name, args, result), bad)
         self.calls.append(entry)
+        family = _FAMILY.get(name)
+        if family and bad:
+            self.problems.pop(family, None)  # the newest one goes last
+            self.problems[family] = _truth(result)
+        elif family:
+            self.problems.pop(family, None)
+            if family == "type":
+                self.problems.pop("input", None)
         if bad:
             key = (name, reason_of(result))
             self.fails[key] = self.fails.get(key, 0) + 1
@@ -110,6 +143,14 @@ class Request:
         return first if len(first) < 140 else ("That did not work." if bad else "Done.")
 
     # --- what is said back ---
+    def problem(self) -> str:
+        """What really happened, when an action failed and nothing made it good. "" when all is well."""
+        return list(self.problems.values())[-1] if self.problems else ""
+
+    def false_claim(self, text: str) -> bool:
+        """True when `text` sounds like it worked although the record says it did not."""
+        return bool(self.problem() and (text or "").strip()) and not (_ADMITTED.search(text) or verify._ADMITS.search(text))
+
     def already_said(self, text: str) -> bool:
         new = _plain(text)
         return bool(new) and any(difflib.SequenceMatcher(None, new, _plain(old)).ratio() >= 0.75 or new in _plain(old) for old in self.spoken)

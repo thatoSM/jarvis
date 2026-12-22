@@ -36,6 +36,7 @@ param(
     [switch]$NoLive,
     [switch]$BargeIn,
     [switch]$NoBargeIn,
+    [switch]$Failed,
     [switch]$Backchannel,
     [switch]$Avatar,
     [switch]$Dashboard,
@@ -87,7 +88,8 @@ if ($Mode -eq "apps") {
 
 if ($Mode -eq "realtest") {
     # 40 spoken requests through Gemini Live on your real apps, twice. About 20 minutes; do not touch the PC.
-    & $py -m jarvis.realtest
+    # -Failed: one run of only the requests that failed last time
+    if ($Failed) { & $py -m jarvis.realtest --failed } else { & $py -m jarvis.realtest }
     exit $LASTEXITCODE
 }
 

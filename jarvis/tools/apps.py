@@ -5,7 +5,7 @@ import sys
 import time
 import webbrowser
 
-from .. import actionlog, config, names, overlay, winfocus
+from .. import actionlog, config, intent, names, overlay, winfocus
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -30,6 +30,11 @@ _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or pa
 
 FILLER_WORDS = {"game", "app", "application", "program", "the", "a", "my", "please", "for", "me", "up", "now"}
 APPEAR_SECONDS = 6.0
+LAUNCHER_SECONDS = 18.0  # game launchers are slow to show a window (and this stays under TOOL_GIVE_UP)
+LAUNCHERS = ("league of legends", "riot client", "steam", "epic games launcher", "valorant", "battle.net", "ea", "ubisoft connect")
+RELATED_WINDOWS = {"league of legends": ("riot client",), "valorant": ("riot client",)}
+BROWSERS = ("chrome", "google chrome", "msedge", "edge", "microsoft edge", "firefox", "brave")
+NO_NEW_TAB = "I did not open anything: you asked to close or switch a tab."
 _can_verify = sys.platform == "win32" and not config.UNDER_TEST  # tests switch it on with a fake window list
 
 
@@ -70,8 +75,8 @@ def _window_of(*wanted):
     return match
 
 
-def _appeared(before, sleep=time.sleep) -> bool:
-    end = time.monotonic() + APPEAR_SECONDS
+def _appeared(before, sleep=time.sleep, seconds=None) -> bool:
+    end = time.monotonic() + (APPEAR_SECONDS if seconds is None else seconds)
     while time.monotonic() < end:
         if any(h not in before for h, _t in winfocus.windows()):
             return True
@@ -104,6 +109,11 @@ def open_app(app_name: str) -> str:
     key = app_name.strip().lower()
     if problem := _check_app(app_name):
         return problem
+    if intent.tab_only() and key in BROWSERS:
+        return NO_NEW_TAB
+    if intent.search_type_only():
+        from .. import winsearch
+        return winsearch.type_only(app_name) if _can_verify else "I did not open anything: you asked me only to type in search."
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
@@ -116,8 +126,10 @@ def open_app(app_name: str) -> str:
         key = found.lower() if verdict == "act" else key
         target = EASY_APPS.get(key) or ALIASES.get(key) or (found if verdict == "act" else app_name.strip())
     before = set()
+    wanted = _window_of(key, str(target), *RELATED_WINDOWS.get(key, ()))
+    launcher = key in LAUNCHERS
     if _can_verify:
-        if winfocus.focus(_window_of(key, str(target))):
+        if winfocus.focus(wanted):
             return f"{key} was already open: I brought it to the front."
         before = {h for h, _t in winfocus.windows()}
     appid = None if config.UNDER_TEST else names.app_id(key) or names.app_id(str(target))
@@ -130,9 +142,12 @@ def open_app(app_name: str) -> str:
             subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=NO_WINDOW)
     except OSError as err:
         return f"Couldn't open {key}: {err}"
-    if _can_verify and not _appeared(before):
-        if winfocus.focus(_window_of(key, str(target))):
+    if _can_verify and not _appeared(before, seconds=LAUNCHER_SECONDS if launcher else None):
+        if winfocus.focus(wanted):
             return f"{key} was already open: I brought it to the front."
+        if launcher:  # WHY: searching and starting it again would only start a second launcher
+            actionlog.record(f"started {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
+            return f"I started {key}, but its window is not up yet: launchers can take a minute."
         return _by_search(key) or f"I could not confirm that {key} opened: no new window appeared, so do not say it is open."
     actionlog.record(f"opened {key}", cannot=f"I did not close {key}; close it yourself if you do not want it.")
     return f"Opened {key}."
@@ -161,6 +176,8 @@ def windows_search(query: str) -> str:
     query = clean_name(query)
     if problem := _check_app(query):
         return problem
+    if intent.search_type_only():
+        return winsearch.type_only(query)
     return winsearch.run(query)
 
 
@@ -177,6 +194,8 @@ def open_website(url: str) -> str:
     """
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
+    if intent.tab_only():
+        return NO_NEW_TAB
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return "I could not start a web browser on this PC, so nothing opened."
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")

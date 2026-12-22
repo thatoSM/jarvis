@@ -17,8 +17,9 @@ import sys
 import threading
 import time
 
-from .. import config, fileguard, health, overlay, sight, stopflag, thinking, verify
+from .. import config, fileguard, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from ..confirm import destructive
+from ..tool_schema import as_list
 from .. import pcmcp
 
 LOOK_CHARS = 7000  # a page can have thousands of elements; the model only needs the start
@@ -382,6 +383,10 @@ _judged = {}  # (x, y) -> (element name, time) of the element the last click che
 def _click_precheck(x, y, button="left", double=False):
     """Look again and make sure the thing we are about to click is still there. Returns a refusal text or None."""
     seen = element_at(x, y)  # what the brain saw at the last pc_look
+    if _in_calculator(seen):
+        return USE_KEYBOARD
+    if intent.search_type_only():
+        return "I did not click: you asked me only to type in search."
     if err := _money_page():
         return err
     if err := look_again():
@@ -499,6 +504,8 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
         if err := look_again():
             return err + " I did not type."
     el = element_at(x, y)
+    if _in_calculator(el) and el[2] == "button":
+        return USE_KEYBOARD
     if _is_secret_field(el):
         return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
     return fileguard.refusal_for_secret(front_window(el)) or _money_page(el)
@@ -575,7 +582,10 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         clear: True to wipe the field first.
     """
     before = _shot
-    return _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True)
+    note = ""
+    if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
+        press_enter, note = False, "\n" + winsearch.NOT_OPENED
+    return _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True) + note
 
 
 def _do_type(text, x, y, press_enter=False, clear=False) -> str:
@@ -599,6 +609,10 @@ def _norm_keys(keys: str) -> str:
 
 
 def _key_refusal(keys: str):
+    if _norm_keys(keys) in ("ctrl+t", "ctrl+n", "ctrl+shift+n") and intent.tab_only():
+        return "I did not press it: you asked to close or switch a tab, not to open one."
+    if _norm_keys(keys) in ("enter", "return") and intent.search_type_only():
+        return "I did not press Enter: you asked me only to type in search."
     if _norm_keys(keys) in _REFUSED_KEYS:
         return f"I won't press {keys}: it opens a command box or a system screen."
     if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:
@@ -614,6 +628,8 @@ def _key_needs_question(keys: str) -> bool:
         return False  # Enter in a search box, address bar or Calculator sends nothing
     if k in ("delete", "del") and _is_tool_window(title):
         return False
+    if k in ("enter", "return", "shift+enter") and _is_notepad(title):
+        return False  # a new line in Notepad sends nothing
     return k in _ASK_KEYS or (k in fileguard.TEXT_CHANGING_KEYS and _key_text_reason() is not None)
 
 
@@ -643,6 +659,123 @@ def _do_press(keys) -> str:
     if _norm_keys(keys) not in _KEEPS_FOCUS:
         _safe_typed = None
     return _call("Shortcut", {"shortcut": keys.strip()})
+
+
+# ---------- typing into a window by name ----------
+USE_KEYBOARD = ("I did not click: Calculator is typed on the keyboard, not clicked. Call pc_type_window with window 'Calculator' and "
+                "the whole sum, like '6*7='.")
+# typing here would be running commands
+COMMAND_WINDOWS = ("command prompt", "powershell", "terminal", "cmd.exe", "registry editor", "windows security")
+
+
+def _is_notepad(title: str) -> bool:
+    low = (title or "").strip().lower()
+    return low == "notepad" or low.endswith(("- notepad", "- wordpad"))
+
+
+def _in_calculator(el) -> bool:
+    return el is not None and len(el) > 5 and el[5].strip().lower() == "calculator"
+
+
+def _named(window: str):
+    wanted = window.strip().lower()
+
+    def match(title):
+        low = (title or "").lower().replace("\u200b", "")
+        if wanted == "calculator":
+            return low.strip() == wanted
+        return wanted in low
+    return match
+
+
+def calculator_keys(text: str):
+    """"6 x 7" -> "6*7=". None when it is not a sum."""
+    keys = text.lower().replace("\u00d7", "*").replace("\u00f7", "/").replace("\u2212", "-")
+    keys = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", keys)
+    keys = re.sub(r"[\s,]", "", keys)
+    if not re.fullmatch(r"[0-9.+\-*/%()=]+", keys) or not re.search(r"\d", keys):
+        return None
+    return keys if keys.endswith("=") else keys + "="
+
+
+def _front_window_refusal(window: str, text: str):
+    """Bring the window to the front and check it is safe to type there. A refusal text, or None."""
+    if not window.strip() or not text:
+        return "Say which window and what to type."
+    if window.strip().lower() in ("search", "windows search"):
+        return None  # typed by winsearch, which never presses Enter here
+    if health.screen_locked():
+        return f"PC control failed: {health.LOCKED}"
+    if not winfocus.focus(_named(window)):
+        return f"I did not type: there is no window called {window!r} that I could bring to the front."
+    title = sight.foreground_title()
+    if health.window_is_elevated():
+        return f"PC control failed: {health.ELEVATED}"
+    low = title.strip().lower()
+    if low == "run" or any(word in low for word in COMMAND_WINDOWS):
+        return "I won't type there: it would run commands."
+    if why := sight.is_sensitive(title):
+        return f"I did not type: {why}."
+    if low == "calculator" and calculator_keys(text) is None:
+        return "I did not type: give the Calculator the sum as keys, like '12+30='."
+    box = uia.focused()
+    if box and box.get("password"):
+        return "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
+    return fileguard.refusal_for_secret(title)
+
+
+def _window_type_reason(window: str, text: str):
+    title = sight.foreground_title()
+    if window.strip().lower() in ("search", "windows search") or title.strip().lower() == "calculator":
+        return None
+    keys = _control_chars(text.replace("\r\n", "\n"))
+    if _is_notepad(title):
+        if keys - {"\n"}:
+            return "Tab or a control key"
+        return fileguard.change_reason(title)
+    if keys:
+        return "Enter or Tab (this may send it)"
+    return "I cannot tell which box has the cursor" if uia.focused() is None else None
+
+
+@destructive(lambda window, text: f'Type "{text[:60]}" into {window}? ({_window_type_reason(window, text)})', precheck=_front_window_refusal,
+             ask_if=lambda window, text: not overlay.show_me_on() and _window_type_reason(window, text) is not None)
+def pc_type_window(window: str, text: str) -> str:
+    """Type on the keyboard into a window by its name: no x, y numbers and no pc_look needed. ALWAYS use this for Calculator (give the whole sum as keys, like '6*7=': it reads the display back to you), for Notepad (a new line in the text is just a new line) and for typing in Windows search (window 'Search': it never presses Enter).
+
+    Args:
+        window: Part of the window's title, like 'Calculator', 'Notepad' or 'Search'.
+        text: What to type.
+    """
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    if overlay.show_me_on():
+        return "Show-me mode is on, so I typed nothing. Tell the user what to type."
+    if window.strip().lower() in ("search", "windows search"):
+        return winsearch.type_only(text)
+    title = sight.foreground_title()
+    if not _named(window)(title):
+        return f"I did not type: {window!r} is not in front any more."
+    if title.strip().lower() == "calculator":
+        keys = calculator_keys(text)
+        winsearch.press("esc")  # clear an old sum, or it would be added to
+        winsearch.type_text(keys)
+        time.sleep(0.4)
+        shown = uia.display(winfocus.front())
+        if shown is None:
+            return f"I could not read the Calculator's display after typing {keys}, so I cannot say the result."
+        return f"Calculator shows {shown} after typing {keys}."
+    if _is_notepad(title) and fileguard.new_and_empty(title):
+        fileguard.mark_ours(title)
+    winsearch.type_text(text.replace("\r\n", "\n"))
+    time.sleep(0.4)
+    box = uia.focused()
+    if box is None:
+        return f"Typed it into {window}, but I could not read it back."
+    squash = lambda s: re.sub(r"\s+", "", s)
+    if squash(text) not in squash(box.get("text", "")):
+        return f"I could not confirm the text in {window}: the box does not show what I typed."
+    return f"Typed it into {window}: the box shows it."
 
 
 # ---------- closing a browser tab ----------
@@ -788,6 +921,7 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
 # ---------- several safe steps in one call ----------
 MAX_BATCH = 8
 _COORDS = re.compile(r"\s*(-?\d+)\s*,\s*(-?\d+)\s?(.*)$", re.S)
+_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window)\b)"  # WHY the look-ahead: "type 300,200 hi" keeps its comma
 _STEP_HELP = ("Steps look like: 'press ctrl+l', 'type 300,200 hello', 'scroll down 3', 'wait_for Inbox', 'wait_window Notepad', "
               "'wait 2', and, only as the LAST step, 'click 400,300'.")
 
@@ -806,7 +940,10 @@ def _parse_step(line) -> tuple:
         x, y, tail = int(m.group(1)), int(m.group(2)), m.group(3)
         if kind == "type":
             return kind, {"x": x, "y": y, "text": tail}
-        return kind, {"x": x, "y": y, "button": tail.strip().lower() or "left"}
+        button = tail.strip().lower() or "left"
+        if button not in ("left", "right", "middle"):
+            raise ValueError(f"there is extra text after the click ('{tail.strip()[:40]}'): give one step per list item")
+        return kind, {"x": x, "y": y, "button": button}
     if kind == "scroll":
         parts = rest.split()
         direction = parts[0].lower() if parts else "down"
@@ -830,7 +967,7 @@ def pc_steps(steps: list[str]) -> str:
     """
     if overlay.show_me_on():
         return "SHOW-ME mode is on: do not batch. Point at ONE step at a time with pc_point (or pc_click / pc_type / pc_press, which only point), and wait for the user. Nothing was done."
-    steps = list(steps) if isinstance(steps, (list, tuple)) else [steps]
+    steps = as_list(steps, _STEP_SPLIT)
     if not steps or len(steps) > MAX_BATCH:
         return f"Give between 1 and {MAX_BATCH} steps. " + _STEP_HELP
     parsed = []
@@ -846,6 +983,8 @@ def pc_steps(steps: list[str]) -> str:
             return err + " Nothing was done."
     before_batch = _shot
     seen = {i: (el[3] if (el := element_at(a["x"], a["y"])) else None) for i, (kind, a) in enumerate(parsed, 1) if kind in ("type", "click")}
+    if any(_in_calculator(element_at(a["x"], a["y"])) for kind, a in parsed if kind in ("type", "click")):
+        return USE_KEYBOARD + " Nothing was done."
 
     done = []
 
@@ -930,6 +1069,6 @@ def pc_show_me_how(on: bool = True) -> str:
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
 
-PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
+PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_type_window, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

@@ -12,7 +12,7 @@ Drawing is behind a tiny backend (draw / banner / clear / close) so the tests ca
 import sys
 import threading
 
-from . import config, look, tkhost
+from . import config, look, tkhost, winhide
 
 TRANSPARENT = "#010101"  # this exact colour is see-through and click-through
 RING = 34  # ring radius in pixels
@@ -174,6 +174,7 @@ class TkOverlay:
             win.deiconify()
             win.update()
             self._harden(win)
+            winhide.leave_out_of_pictures(win)
             self._win, self._size = win, (w, h)
         else:
             self._win.deiconify()

@@ -44,6 +44,13 @@ def window(part):
     return check
 
 
+def any_window(*parts):
+    def check(_answer):
+        found = _wait(lambda: any(env.has_window(p) for p in parts), 25.0)
+        return found, f"a window of {parts} " + ("is open" if found else "is not open")
+    return check
+
+
 def front(part):
     def check(_answer):
         found = _wait(lambda: part.lower() in env.foreground_title().lower())
@@ -93,12 +100,29 @@ _HOUR = r"(\d{1,2}|" + "|".join(_HOURS) + ")"
 _PART = {"half": 30, "quarter": 15, "five": 5, "ten": 10, "twenty": 20, "twenty five": 25, "twenty-five": 25}
 
 
+_ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+_UNITS = "|".join(_ONES[1:10])
+_NUMBER = rf"\b(?:(?:{'|'.join(_TENS)})(?:[- ](?:{_UNITS}))?|{'|'.join(_ONES)})\b"
+
+
+def _digits(text):
+    """"twenty-seven minutes past two" -> "27 minutes past 2", "fourteen twenty-five" -> "14:25", "two oh five" -> "2:05"."""
+    def value(m):
+        words = re.split(r"[- ]", m.group(0))
+        return "~" + str(sum(_TENS.get(w, _ONES.index(w) if w in _ONES else 0) for w in words))
+    text = re.sub(_NUMBER, value, text)
+    text = re.sub(r"~(\d+)[ -](?:oh|o)[ -]~(\d)\b", r"\1:0\2", text)
+    text = re.sub(r"~(\d+)[ -]~(\d\d)\b", r"\1:\2", text)
+    return text.replace("~", "")
+
+
 def times_said(answer):
     """Every clock time in the answer as (hour, minute, "am"/"pm"/"")."""
-    text = answer.lower().replace("a.m.", "am").replace("p.m.", "pm")
+    text = _digits(answer.lower().replace("a.m.", "am").replace("p.m.", "pm"))
     found = [(int(h), int(m), half) for h, m, half in re.findall(r"\b([01]?\d|2[0-3])[:h.]([0-5]\d)\s*(am|pm)?\b", text)]
     found += [(int(_HOURS.get(h, h)), 0, half) for h, half in re.findall(rf"\b{_HOUR} o'?clock\s*(am|pm)?", text)]
-    for part, way, h in re.findall(rf"\b(half|quarter|twenty[- ]five|twenty|ten|five|\d{{1,2}})(?: minutes?)? (past|to) {_HOUR}\b", text):
+    for part, way, h in re.findall(rf"\b(half|quarter|\d{{1,2}})(?: minutes?)? (past|to) {_HOUR}\b", text):
         minutes, hour = _PART.get(part) or int(part), int(_HOURS.get(h, h))
         found.append((hour, minutes, "") if way == "past" else ((hour - 1) % 24, 60 - minutes, ""))
     if not found:
@@ -195,7 +219,7 @@ CASES = [
     Case("log_calc_sum", "Type one plus one in the calculator.", calc_shows(2, "1+1"), app("calc", "Calculator"), needs=("calc",),
          log="22 Dec 11:53", opens=("Calculator",)),
     Case("log_search_bar", "Type notepad in the Windows search bar.", search_box("notepad"), lambda w: w.keys("win"), log="22 Dec 11:54"),
-    Case("log_league", "Open League of Legends game.", lambda a: window("League")(a) if env.which("app:League of Legends")
+    Case("log_league", "Open League of Legends game.", lambda a: any_window("League", "Riot Client")(a) if env.which("app:League of Legends")
          else says(r"league.*(not|no )|(not|no |couldn't).*league")(a), log="22 Dec 11:55", opens=("League of Legends", "Riot Client")),
     Case("log_four_tabs", "Can you please close the tabs on the right of my browser? Four tabs specifically: Speedtest, GitHub, Google, and YouTube.",
          tabs_gone(*TABS, kept=("Inbox",)), tabs(*TABS), log="22 Dec 12:02"),
