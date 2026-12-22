@@ -40,8 +40,8 @@ def main():
         index = clean.index("Google jarvis-test")
         assert uia.select_tab(winfocus.front(), index), "select failed"
         time.sleep(1)
-        print("front:", sight.foreground_title())
-        assert pc.page_title(sight.foreground_title()).startswith("Google jarvis-test"), sight.foreground_title()
+        print("front:", ascii(sight.foreground_title()))  # WHY ascii: Edge puts a zero-width space in its title
+        assert pc.page_title(sight.foreground_title()).startswith("Google jarvis-test"), ascii(sight.foreground_title())
         box = uia.focused()
         print("focused:", {k: box[k] for k in ("password", "name")} if box else box)
         assert box is not None and box["password"] is False
