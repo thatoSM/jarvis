@@ -26,7 +26,7 @@ This is the last item of the "bring Jarvis PC control close to OpenAI Skydive on
 
 Per task (median seconds): open Notepad 0.8, Calculator 1.4, Paint 1.8, File Explorer 2.9; type a line 2.8; two lines 2.8; replace text 5.0; maximise 2.0; Calculator sums 12.2 to 17.4; open a page 3.3; type in a search box 3.6; click a button 3.6; search with Enter 3.8; Send declined 2.6; Send approved 4.2; password refused 1.8; Alt+F4 declined 2.6; Win+R refused 0.0.
 
-**After "wait until changed" (master plan item 6).** Same CI machine, median seconds: 12 + 30 went from 11.2 to 9.4, 7 x 8 from 9.2 to 7.1, and 90 - 48 from 12.3 to 9.5. Before is the CI run just ahead of the change (pull request 84) and after is pull request 87. NOT TESTED on your PC.
+**After "wait until changed" (master plan item 6).** Same kind of CI machine, median seconds. Before (pull request 84): 12 + 30 11.2, 7 x 8 9.2, 90 - 48 12.3. After, two runs (pull request 87, then main): 9.4 and 10.5, 7.1 and 8.8, 9.5 and 11.7. So it is a small gain (about 0.5 to 2 s a sum), and close to how much this shared machine varies from run to run. NOT TESTED on your PC.
 
 ## What the benchmark found and fixed (the point of measuring)
 

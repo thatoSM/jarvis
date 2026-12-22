@@ -34,6 +34,15 @@ class OwnDatabase(unittest.TestCase):
         actionlog.clear()
 
 
+class HumantestEnrolment(unittest.TestCase):
+    def test_room_tone_always_fits_the_clip(self):
+        import numpy as np
+        from jarvis.humantest import audio
+        rng = np.random.default_rng(7)
+        for n in (32379, 16001, 48013, 1):
+            self.assertEqual(len(audio.room_tone((n + 1) / audio.RATE, rng)[:n]), n)
+
+
 class Daily30(unittest.TestCase):
     def test_there_are_30_tasks_and_the_dry_run_meets_the_targets(self):
         self.assertEqual(len(daily30.TASKS), 30)

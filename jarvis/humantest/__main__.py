@@ -86,7 +86,8 @@ def enrol_person(people, out, log=print):
         for speed, pitch in STYLES:
             clip = audio_mod().set_rms(people.say(text, people.names[0], speed, pitch), USER_RMS)
             clip = np.concatenate([np.zeros(8000, np.float32), clip, np.zeros(8000, np.float32)])
-            clip = clip + audio_mod().room_tone(len(clip) / audio_mod().RATE, rng)
+            # + 1 sample then cut: seconds -> samples can round down by one, which crashed enrolment and left the lock OFF
+            clip = clip + audio_mod().room_tone((len(clip) + 1) / audio_mod().RATE, rng)[:len(clip)]
             vec = embedder.embed(clip)
             if vec is not None:
                 vectors.append(vec)
