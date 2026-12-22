@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import config, confirm, connectivity, geminilog, intent, memory, offline, speechclean, thinking, verify
+from . import config, confirm, connectivity, geminilog, intent, memory, offline, screenread, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .streaming import Interrupted, SentenceStreamer
@@ -124,6 +124,8 @@ class GeminiBrain:
         try:
             base = self.chat._config
             level = thinking.level_for(text)
+            if screenread.is_screen_question(text):
+                level = "minimal"  # the screen tool does the careful thinking itself: two more slow rounds around it add nothing
             self.last_thinking = level
             return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
         except Exception:
@@ -132,6 +134,7 @@ class GeminiBrain:
     def _ask_once(self, text: str, on_sentence=None, timings=None) -> str:
         cfg = self._request_config(text)
         extra = {"config": cfg} if cfg is not None else {}
+        screenread.mark("model start")
         if on_sentence is None:  # typed chat with no voice: no reason to stream
             return self.chat.send_message(text, **extra).text or "(no reply)"
         # Streamed so the voice can start on the first sentence. Tool calls still run inside
