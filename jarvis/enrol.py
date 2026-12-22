@@ -15,7 +15,7 @@ PHRASES = [
     "Open the calculator and tell me the weather.",
     "Jarvis, remind me to study for my exam tomorrow.",
     "Search the web for how a robot arm works.",
-    "What is in my notes about HoloLab and StudyStash?",
+    "What is in my notes about physics and maths?",
     "Hey Jarvis, tell me something interesting about the moon.",
     "Jarvis, set a timer for ten minutes.",
     "Hey Jarvis, what is the date today?",

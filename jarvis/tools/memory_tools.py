@@ -8,7 +8,9 @@ def remember_fact(key: str, value: str) -> str:
     Saving the same key again replaces the old value."""
     key = key.strip().lower()
     if config.is_name_key(key):  # names heard by the microphone are unreliable ("Travis")
-        return f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says."
+        if config.USER_NAME:
+            return f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says."
+        return "Not saved: speech can mishear names. Put JARVIS_USER_NAME=yourname in the .env file."
     with memory.db():
         memory.db().execute(
             "INSERT INTO facts (key, value, updated) VALUES (?, ?, ?) "

@@ -50,7 +50,7 @@ WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8_float16")  # int8 weights, 
 WHISPER_CPU_MODEL = os.getenv("WHISPER_CPU_MODEL", "small.en")  # used when the GPU is hot, full or missing (WHISPER_DEVICE=cpu uses WHISPER_MODEL instead)
 WHISPER_CPU_BEAM = int(os.getenv("WHISPER_CPU_BEAM", "1"))  # greedy on the CPU: beam 5 is too slow there
 WHISPER_VRAM_MB = int(os.getenv("WHISPER_VRAM_MB", "2200"))  # free VRAM needed before the GPU model loads (an estimate, not measured)
-WHISPER_HOTWORDS = os.getenv("WHISPER_HOTWORDS", "Jarvis, Thato, StudyStash, HoloLab, Sebokeng, YouTube, Chrome, Google")  # words Whisper should lean towards; "" = off
+WHISPER_HOTWORDS = os.getenv("WHISPER_HOTWORDS", "Jarvis, YouTube, Chrome, Google")  # words Whisper should lean towards; "" = off
 WHISPER_PROMPT = os.getenv("WHISPER_PROMPT", "")  # optional initial_prompt; off by default because Whisper can parrot it back on silence
 
 
@@ -154,11 +154,16 @@ MIC_DEVICE = os.getenv("MIC_DEVICE", "").strip()  # part of a microphone name (s
 SPEAKER_JUDGE_MIN = float(os.getenv("SPEAKER_JUDGE_MIN", "1.0"))  # clips with less speech than this ("yes", "no") are NOT judged by the voice lock: too little to compare
 SPEAKER_MIN_SPEECH = float(os.getenv("SPEAKER_MIN_SPEECH", "0.25"))  # less voiced audio than this cannot be checked, so it is dropped
 
-USER_NAME = os.getenv("JARVIS_USER_NAME", "Thato")  # fixed on purpose: speech-to-text mishears names
+USER_NAME = os.getenv("JARVIS_USER_NAME", "").strip()  # set it in .env; fixed there on purpose: speech-to-text mishears names
+
+
+def who(name):
+    """The line of the system prompt that says who is talking."""
+    return f"The user is {name}. Always call them {name}. " if name else "You do not know the user's name: do not use one. "
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a concise, witty British voice assistant. "
-    f"The user is {USER_NAME}. Always call them {USER_NAME}. "
+    f"{who(USER_NAME)}"
     # WHY: Whisper mishears "Jarvis" as "Travis" etc; the brain must never adopt a name from the transcript.
     "Never take the user's name from what you hear: a different name in the transcript is a mishearing "
     "(or the TV), so ignore it, never use it, and never save it with remember_fact. "

@@ -24,7 +24,7 @@ IDLE_WAIT = 14.0  # seconds a scenario may take to return to "waiting for hey ja
 # ------------------------------------------------------------------ the pretend language model
 def fallback_chain_answer(text, on_sentence):
     """Gemini answers 503 on every try. The real Brain retries, tries flash-lite, then falls back to the real OllamaBrain,
-    whose model is faked to do what llama3.2:3b did on Thato's PC: write "pc_look" and invent what is on the screen."""
+    whose model is faked to do what llama3.2:3b did on the owner's PC: write "pc_look" and invent what is on the screen."""
     import time
     from unittest import mock
 

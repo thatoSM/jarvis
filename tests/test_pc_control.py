@@ -130,7 +130,7 @@ class PcTools(PcBase):
 
     def test_search_box_with_enter_does_not_ask(self):
         self.look()
-        pc.pc_type("weather in Sebokeng", 300, 200, press_enter=True)
+        pc.pc_type("weather in Springfield", 300, 200, press_enter=True)
         pc.pc_type("example.com", 102, 49, press_enter=True)  # a few pixels off still finds the address bar
         self.assertEqual(self.confirm.asked, [])
         self.assertTrue(self.calls()[-1]["args"]["press_enter"])
@@ -262,7 +262,7 @@ class PcTools(PcBase):
     def test_unknown_field_found_on_second_look_types_without_asking(self):
         self.look()
         self.set_screen('window "Chrome"\n├── (900,500) edit "Name"  [action: type]\n')
-        pc.pc_type("Thato", 900, 500)
+        pc.pc_type("Sam", 900, 500)
         self.assertEqual(self.confirm.asked, [])
         self.assertEqual(self.calls()[-1]["tool"], "Type")
 

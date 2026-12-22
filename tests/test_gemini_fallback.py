@@ -188,7 +188,7 @@ class DoctorTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_default_hotwords(self):
-        for word in ("Sebokeng", "YouTube", "Chrome", "Google", "Jarvis", "Thato"):
+        for word in ("YouTube", "Chrome", "Google", "Jarvis"):
             self.assertIn(word, config.WHISPER_HOTWORDS)
 
 

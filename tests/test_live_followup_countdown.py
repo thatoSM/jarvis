@@ -80,7 +80,7 @@ class Countdown(unittest.TestCase):
         self.assertLess(fake_seconds, 20 + 45)
 
     def test_thats_all_closes_as_soon_as_the_answer_has_played(self):
-        n, fake_seconds = self.run_session([self.answer("thanks, that's all", "Goodbye, Thato.")])
+        n, fake_seconds = self.run_session([self.answer("thanks, that's all", "Goodbye, Sam.")])
         self.assertEqual(n, 1)
         self.assertLess(fake_seconds, 20 + 8)
 

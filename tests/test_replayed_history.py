@@ -85,7 +85,7 @@ class ReplayTests(unittest.TestCase):
         popen.assert_not_called()
 
     def test_plain_chat_is_still_restored(self):
-        memory.save_message("user", "my name is Thato")
+        memory.save_message("user", "my name is Sam")
         memory.save_message("model", "Pleased to meet you.")
         self.assertEqual(len(memory.recent_messages()), 2)
 

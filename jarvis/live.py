@@ -229,7 +229,7 @@ END_PHRASES = ("that's all", "thats all", "that is all", "that will be all", "go
 
 
 def idle_seconds():
-    """How long the line stays open in silence. FOLLOWUP_SECONDS changed in .env (or a test) wins; the default is the 30 s Thato asked for."""
+    """How long the line stays open in silence. FOLLOWUP_SECONDS changed in .env (or a test) wins; the default is 30 s."""
     return config.LIVE_FOLLOWUP_SECONDS if config.FOLLOWUP_SECONDS == config.FOLLOWUP_DEFAULT else config.FOLLOWUP_SECONDS
 
 

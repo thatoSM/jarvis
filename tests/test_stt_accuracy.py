@@ -61,7 +61,7 @@ class Choice(unittest.TestCase):
                              cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
         model, device, cpu_model, compute, beam, hotwords = json.loads(out)
         self.assertEqual((model, device, cpu_model, compute, beam), ("large-v3-turbo", "auto", "small.en", "int8_float16", 5))
-        for word in ("Jarvis", "Thato", "StudyStash", "HoloLab"):
+        for word in ("Jarvis", "YouTube", "Chrome", "Google"):
             self.assertIn(word, hotwords)
 
     def test_cool_gpu_with_room_gets_the_big_model(self):

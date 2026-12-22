@@ -1,4 +1,4 @@
-"""Fixes from Thato's PC log: screen questions never start the helper, helper starts without a console, own windows never captured,
+"""Fixes from a real PC log: screen questions never start the helper, helper starts without a console, own windows never captured,
 slow tools are announced and given up, thinking is high only when needed."""
 import asyncio
 import os
