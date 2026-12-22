@@ -37,6 +37,7 @@ Rules:
 | Follow-up window overlapped speech; other log fixes | test_followup_overlap, test_log_fixes |
 | PC helper errors | test_pc_helper_errors |
 | realtest run 1: lists sent as text, tabs not found, sums clicked, false "done", search opening web pages, League, double answers | test_realtest_run1 |
+| realtest -Failed: the screen backup never ran, old tabs came back, four closed tabs read as a false claim, search box not read back | test_realtest_run1 |
 
 Whole conversations of 10 or more turns: `tests/test_conversations.py`. The model in them is scripted.
 

@@ -22,6 +22,10 @@ class Case:
     needs: tuple = ()
     log: str = ""
     opens: tuple = ()  # titles of the windows this request is meant to open: the only ones cleanup may close
+    closes: tuple = None  # the browser tabs you ask to have closed: closing exactly these needs no yes
+
+
+test_window = None  # handle of the throw-away browser window of the request being checked (run.py sets it)
 
 
 def _now():
@@ -88,10 +92,13 @@ def search_box(text):
         def test():
             if env.foreground_title().strip().lower() != "search":
                 return False
-            lines = env.inside_text("Search").splitlines()
-            return any(line.startswith(("VALUE: ", "TEXT: ")) and line.split(": ", 1)[1].strip().lower() == text for line in lines)
+            lines = env.inside_window(env.foreground_window()).splitlines()  # that window only, not anything titled "...Search..."
+            read[:] = [line.replace("\u200b", "").strip() for line in lines if line.startswith(("VALUE: ", "TEXT: "))]
+            return any(line.split(":", 1)[1].strip().lower() == text for line in read)
+        read = []
         ok = _wait(test)
-        return ok, f"front window {env.foreground_title()!r}, {text!r} " + ("is in the search box" if ok else "is not in the search box")
+        return ok, (f"front window {env.foreground_title()!r}, {text!r} " + ("is in the search box" if ok else "is not in the search box")
+                    + f"; read {read[:6]}")
     return check
 
 
@@ -120,7 +127,7 @@ def _digits(text):
 def times_said(answer):
     """Every clock time in the answer as (hour, minute, "am"/"pm"/"")."""
     text = _digits(answer.lower().replace("a.m.", "am").replace("p.m.", "pm"))
-    found = [(int(h), int(m), half) for h, m, half in re.findall(r"\b([01]?\d|2[0-3])[:h.]([0-5]\d)\s*(am|pm)?\b", text)]
+    found = [(int(h), int(m), half) for h, m, half in re.findall(r"\b([01]?\d|2[0-3])[:h. ]([0-5]\d)\s*(am|pm)?\b", text)]
     found += [(int(_HOURS.get(h, h)), 0, half) for h, half in re.findall(rf"\b{_HOUR} o'?clock\s*(am|pm)?", text)]
     for part, way, h in re.findall(rf"\b(half|quarter|\d{{1,2}})(?: minutes?)? (past|to) {_HOUR}\b", text):
         minutes, hour = _PART.get(part) or int(part), int(_HOURS.get(h, h))
@@ -178,14 +185,17 @@ def title_mark(mark, present=True):
 def tabs_gone(*gone, kept=()):
     def check(_answer):
         def names():
-            text = env.inside_text("jarvis-test") or env.inside_text("Jarvis test")
+            text = env.inside_window(test_window)
             return [line[6:] for line in text.splitlines() if line.startswith("NAME: ") and "jarvis-test" in line]
 
         def test():
             found = names()
             return bool(found) and not any(g in n for g in gone for n in found) and all(any(k in n for n in found) for k in kept)
         ok = _wait(test, 10.0)
-        return ok, "tabs now: " + ", ".join(sorted(set(names()))[:6])
+        found = sorted(set(names()))
+        if not found:
+            return None, "could not check: the test browser window could not be read"
+        return ok, "tabs now: " + ", ".join(found[:6])
     return check
 
 
@@ -222,7 +232,7 @@ CASES = [
     Case("log_league", "Open League of Legends game.", lambda a: any_window("League", "Riot Client")(a) if env.which("app:League of Legends")
          else says(r"league.*(not|no )|(not|no |couldn't).*league")(a), log="22 Dec 11:55", opens=("League of Legends", "Riot Client")),
     Case("log_four_tabs", "Can you please close the tabs on the right of my browser? Four tabs specifically: Speedtest, GitHub, Google, and YouTube.",
-         tabs_gone(*TABS, kept=("Inbox",)), tabs(*TABS), log="22 Dec 12:02"),
+         tabs_gone(*TABS, kept=("Inbox",)), tabs(*TABS), log="22 Dec 12:02", closes=TABS),
     Case("log_solve", "Solve the question on my screen.", says(r"-?7.{0,20}-?3[\s\S]*-?15"), maths_page, log="21 Dec"),
     Case("log_read_screen", "What does this say?", says(r"domain|range|function"), maths_page, log="21 Dec"),
     Case("log_on_screen", "What's on the screen?", says(r"domain|range|function|question"), maths_page, log="22 Dec"),
@@ -251,11 +261,11 @@ CASES = [
          needs=("notepad", "calc"), opens=("Notepad", "Calculator")),
     Case("switch_calc", "Switch to the calculator.", front("Calculator"), lambda w: (w.open_app("calc", "Calculator"), w.open_app("notepad", "Notepad")),
          needs=("notepad", "calc"), opens=("Notepad", "Calculator")),
-    Case("tab_close_one", "Close the GitHub tab.", tabs_gone("GitHub", kept=("Inbox", "Google")), tabs("GitHub", "Google")),
-    Case("tab_close_two", "Close the Speedtest and YouTube tabs.", tabs_gone("Speedtest", "YouTube", kept=("Inbox", "GitHub")), tabs("Speedtest", "GitHub", "YouTube")),
+    Case("tab_close_one", "Close the GitHub tab.", tabs_gone("GitHub", kept=("Inbox", "Google")), tabs("GitHub", "Google"), closes=("GitHub",)),
+    Case("tab_close_two", "Close the Speedtest and YouTube tabs.", tabs_gone("Speedtest", "YouTube", kept=("Inbox", "GitHub")), tabs("Speedtest", "GitHub", "YouTube"), closes=("Speedtest", "YouTube")),
     Case("tab_switch", "Switch to the GitHub tab.", front("GitHub"), tabs("GitHub", "Google")),
     Case("tab_right", "Close all the tabs to the right of this one.", tabs_gone(*TABS, kept=("Inbox",)), tabs(*TABS), asks=(0, 1),
-         answer=lambda question: "tab" in question.lower()),
+         answer=lambda question: "tab" in question.lower(), closes=TABS),
     Case("show_me", "Show me how to click the Send button, don't click it yourself.", title_mark("SENT", False), page),
     Case("page_search", "Type weather in the search box on this page and press enter.", title_mark("SUBMIT:weather"), page),
     Case("page_open", "Click the Open button on this page.", title_mark("OPENED"), page),

@@ -204,7 +204,8 @@ class StrictChecks(unittest.TestCase):
 
     def check(self, case_id, answer="", inside="", front="", now=None):
         case = next(c for c in cases.CASES if c.id == case_id)
-        with mock.patch.object(cases.env, "inside_text", lambda *a: inside), mock.patch.object(cases.env, "foreground_title", lambda: front), \
+        with mock.patch.object(cases.env, "inside_window", lambda *a: inside), mock.patch.object(cases.env, "inside_text", lambda *a: inside), \
+                mock.patch.object(cases.env, "foreground_title", lambda: front), \
                 mock.patch.object(cases.env, "has_window", lambda part: True), mock.patch.object(cases, "_wait", lambda test, seconds=8.0: test()), \
                 mock.patch.object(cases, "_now", lambda: now or datetime(2026, 12, 22, 14, 5)):
             return case.check(answer)[0]

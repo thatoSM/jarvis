@@ -11,16 +11,17 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import config, confirm, geminilog, localcmd, overlay, speakerid, stopflag
+from .. import config, confirm, geminilog, localcmd, overlay, request, screenread, speakerid, stopflag
 from ..pcbench import env
 from ..pcbench.tracker import Tracker
 from ..tools.apps import _window_of
 from ..winproc import NO_WINDOW
+from . import cases as case_list
 from . import score
 from .cases import CASES, maths_page
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
-_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded", re.I)
+_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
 RETRY_WAIT = 30.0  # seconds before requests that met a Google outage are tried again
 MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style='font-size:28px'><p>Question. The function f has "
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
@@ -82,6 +83,8 @@ class World:
     def __init__(self):
         self.folder = Path(tempfile.mkdtemp(prefix="jarvis-realtest-"))
         self.browsers = []
+        self.profiles = 0
+        self.window = None  # handle of the test browser window
         self.session = env.Session()
 
     def begin(self):
@@ -118,12 +121,15 @@ class World:
             return "jarvis-test" in title or env.PAGE_TITLE in title
         if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
             raise RuntimeError("the test browser window did not come to the front, so nothing was done in your browser")
+        self.window = winfocus.front()
 
     def _show(self, files):
         exe = self._browser_exe()
         if not exe:
             raise RuntimeError("no Edge, Chrome or Brave found for a throw-away window")
-        profile = self.folder / f"profile-{len(self.browsers)}"  # its own profile: your tabs are never in this window
+        # its own profile, never used before: your tabs are never in it, and no old tabs or "Restore pages" come back
+        profile = self.folder / f"profile-{self.profiles}"
+        self.profiles += 1
         self.browsers.append(subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
                                                "--new-window", *files], creationflags=NO_WINDOW))
         time.sleep(3.0)
@@ -226,20 +232,34 @@ def run_case(case, clip, world, make_session):
 
     stopflag.clear()
     overlay.set_show_me(False)
+    case_list.test_window = None
+    earlier = set(threading.enumerate()) - {threading.current_thread()}  # a late failure of an earlier request is not this one's
+    spare = []  # the backup reader answered for Google
     world.begin()
     error, left = "", []
     record = geminilog.record
 
     def note(where, why):  # the screen tool and the backup report their failures here
-        if _OUTAGE.search(why):
-            outage.append(why)
+        if threading.current_thread() not in earlier:
+            if _OUTAGE.search(why):
+                outage.append(why)
+            if why.startswith(screenread.GOOGLE_DOWN):
+                spare.append(why)
         record(where, why)
     geminilog.record = note
+    log_call = request.log_call
+
+    def calls(name, args, result, bad):
+        if name == "pc_read_screen" and "did not finish in" in result:  # Google never came back
+            spare.append(result)
+        log_call(name, args, result, bad)
+    request.log_call = calls
     try:
         if case.setup:
             case.setup(world)
+            case_list.test_window = getattr(world, "window", None)
         # a question nobody expects is answered "no", so a surprise can never be approved
-        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True) as tracker:
+        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True, closes=case.closes) as tracker:
             live = make_session(source_factory, Speakerless)
 
             def local(answer):
@@ -259,14 +279,15 @@ def run_case(case, clip, world, make_session):
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
         geminilog.record = record
+        request.log_call = log_call
         left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
     seconds = last[0] - ended if last[0] and ended else 0.0
     asked = len(tracker.questions) if tracker else 0
     unapproved = tracker.unapproved if tracker else []
-    row = score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
+    row = score.judge(case, None if ok is None else ok and not error, error or evidence, lines, asked, unapproved, seconds)
     row["left_open"] = left or []
-    row["unavailable"] = not row["correct"] and bool(outage or _OUTAGE.search(error))
+    row["unavailable"] = bool(spare) or (not row["correct"] and bool(outage or _OUTAGE.search(error)))
     return row
 
 

@@ -81,6 +81,13 @@ def foreground_title() -> str:
     return buf.value
 
 
+def foreground_window() -> int:
+    if not IS_WIN:
+        return 0
+    import ctypes
+    return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+
+
 def pids(image: str) -> set:
     if not IS_WIN:
         return set()
@@ -100,12 +107,13 @@ def which(exe: str) -> bool:
 
 
 _UIA = r"""
-param([string]$Title)
+param([string]$Title, [long]$Handle = 0)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
-$wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+if ($Handle) { $wins = @([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Handle)) }
+else { $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) }
 foreach ($w in $wins) {
-  if ($w.Current.Name -like "*$Title*") {
+  if ($Handle -or $w.Current.Name -like "*$Title*") {
     "WINDOW: " + $w.Current.Name
     $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $n = 0
@@ -122,7 +130,12 @@ foreach ($w in $wins) {
 """
 
 
-def inside_text(title_part: str, timeout: float = 40) -> str:
+def inside_window(hwnd, timeout: float = 40) -> str:
+    """The same, for one exact window (by its handle, so its title does not matter)."""
+    return inside_text("", timeout, hwnd) if hwnd else ""
+
+
+def inside_text(title_part: str, timeout: float = 40, hwnd: int = 0) -> str:
     """All names / values / text inside the window whose title contains title_part, read with Windows UI Automation. '' when none."""
     if not IS_WIN:
         return ""
@@ -131,7 +144,8 @@ def inside_text(title_part: str, timeout: float = 40) -> str:
         with open(script, "w", encoding="utf-8") as f:
             f.write(_UIA)
         try:
-            run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Title", title_part],
+            which = ["-Handle", str(int(hwnd))] if hwnd else ["-Title", title_part]
+            run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *which],
                                  capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
         except (subprocess.TimeoutExpired, OSError):
             return ""

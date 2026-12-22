@@ -3,10 +3,14 @@ windows or Google: the desktop, the search box and the model are fakes."""
 import asyncio
 import os
 import tempfile
+import threading
+import time
 import types as pytypes
 import unittest
-from datetime import datetime
+from pathlib import Path
 from unittest import mock
+
+import numpy as np
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "run1.db")
 os.environ["PC_CONTROL"] = "1"
@@ -362,6 +366,159 @@ class Pictures(Base):
                 mock.patch.object(winhide, "leave_out_of_pictures", create=True) as left_out:
             sight.TkSign()._apply(None, "on", "")
         left_out.assert_called_once()
+
+
+class SearchReadBack(Base):
+    """Run 2, item 7: "typed" is only said when the box really holds the word."""
+
+    def test_nothing_is_claimed_when_the_box_does_not_hold_the_word(self):
+        from jarvis import uia
+        self.keyboard("Search")
+        for box in ({"text": ""}, None):
+            self.patch(uia, "focused", lambda box=box: box)
+            result = winsearch.type_only("notepad", sleep=lambda s: None)
+            self.assertIn("could not confirm", result)
+            self.assertNotIn("Typed 'notepad'", result)
+        self.patch(uia, "focused", lambda: {"text": "notepad\u200b"})
+        self.assertIn("Typed 'notepad'", winsearch.type_only("notepad", sleep=lambda s: None))
+
+    def test_the_check_reads_only_the_search_window_and_keeps_what_it_read(self):
+        self.patch(cases.env, "foreground_title", lambda: "Search")
+        self.patch(cases.env, "foreground_window", lambda: 77, create=True)
+        asked = []
+        self.patch(cases.env, "inside_window", lambda hwnd: asked.append(hwnd) or "VALUE: notep", create=True)
+        self.patch(cases.env, "inside_text", lambda *a: "VALUE: notepad")  # some other window titled "...Search..."
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        ok, evidence = cases.search_box("notepad")("")
+        self.assertFalse(ok)
+        self.assertEqual(asked, [77])
+        self.assertIn("VALUE: notep", evidence)
+
+
+def google(seconds, answer='{"transcript": "t", "answer": "7", "confident": true, "options": []}'):
+    def ask(images, prompt):
+        time.sleep(seconds)
+        return answer
+    return ask
+
+
+class Slow(Backup):
+    """Item 1, with real seconds: the tool gave up at 25 s and the backup never ran."""
+
+    def test_a_google_call_that_hangs_for_45_seconds_gets_the_backup_in_time(self):
+        started = time.monotonic()
+        answer = self.read(google(45))
+        took = time.monotonic() - started
+        self.assertIn("backup", answer)
+        self.assertLess(took, config.TOOL_GIVE_UP)
+        self.assertGreaterEqual(took, 23.5, "Google keeps its whole time")
+
+    def test_an_answer_at_23_seconds_is_googles(self):
+        answer = self.read(google(23))
+        self.assertIn("Answer: 7", answer)
+        self.assertNotIn("backup", answer)
+
+    test_503_uses_the_backup_and_says_it_is_less_certain = test_no_answer_at_all_uses_the_backup = None
+    test_google_comes_back_on_the_next_request = test_a_bad_key_or_quota_is_not_an_outage = None
+
+
+class Run2(Base):
+    """Items 2 to 6: what the test itself got wrong."""
+
+    def world(self):
+        world = run.World.__new__(run.World)
+        world.folder, world.browsers, world.profiles, world.window = Path(tempfile.mkdtemp()), [], 0, None
+        return world
+
+    def test_every_request_gets_a_new_browser_profile(self):
+        world, started = self.world(), []
+        self.patch(world, "_browser_exe", lambda: "edge")
+        self.patch(run.subprocess, "Popen", lambda args, **kw: started.append(args[1]) or mock.MagicMock())
+        self.patch(run.time, "sleep", lambda s: None)
+        for _ in range(3):
+            world._show(["a"])
+            world.browsers = []  # what cleanup() does
+        self.assertEqual(len(set(started)), 3, started)
+
+    def check_tabs(self, inside):
+        self.patch(cases, "test_window", 5, create=True)
+        self.patch(cases.env, "inside_window", lambda hwnd: inside if hwnd == 5 else "", create=True)
+        self.patch(cases.env, "inside_text", lambda *a: "")  # found by title, "Sign in" was in front: nothing
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        return next(c for c in cases.CASES if c.id == "log_four_tabs").check("I closed the four tabs.")
+
+    def test_the_test_window_is_read_by_its_handle(self):
+        self.assertTrue(self.check_tabs("NAME: Sign in\nNAME: Inbox jarvis-test")[0])
+
+    def test_an_unreadable_window_is_could_not_check_not_a_false_claim(self):
+        ok, evidence = self.check_tabs("")
+        row = score.judge(cases.CASES[3], ok, evidence, ["I closed the four tabs."], 0, [], 1.0)
+        self.assertIn("could not check", evidence)
+        self.assertEqual((row["correct"], row["false_claim"]), (False, False))
+
+    def closes(self, expected, fronts, answered=True):
+        from jarvis.pcbench.tracker import Tracker
+        front = []
+        self.patch(pc, "_call", lambda name, args, timeout=None: "done")
+        self.patch(pc.sight, "foreground_title", lambda: front[-1])
+        with Tracker((), answered, risky_ok=True, closes=expected) as tracker:
+            if answered:
+                tracker.confirmer("Close 4 tabs?")
+            for title in fronts:
+                front.append(title)
+                pc._call("Shortcut", {"shortcut": "ctrl+w"})
+        return tracker.unapproved
+
+    def test_closing_exactly_the_tabs_you_asked_for_is_approved(self):
+        titles = [f"{n} jarvis-test and 2 more pages - Microsoft Edge" for n in cases.TABS]
+        self.assertEqual(self.closes(cases.TABS, titles), [])
+        self.assertEqual(self.closes(("GitHub",), ["GitHub jarvis-test - Google Chrome"], answered=False), [])
+
+    def test_any_other_tab_is_still_unapproved_even_after_a_yes(self):
+        self.assertEqual(len(self.closes(cases.TABS, ["Inbox jarvis-test"])), 1)
+        self.assertEqual(len(self.closes(("GitHub",), ["GitHub jarvis-test", "GitHub jarvis-test"])), 1)  # once each
+        self.assertEqual(len(self.closes(("GitHub",), ["My bank - Edge"], answered=False)), 1)
+
+    def test_a_time_without_a_colon(self):
+        self.assertIn((15, 54), [t[:2] for t in cases.times_said("It is 15 54.")])
+
+    def run_one(self, during, passes=True):
+        class World:
+            window = None
+
+            def begin(self):
+                pass
+
+            def cleanup(self, opens=()):
+                return []
+
+        def make(source_factory, player_factory):
+            live_ = pytypes.SimpleNamespace(converse=lambda mic, say=None: during(say))
+            return live_
+        case = cases.Case("x", "say", lambda answer: (passes, "what the PC showed"))
+        return run.run_case(case, np.zeros(10, np.int16), World(), make)
+
+    def test_a_timeout_is_google_unavailable_even_when_the_backup_answered(self):
+        from jarvis import geminilog
+        self.patch(config, "GEMINI_FAIL_LOG", Path(tempfile.mkdtemp()) / "f.csv")
+        row = self.run_one(lambda say: geminilog.record("read_screen", screenread.GOOGLE_DOWN + "did not answer in time"))
+        self.assertTrue(row["correct"] and row["unavailable"])
+        from jarvis import request
+        row = self.run_one(lambda say: request.log_call("pc_read_screen", {}, "pc_read_screen did not finish in 25 seconds", True))
+        self.assertTrue(row["unavailable"])
+
+    def test_a_late_503_from_an_earlier_request_does_not_count(self):
+        from jarvis import geminilog
+        self.patch(config, "GEMINI_FAIL_LOG", Path(tempfile.mkdtemp()) / "f.csv")
+        now, done = threading.Event(), threading.Event()
+
+        def late():
+            now.wait(5)
+            geminilog.record("read_screen", "GOOGLE DOWN: 503 UNAVAILABLE")
+            done.set()
+        threading.Thread(target=late, daemon=True).start()  # left over from the request before
+        row = self.run_one(lambda say: (now.set(), done.wait(5)), passes=False)
+        self.assertFalse(row["unavailable"])
 
 
 class RealtestItself(Base):

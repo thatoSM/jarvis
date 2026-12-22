@@ -3,7 +3,7 @@ the top result, Enter. The backup for open_app when an app is not on the Start M
 import sys
 import time
 
-from . import names, sight, winfocus
+from . import names, sight, uia, winfocus
 
 SEARCH_TITLES = ("search", "start")
 
@@ -60,8 +60,20 @@ def type_only(text: str, sleep=time.sleep) -> str:
     if not bring_up(sleep):
         return "Nothing was typed: Windows search did not come up."
     type_text(text)
-    sleep(0.5)
+    if not read_back(text, sleep):
+        return f"I could not confirm that {text!r} is in the search box, so do not say it was typed. {NOT_OPENED}"
     return f"Typed {text!r} in Windows search. {NOT_OPENED}"
+
+
+def read_back(text: str, sleep=time.sleep, tries=4) -> bool:
+    """True when the box with the cursor really holds the words (asked of Windows, not assumed)."""
+    wanted = " ".join(text.lower().split())
+    for _ in range(tries):
+        sleep(0.5)
+        box = uia.focused()
+        if box and wanted in " ".join(box.get("text", "").lower().replace("\u200b", "").split()):
+            return True
+    return False
 
 
 def top_result(query: str):
