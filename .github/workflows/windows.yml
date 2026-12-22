@@ -16,6 +16,7 @@ on:
       - "tests/windows_look_smoke.py"
       - "tests/windows_pythonw_smoke.py"
       - "tests/windows_uia_smoke.py"
+      - "tests/windows_page_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"
@@ -79,6 +80,15 @@ jobs:
       - name: Browser tabs read and selected through Windows itself
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_uia_smoke.py
+      - name: The realtest page in a new Chrome profile - nothing covers it
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_page_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testpage
+          path: ${{ runner.temp }}\testpage-*.png
+          if-no-files-found: ignore
       - name: Measure the speech-to-first-sound parts
         shell: cmd
         run: .\venv\Scripts\python.exe tests\latency_smoke.py

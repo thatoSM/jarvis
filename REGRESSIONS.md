@@ -39,6 +39,7 @@ Rules:
 | realtest run 1: lists sent as text, tabs not found, sums clicked, false "done", search opening web pages, League, double answers | test_realtest_run1 |
 | realtest -Failed: the screen backup never ran, old tabs came back, four closed tabs read as a false claim, search box not read back | test_realtest_run1 |
 | 22 Dec 16:19, on PC: Notepad typing clicked a position first and failed; the offline voice finished a cut answer; a tool plan was said aloud; a finished search logged as FAILED | test_realtest_run1 |
+| 22 Dec, realtest on PC: Edge sync notice over the test page; wrong time said; mspaint not found; screen coordinates and plans said aloud; YouTube opened in silence; a handshake timeout and an outage made a pass impossible | test_realtest_run1 |
 
 Whole conversations of 10 or more turns: `tests/test_conversations.py`. The model in them is scripted.
 

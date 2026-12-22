@@ -23,6 +23,7 @@ import numpy as np
 
 from . import config, confirm, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking
 from . import request
+from .clocktime import exact, times_said
 from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
@@ -68,8 +69,18 @@ HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is n
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
 # tool names and plans ("I'll use the window tool") are never for your ears
-_PLAN = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
-                   r"\b(i'?ll|i will|i'?m going to|i am going to|let me)\s+(use|call)\b[^.!?]*(?<!snipping )\b(tool|function)\b", re.I)
+_TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
+                         r"\b(i'?ll|i will|i'?m going to|i am going to|let me)\s+(use|call)\b[^.!?]*(?<!snipping )\b(tool|function)\b", re.I)
+# once a tool has been used, any "I'll try / let me click" is a plan: only the result is for your ears
+_PLAN = re.compile(_TOOL_NAMES.pattern + r"|\b(i'?ll|i will|i'?m going to|i am going to|i need to|let me)\s+(now\s+|first\s+|then\s+|just\s+)?"
+                   r"(try|use|call|check|look|click|type|take|press|switch|open|search|find|scroll|move|attempt)\b|"
+                   r"\b(different|another) (route|approach|method)\b|\bcoordinates?\b", re.I)
+# "at coordinates 106, 254": screen positions are never said
+_COORDS = re.compile(r"\s*(\b(at|on)\s+)?(\bthe\s+)?(\bscreen\s+)?\b(coordinates?|position)\s*:?\s*\(?\s*\d{1,4}\s*(,|and|by|x)\s*\d{1,4}\s*\)?|"
+                     r"\s*\bat\s+\(?\d{2,4},\s+\d{2,4}\b\)?", re.I)
+# tools after which the answer is checked whole before you hear it, although they change nothing
+_CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
+_VAGUE = re.compile(r"\b(just gone|just after|just before|about|around|almost|nearly|roughly)\b", re.I)
 HOLD_FAILED = 8.0  # longer after a failed action: the whole sentence is checked against what happened before it is played
 # Words that only say work is starting. A turn made of these is not yet the answer.
 _PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
@@ -607,7 +618,8 @@ class LiveSession:
                 await self._relay_due(types, convo, player, now, say)
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
-                limit = HOLD_FAILED if convo.request is not None and convo.request.problem() else HOLD_MAX
+                slow = "get_time" in convo.acting or (convo.request is not None and convo.request.problem())  # must be checked whole
+                limit = HOLD_FAILED if slow else HOLD_MAX
                 if convo.held_since is not None and now - convo.held_since >= limit:
                     self._release(player, convo, say)
                 if convo.answer_due is not None and now >= convo.answer_due:
@@ -1004,9 +1016,13 @@ class LiveSession:
                 if convo.held_since is None:
                     convo.held_since = self.clock()
             elif mode == "play":
-                if _PLAN.search(convo.model_text + ot.text):  # streaming: cut it off as soon as it shows
+                pattern = _PLAN if convo.request is not None else _TOOL_NAMES
+                if pattern.search(convo.model_text + ot.text) or _COORDS.search(convo.model_text + ot.text):  # streaming: cut it off
                     player.clear()
-                    convo.drop_audio = True
+                    if convo.tools_active or convo.outbox:
+                        convo.acked = True  # a plan instead of "On it.": no more talk until the result
+                    else:
+                        convo.drop_audio = True
                 convo.model_text += ot.text
                 convo.answer.text = convo.model_text
                 new_words = True
@@ -1068,6 +1084,10 @@ class LiveSession:
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._finish_turn(convo, say)
             convo.audio_seen = False
+            if (req is not None and req.handed_back and not req.final and not req.stopped and not convo.tools_active and not convo.outbox
+                    and not convo.truth and convo.relay is None and all(_PREAMBLE.match(x) for x in req.spoken)
+                    and any(name not in REPEATABLE for name in convo.acting)):
+                convo.answer_due = self.clock() + self.no_answer_seconds  # it did something and said nothing: one sentence is owed
             # the line stays open for a follow-up: _countdown closes it idle_seconds() after the last word is really spoken
             convo.turn_done, convo.quiet_since = True, None
             convo.deadline = None
@@ -1121,6 +1141,24 @@ class LiveSession:
             convo.answer.started = start
         convo.answer.ends, self._last_answer = convo.play_end, convo.answer
 
+    def _speakable(self, convo, text):
+        """`text` as it may be said: no screen positions, no tool names or plans, and the clock time exactly as the PC gave it."""
+        clean = _COORDS.sub("", text or "")
+        pattern = _PLAN if convo.request is not None else _TOOL_NAMES
+        if pattern.search(clean):
+            clean = " ".join(s for s in re.split(r"(?<=[.!?])\s+", clean.strip()) if not pattern.search(s))
+            clean = "" if _PREAMBLE.match(clean) else clean
+        req = convo.request
+        real = req and next((c[2] for c in reversed(req.calls) if c[0] == "get_time" and not c[3]), None)
+        clock = real and re.search(r"(\d\d):(\d\d)$", real)
+        if clock and clean and not _PREAMBLE.match(clean):
+            hour, minute = int(clock[1]), int(clock[2])
+            said = times_said(clean)
+            wrong = not all(exact(t, hour, minute) for t in said) or bool(said and _VAGUE.search(clean))
+            if wrong or (not said and re.search(r"\btime\b", req.words, re.I)):
+                return f"The time is {hour:02d}:{minute:02d}."
+        return clean
+
     def _voice_mode(self, convo):
         """What to do with his voice now: "play", "hold" (decide when the answer is whole) or "drop"."""
         if convo.relay is not None:
@@ -1128,7 +1166,7 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
-        if req is None or not any(name not in REPEATABLE for name in convo.acting):
+        if req is None or not any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting):
             return "play"  # no action behind this: answers stream exactly as before
         if convo.repeat:
             return "drop"
@@ -1153,11 +1191,14 @@ class LiveSession:
             convo.repeat = True
             self._have_said(convo, convo.request.problem())
             return
-        if _PLAN.search(text or ""):
-            rest = " ".join(s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if not _PLAN.search(s))
-            say("(live: not saying a tool name or plan aloud)")
-            if rest and not _PREAMBLE.match(rest):
-                self._have_said(convo, rest)
+        clean = self._speakable(convo, text)
+        if text and clean.split() != text.split():
+            say(f"(live: not saying {text.strip()[:60]!r} as it is)")
+            if convo.relay is not None:  # he got our own line wrong: the local voice says it
+                convo.relay.update(started=False, at=float("-inf"))
+                convo.drop_audio = True
+            elif clean:
+                self._have_said(convo, clean)
             return
         convo.releasing = True
         convo.model_text += text

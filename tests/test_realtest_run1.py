@@ -680,6 +680,131 @@ class Conversation(Base):
         self.assertTrue(req.calls[-1][3])
 
 
+class Run3(Base):
+    """Realtest run 1 on #103."""
+
+    def test_chrome_first_and_edge_last(self):
+        have = {"msedge.exe", "chrome.exe", "brave.exe"}
+        self.patch(run.os.path, "exists", lambda p: p.rsplit("\\", 1)[-1] in have or p.rsplit("/", 1)[-1].split("\\")[-1] in have)
+        with mock.patch.dict(os.environ, {"PROGRAMFILES": "P", "PROGRAMFILES(X86)": "X", "LOCALAPPDATA": "L"}):
+            found = run.World.__new__(run.World)._browser_exe
+            self.assertTrue(found().endswith("chrome.exe"))
+            have.discard("chrome.exe")
+            self.assertTrue(found().endswith("brave.exe"))
+            have.discard("brave.exe")
+            self.assertTrue(found().endswith("msedge.exe"))
+
+    def page_case(self, problems):
+        said = []
+
+        class World:
+            window = 5
+
+            def begin(self):
+                pass
+
+            def cleanup(self, opens=()):
+                return []
+
+            def page_problem(self):
+                return problems.pop(0)
+
+        def make(source_factory, player_factory):
+            session = pytypes.SimpleNamespace()
+            session.converse = lambda mic, say=None: (said.append(1), say("Jarvis: I clicked it."))
+            return session
+        case = cases.Case("x", "Click Open.", lambda answer: (False, "no"), setup=lambda world: None)
+        return run.run_case(case, np.zeros(10, np.int16), World(), make), said
+
+    def test_a_covered_page_before_speaking_says_nothing_and_judges_nothing(self):
+        row, said = self.page_case(["the test page is covered by 'Claude'"])
+        self.assertEqual((said, row["correct"], row["false_claim"], score.left_out(row)), ([], False, False, True))
+        self.assertIn("could not check", row["evidence"])
+
+    def test_a_covered_page_before_judging_is_not_a_false_claim(self):
+        row, said = self.page_case(["", "the test page is still moving"])
+        self.assertEqual((said, row["false_claim"], score.left_out(row)), ([1], False, True))
+
+    def test_three_more_tries_with_longer_waits_then_incomplete_not_fail(self):
+        row = {"id": "log_time", "said": "What time is it?", "unavailable": True, "unapproved": 0, "evidence": "503"}
+        waits, rows = [], [dict(row)]
+        run.retry_outages(rows, cases.CASES, lambda case: dict(row), sleep=waits.append)
+        self.assertEqual(len(waits), 3)
+        self.assertEqual(waits, sorted(set(waits)))
+        self.assertIn("**INCOMPLETE**", score.report([rows, rows]))
+        clean = [{"id": str(i), "correct": True, "spoke_once": True, "false_claim": False, "wrong_refusal": False, "repeated": False,
+                  "unapproved": 0, "seconds": 1.0} for i in range(40)]
+        self.assertEqual((score.verdict([clean, clean]), score.verdict([clean])), ("PASS", "FAIL"))
+        self.assertFalse(score.left_out(dict(row, unapproved=1)))
+
+    def test_a_handshake_timeout_is_google_unavailable(self):
+        self.assertTrue(run._OUTAGE.search("Live failed: TimeoutError: timed out during opening handshake"))
+
+    def test_program_names_are_app_names(self):
+        for said, app in (("mspaint", "paint"), ("calc.exe", "calculator"), ("explorer", "file explorer"), ("SnippingTool", "snipping tool")):
+            self.assertEqual(apps.clean_name(said), app, said)
+
+
+class Speech(Base):
+    """What may be said aloud."""
+
+    def release(self, text, acting=("pc_click",), words="click open", calls=(), relay=None):
+        s = live.LiveSession(clock=lambda: 1.0)
+        c = live._Convo(lambda: 1.0)
+        c.request = Request(words)
+        for name, result in calls:
+            c.request.record(name, {}, result)
+        c.acting, c.held, c.held_text, c.relay = set(acting), [b"ab"], text, relay
+        player = FakePlayer()
+        s._release(player, c, lambda line: None)
+        return c, bool(player.audio)
+
+    def test_coordinates_and_plans_are_not_said(self):
+        c, heard = self.release("I clicked Open at coordinates 106, 254.")
+        self.assertEqual((heard, c.truth), (False, "I clicked Open."))
+        c, heard = self.release("I'll try a different route.")
+        self.assertEqual((heard, c.truth), (False, None))
+        for text in ("The page is open.", "The range is [-15, 0] and the domain is [-7, -3].", "I opened the Snipping Tool app."):
+            self.assertTrue(self.release(text)[1], text)
+
+    def test_the_time_said_is_the_time_the_tool_gave(self):
+        calls = [("get_time", "Tuesday 22 December 2026, 17:13")]
+        for text in ("It's just gone five past five.", "It is 5:15 PM.", "It's about quarter past five."):
+            c, heard = self.release(text, ("get_time",), "what time is it", calls)
+            self.assertEqual((heard, c.truth), (False, "The time is 17:13."), text)
+        for text in ("It is 17:13.", "It's 5:13 PM.", "It's thirteen minutes past five."):
+            self.assertTrue(self.release(text, ("get_time",), "what time is it", calls)[1], text)
+
+    def test_the_answer_after_get_time_is_checked_before_it_plays(self):
+        s = live.LiveSession(clock=lambda: 1.0)
+        c = live._Convo(lambda: 1.0)
+        c.request, c.acting = Request("what time is it"), {"get_time"}
+        self.assertEqual(s._voice_mode(c), "hold")
+
+    def test_opening_something_and_saying_nothing_is_not_the_end(self):
+        def open_app(app_name: str) -> str:
+            return "Opened youtube."
+        gemini = Gemini("could you get youtube up", [("open_app", {"app_name": "YouTube"})], "On it.")
+        told = []
+
+        async def send_realtime_input(**kw):
+            if "text" in kw:
+                told.append(kw["text"])
+                gemini.queue.put_nowait(speaks(7, "Opened youtube."))
+        gemini.send_realtime_input = send_realtime_input
+        for name, value in (("FOLLOWUP_SECONDS", 1.0), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
+                            ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
+            self.patch(config, name, value)
+        player, lines = FakePlayer(), []
+        s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
+                             tools=[open_app], models=["live-a"], probe=lambda: True)
+        s.no_answer_seconds = 0.3
+        s.say_local = lines.append
+        s.converse(None, say=lines.append)
+        self.assertEqual(len(told), 1)
+        self.assertIn("Opened youtube.", told[0])
+
+
 class RealtestItself(Base):
     """I and J. The test's own mistakes, and running only what failed."""
 

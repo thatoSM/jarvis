@@ -107,7 +107,7 @@ def which(exe: str) -> bool:
 
 
 _UIA = r"""
-param([string]$Title, [long]$Handle = 0)
+param([string]$Title, [long]$Handle = 0, [switch]$Rects)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 if ($Handle) { $wins = @([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Handle)) }
@@ -119,6 +119,7 @@ foreach ($w in $wins) {
     $n = 0
     foreach ($e in $all) {
       $n++; if ($n -gt 700) { break }
+      if ($Rects) { "RECT: " + $e.Current.BoundingRectangle.ToString(); continue }
       if ($e.Current.Name) { "NAME: " + $e.Current.Name }
       $p = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { "VALUE: " + $p.Current.Value }
@@ -135,7 +136,56 @@ def inside_window(hwnd, timeout: float = 40) -> str:
     return inside_text("", timeout, hwnd) if hwnd else ""
 
 
-def inside_text(title_part: str, timeout: float = 40, hwnd: int = 0) -> str:
+def layout(hwnd) -> str:
+    """Where everything in the window is now: two equal readings mean it has stopped moving."""
+    return "\n".join(line for line in inside_text("", 20, hwnd, "-Rects").splitlines() if line.startswith("RECT: ")) if hwnd else ""
+
+
+def covered(hwnd) -> str:
+    """Why the window cannot be seen in full, or "". Jarvis's own click-through drawings do not count."""
+    if not IS_WIN:
+        return ""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")  # its own copy, so these argument types touch nothing else
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    if not hwnd or not user32.IsWindowVisible(wintypes.HWND(hwnd)) or user32.IsIconic(wintypes.HWND(hwnd)):
+        return "the test page is not visible"
+    r = wintypes.RECT()
+    user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    for fx in (0.05, 0.25, 0.5, 0.75, 0.95):
+        for fy in (0.2, 0.35, 0.5, 0.65, 0.8):
+            point = wintypes.POINT(int(r.left + (r.right - r.left) * fx), int(r.top + (r.bottom - r.top) * fy))
+            top = user32.GetAncestor(user32.WindowFromPoint(point), 2)  # GA_ROOT
+            if top == hwnd:
+                continue
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(wintypes.HWND(top or 0), ctypes.byref(pid))
+            if pid.value == os.getpid():
+                continue
+            title = ctypes.create_unicode_buffer(128)
+            user32.GetWindowTextW(wintypes.HWND(top or 0), title, 128)
+            return f"the test page is covered by {title.value or 'another window or the edge of the screen'!r}"
+    return ""
+
+
+def page_problem(hwnd, seconds: float = 20) -> str:
+    """"" when the test page is visible, uncovered and has stopped moving. Else why it cannot be checked."""
+    if not IS_WIN:
+        return ""
+    end, before = time.monotonic() + seconds, layout(hwnd)
+    while True:
+        time.sleep(0.7)
+        after = layout(hwnd)
+        if after and after == before:
+            return covered(hwnd)
+        if time.monotonic() >= end:
+            return "the test page is still moving" if after else "the test page could not be read"
+        before = after
+
+
+def inside_text(title_part: str, timeout: float = 40, hwnd: int = 0, *switches) -> str:
     """All names / values / text inside the window whose title contains title_part, read with Windows UI Automation. '' when none."""
     if not IS_WIN:
         return ""
@@ -145,7 +195,7 @@ def inside_text(title_part: str, timeout: float = 40, hwnd: int = 0) -> str:
             f.write(_UIA)
         try:
             which = ["-Handle", str(int(hwnd))] if hwnd else ["-Title", title_part]
-            run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *which],
+            run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *which, *switches],
                                  capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
         except (subprocess.TimeoutExpired, OSError):
             return ""

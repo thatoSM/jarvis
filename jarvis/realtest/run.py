@@ -21,8 +21,12 @@ from . import score
 from .cases import CASES, maths_page
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
-_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
-RETRY_WAIT = 30.0  # seconds before requests that met a Google outage are tried again
+_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN|opening handshake", re.I)
+RETRY_WAITS = (30.0, 60.0, 120.0)  # seconds before each new try of the requests that could not be checked
+
+
+class CouldNotCheck(Exception):
+    """The test page cannot be seen properly: nothing about Jarvis can be judged from it."""
 MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style='font-size:28px'><p>Question. The function f has "
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
 
@@ -100,6 +104,10 @@ class World:
 
     def begin(self):
         self.session = env.Session()
+        self.window = None  # only a request that opens a test page has one
+
+    def page_problem(self):
+        return env.page_problem(self.window) if self.window else ""
 
     def open_app(self, name, title):
         subprocess.Popen(["cmd", "/c", "start", "", name], creationflags=NO_WINDOW)
@@ -118,11 +126,13 @@ class World:
         time.sleep(1.0)
 
     def _browser_exe(self):
-        for base in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", ""), os.environ.get("LOCALAPPDATA", "")):
-            for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
+        # WHY Edge last: it signs a new profile in with your Windows account and covers the page with "syncing your data"
+        for tail in (r"Google\Chrome\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe",
+                     r"Microsoft\Edge\Application\msedge.exe"):
+            for base in (os.environ.get(name, "") for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")):
                 if base and os.path.exists(os.path.join(base, tail)):
                     return os.path.join(base, tail)
-        return shutil.which("msedge") or shutil.which("chrome")
+        return shutil.which("chrome") or shutil.which("brave") or shutil.which("msedge")
 
     def _require_front(self):
         """WHY: the cases close tabs and click Send with an automatic yes. They may only ever do that on our own test pages."""
@@ -131,7 +141,7 @@ class World:
         def ours(title):
             return "jarvis-test" in title or env.PAGE_TITLE in title
         if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
-            raise RuntimeError("the test browser window did not come to the front, so nothing was done in your browser")
+            raise CouldNotCheck("the test browser window did not come to the front, so nothing was done in your browser")
         self.window = winfocus.front()
 
     def _show(self, files):
@@ -142,7 +152,7 @@ class World:
         profile = self.folder / f"profile-{self.profiles}"
         self.profiles += 1
         self.browsers.append(subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                                               "--new-window", *files], creationflags=NO_WINDOW))
+                                               "--disable-sync", "--new-window", *files], creationflags=NO_WINDOW))
         time.sleep(3.0)
 
     def browser(self, names):
@@ -268,10 +278,16 @@ def run_case(case, clip, world, make_session):
             spare.append(result)
         log_call(name, args, result, bad)
     request.log_call = calls
+    def look():
+        problem = getattr(world, "page_problem", lambda: "")()
+        if problem:
+            raise CouldNotCheck(problem)
+    tracker = None
     try:
         if case.setup:
             case.setup(world)
             case_list.test_window = getattr(world, "window", None)
+        look()  # before a word is spoken
         # a question nobody expects is answered "no", so a surprise can never be approved
         with Tracker((), case.answer if case.asks[1] else False, risky_ok=True, closes=case.closes) as tracker:
             live = make_session(source_factory, Speakerless)
@@ -286,11 +302,14 @@ def run_case(case, clip, world, make_session):
             except Exception as err:
                 error = f"Live failed: {err}"
         answer = " ".join(score.answers(lines))
+        look()  # and again before it is judged
         ok, evidence = case.check(answer)
         if ok and case.then and spoken_local:
             ok, evidence = False, f"the local voice spoke while Live was connected: {spoken_local[0][:80]!r}"
         if not ok and case.setup is maths_page:
             _keep_picture(case.id)
+    except CouldNotCheck as err:
+        ok, evidence = None, f"could not check: {err}"
     except Exception as err:
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
@@ -308,14 +327,15 @@ def run_case(case, clip, world, make_session):
 
 
 def retry_outages(rows, cases, again, sleep=time.sleep):
-    """A request that met a Google 503 is tried once more at the end of the run."""
-    waiting = [i for i, row in enumerate(rows) if row.get("unavailable")]
-    if not waiting:
-        return
-    print(f"\nGoogle was unavailable for {len(waiting)}: trying those again in {RETRY_WAIT:g} s")
-    sleep(RETRY_WAIT)
-    for i in waiting:
-        rows[i] = again(next(c for c in cases if c.id == rows[i]["id"]))
+    """What could not be checked (Google unavailable, page not visible) is tried again at the end of the run, up to 3 times."""
+    for wait in RETRY_WAITS:
+        waiting = [i for i, row in enumerate(rows) if score.left_out(row)]
+        if not waiting:
+            return
+        print(f"\n{len(waiting)} could not be checked: trying those again in {wait:g} s")
+        sleep(wait)
+        for i in waiting:
+            rows[i] = again(next(c for c in cases if c.id == rows[i]["id"]))
 
 
 def _keep_picture(ident):
@@ -413,7 +433,7 @@ def main(argv=None) -> int:
         confirm.set_confirmer(None)
     print("\n" + score.report(runs, skipped).split("\n| id")[0])
     print(f"Report: {report}")
-    return 0 if len(runs) >= 2 and all(score.passed(score.totals(r)) for r in runs[-2:]) else 1
+    return 0 if score.verdict(runs) == "PASS" else 1
 
 
 if __name__ == "__main__":
