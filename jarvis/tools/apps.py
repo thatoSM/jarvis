@@ -5,7 +5,7 @@ import sys
 import time
 import webbrowser
 
-from .. import actionlog, names, overlay, winfocus
+from .. import actionlog, config, names, overlay, winfocus
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
@@ -30,15 +30,17 @@ _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or pa
 
 FILLER_WORDS = {"game", "app", "application", "program", "the", "a", "my", "please", "for", "me", "up", "now"}
 APPEAR_SECONDS = 6.0
-_can_verify = sys.platform == "win32"  # tests switch it on with a fake window list
+_can_verify = sys.platform == "win32" and not config.UNDER_TEST  # tests switch it on with a fake window list
 
 
 def clean_name(spoken: str) -> str:
     """"open League of Legends game for me" -> "League of Legends". An installed name that matches as said is kept."""
     said = spoken.strip().rstrip(".!?")
+    words = said.split()
+    if not any(w.lower() in FILLER_WORDS for w in words):
+        return said  # nothing to strip: no need to read the app list
     if names.key(said) in {names.key(n) for n in names.installed()}:
         return said
-    words = said.split()
     while words and words[0].lower() in FILLER_WORDS:
         words.pop(0)
     while words and words[-1].lower() in FILLER_WORDS:
@@ -118,7 +120,7 @@ def open_app(app_name: str) -> str:
         if winfocus.focus(_window_of(key, str(target))):
             return f"{key} was already open: I brought it to the front."
         before = {h for h, _t in winfocus.windows()}
-    appid = names.app_id(key) or names.app_id(str(target))
+    appid = None if config.UNDER_TEST else names.app_id(key) or names.app_id(str(target))
     try:
         # 'start' (via cmd) finds apps on the Windows PATH/App Paths/Start Menu; no shell=True, and the name
         # was checked above to contain no characters that cmd treats as commands.

@@ -50,7 +50,7 @@ def _start_apps():
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=NO_WINDOW).stdout
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return []
     apps = parse_start_apps(out)
     _ids.update({name.lower(): appid for name, appid in apps})

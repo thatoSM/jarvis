@@ -3,7 +3,7 @@ switches to each one, checks the window title, and only then closes it. A tab th
 import re
 import sys
 
-from .. import overlay, sight, stopflag, winfocus
+from .. import config, overlay, sight, stopflag, winfocus
 from ..confirm import permission
 from . import pc
 
@@ -20,7 +20,7 @@ def _plain(text) -> str:
 
 def read_tabs():
     """The tab items of the browser window in front, left to right (a fresh look: positions move when a tab closes)."""
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not config.UNDER_TEST:
         winfocus.focus(winfocus.is_browser)
     pc._read_screen(False, pc.LOOK_CHARS)
     title = _plain(sight.foreground_title())
