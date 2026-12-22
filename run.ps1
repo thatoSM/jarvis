@@ -5,6 +5,7 @@
 #   .\run.ps1 -Mode voice     hold F9 to talk
 #   .\run.ps1 -Mode wake      say "hey jarvis"
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
+#   .\run.ps1 -Mode hearme   read 30 sentences into your mic; data\hearme\REPORT.md says what he hears wrong and why (-Again, -Delete)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode realtest  40 spoken requests checked on your PC, twice; report in data\realtest\REPORT.md
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
@@ -27,7 +28,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -48,7 +49,9 @@ param(
     [string]$Only = "",
     [string]$Voice = "",
     [ValidateSet("", "male", "female")][string]$Gender = "",
-    [switch]$Extended
+    [switch]$Extended,
+    [switch]$Again,
+    [switch]$Delete
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -79,6 +82,15 @@ if ($Menu -and -not $Mode) {
 }
 
 if (-not $Mode) { $Mode = "wake" }  # no -Mode: listen for "hey jarvis"
+
+if ($Mode -eq "hearme") {
+    # your own voice: 30 sentences, recordings stay in data\hearme
+    $more = @()
+    if ($Again) { $more += "--again" }
+    if ($Delete) { $more += "--delete" }
+    & $py -m jarvis.hearme @more
+    exit $LASTEXITCODE
+}
 
 if ($Mode -eq "apps") {
     # Counts how many installed apps resolve by name; opens nothing and needs no key
