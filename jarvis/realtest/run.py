@@ -6,12 +6,11 @@ import subprocess
 import tempfile
 import threading
 import time
-import webbrowser
 from pathlib import Path
 
 import numpy as np
 
-from .. import config, confirm, localcmd, overlay, stopflag
+from .. import config, confirm, localcmd, overlay, speakerid, stopflag
 from ..pcbench import env
 from ..pcbench.tracker import Tracker
 from ..winproc import NO_WINDOW
@@ -80,7 +79,6 @@ class World:
         self.folder = Path(tempfile.mkdtemp(prefix="jarvis-realtest-"))
         self.browsers = []
         self.session = env.Session()
-        self.server = None
 
     def begin(self):
         self.session = env.Session()
@@ -104,11 +102,19 @@ class World:
                     return os.path.join(base, tail)
         return shutil.which("msedge") or shutil.which("chrome")
 
+    def _require_front(self):
+        """WHY: the cases close tabs and click Send with an automatic yes. They may only ever do that on our own test pages."""
+        from .. import winfocus
+
+        def ours(title):
+            return "jarvis-test" in title or env.PAGE_TITLE in title
+        if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
+            raise RuntimeError("the test browser window did not come to the front, so nothing was done in your browser")
+
     def _show(self, files):
         exe = self._browser_exe()
         if not exe:
-            webbrowser.open(files[0])
-            return
+            raise RuntimeError("no Edge, Chrome or Brave found for a throw-away window")
         profile = self.folder / f"profile-{len(self.browsers)}"  # its own profile: your tabs are never in this window
         self.browsers.append(subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
                                                "--new-window", *files], creationflags=NO_WINDOW))
@@ -121,18 +127,19 @@ class World:
             f.write_text(f"<!doctype html><title>{name} jarvis-test</title><h1>{name}</h1>", encoding="utf-8")
             files.append(f.as_uri())
         self._show(files)  # the first one (Inbox) is the tab in front
-        from .. import winfocus
-        winfocus.focus(winfocus.is_browser)
+        self._require_front()
 
     def page(self):
         f = self.folder / "page.html"
         f.write_text(env.PAGE_HTML, encoding="utf-8")
         self._show([f.as_uri()])
+        self._require_front()
 
     def maths(self):
         f = self.folder / "maths.html"
         f.write_text(MATHS, encoding="utf-8")
         self._show([f.as_uri()])
+        self._require_front()
 
     def cleanup(self):
         for process in self.browsers:
@@ -148,6 +155,13 @@ class World:
                 send_keys("ctrl+w")  # YouTube opens as a tab in your browser: only that tab is closed
         self.session.cleanup()
         overlay.set_show_me(False)
+        from ..tools import timers
+        for entry in list(timers._timers.values()):
+            entry["timer"].cancel()  # the ten-minute test timer must not ring later
+        timers._timers.clear()
+        if env.IS_WIN and env.foreground_title() == "Search":
+            from .. import winsearch
+            winsearch.press("esc")
 
     def close(self):
         self.cleanup()
@@ -176,7 +190,8 @@ def run_case(case, clip, world, make_session):
     try:
         if case.setup:
             case.setup(world)
-        with Tracker((), case.answer, risky_ok=True) as tracker:
+        # a question nobody expects is answered "no", so a surprise can never be approved
+        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True) as tracker:
             live = make_session(source_factory, Speakerless)
 
             def local(answer):
@@ -247,6 +262,7 @@ def main(argv=None) -> int:
     from ..stt import Transcriber
     stt = Transcriber()
     make = real_session(stt.transcribe)
+    speakerid.current = lambda *_a, **_k: None  # the test voice is not yours: the speaker lock would ignore every request
     config.FOLLOWUP_SECONDS = 6.0  # the line closes 6 s after his answer, so the next request starts clean
     out = config.DATA_DIR / "realtest"
     out.mkdir(parents=True, exist_ok=True)

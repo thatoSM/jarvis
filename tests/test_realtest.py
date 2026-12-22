@@ -11,7 +11,7 @@ os.environ.setdefault("JARVIS_DB", os.path.join(tempfile.mkdtemp(), "realtest.db
 
 import numpy as np
 
-from jarvis import config, live
+from jarvis import config, confirm, live
 from jarvis.realtest import cases, run, score
 from tests.test_live import FakeTypes, content, msg, said
 
@@ -141,6 +141,27 @@ class Harness(unittest.TestCase):
         self.assertEqual(self.ran, ["a"])
         self.assertTrue(row["correct"], row)
         self.assertFalse(row["repeated"], row)
+    def test_a_question_no_case_expects_is_answered_no(self):
+        @confirm.destructive("Delete {name}?")
+        def delete_thing(name: str) -> str:
+            """Delete it.
+
+            Args:
+                name: what
+            """
+            self.ran.append(name)
+            return "Deleted."
+
+        script = Script([msg(server_content=content(input_transcription=said("do the thing"))), call("delete_thing", {"name": "x"})],
+                        [reply("You said no, so I did not.")])
+
+        def make(source_factory, player_factory):
+            return live.LiveSession(connect=Connect(script), source_factory=source_factory, player_factory=player_factory,
+                                    tools=[delete_thing], models=["live-a"], probe=lambda: True)
+
+        case = cases.Case("x", "do the thing", lambda answer: (not self.ran, "nothing deleted"))
+        row = run.run_case(case, np.zeros(1600, np.int16), World(), make)
+        self.assertEqual((self.ran, row["asked"]), ([], 1), row)
 
 
 class Scoring(unittest.TestCase):
