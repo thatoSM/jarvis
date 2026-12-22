@@ -71,6 +71,7 @@ class Request:
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
+        self.traced = False  # its line in data/traces.jsonl has been written
         self.fails = {}  # (tool, reason) -> how often
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good

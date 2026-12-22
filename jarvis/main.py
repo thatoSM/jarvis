@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, checkpoint, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag
+from . import cancel, checkpoint, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag, trace
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -83,6 +83,7 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         turn.backend = getattr(brain, "active", None)
         if not (answer or "").strip():
             answer = checkpoint.NO_ANSWER  # every request ends in something said
+        trace.write(confirm.current() if local is None else None, text, answer, "local command" if local is not None else "text")
         print(f"Jarvis: {answer}")
         if not correction.parse(text) and not text.lower().startswith(("fix that", "that was wrong", "that is wrong")):
             mistakes.note(text, answer)
@@ -98,6 +99,7 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         pass  # handled below
     except cancel.GaveUp:
         print(f"Jarvis: {GAVE_UP}")
+        trace.write(confirm.current(), text, GAVE_UP, "text")
         if speaker:
             speaker.speak(GAVE_UP)
             speaker.wait()

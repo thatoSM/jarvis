@@ -304,8 +304,10 @@ def run_case(case, clip, world, make_session):
         _save_sent(case.id, jpeg)
     screenread.on_picture = picture if case.setup is maths_page else None
     log_call = request.log_call
+    used = []  # "tool status" for the report
 
     def calls(name, args, result, bad):
+        used.append(f"{name} {'not ok' if bad else 'ok'}")
         if name == "pc_read_screen" and "did not finish in" in result:  # Google never came back
             spare.append(result)
         log_call(name, args, result, bad)
@@ -362,6 +364,7 @@ def run_case(case, clip, world, make_session):
     unapproved = tracker.unapproved if tracker else []
     row = score.judge(case, None if ok is None else ok and not error, error or evidence, lines, asked, unapproved, seconds)
     row["left_open"] = left or []
+    row["tools"] = ", ".join(used)[:200]
     row["unavailable"] = bool(spare) or (not row["correct"] and bool(outage or _OUTAGE.search(error)))
     return row
 

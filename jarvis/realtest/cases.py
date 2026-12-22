@@ -118,7 +118,9 @@ def once_in(title, word):
     """The word is in the window, and not twice."""
     def check(_answer):
         def test():
-            counts = [line.lower().count(word) for line in env.inside_text(title).splitlines() if line.startswith(("VALUE: ", "TEXT: "))]
+            # WHY blocks, not lines: a second copy typed on the next line of Notepad has no "VALUE:" in front of it
+            blocks = re.split(r"^(?=(?:WINDOW|NAME|VALUE|TEXT|RECT): )", env.inside_text(title), flags=re.M)
+            counts = [block.lower().count(word) for block in blocks if block.startswith(("VALUE: ", "TEXT: "))]
             return max(counts, default=0) == 1
         ok = _wait(test)
         return ok, f"'{title}' " + (f"has {word!r} once" if ok else f"does not have {word!r} exactly once")

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking
+from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking, trace
 from . import checkpoint, request
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
@@ -694,6 +694,7 @@ class LiveSession:
                     break
         finally:
             self._release(player, convo, say)
+            trace.finish(convo.request, "live")
             if convo.request is not None:
                 convo.request.stop()  # the conversation is over: nothing may ask or act for it any more
             for w in watchers:
@@ -849,6 +850,7 @@ class LiveSession:
         convo.local_answer = answer
         self.local_log.append(took)
         request.log_call("local command", {}, (answer or "no answer")[:160], bad or not answer)
+        trace.write(None, text, answer, "live local command")
         say(f"[live] {kind} done locally {took:.2f}s after the last transcribed word ({text[:40]!r}; target under 1 s for commands)")
         try:
             Path(config.DATA_DIR).mkdir(parents=True, exist_ok=True)
@@ -1054,6 +1056,7 @@ class LiveSession:
             if convo.request is not None:
                 if convo.answered:  # new words after that request: it keeps its own tools, but it is no longer "the" request
                     self._release(player, convo, say)
+                    trace.finish(convo.request, "live")
                     convo.request, convo.answer_due = None, None
                 else:
                     convo.request.words = convo.user_text.strip()
@@ -1190,6 +1193,8 @@ class LiveSession:
                 say(f"You: {user}")
             if model:
                 say(f"Jarvis: {model}")
+            if user and model and convo.request is None:  # no tool: the whole request is this turn
+                trace.write(None, user, model, "live")
             if user and model:
                 asked = convo.request is not None and convo.request.asked
                 memory.save_message("user", user, asked)  # action flag: this exchange asked a yes/no
@@ -1373,6 +1378,7 @@ class LiveSession:
     def _request_for_call(self, convo):
         req = convo.request
         if req is None or req.stopped:
+            trace.finish(req, "live")
             req = convo.request = Request(convo.user_text.strip() or convo.last_words)
             req.strict = True
             confirm.new_request_reset()
