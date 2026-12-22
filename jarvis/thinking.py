@@ -1,4 +1,4 @@
-"""How hard Gemini should think, and which tools it needs, for ONE request (speed: a small request must not pay for a big one).
+"""How hard Gemini should think for ONE request (speed: a small request must not pay for a big one).
 
   none     local commands (jarvis/localcmd.py): no model at all
   minimal  short, safe tasks with a clear target ("open notepad", "what is 2 plus 2")
@@ -38,9 +38,3 @@ def needs_pc(text):
     low = (text or "").lower()
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in PC_WORDS)
 
-
-def select_tools(all_tools, text):
-    """Only the tools the request can need: the PC tools (many, with long descriptions) are left out of a plain question."""
-    if needs_pc(text):
-        return list(all_tools)
-    return [f for f in all_tools if not getattr(f, "__name__", "").startswith("pc_") and f.__name__ not in ("describe_screen",)]

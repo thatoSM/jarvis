@@ -71,13 +71,6 @@ class Thinking(unittest.TestCase):
         self.assertEqual(thinking.level_for("hello"), "high")
         self.assertEqual(thinking.level_for("hello"), "minimal")
 
-    def test_plain_questions_get_no_pc_tools(self):
-        names = lambda text: {f.__name__ for f in thinking.select_tools(ALL_TOOLS, text)}  # noqa: E731
-        self.assertFalse({n for n in names("what is the capital of France") if n.startswith("pc_")})
-        self.assertIn("get_time", names("what is the capital of France"))
-        if any(f.__name__.startswith("pc_") for f in ALL_TOOLS):
-            self.assertIn("pc_click", names("click the send button on the screen"))
-
 
 if __name__ == "__main__":
     unittest.main()

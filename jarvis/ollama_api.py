@@ -1,6 +1,7 @@
 """Small non-streaming helpers for the local Ollama server (embeddings and one-shot answers).
 Standard library only. The chat brain in ollama_brain.py has its own streaming code."""
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -35,13 +36,23 @@ def _call(path: str, body: dict, timeout: float) -> dict:
         raise OllamaUnavailable(f"Ollama is not running ({err})") from err
 
 
-def embed(texts: list[str]) -> list[list[float]]:
+def embed(texts: list[str], timeout: float = 30) -> list[list[float]]:
     """One vector per text, from the embedding model (nomic-embed-text by default)."""
-    data = _call("/api/embed", {"model": config.EMBED_MODEL, "input": texts, "keep_alive": config.OLLAMA_KEEP_ALIVE}, 30)
+    data = _call("/api/embed", {"model": config.EMBED_MODEL, "input": texts, "keep_alive": config.OLLAMA_KEEP_ALIVE}, timeout)
     vectors = data.get("embeddings") or []
     if len(vectors) != len(texts):
         raise OllamaUnavailable("Ollama returned the wrong number of embeddings")
     return vectors
+
+
+def warm_embed() -> None:
+    """Load the embedding model in the background, so the next notes search is fast. Best effort."""
+    def load():
+        try:
+            _post("/api/embed", {"model": config.EMBED_MODEL, "input": ["warm"], "keep_alive": config.OLLAMA_KEEP_ALIVE}, 60)
+        except Exception:
+            pass
+    threading.Thread(target=load, daemon=True).start()
 
 
 def answer(prompt: str, system: str = "") -> str:

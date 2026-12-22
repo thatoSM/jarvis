@@ -7,7 +7,7 @@ import sys
 import time
 from urllib.parse import quote_plus
 
-from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, sight
+from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, sight, winfocus
 from .tools import apps, memory_tools, notes, studystash, timers
 from .winproc import NO_WINDOW
 
@@ -27,7 +27,6 @@ SHORTCUTS = {
     r"zoom in": ("ctrl+plus", "Zoomed in."),
     r"zoom out": ("ctrl+minus", "Zoomed out."),
 }
-BROWSERS = ("chrome", "edge", "firefox", "brave", "opera")
 FOLDERS = {"downloads": "Downloads", "documents": "Personal", "desktop": "Desktop", "pictures": "My Pictures", "music": "My Music", "videos": "My Video"}
 
 
@@ -53,7 +52,12 @@ def _blocked():
     return f"Nothing was done: {why}." if why else None
 
 
+TAB_KEYS = ("ctrl+t", "ctrl+tab", "ctrl+shift+tab", "ctrl+shift+t")
+
+
 def _press(combo, said):
+    if combo in TAB_KEYS and not winfocus.focus(winfocus.is_browser):
+        return "I could not bring a browser to the front, so I did not press anything."
     if problem := _blocked():
         return problem
     send_keys(combo)
@@ -63,14 +67,14 @@ def _press(combo, said):
 
 def _close_tab():
     title = sight.foreground_title()
-    if not title.lower().rstrip().endswith(BROWSERS) and not any(f"- {b}" in title.lower() for b in BROWSERS):
+    if not winfocus.is_browser(title):
         return "The window in front is not a browser, so I did not close anything."
     if re.search(r"draft|compose|unsaved|editing|\*", title, re.I) and not confirm.ask(f"Close the tab {title[:60]}? It may hold unsaved text."):
         return "Okay, I left it open."
     if problem := _blocked():
         return problem
     send_keys("ctrl+w")
-    actionlog.record("closed a browser tab", undo=lambda: send_keys("ctrl+shift+t"))
+    actionlog.record("closed a browser tab", undo=lambda: _press("ctrl+shift+t", ""))
     return "Closed the tab."
 
 
