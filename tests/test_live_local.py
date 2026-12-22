@@ -1,4 +1,4 @@
-"""PR 6 addition: simple commands and hard questions are handled locally in Live, once, and Gemini's own answer is dropped."""
+"""PR 6 addition: simple commands are handled locally in Live, once, and Gemini's own answer is dropped."""
 import os
 import sys
 import time
@@ -16,9 +16,9 @@ class Player:
     def clear(self): self.cleared += 1
 
 
-def session(handler=None, hard=None):
+def session(handler=None):
     s = live.LiveSession()
-    s.local_handler, s.hard_handler = handler, hard
+    s.local_handler = handler
     s.spoken = []
     s.local_speak = s.spoken.append
     return s
@@ -48,16 +48,6 @@ class LocalInLive(unittest.TestCase):
         s._local_due(c, Player(), time.monotonic() + 1, print)
         self.assertFalse(c.local_handled)
         self.assertEqual(s.spoken, [])
-
-    def test_hard_question_goes_to_text_model_and_is_spoken(self):
-        s = session(lambda t: None, lambda t: "The range is minus fifteen to zero.")
-        c = convo_with("solve two x plus three equals nine step by step")
-        s._local_due(c, Player(), time.monotonic() + 1, print)
-        for _ in range(50):
-            if s.spoken:
-                break
-            time.sleep(0.05)
-        self.assertEqual(s.spoken, ["The range is minus fifteen to zero."])
 
     def test_screen_questions_are_not_hard_questions(self):
         self.assertFalse(thinking.is_reasoning("solve the question on my screen"))

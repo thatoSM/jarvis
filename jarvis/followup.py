@@ -1,5 +1,6 @@
 """Follow-up window: after Jarvis finishes talking, the mic stays open for a few seconds so you can
 ask the next thing without saying "hey jarvis" again. These helpers decide what to do with what was heard."""
+import difflib
 import re
 
 END_PHRASES = {
@@ -26,7 +27,7 @@ def looks_like_echo(heard, said):
     return sum(w in said_words for w in heard_words) / len(heard_words) >= 0.8
 
 
-_WAKE_PREFIX = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|hello)[\s,]+)?(?:jarvis|jarvas|service|jervis)\b[\s,.!?:;-]*", re.I)
+_WAKE_PREFIX = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|hello)[\s,]+)?(?:jarvis|jarvas|service|jervis|javis|(?<=hey )chavis)\b[\s,.!?:;-]*", re.I)
 
 
 def strip_wake(text):
@@ -50,9 +51,23 @@ def peak_level(audio, frame=512):
     return float(np.sqrt((audio[:n * frame].reshape(n, frame) ** 2).mean(axis=1)).max())
 
 
-_JARVIS = re.compile(r"\b(?:jarvis|jarvas|jervis|javis)\b", re.I)
+_JARVIS = re.compile(r"\b(?:jarvis|jarvas|jervis|javis)\b|\bhey[\s,]+chavis\b", re.I)
 
 
 def mentions_wake(text):
     """True when Whisper wrote "jarvis" (or a near spelling) anywhere in a short phrase: the second way to wake him."""
     return bool(_JARVIS.search(text or ""))
+
+
+_HEY_NAME = re.compile(r"^\s*(?:(?:ok|okay)[\s,.!?]+)?hey[\s,]+([a-z]+)[\s,.!?]*$", re.I)
+NEAR_SECONDS = 15.0
+
+
+def near_name(text):
+    """The name in a short "hey <name>" phrase when it sounds close to Jarvis (James, Charles), else None."""
+    m = _HEY_NAME.match(text or "")
+    if not m:
+        return None
+    name = m.group(1).lower()
+    alike = difflib.SequenceMatcher(None, name, "jarvis").ratio()
+    return name if alike >= 0.6 or (name.startswith(("j", "ch")) and alike >= 0.4) else None
