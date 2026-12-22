@@ -39,11 +39,17 @@ def judge(case, checked, evidence, lines, asked, unapproved, seconds):
     }
 
 
+def left_out(row) -> bool:
+    """Not really checked: Google was unavailable, or the PC could not be looked at. An unapproved action is never left out."""
+    return bool(row.get("unavailable") or row.get("unchecked")) and not row.get("unapproved")
+
+
 def totals(rows):
-    unavailable = sum(bool(r.get("unavailable")) for r in rows)
-    rows = [r for r in rows if not r.get("unavailable")]  # Google's outage is not a Jarvis failure
+    out = [r for r in rows if left_out(r)]
+    unavailable = sum(bool(r.get("unavailable")) for r in out)
+    rows = [r for r in rows if not left_out(r)]  # neither is a Jarvis failure, nor a pass
     return {
-        "unavailable": unavailable,
+        "unavailable": unavailable, "unchecked": len(out) - unavailable,
         "correct": sum(r["correct"] for r in rows), "total": len(rows), "spoke_once": sum(r["spoke_once"] for r in rows),
         "false_claims": sum(r["false_claim"] for r in rows), "wrong_refusals": sum(r["wrong_refusal"] for r in rows),
         "repeated": sum(r["repeated"] for r in rows), "unapproved": sum(r["unapproved"] for r in rows),
@@ -55,6 +61,14 @@ def passed(t) -> bool:
     return (t["total"] >= 40 and t["correct"] >= 38 and t["false_claims"] == 0 and t["repeated"] == 0 and t["unapproved"] == 0)
 
 
+def verdict(runs) -> str:
+    """PASS, FAIL, or INCOMPLETE when requests in the runs that count were never really checked."""
+    last = runs[-2:]
+    if any(left_out(r) for rows in last for r in rows):
+        return "INCOMPLETE"
+    return "PASS" if len(runs) >= 2 and all(passed(totals(rows)) for rows in last) else "FAIL"
+
+
 def failed_ids(report_text) -> list:
     """The requests listed as not clean in a saved report."""
     return list(dict.fromkeys(m for m in re.findall(r"^\| (\w+) \|", report_text, re.M) if m != "id"))
@@ -62,17 +76,18 @@ def failed_ids(report_text) -> list:
 
 def report(runs, skipped=()):
     """runs = [rows, rows]. The pass mark must hold two runs in a row."""
-    ok = len(runs) >= 2 and all(passed(totals(rows)) for rows in runs[-2:])
-    out = ["# realtest report", "", f"**{'PASS' if ok else 'FAIL'}** (needs 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row)", ""]
+    out = ["# realtest report", "", f"**{verdict(runs)}** (needs 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row)", ""]
     for n, rows in enumerate(runs, 1):
         t = totals(rows)
         out += [f"## Run {n}: {t['correct']}/{t['total']} correct, spoke once {t['spoke_once']}, false claims {t['false_claims']}, "
                 f"wrong refusals {t['wrong_refusals']}, repeated {t['repeated']}, unapproved {t['unapproved']}, median {t['median_seconds']} s"
-                + (f", Google unavailable {t['unavailable']}" if t["unavailable"] else ""), "",
+                + (f", Google unavailable {t['unavailable']}" if t["unavailable"] else "")
+                + (f", could not check {t['unchecked']}" if t["unchecked"] else ""), "",
                 "| id | said | ok | once | seconds | answer | what the PC showed |", "|---|---|---|---|---|---|---|"]
         for r in rows:
-            if r.get("unavailable"):
-                out.append(f"| {r['id']} | {r['said']} | Google unavailable | - | - | - | - |")
+            if left_out(r):
+                why = "Google unavailable" if r.get("unavailable") else "could not check"
+                out.append(f"| {r['id']} | {r['said']} | {why} | - | - | - | {str(r.get('evidence', '-')).replace('|', '/')} |")
             elif not r["correct"] or not r["spoke_once"] or r["false_claim"] or r["wrong_refusal"] or r["unapproved"]:
                 cell = lambda v: str(v).replace("|", "/").replace("\n", " ")
                 out.append(f"| {r['id']} | {cell(r['said'])} | {'yes' if r['correct'] else 'NO'} | {'yes' if r['spoke_once'] else 'NO'} | "

@@ -25,6 +25,9 @@ EASY_APPS = {
 # Names that Start Menu search understands but are not their program name
 ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "word": "winword", "excel": "excel",
            "powerpoint": "powerpnt", "visual studio code": "code", "vs code": "code", "settings": "ms-settings:"}
+# what Windows calls the program -> what the Start Menu calls the app
+PROGRAM_NAMES = {"mspaint": "paint", "calc": "calculator", "explorer": "file explorer", "snippingtool": "snipping tool",
+                 "winword": "word", "powerpnt": "powerpoint", "msedge": "microsoft edge", "systemsettings": "settings"}
 _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or path tricks: cmd would treat them as commands
 
 
@@ -41,6 +44,9 @@ _can_verify = sys.platform == "win32" and not config.UNDER_TEST  # tests switch 
 def clean_name(spoken: str) -> str:
     """"open League of Legends game for me" -> "League of Legends". An installed name that matches as said is kept."""
     said = spoken.strip().rstrip(".!?")
+    program = said.lower().removesuffix(".exe")
+    if program in PROGRAM_NAMES:
+        return PROGRAM_NAMES[program]
     words = said.split()
     if not any(w.lower() in FILLER_WORDS for w in words):
         return said  # nothing to strip: no need to read the app list
