@@ -103,3 +103,12 @@ Run all tests, humantest and Windows pcbench in CI and fix what fails. Then STOP
 | Console flashes, helper failures, Live hearing himself, pythonw helper startup | #79 to #82 |
 
 Still open from earlier work and covered above: reopening a crashed app and finding a moved button (item 5), text-path "still working" (item 3), first-sentence screen reading (item 4).
+
+## Later, only after 7 stable days (not started)
+
+Goal: anyone can use Jarvis.
+
+1. First-run setup: ask for a name, pick the microphone, add your own Gemini key or choose offline only.
+2. PC control **off** by default for new users, with a clear warning when they turn it on.
+3. A one-click Windows installer and a GitHub release, tested on a clean Windows PC with no graphics card.
+4. Never ship anyone's key, voice, logs or data.

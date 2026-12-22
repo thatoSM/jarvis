@@ -86,7 +86,7 @@ class LazyBed:
 
 
 class Room:
-    """echo_gain 0.006 is MEASURED on Thato's PC (tests/barge_log_fixture.txt: mic 0.0005 while the speaker plays at 0.09).
+    """echo_gain 0.006 is MEASURED on the owner's PC (tests/barge_log_fixture.txt: mic 0.0005 while the speaker plays at 0.09).
     Louder speakers or a mic closer to them are tested by scenarios that raise it (Scenario.echo)."""
 
     def __init__(self, bed=None, speed=1.0, echo_gain=0.006, echo_delay=0.05, floor=0.0008, seed=1):

@@ -3,7 +3,7 @@
 The mcp library already starts the helper with CREATE_NO_WINDOW, but a console can still appear when `uv` or Windows-MCP starts
 their own child processes. So for the first seconds after the helper starts we also hide any CONSOLE window that belongs to the
 helper's own process tree. Only console windows are touched (never a browser or an app you asked for), and only the helper's tree.
-Not testable on Linux except for the pure parts; the Windows calls are untested until Thato's PC runs it."""
+Not testable on Linux except for the pure parts; the Windows calls are untested until the owner's PC runs it."""
 import os
 import threading
 import time

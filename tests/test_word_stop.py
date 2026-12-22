@@ -19,7 +19,7 @@ class Decide(unittest.TestCase):
             self.assertIsNotNone(wordstop.decide(text, "the sun is a star"), text)
 
     def test_ordinary_speech_does_not(self):
-        for text in ("what time is it", "", "the weather in Sebokeng is nice and warm today I think", "stopwatch"):
+        for text in ("what time is it", "", "the weather in Springfield is nice and warm today I think", "stopwatch"):
             self.assertIsNone(wordstop.decide(text, ""), text)
 
     def test_his_own_words_do_not(self):

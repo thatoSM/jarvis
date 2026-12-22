@@ -1,4 +1,4 @@
-"""The user is always Thato: a name heard in the transcript is never adopted or stored."""
+"""The user's name comes from .env: a name heard in the transcript is never adopted or stored."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,8 +21,11 @@ class UserNameTests(unittest.TestCase):
     def test_default_model_is_flash(self):
         self.assertEqual(config.GEMINI_MODEL, "gemini-3.5-flash")
 
-    def test_prompt_names_thato_and_forbids_transcript_names(self):
-        self.assertIn("Thato", config.SYSTEM_PROMPT)
+    def test_no_personal_default_and_the_name_from_env_is_used(self):
+        self.assertIn("do not use one", config.who(""))
+        self.assertIn("Always call them Sam", config.who("Sam"))
+
+    def test_prompt_forbids_transcript_names(self):
         self.assertIn("never save it", config.SYSTEM_PROMPT)
 
     def test_name_facts_are_refused(self):

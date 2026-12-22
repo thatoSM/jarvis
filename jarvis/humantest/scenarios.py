@@ -167,7 +167,7 @@ def interrupt_trials(n_voices=4, styles=STYLES[:2]):
 
 
 def multi_turn():
-    """The pattern Thato reports: the 1st answer is fine, the 2nd is cut off, sometimes 3 in a row work."""
+    """The pattern the owner reports: the 1st answer is fine, the 2nd is cut off, sometimes 3 in a row work."""
     w = Say("Hey Jarvis.", wake=True)
     out = []
     for bed, snr in (("silence", 15), ("kitchen", 12), ("music", 12), ("tv", 8)):

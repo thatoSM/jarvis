@@ -1,0 +1,53 @@
+# Third-party software, models and voices
+
+Jarvis's own code is GPL-3.0 (see `LICENSE`). None of the models or voices below are stored in this repository: your PC downloads them.
+
+## Non-commercial limits (read this first)
+
+| Part | Terms |
+|---|---|
+| openWakeWord "hey jarvis" model (by David Scripka) | CC BY-NC-SA 4.0: credit, share alike, **no commercial use**. [Source](https://github.com/dscripka/openWakeWord) |
+| Piper voice `en_GB-alan-medium` (default) | The model card says **not licensed for commercial use**; dataset "Copyright 2022 Mycroft AI, All Rights Reserved". [Model card](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_GB/alan/medium/MODEL_CARD) |
+
+So Jarvis as set up by default is for personal, non-commercial use.
+
+## Models
+
+| Model | Licence |
+|---|---|
+| openWakeWord code | Apache-2.0 |
+| Whisper `large-v3-turbo` (mobiuslabsgmbh), `small.en`, `tiny.en`, `base.en` (Systran) | MIT |
+| Silero VAD | MIT |
+| WeSpeaker ResNet34 VoxCeleb (speaker lock) | CC BY 4.0 (WeSpeaker / VoxCeleb) |
+| `llama3.2:3b` (optional, offline mode) | Llama 3.2 Community License. Built with Llama. |
+| `nomic-embed-text` (optional, notes search) | Apache-2.0 |
+| Kokoro-82M (optional voice) | Apache-2.0 |
+| Gemini (online service, not downloaded) | Google's API terms |
+
+## Python packages
+
+| Package | Licence |
+|---|---|
+| google-genai, sherpa-onnx | Apache-2.0 |
+| piper-tts | GPL-3.0-or-later |
+| pynput, pystray | LGPL-3.0 |
+| faster-whisper, ctranslate2, ddgs, sounddevice, silero-vad-lite, onnxruntime, mcp | MIT |
+| uv | MIT or Apache-2.0 |
+| openwakeword | Apache-2.0 |
+| python-dotenv, psutil | BSD-3-Clause |
+| numpy | BSD-3-Clause and other permissive licences |
+| pillow | MIT-CMU |
+| nvidia-cublas-cu12, nvidia-cudnn-cu12 | NVIDIA proprietary licence |
+| kokoro (optional) | Apache-2.0 |
+| torch (optional, with kokoro) | BSD and other permissive licences |
+
+## Other software
+
+| Software | Licence |
+|---|---|
+| three.js (copied into `jarvis/avatar_web/vendor/`) | MIT, see `LICENSE-three.txt` there |
+| Windows-MCP (downloaded on first PC task) | MIT |
+| espeak-ng (optional, you install it) | GPL-3.0-or-later |
+| Ollama (optional, you install it) | MIT |
+
+Licences were read from PyPI and each project's own page. Packages that these pull in are not listed.

@@ -56,7 +56,7 @@ def pick(gender="", names="", extended=False):
 
 
 def sentence(name):
-    return f"Hello Thato, my name is {name}. I can help with your PC and your studies. How do I sound?"
+    return f"Hello, my name is {name}. I can help with your PC and your studies. How do I sound?"
 
 
 async def sample_pcm(client, types, model, voice, timeout=SAMPLE_SECONDS):

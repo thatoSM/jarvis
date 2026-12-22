@@ -65,7 +65,7 @@ def _():
     from jarvis import voices
     from jarvis.tts import Speaker
     speaker = Speaker(voice=voices.load_piper(), engine="piper")  # the fallback voice, whatever TTS_ENGINE says
-    chunks = list(speaker.voice.synthesize("Hello Thato. This is Jarvis, your assistant."))
+    chunks = list(speaker.voice.synthesize("Hello there. This is Jarvis, your assistant."))
     assert len(chunks) == 2, f"expected one chunk per sentence, got {len(chunks)}"
     audio = np.concatenate([c.audio_int16_array for c in chunks])
     rate = chunks[0].sample_rate
