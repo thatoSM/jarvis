@@ -158,6 +158,10 @@ def run(t, original=""):
         return notes.search_notes(m.group(1))
     if m := re.fullmatch(r"search (?:studystash|study stash) (?:for )?(.+)", t):
         return studystash.search_studystash(m.group(1))
+    if m := re.fullmatch(r"(?:search|look)(?: for)? (.+?) (?:on|in|from) (?:the |my )?(?:windows )?(?:task ?bar|start menu|windows search|search bar)(.*)", t):
+        if re.fullmatch(r" (?:and )?(?:then )?(?:open|start|launch) (?:it|that)(?: up)?", m.group(2)):
+            return apps.windows_search(m.group(1))
+        return None  # anything more than that goes to the model
     if m := re.fullmatch(r"(?:google|search (?:google |the web |online )?for) (.+)", t):
         return _web("https://www.google.com/search?q=" + quote_plus(m.group(1)))
     if m := re.fullmatch(r"(?:open|show)(?: me)? (?:my |the )?(downloads|documents|desktop|pictures|music|videos)(?: folder)?", t):

@@ -181,6 +181,26 @@ class World:
         self._show([f.as_uri()])
         self._require_front()
 
+    def close_new_tab(self, part):
+        """Close exactly the tab that appeared during this request (and nothing when none did)."""
+        before = case_list.tabs_before.pop(part, None)
+        if before is None:
+            return
+        new = case_list.newly_opened(before, case_list.tabs_named(part))
+        if not new:
+            return
+        from .. import uia, winfocus
+        from ..localextra import send_keys
+        hwnd, position = new
+        # both checked before Ctrl+W, which would otherwise close one of your own tabs
+        if winfocus.raise_window(hwnd) and uia.select_tab(hwnd, position):
+            time.sleep(0.5)
+            if part.lower() in env.foreground_title().lower() and winfocus.front() == hwnd:
+                send_keys("ctrl+w")
+                time.sleep(0.5)
+                return
+        print(f"(could not close the new {part} tab: please close it yourself)")
+
     def cleanup(self, opens=()):
         """Close what the request was meant to open and nothing else. Returns the titles of other new windows, left alone."""
         for process in self.browsers:  # our own throw-away browser profiles
@@ -212,9 +232,6 @@ class World:
                 self._close(hwnd)
             elif title not in ("Search", "Program Manager") and not title.lower().startswith(("jarvis bar", "jarvis overlay", "jarvis can see", "jarvis sight")) and title.lower() != "tk":
                 left.append(title)
-        if "YouTube" in opens and mine(env.foreground_title()):  # it opened as a tab in your browser: only that tab is closed
-            from ..localextra import send_keys
-            send_keys("ctrl+w")
         return left
 
     def _close(self, hwnd):
@@ -280,6 +297,12 @@ def run_case(case, clip, world, make_session):
     def reader(data):  # only for our own maths page: nothing of yours is ever written down
         _log_reader(case.id, data)
     screenread.on_read = reader if case.setup is maths_page else None
+    sent = []  # the window each picture was cropped to
+
+    def picture(jpeg, hwnd):
+        sent.append(hwnd)
+        _save_sent(case.id, jpeg)
+    screenread.on_picture = picture if case.setup is maths_page else None
     log_call = request.log_call
 
     def calls(name, args, result, bad):
@@ -297,6 +320,9 @@ def run_case(case, clip, world, make_session):
             case.setup(world)
             case_list.test_window = getattr(world, "window", None)
         look()  # before a word is spoken
+        if case.fresh:
+            found = case_list.tabs_named(case.fresh)
+            case_list.tabs_before[case.fresh] = None if found is None else {h: len(p) for h, p in found.items()}
         # a question nobody expects is answered "no", so a surprise can never be approved
         with Tracker((), case.answer if case.asks[1] else False, risky_ok=True, closes=case.closes) as tracker:
             live = make_session(source_factory, Speakerless)
@@ -313,6 +339,8 @@ def run_case(case, clip, world, make_session):
         answer = " ".join(score.answers(lines))
         look()  # and again before it is judged
         ok, evidence = case.check(answer)
+        if ok is not None and case.setup is maths_page and (problem := wrong_picture(sent, world.window)):
+            ok, evidence = False, problem
         if ok and case.then and spoken_local:
             ok, evidence = False, f"the local voice spoke while Live was connected: {spoken_local[0][:80]!r}"
         if not ok and case.setup is maths_page:
@@ -323,8 +351,10 @@ def run_case(case, clip, world, make_session):
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
         geminilog.record = record
-        screenread.on_read = None
+        screenread.on_read = screenread.on_picture = None
         request.log_call = log_call
+        if case.fresh:
+            world.close_new_tab(case.fresh)
         left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
     seconds = last[0] - ended if last[0] and ended else 0.0
@@ -357,6 +387,27 @@ def _log_reader(ident, data):
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {ident}\n  read: {data.get('transcript', '')!r}\n  answer: {data.get('answer', '')!r}\n")
     except OSError as err:
         print(f"(could not save what the reader said: {err})")
+
+
+def wrong_picture(sent, window):
+    """Why the picture that went to Google was not the test page, or ""."""
+    if not env.IS_WIN:
+        return ""
+    if not sent:
+        return "no picture of the screen was sent"
+    if any(hwnd != window for hwnd in sent):
+        return "the picture sent was not the test page (see the -sent.jpg beside this report)"
+    return ""
+
+
+def _save_sent(ident, jpeg):
+    """Exactly what was sent, kept on this PC: only ever for our own test page requests."""
+    try:
+        folder = config.DATA_DIR / "realtest"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{ident}-sent.jpg").write_bytes(jpeg)
+    except OSError as err:
+        print(f"(could not save the picture sent: {err})")
 
 
 def _keep_picture(ident):
