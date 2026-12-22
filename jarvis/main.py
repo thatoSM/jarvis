@@ -13,6 +13,33 @@ SAMPLE_RATE = 16000
 KNOWN_FLAGS = {"--voice", "--wake", "--mute", "--new", "--latency", "--offline", "--barge-in", "--no-barge-in", "--backchannel", "--avatar", "--selftest", "--dashboard", "--captions", "--no-captions", "--no-live"}
 
 
+GAVE_UP = f"That took longer than {config.TOOL_GIVE_UP:g} seconds, so I stopped waiting; it may not be finished. Please check and ask again."
+
+
+def _still_working(speaker):
+    """The quiet two-note "still working" sound Live uses (no second voice)."""
+    print("(still working...)")
+    if speaker is None:
+        return
+    try:
+        import numpy as np
+        import sounddevice as sd
+        from .live import soft_tick
+        sd.play(np.frombuffer(soft_tick(), dtype=np.int16), 24000)
+    except Exception:
+        pass
+
+
+def _answer(brain, text, on_sentence):
+    """A screen question is read and spoken sentence by sentence; everything else goes to the model."""
+    from . import screenread
+    if on_sentence is not None and screenread.can_stream(text, brain):
+        answer = screenread.stream_answer(text, on_sentence)
+        if answer is not None:
+            return answer
+    return brain.ask(text, on_sentence=on_sentence)
+
+
 def reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
     with stopflag.busy():  # Esc twice / "hey jarvis" only count while a request is being worked on
         answer = _reply(brain, text, speaker, turn, barge, wake_at)
@@ -42,8 +69,10 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             # WHY a thread: the model call cannot be interrupted, but WAITING for it can. A stop (Esc twice, "hey jarvis")
             # ends the wait at once, even while the model is still thinking and nothing has been said yet.
             local = localcmd.try_local(text)  # time, timer, volume, scroll, stop, open: no model, no internet, well under 1 s
-            answer = local if local is not None else cancel.run(lambda: brain.ask(text, on_sentence=say if speaker else None),
-                                                                extra=lambda: bool(barge and barge.interrupted))
+            answer = local if local is not None else cancel.run(
+                lambda: _answer(brain, text, say if speaker else None), extra=lambda: bool(barge and barge.interrupted),
+                slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)), give_up=config.TOOL_GIVE_UP,
+                paused=confirm.is_asking, progress=lambda: len(spoken))
         # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:
@@ -64,6 +93,12 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             turn.set("first_speech", speaker.first_speech_seconds())
     except (Interrupted, cancel.Stopped):
         pass  # handled below
+    except cancel.GaveUp:
+        print(f"Jarvis: {GAVE_UP}")
+        if speaker:
+            speaker.speak(GAVE_UP)
+            speaker.wait()
+        return None
     except Exception as err:  # e.g. quota or network; keep the loop alive
         print(f"Jarvis: Sorry, something went wrong ({err})")
         if speaker:

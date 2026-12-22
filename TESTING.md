@@ -795,3 +795,9 @@ You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (
 3. Say a command with a number, such as "delete note 3", and listen: he reads the number back and waits for yes.
 4. Mute your microphone for a minute: he says once that it is sending silence, and how to fix it.
 5. NOT TESTED anywhere else: your own South African English, Sesotho names, whispering, your fan and your TV. `.\run.ps1 -Mode humantest` uses synthetic voices only.
+
+## Master plan items 3 to 6 (your PC, 5 min)
+
+1. Unplug the internet and ask something long: after about 5 seconds there is a quiet two-note tick, after 25 seconds he says he stopped waiting.
+2. Open a text document and say "Hey Jarvis, what does this say on my screen": he starts talking before he has the whole answer (not in Live, which already does).
+3. With Calculator open, ask him to add two numbers and note how long each key takes (`data\pc-steps.csv`).
