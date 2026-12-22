@@ -116,7 +116,7 @@ class AnswerTests(unittest.TestCase):
         self.assertNotIn("none of the options", out)
 
     def test_still_no_match_says_misread_not_wrong_question(self):
-        wrong = reply(answer="domain [2,6]", matching_option=None)
+        wrong = reply(answer="domain [2,6]", matching_option=None, transcript="question 4")  # no formula to work out here
         out = self.run_read(FakeModel(wrong, wrong))
         self.assertIn("matched none of the options even after reading again", out)
         self.assertIn("Do NOT say the question is wrong", out)

@@ -88,6 +88,7 @@ class Request:
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
+        self.figures = None  # (answer's numbers, every number read, the answer as a sentence): his voice must match
         self._lock = threading.Lock()
 
     # --- permission ---

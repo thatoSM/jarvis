@@ -851,7 +851,7 @@ git pull
 
 The test pages open in Chrome (then Brave, then Edge) with a new profile each time. Requests that could not be checked (Google unavailable, or the test page not visible) are tried again up to 3 times; if any are still left the report says INCOMPLETE, not FAIL. Do not cover the test window.
 
-Close your own Notepad, Calculator and YouTube first, and do not touch the mouse or keyboard. The first run downloads one test voice (about 60 MB). It uses your free Gemini quota; if Google says the quota is used up, run it again later. Send me `data\realtest\REPORT.md`.
+Close your own Notepad, Calculator and YouTube first, and do not touch the mouse or keyboard. The first run downloads one test voice (about 60 MB). It uses your free Gemini quota; if Google says the quota is used up, run it again later. Send me `data\realtest\REPORT.md`. For the maths page it also writes what the screen reader read and answered to `data\realtest\screen-reader.log`: send that too if a maths answer is wrong.
 
 **Pass:** 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
 

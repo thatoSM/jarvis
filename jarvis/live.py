@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking
+from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking
 from . import request
 from .clocktime import exact, times_said
 from .request import Request, failed
@@ -618,7 +618,8 @@ class LiveSession:
                 await self._relay_due(types, convo, player, now, say)
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
-                slow = "get_time" in convo.acting or (convo.request is not None and convo.request.problem())  # must be checked whole
+                req = convo.request
+                slow = "get_time" in convo.acting or (req is not None and (req.problem() or req.figures))  # must be checked whole
                 limit = HOLD_FAILED if slow else HOLD_MAX
                 if convo.held_since is not None and now - convo.held_since >= limit:
                     self._release(player, convo, say)
@@ -1157,6 +1158,10 @@ class LiveSession:
             wrong = not all(exact(t, hour, minute) for t in said) or bool(said and _VAGUE.search(clean))
             if wrong or (not said and re.search(r"\btime\b", req.words, re.I)):
                 return f"The time is {hour:02d}:{minute:02d}."
+        if req and req.figures and clean and not _PREAMBLE.match(clean):
+            need, known, line = req.figures
+            if not figures.same_numbers(clean, need, known):
+                return line  # his voice changed a number: the screen reader's own answer is said instead
         return clean
 
     def _voice_mode(self, convo):
@@ -1166,7 +1171,7 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
-        if req is None or not any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting):
+        if req is None or not (req.figures or any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting)):
             return "play"  # no action behind this: answers stream exactly as before
         if convo.repeat:
             return "drop"
@@ -1198,6 +1203,7 @@ class LiveSession:
                 convo.relay.update(started=False, at=float("-inf"))
                 convo.drop_audio = True
             elif clean:
+                convo.repeat = bool(convo.request and convo.request.figures)  # the rest of a wrong answer is not played
                 self._have_said(convo, clean)
             return
         convo.releasing = True
