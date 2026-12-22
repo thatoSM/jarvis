@@ -88,6 +88,7 @@ class Request:
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
+        self.reads, self.heard_back = False, ""  # the newest tool only looked, and what it answered (never written to a log)
         self.figures = None  # (answer's numbers, every number read, the answer as a sentence): his voice must match
         self._lock = threading.Lock()
 
@@ -142,6 +143,10 @@ class Request:
         """One plain sentence about the last tool, for when nothing else said how it went."""
         if not self.calls:
             return ""
+        if self.figures:
+            return self.figures[2]
+        if self.reads:
+            return _read_outcome(self.calls[-1][0], self.heard_back)
         name, _args, result, bad = self.calls[-1]
         first = re.split(r"(?<=[.!?])\s", result.strip())[0]
         if result == "ok":
@@ -160,6 +165,21 @@ class Request:
     def already_said(self, text: str) -> bool:
         new = _plain(text)
         return bool(new) and any(difflib.SequenceMatcher(None, new, _plain(old)).ratio() >= 0.75 or new in _plain(old) for old in self.spoken)
+
+
+def _read_outcome(name, result) -> str:
+    """What to say when something was looked up and no answer came: never "Done.", which answers nothing."""
+    if failed(result):
+        return _truth(result)
+    if name == "pc_read_screen":
+        answer = re.search(r"^Answer: (.+?)(?: \(option [^)]*\))?$", result, re.M)
+        if answer:
+            return f"The answer is {answer[1].strip().rstrip('.')}."
+        if "NOT SURE" in result or "matched none" in result:
+            return "I am not sure I read that correctly, so please read it out to me or zoom in."
+    if name == "get_time" and (clock := re.search(r"(\d\d:\d\d)$", result)):
+        return f"The time is {clock[1]}."
+    return "I looked it up, but I could not put the answer into words. Please ask me again."
 
 
 def _plain(text) -> str:
