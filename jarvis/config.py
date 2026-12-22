@@ -116,6 +116,7 @@ CAPTION_LINES = int(os.getenv("CAPTION_LINES", "2"))
 CAPTION_LINE_CHARS = int(os.getenv("CAPTION_LINE_CHARS", "60"))  # characters per line before wrapping
 CAPTION_LOW_CONF = float(os.getenv("CAPTION_LOW_CONF", "0.5"))  # words Whisper is less sure of than this are greyed
 CAPTION_FONT_SIZE = int(os.getenv("CAPTION_FONT_SIZE", "22"))
+CAPTION_FONT_SIZE_SET = "CAPTION_FONT_SIZE" in os.environ  # the new bar uses its own slim size unless you set one
 CAPTION_BOTTOM_PX = int(os.getenv("CAPTION_BOTTOM_PX", "90"))  # gap above the screen bottom (clears the taskbar)
 # Startup summary: "urgent" = speak only urgent items (drive under 10 GB, graphics card over 80 C, a service down) and stay
 # silent when all is well; "off" = never speak it. Everything else only when you ask "system status".

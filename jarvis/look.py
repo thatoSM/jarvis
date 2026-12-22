@@ -15,13 +15,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import config, tkhost
+from . import config, gpumanager, tkhost
 
-BACKGROUND, BORDER, TEXT = "#111A24", "#2B3A4A", "#EEF4FA"
+BACKGROUND, BORDER, TEXT, MINE = "#111A24", "#2B3A4A", "#EEF4FA", "#9FB0C0"
 NORMAL, NEEDS_YES, PROBLEM = "#4CC9F0", "#F5B942", "#FF7A70"
-LABELS = {"listening": "Listening", "thinking": "Thinking", "speaking": "Speaking", "waiting": "Say yes or no", "problem": "Problem", "idle": ""}
+LABELS = {"listening": "Listening", "thinking": "Thinking", "speaking": "Speaking", "waiting": "Say yes or no", "problem": "Problem",
+          "reconnecting": "Reconnecting", "idle": ""}
 FADE = 0.10  # seconds to fade in or out
-WIDTH, HEIGHT, ORB = 900, 92, 56  # at 100% display scaling
+# sizes at 100% display scaling
+TEXT_PX, LABEL_PX, ORB, PAD, MAX_SHARE = 14, 11, 32, 14, 0.40
 
 
 def classic() -> bool:
@@ -97,9 +99,9 @@ def scene(view, fullscreen=False, state=None):
 
 
 # ---------- drawing (pure Pillow) ----------
-def _font(size, bold=False):
+def _font(size):
     from PIL import ImageFont
-    for name in (("segoeuib.ttf", "DejaVuSans-Bold.ttf") if bold else ("segoeui.ttf", "DejaVuSans.ttf")):
+    for name in ("segoeui.ttf", "DejaVuSans.ttf"):
         try:
             return ImageFont.truetype(name, size)
         except OSError:
@@ -116,48 +118,76 @@ def _orb_colour(orb):
 
 
 class Renderer:
-    """Draws at twice the size and shrinks, for smooth edges. The panel and text are kept until they change, so a moving
-    orb only redraws the small orb square."""
+    """Draws the slim bar, as wide as its words (at most 40% of the screen). The panel and text are kept until they change,
+    so a moving orb only redraws the small orb square."""
 
-    def __init__(self, scale=1.0):
+    def __init__(self, scale=1.0, screen_width=1920):
         self.scale = scale
-        self.size = (round(WIDTH * scale), round(HEIGHT * scale))
+        self.max_width = round(screen_width * MAX_SHARE)
+        self.size = (0, 0)
+        self.orb_at = (0, 0)
         self._key, self._base = None, None
 
     def _px(self, value):
         return round(value * self.scale)
+
+    def _fit(self, lines, font, room):
+        """The caption's own lines, or (when one is wider than the bar may be) wrapped again: the newest two."""
+        if all(font.getlength("".join(t for t, _ in line)) <= room for line in lines):
+            return [list(line) for line in lines]
+        out, width = [[]], 0.0
+        for text, role in (piece for line in lines for piece in line):
+            word = text.strip()
+            while font.getlength(word) > room:  # one endless word (a web address)
+                word = word[:-2] + "\u2026"
+            piece = (" " if out[-1] else "") + word
+            if out[-1] and width + font.getlength(piece) > room:
+                out.append([])
+                width, piece = 0.0, word
+            out[-1].append((piece, role))
+            width += font.getlength(piece)
+        return out[-2:]
 
     def base(self, sc):
         key = (sc.label, sc.eye, sc.lines, sc.orb)
         if key == self._key:
             return self._base
         from PIL import Image, ImageDraw
-        w, h = self.size
+        px = self._px
+        font = _font(px(config.CAPTION_FONT_SIZE if config.CAPTION_FONT_SIZE_SET else TEXT_PX))
+        small = _font(px(LABEL_PX))
+        left = px(PAD) + (px(ORB + 10) if sc.orb != "idle" else 0)
+        room = self.max_width - left - px(PAD)
+        lines = self._fit(sc.lines[-2:], font, room)
+        eye = px(22) if sc.eye else 0
+        label_width = small.getlength(sc.label) + (px(10) if sc.label and sc.eye else 0)
+        head_width = label_width + eye + (small.getlength(sc.eye) if sc.eye else 0)
+        head = px(LABEL_PX + 5) if sc.label or sc.eye else 0
+        ascent, descent = font.getmetrics()
+        row = ascent + descent
+        text_width = max([head_width] + [font.getlength("".join(t for t, _ in line)) for line in lines])
+        w = min(self.max_width, round(left + text_width + px(PAD)) + 1)
+        h = max(px(ORB + 12), head + row * len(lines) + px(14))
         big = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
-        ImageDraw.Draw(big).rounded_rectangle([2, 2, w * 2 - 3, h * 2 - 3], radius=self._px(26) * 2, fill=_rgba(BACKGROUND, 245),
-                                              outline=_rgba(BORDER), width=max(2, self._px(2) * 2))
+        ImageDraw.Draw(big).rounded_rectangle([1, 1, w * 2 - 2, h * 2 - 2], radius=px(16) * 2, fill=_rgba(BACKGROUND, 245),
+                                              outline=_rgba(BORDER), width=max(2, px(1) * 2))
         img = big.resize((w, h), Image.LANCZOS)
         d = ImageDraw.Draw(img)
-        left = self._px(86)
-        small = _font(self._px(13), bold=True)
-        d.text((left, self._px(14)), sc.label, font=small, fill=_rgba(_orb_colour(sc.orb)))
+        y = (h - head - row * len(lines)) // 2
+        d.text((left, y), sc.label, font=small, fill=_rgba(_orb_colour(sc.orb)))
         if sc.eye:
-            x = left + (d.textlength(sc.label + "   ", font=small) if sc.label else 0)
-            y, e = self._px(17), self._px(22)
-            d.ellipse([x, y, x + e, y + self._px(12)], outline=_rgba(TEXT), width=max(1, self._px(2)))
-            d.ellipse([x + e / 2 - self._px(3), y + self._px(3), x + e / 2 + self._px(3), y + self._px(9)], fill=_rgba(NORMAL))
-            d.text((x + e + self._px(6), self._px(14)), sc.eye[:60], font=small, fill=_rgba(TEXT))
-        lines, size = sc.lines[-2:], 19
-        room = w - left - self._px(22)
-        while size > 11 and any(d.textlength("".join(t for t, _ in line), font=_font(self._px(size))) > room for line in lines):
-            size -= 1
-        font = _font(self._px(size))
+            x = left + label_width
+            top, e = y + px(3), px(16)
+            d.ellipse([x, top, x + e, top + px(9)], outline=_rgba(TEXT), width=max(1, px(1)))
+            d.ellipse([x + e / 2 - px(2), top + px(2), x + e / 2 + px(2), top + px(7)], fill=_rgba(NORMAL))
+            d.text((x + eye, y), sc.eye, font=small, fill=_rgba(TEXT))
         for n, line in enumerate(lines):
-            x, y = left, self._px(36 + 25 * n)
+            x = left
             for text, role in line:
-                colour = _rgba(NORMAL) if role == "heard" else _rgba(TEXT, 150) if role == "low" else _rgba(TEXT)
-                d.text((x, y), text, font=font, fill=colour)
-                x += d.textlength(text, font=font)
+                colour = _rgba(MINE) if role == "heard" else _rgba(MINE, 160) if role == "low" else _rgba(TEXT)
+                d.text((x, y + head + row * n), text, font=font, fill=colour)
+                x += font.getlength(text)
+        self.size, self.orb_at = (w, h), (px(PAD), (h - px(ORB)) // 2)
         self._key, self._base = key, img
         return img
 
@@ -169,7 +199,7 @@ class Renderer:
         colour, s = _rgba(_orb_colour(orb)), side * 2
         if orb in ("waiting", "problem"):
             d.ellipse([s * 0.18, s * 0.18, s * 0.82, s * 0.82], fill=colour)
-        elif orb == "thinking":
+        elif orb in ("thinking", "reconnecting"):
             d.arc([s * 0.16, s * 0.16, s * 0.84, s * 0.84], 0, 360, fill=_rgba(BORDER), width=s // 14)
             d.arc([s * 0.16, s * 0.16, s * 0.84, s * 0.84], phase * 360, phase * 360 + 100, fill=colour, width=s // 14)
         elif orb in ("listening", "speaking"):
@@ -182,7 +212,7 @@ class Renderer:
     def frame(self, sc, level=0.0, phase=0.0):
         img = self.base(sc).copy()
         if sc.orb != "idle":
-            img.alpha_composite(self.orb(sc.orb, level, phase), (self._px(16), (self.size[1] - self._px(ORB)) // 2))
+            img.alpha_composite(self.orb(sc.orb, level, phase), self.orb_at)
         return img
 
 
@@ -239,13 +269,11 @@ class Window:
         return area.left + (area.right - area.left - size[0]) // 2, area.bottom - size[1] - 10
 
     def fullscreen(self):
-        """A full-screen game or presentation is in front."""
-        state = self.c.c_int(0)
-        try:
-            self.c.windll.shell32.SHQueryUserNotificationState(self.c.byref(state))
-        except Exception:
-            return False
-        return state.value in (2, 3, 4)
+        """A real full-screen game is in front."""
+        return gpumanager.game_running()
+
+    def screen_width(self):
+        return self.u.GetSystemMetrics(0)
 
     def animations(self):
         on = self.w.BOOL(True)
@@ -311,7 +339,7 @@ class LookBar:
 
         def build(root):
             self.window = self.window_factory()
-            self.renderer = Renderer(self.window.scale())
+            self.renderer = Renderer(self.window.scale(), self.window.screen_width())
             self.tick()  # a drawing problem shows now, while the old bar can still take over
 
             def again():
@@ -356,9 +384,10 @@ class LookBar:
         if sc.visible:
             level = now.voice_level() if sc.orb == "speaking" else now.mic_level()
             level, phase = (round(level, 1), round((t % 1.2) / 1.2, 2)) if self._animate else (0.5, 0.0)
-            moving = (level if sc.orb in ("listening", "speaking") else 0.0, phase if sc.orb == "thinking" else 0.0)
+            moving = (level if sc.orb in ("listening", "speaking") else 0.0, phase if sc.orb in ("thinking", "reconnecting") else 0.0)
             if (sc, moving) != self._drawn:
-                self.window.picture(self.renderer.size, premultiplied_bgra(self.renderer.frame(sc, level, phase)))
+                frame = self.renderer.frame(sc, level, phase)  # first: it sets the size for these words
+                self.window.picture(frame.size, premultiplied_bgra(frame))
                 self._drawn = (sc, moving)
         if self._drawn is not None:
             self.window.show(self.alpha)

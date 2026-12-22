@@ -17,6 +17,9 @@ class FakeWindow:
     def scale(self):
         return 1.0
 
+    def screen_width(self):
+        return 1920
+
     def fullscreen(self):
         return self.full
 
@@ -42,7 +45,7 @@ class LookTests(unittest.TestCase):
 
     def bar(self, window):
         bar = look.LookBar(captions.CaptionModel(clock=lambda: self.t), enabled=lambda: True, window=lambda: window, clock=lambda: self.t)
-        bar.window, bar.renderer = window, look.Renderer(1.0)
+        bar.window, bar.renderer = window, look.Renderer(1.0, 1920)
         return bar
 
     def step(self, bar, seconds=0.05):
@@ -86,6 +89,22 @@ class LookTests(unittest.TestCase):
         for _ in range(20):
             self.step(bar)
         self.assertEqual(window.pictures, 1)
+
+    def test_slim_bar_is_sized_to_its_text_and_capped_at_40_percent(self):
+        look.now.state = "speaking"
+        renderer = look.Renderer(1.0, 1920)
+        short = renderer.frame(look.scene(captions.View([[("Yes.", "reply")]], 1.0)))
+        long = renderer.frame(look.scene(captions.View([[("word " * 200, "reply")]], 1.0)))
+        self.assertLess(short.width, 200)
+        self.assertLessEqual(long.width, 768)
+        self.assertLess(long.height, 90, "two lines at most")
+
+    def test_reconnecting_and_the_colours(self):
+        status.publish("reconnecting")
+        self.addCleanup(status.clear)
+        self.assertEqual(look.scene(EMPTY).label, "Reconnecting")
+        self.assertEqual((look.BACKGROUND, look.BORDER, look.TEXT, look.MINE, look.NORMAL, look.NEEDS_YES, look.PROBLEM),
+                         ("#111A24", "#2B3A4A", "#EEF4FA", "#9FB0C0", "#4CC9F0", "#F5B942", "#FF7A70"))
 
     def test_classic_look_opens_no_new_bar(self):
         with mock.patch.object(config, "LOOK", "classic"):

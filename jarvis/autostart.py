@@ -262,7 +262,7 @@ COLORS = {"running": (46, 160, 67), "starting": (210, 153, 34), "waiting": (210,
           "stopped": (139, 148, 158), "blocked": (218, 54, 51)}
 
 
-LOOK_COLORS = {"listening": look.NORMAL, "thinking": look.NORMAL, "speaking": look.NORMAL, "running": look.NORMAL,
+LOOK_COLORS = {"listening": look.NORMAL, "thinking": look.NORMAL, "speaking": look.NORMAL, "reconnecting": look.NORMAL, "running": look.NORMAL,
                "waiting": look.NEEDS_YES, "starting": look.NEEDS_YES, "problem": look.PROBLEM, "blocked": look.PROBLEM}
 
 

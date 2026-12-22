@@ -39,6 +39,7 @@ One bar at the bottom, above the taskbar: an orb, what he is doing, and the subt
 | Thinking | ![thinking](docs/look/thinking.png) |
 | Speaking | ![speaking](docs/look/speaking.png) |
 | Waiting for your yes | ![waiting](docs/look/waiting.png) |
+| Reconnecting | ![reconnecting](docs/look/reconnecting.png) |
 | Problem | ![problem](docs/look/problem.png) |
 | He can see your screen | ![can see](docs/look/thinking-can-see.png) |
 

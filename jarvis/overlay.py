@@ -191,7 +191,7 @@ class TkOverlay:
 
     def _text_box(self, label, x, y):
         canvas = self._canvas
-        t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold"), fill="white" if look.classic() else look.TEXT)
+        t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold") if look.classic() else ("Segoe UI", 11), fill="white" if look.classic() else look.TEXT)
         bx = canvas.bbox(t)
         r = canvas.create_rectangle(bx[0] - 8, bx[1] - 4, bx[2] + 8, bx[3] + 4, fill="#0b5fff" if look.classic() else look.BACKGROUND,
                                     outline="white" if look.classic() else look.BORDER, width=2)
