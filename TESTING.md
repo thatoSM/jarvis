@@ -807,6 +807,8 @@ You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (
 1. Open PowerShell in the jarvis folder. Run `.\venv\Scripts\Activate.ps1`, then `git pull`, then `.\setup.ps1`.
 2. `.\run.ps1 -Mode daily30`. Press Enter and keep your hands off for 2 minutes. Pass: at least 95% success, 0 unapproved actions. Result: `data\daily30.md`.
 3. `.\run.ps1 -Mode offlinetest`. Your Wi-Fi stays on; only Jarvis is blocked. Result: `data\offlinetest.md`.
+
+Both show a small practice window for the screen tasks and only pass when the reply has the number on it. Tab tasks run in a browser window the test makes itself. At the end both close only what they opened and list what they left open.
 4. `.\run.ps1 -Mode modelbench` (optional, asks before a download of up to 4 GB). Result: `data\model-bench.md`.
 5. `.\run.ps1 -Mode helium` (optional, uses your free key). Result: `data\helium-bench.md`.
 6. Start Jarvis and say, one at a time: "new tab", "close tab", "open downloads", "take a note buy bread", "what did you do", "undo that".

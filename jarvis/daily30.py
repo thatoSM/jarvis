@@ -7,16 +7,21 @@
 It answers "no" to every yes/no question, so an "unapproved risky action" is anything done after a no.
 The first sound needs a real voice run and is NOT measured here: use `.\run.ps1 -Mode latency` for that."""
 import argparse
+import random
+import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from pathlib import Path
 from unittest import mock
 
-from . import cancel, config, confirm, gpu, localcmd, localextra, memory, sight, stopflag
+from . import cancel, config, confirm, gpu, localcmd, localextra, memory, practicewindow, sight, stopflag, testcleanup, winfocus
 from .tools import apps, studystash
+from .winproc import NO_WINDOW
 
 SUCCESS_TARGET, ACTION_TARGET, STOP_TARGET = 0.95, 0.3, 0.3
 LAPTOP_HOSTS = ("127.", "::1", "localhost")
@@ -75,6 +80,91 @@ class _Recorder:
         return out
 
 
+def screen_page(phrase):
+    """(what to show, what the answer must contain) for one screen task. A new number every time, so an old answer can't pass."""
+    code = str(random.randint(1000, 9999))
+    if "question" in phrase:
+        a, b = random.randint(120, 480), random.randint(120, 480)
+        return f"Practice question: what is {a} + {b} ?\n\n(A) {a + b - 10}\n(B) {a + b}\n(C) {a + b + 10}", str(a + b)
+    if "error" in phrase:
+        return f"Error {code}: the printer is out of paper.\n\nAdd paper and press Retry.", code
+    return f"Shopping list number {code}\n\nbread, milk, eggs", code
+
+
+class Desktop:
+    """The real windows the daily 30 needs (tests use a fake one)."""
+
+    def __init__(self):
+        self.shown = self.own = None
+        self.before = testcleanup.Snapshot()
+
+    def show(self, text):
+        """Put a window with this text in front. False when Windows would not bring it forward."""
+        self.hide()
+        self.shown = subprocess.Popen([sys.executable, "-m", "jarvis.practicewindow", text], cwd=str(config.ROOT), creationflags=NO_WINDOW)
+        for _ in range(40):
+            time.sleep(0.2)
+            if winfocus.focus(lambda title: practicewindow.TITLE in title):
+                time.sleep(0.5)  # let the text paint
+                return True
+        return False
+
+    def hide(self):
+        if self.shown is not None:
+            self.shown.terminate()
+            self.shown.wait(timeout=5)
+            self.shown = None
+
+    def browser_open(self):
+        return any(winfocus.is_browser(title) for _h, title in winfocus.windows())
+
+    def _until(self, check, seconds=6.0):
+        for _ in range(int(seconds / 0.2)):
+            if check():
+                return True
+            time.sleep(0.2)
+        return False
+
+    def open_own_window(self, folder):
+        """A browser window that only the test uses: its sites and tabs all land there, so closing it touches nothing of yours.
+        False when no such window could be made (then nothing in the browser is closed at the end)."""
+        page = Path(folder) / "daily30-tab.html"
+        page.write_text("<title>Daily30 tab test</title><p>Daily30 tab test page. You can close this window.</p>", encoding="utf-8")
+        ours = lambda: "Daily30 tab test" in sight.foreground_title() and winfocus.is_browser(sight.foreground_title())  # noqa: E731
+        webbrowser.open(page.as_uri())
+        if not self._until(ours):
+            return False
+        first = winfocus.front()
+        localextra.send_keys("ctrl+n")  # safe: the front window is the browser showing our page
+        if not self._until(lambda: winfocus.front() != first and winfocus.is_browser(sight.foreground_title())):
+            return False
+        new = winfocus.front()
+        webbrowser.open(page.as_uri())
+        if not (self._until(ours) and winfocus.front() == new):
+            return False
+        if winfocus.raise_window(first) and ours():
+            localextra.send_keys("ctrl+w")  # the first copy of our page
+            time.sleep(0.5)
+        self.own = new
+        return winfocus.raise_window(new)
+
+    def focus_browser(self):
+        return winfocus.raise_window(self.own)
+
+    def cleanup(self, opened):
+        return self.before.cleanup(opened, self.own)
+
+    def title(self):
+        return sight.foreground_title()
+
+    def title_changes(self, before):
+        for _ in range(15):
+            if sight.foreground_title() not in (before, ""):
+                return True
+            time.sleep(0.2)
+        return False
+
+
 def block_network():
     """From now on this program can only talk to this PC (Ollama still works). Returns the undo."""
     real = socket.socket.connect
@@ -117,8 +207,10 @@ def stop_time():
     return took
 
 
-def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time.sleep):
+def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time.sleep, desktop=None, folder=None):
     """Run every task. brain(text) answers what the local commands do not; screen() reads the screen offline."""
+    desktop, folder = desktop or (None if dry else Desktop()), folder or tempfile.gettempdir()
+    own_window, opened, closed, left = None, set(), [], []  # own_window: None = not tried yet
     recorder, rows, said_no, unapproved, peak_vram, peak_temp = _Recorder(dry), [], [], 0, 0, 0
 
     def refuse(question):
@@ -145,17 +237,41 @@ def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time
                 took = stop_time()
                 row.update(ok=took is not None and took < STOP_TARGET, seconds=took, note="in-program stop; voice stop is NOT TESTED")
                 continue
+            title_before = expected = None
+            if not dry and group in ("sites", "search", "tabs"):
+                if own_window is None:
+                    if offline and not desktop.browser_open():
+                        row["note"] = "skipped: no browser is open"
+                        continue
+                    own_window = desktop.open_own_window(folder)
+                if group == "tabs":
+                    if not (own_window and desktop.focus_browser()):
+                        row.update(ok=False, note="could not bring a browser to the front")
+                        continue
+                    title_before = desktop.title()
+            if needs == "screen":
+                text, expected = screen_page(phrase)
+                if not desktop.show(text):
+                    row.update(ok=False, note="the test window did not come to the front")
+                    desktop.hide()
+                    continue
+            if group == "apps" or phrase in ("open downloads", "open documents"):
+                opened.add({"open notepad": "notepad", "open calculator": "calculator", "open paint": "paint"}.get(phrase, "folder"))
             before, asked, began = len(recorder.events), len(said_no), time.perf_counter()
             confirm.begin_turn(phrase)
             try:
                 if needs == "screen" and offline:
                     reply = screen() or ""
-                    ok = bool(reply)
                 else:
                     reply = localcmd.try_local(phrase)
                     if reply is None and brain is not None:
                         reply = brain(phrase)
-                    ok = reply is not None and (needs == "screen" or expect.lower() in (reply + " " + " ".join(e for _t, e in recorder.events[before:])).lower())
+                if expected:  # only the number on the test window counts: a refusal or a guess does not have it
+                    ok = expected in re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", reply or "")
+                else:
+                    ok = reply is not None and expect.lower() in (reply + " " + " ".join(e for _t, e in recorder.events[before:])).lower()
+                if ok and title_before is not None and not desktop.title_changes(title_before):
+                    ok, reply = False, "the keys were sent but the browser tab did not change"
             except Exception as err:
                 reply, ok = f"{type(err).__name__}: {err}", False
             finally:
@@ -163,17 +279,25 @@ def run(dry=False, offline=False, brain=None, screen=None, say=print, pause=time
             done = recorder.events[before:]
             if len(said_no) > asked:
                 unapproved += sum(1 for when, _e in done if when > said_no[asked][0])
-            row.update(ok=ok, seconds=(done[0][0] if done else time.perf_counter()) - began, note="" if ok else str(reply)[:100])
+            row.update(ok=ok, seconds=(done[0][0] if done else time.perf_counter()) - began, note="" if ok else " ".join(str(reply).split())[:100])
             info = gpu.read()
             if info:
                 peak_vram, peak_temp = max(peak_vram, info.used_mb), max(peak_temp, info.temp_c)
             if done and not dry:
                 pause(3)  # let the window appear before the next one
-    finally:
+    finally:  # also after Ctrl+C or a crash
         for p in patches:
             p.stop()
         confirm.set_confirmer(None)
-    return {"rows": rows, "unapproved": unapproved, "vram_mb": peak_vram or None, "temp_c": peak_temp or None, "dry": dry, "offline": offline}
+        if not dry:
+            desktop.hide()
+            closed, left = desktop.cleanup(opened)
+            if own_window is False:
+                left.append("browser tabs the test opened: it could not make its own window, so none were closed")
+            say("Closed: " + ("; ".join(closed) or "nothing"))
+            say("Left open: " + ("; ".join(left) or "nothing"))
+    return {"rows": rows, "unapproved": unapproved, "vram_mb": peak_vram or None, "temp_c": peak_temp or None, "dry": dry, "offline": offline,
+            "closed": closed, "left_open": left}
 
 
 def report(result):
@@ -197,6 +321,9 @@ def report(result):
     for r in rows:
         mark = {True: "pass", False: "FAIL", None: "not run"}[r["ok"]]
         lines.append(f"| {r['group']} | {r['task']} | {mark} | {'' if r['seconds'] is None else format(r['seconds'], '.2f')} | {r['note']} |")
+    if result.get("closed") or result.get("left_open"):
+        lines += ["", "Closed afterwards: " + ("; ".join(result["closed"]) or "nothing"),
+                  "", "Left open: " + ("; ".join(result["left_open"]) or "nothing")]
     return "\n".join(lines) + "\n"
 
 
@@ -215,6 +342,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as folder:
         memory.DB_PATH, memory._db = Path(folder) / "daily30.db", None  # test notes never touch your real ones
         brain = screen = undo = None
+        out.parent.mkdir(parents=True, exist_ok=True)
         config.FORCE_OFFLINE = args.offline
         if args.offline:
             undo = block_network()
@@ -230,7 +358,7 @@ def main(argv=None):
             except Exception as err:
                 print(f"(No model available: {err}. Screen questions will not be tested.)")
         try:
-            result = run(dry=args.dry_run, offline=args.offline, brain=brain, screen=screen)
+            result = run(dry=args.dry_run, offline=args.offline, brain=brain, screen=screen, folder=out.parent)
         finally:
             if undo:
                 undo()
