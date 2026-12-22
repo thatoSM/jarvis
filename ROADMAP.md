@@ -53,26 +53,26 @@ Status: `todo`, `doing`, `done (PR #)`.
 ## Phase 2: speed and measurement
 | # | Item | Status |
 |---|------|--------|
-| 7 | "Daily 30" benchmark: apps, sites, search, tabs, files, StudyStash, screen questions, timers, interrupting | todo |
-| 8 | Targets on the PC: local commands start under 0.3 s after speech is understood, first sound under 1 s, stop under 0.3 s, 95% success, 0 unapproved risky actions | todo (needs the PC) |
-| 9 | Known tasks run locally with no model; Windows UI elements and shortcuts first, screenshots last | todo |
-| 10 | gemini-helium for hard text questions and screen reading, OFF by default, Flash-Lite fallback, one command to benchmark it on the user's key | todo |
+| 7 | "Daily 30" benchmark: apps, sites, search, tabs, files, StudyStash, screen questions, timers, interrupting | done: `.\run.ps1 -Mode daily30` (30 tasks). Dry run passes in CI; real run NOT TESTED |
+| 8 | Targets on the PC: local commands start under 0.3 s after speech is understood, first sound under 1 s, stop under 0.3 s, 95% success, 0 unapproved risky actions | measured by daily 30 (action time, success, unapproved actions, in-program stop); first sound uses `-Mode latency`. NOT TESTED on PC |
+| 9 | Known tasks run locally with no model; Windows UI elements and shortcuts first, screenshots last | done: tabs, window keys, searches, folders, date, timers, notes, facts, history. NOT TESTED on PC |
+| 10 | gemini-helium for hard text questions and screen reading, OFF by default, Flash-Lite fallback, one command to benchmark it on the user's key | done: OFF by default (`HELIUM=1`), falls back to Flash-Lite; `-Mode helium` benchmarks it. NOT TESTED with a real key |
 
 ## Phase 3: offline
 | # | Item | Status |
 |---|------|--------|
-| 11 | GPU manager: never run out of VRAM; move Whisper to CPU or swap models; pause heavy work above 80 C or during games | todo |
-| 12 | One command to benchmark qwen3.5:4b against llama3.2:3b (tool calls, speed, VRAM, honesty); check licences | todo |
-| 13 | Offline PC control through Windows UI elements, shortcuts and validated actions only | todo |
-| 14 | Offline screen reading: UI text and Windows OCR first, local vision only if needed; say when unsure | todo |
-| 15 | `-Mode offlinetest`: block the network, run the daily tasks, report success, speed, VRAM, temperature | todo |
+| 11 | GPU manager: never run out of VRAM; move Whisper to CPU or swap models; pause heavy work above 80 C or during games | done: checked when a model is loaded (offline model and Whisper go to the CPU if short of memory, above 80 C or in a full-screen game); benchmarks wait. NOT TESTED on the GTX 1660 SUPER |
+| 12 | One command to benchmark qwen3.5:4b against llama3.2:3b (tool calls, speed, VRAM, honesty); check licences | done: `-Mode modelbench`, asks before downloading; licences noted in jarvis/modelbench.py. NOT RUN yet |
+| 13 | Offline PC control through Windows UI elements, shortcuts and validated actions only | done: "click X" and "type Y in X" by exact name, shortcuts, the usual yes/no. NOT TESTED on PC |
+| 14 | Offline screen reading: UI text and Windows OCR first, local vision only if needed; say when unsure | done: window text, then Windows OCR, says when unsure. No new vision model (moondream only if SCREEN_VISION). NOT TESTED on PC |
+| 15 | `-Mode offlinetest`: block the network, run the daily tasks, report success, speed, VRAM, temperature | done: `-Mode offlinetest`. NOT TESTED on PC |
 
 ## Phase 4: learns from me
 | # | Item | Status |
 |---|------|--------|
-| 16 | Review, correct and delete saved facts by voice | todo |
-| 17 | Opt-in mistake log, and "fix that", which saves a test case | todo |
-| 18 | Action history, with undo where possible | todo |
+| 16 | Review, correct and delete saved facts by voice | done: "what do you know about me", "change fact 1 to ...", "forget fact 1" (yes/no). Voice NOT TESTED |
+| 17 | Opt-in mistake log, and "fix that", which saves a test case | done: `MISTAKE_LOG=1` for "that was wrong"; "fix that, it should be ..." saves a test case in data/ |
+| 18 | Action history, with undo where possible | done: "what did you do", "undo that"; written to disk only with `ACTION_LOG=1` |
 
 ## Checkpoint (after phase 4)
 Run all tests, humantest and Windows pcbench in CI and fix what fails. Then STOP and give: a before/after table, a list of everything NOT TESTED, one PowerShell block (venv activation, git pull, setup, doctor, mic, enrol, checkall, pcbench, daily 30, offlinetest) and a 5-line summary. Fix every failure in the PC results before phase 5.

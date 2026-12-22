@@ -1,0 +1,53 @@
+"""Never run out of video memory, and do no heavy work on a hot card or during a full-screen game.
+
+The GTX 1660 SUPER has 6 GB. Before anything is loaded on it we ask: how much is free, how hot is it, is a game running?
+When the answer is no, the work runs on the CPU instead (slower, but it works)."""
+import sys
+
+from . import config, gpu
+
+NEED_MB = {"large-v3-turbo": 1800, "medium.en": 1600, "small.en": 900, "base.en": 500, "tiny.en": 400,
+           "llama3.2:3b": 2600, "qwen3.5:4b": 4300, "moondream": 2000}
+SPARE_MB = 500  # for the desktop, the browser and Windows itself
+HOT_C = config.GPU_WARN_C  # 80 by default
+
+
+def game_running(query=None):
+    """True while a full-screen Direct3D program (a game) is running. Windows' own notification state says so."""
+    if query is None:
+        if sys.platform != "win32":
+            return False
+        import ctypes
+
+        def query():
+            state = ctypes.c_int()
+            return state.value if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 else 0
+    try:
+        return query() in (2, 3, 4)  # busy full-screen, D3D full-screen, presentation mode
+    except Exception:
+        return False
+
+
+def heavy_work_allowed(info=None, gaming=None):
+    """(True, "") or (False, why): indexing, benchmarks and vision wait."""
+    info = info or gpu.read()
+    if info is not None and info.temp_c >= HOT_C:
+        return False, f"the graphics card is at {info.temp_c} degrees"
+    if game_running() if gaming is None else gaming:
+        return False, "a game or full-screen program is running"
+    return True, ""
+
+
+def fits(model, info=None, gaming=None):
+    """(True, "") when `model` may be loaded on the graphics card now, else (False, why)."""
+    info = info or gpu.read()
+    if info is None:
+        return False, "there is no NVIDIA graphics card"
+    ok, why = heavy_work_allowed(info, gaming)
+    if not ok:
+        return False, why
+    need = next((mb for name, mb in NEED_MB.items() if model.startswith(name)), 3000)
+    free = info.total_mb - info.used_mb
+    if free < need + SPARE_MB:
+        return False, f"only {free} MB of video memory is free and {model} needs about {need}"
+    return True, ""

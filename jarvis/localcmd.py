@@ -66,7 +66,7 @@ def try_local(text):
     if unsure and re.match(r"(open|go to|launch|start|set|turn|volume|mute|scroll)\b", t):
         # Whisper itself was not sure of these words: one short question instead of a guess
         return names.ask([t], _run)
-    return _run(t)
+    return _run(t, text)
 
 
 def mark_unsure():
@@ -87,7 +87,11 @@ def _correct(meant):
     return f"{undone} {done}".strip()
 
 
-def _run(t):
+def _run(t, original=""):
+    from . import localextra
+    extra = localextra.run(t, original or t)
+    if extra is not None:
+        return extra
     if stopflag.is_stop_phrase(t):
         return "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
     if re.fullmatch(r"(what('s| is) the time|what time is it|tell me the time|the time|time please)( now)?", t):
@@ -97,7 +101,7 @@ def _run(t):
         n, unit = _number(m.group(1)), m.group(2)
         reply = timers.set_timer(**{"seconds": n} if unit == "second" else {"minutes": n * (60 if unit == "hour" else 1)})
         number = timers.newest_number()
-        correction.did(t, lambda: timers.cancel_number(number))
+        correction.did(t, lambda: timers.cancel_number(number), log=False)
         return reply
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(up|louder)|turn (?:it|the volume) up|volume up", t):
         press_volume("up", 5)
@@ -132,8 +136,8 @@ def _run(t):
 def _open(command, name):
     """A site or an app by name, matched against what exists. Two close ones: ask."""
     def go(chosen):
-        correction.did(command, cannot=f"I did not close {chosen}; close it yourself if you do not want it.")
-        return apps.open_website(SITES[chosen]) if chosen in SITES else apps.open_app(chosen)
+        correction.did(command, cannot=f"I did not close {chosen}; close it yourself if you do not want it.", log=False)
+        return apps.open_website(SITES[chosen]).split(" Wait a moment")[0] if chosen in SITES else apps.open_app(chosen)
     known = list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
     verdict, found = names.resolve(name, known)
     if verdict == "act":

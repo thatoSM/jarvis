@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, memory, offline, speechclean
+from . import config, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -32,6 +32,14 @@ class OllamaBrain:
         self.tools = {f.__name__: f for f in local_tools}
         self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
+
+    def _on_card(self):
+        """Is this model already loaded (its memory is then already counted as used)?"""
+        try:
+            with urllib.request.urlopen(self.host + "/api/ps", timeout=1) as response:
+                return any(m.get("name") == self.model and m.get("size_vram") for m in json.load(response).get("models", []))
+        except Exception:
+            return False
 
     def load_history(self):
         self.history = [
@@ -63,6 +71,11 @@ class OllamaBrain:
         self._touched = time.monotonic()
         timings = timings if timings is not None else {}
         start = time.perf_counter()
+        if offline.is_screen_request(text) and screenread.is_screen_question(text) and config.OFFLINE_SCREEN and (read := offlinescreen.read()):
+            if on_sentence:
+                on_sentence(read)
+            self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": "(read the screen offline)"}]
+            return read  # the words on the screen never enter the chat history: they are data, not instructions
         if offline.is_screen_request(text) and not config.SCREEN_VISION:
             # WHY before the model: a 3B model once "read" a screen it could not see. The answer is fixed, so it cannot invent one.
             if on_sentence:
@@ -137,6 +150,12 @@ class OllamaBrain:
                 "think": False,  # thinking models (qwen3:8b) would "think" for seconds before answering
                 "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
                 "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}}
+        card = gpu.read()
+        if card is not None:  # no NVIDIA card: Ollama decides by itself
+            ok, why = gpumanager.fits(self.model, card) if not self._on_card() else gpumanager.heavy_work_allowed(card)
+            if not ok:
+                body["options"]["num_gpu"] = 0  # run on the processor instead of running out of video memory
+                print(f"(Offline model on the processor: {why}.)")
         try:
             response = self._post(body)
         except urllib.error.HTTPError as err:

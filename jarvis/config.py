@@ -227,6 +227,16 @@ def system_prompt(local: bool = False) -> str:
     return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
 
 
+HELIUM = _flag("HELIUM", False)  # OFF. 1 = gemini-helium for hard text questions and screen reading, Flash-Lite if it fails
+HELIUM_MODEL = os.getenv("HELIUM_MODEL", "gemini-helium")
+ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did lives in memory only
+ACTION_LOG_FILE = DATA_DIR / "actions.jsonl"
+MISTAKE_LOG = _flag("MISTAKE_LOG", False)  # OFF: "that was wrong" records nothing
+MISTAKE_LOG_FILE = DATA_DIR / "mistakes.jsonl"
+TEST_CASES_FILE = DATA_DIR / "test-cases.jsonl"  # written only when you say "fix that ..."
+FORCE_OFFLINE = False  # set by --offline and the offline test
+
+
 def is_name_key(key: str) -> bool:
     """True for fact keys that claim who the user is ("name", "user name", "my name"...)."""
     k = key.strip().lower()
@@ -256,6 +266,7 @@ PC_STEP_TIMEOUT = float(os.getenv("PC_STEP_TIMEOUT", "40"))  # one click / type 
 PC_MAX_STEPS = int(os.getenv("PC_MAX_STEPS", "25"))  # tool calls Gemini may chain for one request (default of the SDK is 10)
 PC_STATE_IN_REPLY = _flag("PC_STATE_IN_REPLY", True)  # every PC action answers with the new screen list, so the model needs no extra pc_look call
 PC_STATE_CHARS = int(os.getenv("PC_STATE_CHARS", "4000"))  # how much of that list an action reply carries (pc_look still gives 7000)
+OFFLINE_SCREEN = _flag("OFFLINE_SCREEN", True)  # offline "what is on my screen": Windows window text, then Windows OCR
 SCREEN_STREAM = _flag("SCREEN_STREAM", True)  # plain screen questions (not maths) are spoken as the answer arrives (Whisper/text path; Live already streams)
 PC_SETTLE = float(os.getenv("PC_SETTLE", "0.25"))  # seconds the screen gets to react before the reply's screen list is read
 PC_FRESH_SECONDS = float(os.getenv("PC_FRESH_SECONDS", "1.0"))  # a click re-reads the screen unless the list is younger than this (batches)

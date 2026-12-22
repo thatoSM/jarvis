@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from . import config, followup, guard
+from . import config, gpumanager, followup, guard
 from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
@@ -111,7 +111,8 @@ class Transcriber:
             info = gpu.read()
             if info is not None:
                 limit = config.GPU_WARN_C - (self.COOL_MARGIN_C if self.device == "CPU" else 0)
-                hot = info.temp_c >= limit
+                gaming = gpumanager.game_running()
+                hot = info.temp_c >= limit or gaming  # a game gets the whole card
                 if hot and self.device == "GPU":
                     print(f"(GPU at {info.temp_c} C: using the CPU model {self._cpu_name()} until it cools)")
                     if self._cpu_model is None:

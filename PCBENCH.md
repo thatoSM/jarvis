@@ -26,6 +26,8 @@ This is the last item of the "bring Jarvis PC control close to OpenAI Skydive on
 
 Per task (median seconds): open Notepad 0.8, Calculator 1.4, Paint 1.8, File Explorer 2.9; type a line 2.8; two lines 2.8; replace text 5.0; maximise 2.0; Calculator sums 12.2 to 17.4; open a page 3.3; type in a search box 3.6; click a button 3.6; search with Enter 3.8; Send declined 2.6; Send approved 4.2; password refused 1.8; Alt+F4 declined 2.6; Win+R refused 0.0.
 
+**After "wait until changed" (master plan item 6).** Same CI machine, median seconds: 12 + 30 went from 11.2 to 9.4, 7 x 8 from 9.2 to 7.1, and 90 - 48 from 12.3 to 9.5. Before is the CI run just ahead of the change (pull request 84) and after is pull request 87. NOT TESTED on your PC.
+
 ## What the benchmark found and fixed (the point of measuring)
 
 1. **Real bug in item 5 (verify).** The "screen did not change, click once more" retry typed every Calculator digit twice, because a Calculator key changes nothing in the screen list (12 + 30 showed `7722`). Fixed in this PR: only links, tabs and menu or list items are clicked a second time, never buttons; a failed check on a button now tells the model not to click it again. Tests: `test_a_button_is_never_clicked_a_second_time`.

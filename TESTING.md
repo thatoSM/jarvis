@@ -801,3 +801,14 @@ You can now remove `PC_MCP_COMMAND=...` from `.env`. NOT TESTED on your PC yet (
 1. Unplug the internet and ask something long: after about 5 seconds there is a quiet two-note tick, after 25 seconds he says he stopped waiting.
 2. Open a text document and say "Hey Jarvis, what does this say on my screen": he starts talking before he has the whole answer (not in Live, which already does).
 3. With Calculator open, ask him to add two numbers and note how long each key takes (`data\pc-steps.csv`).
+
+## Master plan phases 2 to 4 (your PC, about 30 min)
+
+1. Open PowerShell in the jarvis folder. Run `.\venv\Scripts\Activate.ps1`, then `git pull`, then `.\setup.ps1`.
+2. `.\run.ps1 -Mode daily30`. Press Enter and keep your hands off for 2 minutes. Pass: at least 95% success, 0 unapproved actions. Result: `data\daily30.md`.
+3. `.\run.ps1 -Mode offlinetest`. Your Wi-Fi stays on; only Jarvis is blocked. Result: `data\offlinetest.md`.
+4. `.\run.ps1 -Mode modelbench` (optional, asks before a download of up to 4 GB). Result: `data\model-bench.md`.
+5. `.\run.ps1 -Mode helium` (optional, uses your free key). Result: `data\helium-bench.md`.
+6. Start Jarvis and say, one at a time: "new tab", "close tab", "open downloads", "take a note buy bread", "what did you do", "undo that".
+7. Say "what do you know about me", then "change fact 1 to something". He must ask yes or no first.
+8. Turn Wi-Fi off. Open Notepad with some text and say "what is on my screen", then "click File". He must say he read it offline.

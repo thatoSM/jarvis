@@ -160,6 +160,14 @@ def _():
     return "WARN " + result[:80] if result.startswith("Search failed") else f"{len(result.splitlines())} results"
 
 
+@check("Windows OCR reads the words in a picture (offline screen reading)")
+def _ocr():
+    from jarvis import heliumbench, offlinescreen
+    out = offlinescreen.ocr_jpeg(heliumbench.picture("The quick brown fox jumps over the lazy dog"))
+    print("   OCR read:", out.strip()[:100])
+    assert "quick" in out.lower() and "lazy" in out.lower(), "OCR did not read the test picture"
+
+
 @check("sounddevice and pynput import")
 def _():
     import sounddevice as sd

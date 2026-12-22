@@ -3,6 +3,8 @@ the answer says so. When one ends, `_notify` is called; main replaces it with "p
 import threading
 import time
 
+from .. import actionlog
+
 MAX_SECONDS = 24 * 3600
 _timers = {}  # number -> {"label", "ends", "timer"}
 _lock = threading.RLock()  # cancel_timer calls list_timers while holding it: a plain Lock deadlocked with 2 timers
@@ -64,6 +66,7 @@ def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open
         timer.daemon = True  # never keeps Jarvis alive at exit
         _timers[number] = {"label": label.strip(), "ends": time.time() + total, "timer": timer, "open": url}
     timer.start()
+    actionlog.record(f"set a timer for {_say_duration(total)}", undo=lambda: cancel_number(number))
     name = f" called {label.strip()}" if label.strip() else ""
     then = f" It will open {url} when it ends." if url else ""
     return f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)"
