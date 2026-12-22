@@ -18,6 +18,15 @@ def split_sentences(text):
     return [s.strip() for s in SENTENCE_END.split(text) if s.strip()]
 
 
+def _reset_audio():
+    """After speakers are unplugged or the PC slept, the sound library needs to look at the devices again."""
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception:
+        pass
+
+
 class Speaker:
     def __init__(self, voice=None, engine=None):
         if voice is None:
@@ -170,7 +179,8 @@ class Speaker:
                             pass  # a subtitle problem must never silence the voice
                 sd.wait()  # outside the lock, or interrupt() could never get in
             except Exception as err:
-                print(f"(Audio playback error: {err})")
+                print(f"(Audio playback error: {err}. Check your speakers or headphones; I am looking for them again.)")
+                _reset_audio()
             finally:
                 self._playing = None
                 self._audio_q.task_done()

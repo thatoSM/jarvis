@@ -46,6 +46,9 @@ def soft_tick(rate=24000):
     return np.concatenate(out).tobytes()
 
 
+BROKE = "The connection dropped, so I may not have finished; check what was done and ask me again."
+
+
 class LiveUnavailable(Exception):
     """Live could not give an answer (nothing was said to the user yet): use the Whisper path instead."""
 
@@ -474,6 +477,7 @@ class LiveSession:
                 raise LiveUnavailable(f"{type(convo.error).__name__}: {str(convo.error)[:200]}")
             say(f"(live: the connection broke: {convo.error})")
             self.mark_down()
+            await asyncio.to_thread(self.say_local, BROKE)  # never stop half way in silence
         return convo.exchanges
 
     def _countdown(self, convo, player, now):

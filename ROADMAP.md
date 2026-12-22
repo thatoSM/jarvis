@@ -37,10 +37,10 @@ Status: `todo`, `doing`, `done (PR #)`.
 ### Everything else that can go wrong (after the hearing block)
 | # | Item | Status |
 |---|------|--------|
-| H | FAILURES.md: each failure, how it is detected, what Jarvis does, what he says, its test. Internet drops mid-task, Gemini limits, expired key, Ollama down, full VRAM or disk, overheating, mic or speakers unplugged, sleep and wake, screen lock, two monitors, display scaling, popups, admin windows, app updates, failed Jarvis update, corrupt database, two Jarvis copies, power loss | todo |
-| I | Test each by causing it on purpose where CI allows; mark the rest NOT TESTED | todo |
-| J | Every failure: stop safely, say what happened in one sentence, never claim success, recover or give the exact fix | todo |
-| K | 8-hour soak test in short CI-friendly parts: memory leaks, stuck microphones, slowdowns | todo |
+| H | FAILURES.md: each failure, how it is detected, what Jarvis does, what he says, its test. Internet drops mid-task, Gemini limits, expired key, Ollama down, full VRAM or disk, overheating, mic or speakers unplugged, sleep and wake, screen lock, two monitors, display scaling, popups, admin windows, app updates, failed Jarvis update, corrupt database, two Jarvis copies, power loss | done (this PR): FAILURES.md |
+| I | Test each by causing it on purpose where CI allows; mark the rest NOT TESTED | done where CI allows (this PR); the rest marked NOT TESTED in FAILURES.md |
+| J | Every failure: stop safely, say what happened in one sentence, never claim success, recover or give the exact fix | done for the failures listed (this PR); NOT TESTED on the PC |
+| K | 8-hour soak test in short CI-friendly parts: memory leaks, stuck microphones, slowdowns | done, simulated (this PR): 8 parts in CI. An 8-hour run with real audio and models is NOT TESTED |
 
 ### Rest of phase 1
 | # | Item | Status |
