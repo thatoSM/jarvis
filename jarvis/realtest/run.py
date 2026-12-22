@@ -27,18 +27,23 @@ MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
 
 
-class SpokenSource:
-    """Stands in for the microphone: plays one clip in real time, then room silence. Waits while he is talking."""
+TURN_GAP, TURN_WAIT = 2.0, 30.0  # quiet after his answer before the next request; the longest to wait for one
 
-    def __init__(self, clip, muted, clock=time.monotonic):
-        self.clip, self.muted, self.clock = clip, muted, clock
+
+class SpokenSource:
+    """Stands in for the microphone: plays the clip in real time, then room silence. Waits while he is talking.
+    With several clips, the next one is spoken when answered(n) says request n has had its answer."""
+
+    def __init__(self, clip, muted, clock=time.monotonic, answered=lambda n: None):
+        self.clips = list(clip) if isinstance(clip, list) else [clip]
+        self.clip, self.muted, self.clock, self.answered = self.clips[0], muted, clock, answered
         self.ended_at = None
         self._stop = threading.Event()
         self._thread = None
 
     def start(self, on_chunk):
         def run():
-            at = 0
+            at, n, over = 0, 1, None
             while not self._stop.is_set():
                 time.sleep(CHUNK / 16000.0)
                 if self.muted():
@@ -46,7 +51,13 @@ class SpokenSource:
                 block = self.clip[at:at + CHUNK]
                 at += CHUNK
                 if len(block) < CHUNK:
+                    over = over or self.clock()
                     self.ended_at = self.ended_at or self.clock()
+                    if n < len(self.clips):
+                        heard = self.answered(n)  # when his answer to request n came, or None
+                        if (heard and self.clock() - heard >= TURN_GAP) or self.clock() - over >= TURN_WAIT:
+                            self.clip, at, over, self.ended_at = self.clips[n], 0, None, None
+                            n += 1
                     block = np.concatenate([block, np.zeros(CHUNK - len(block), np.int16)])
                 on_chunk(block.tobytes())
         self._thread = threading.Thread(target=run, daemon=True, name="realtest-mic")
@@ -216,8 +227,11 @@ def run_case(case, clip, world, make_session):
     lines, spoken_local, last = [], [], [None]
     source = []
 
+    def answered(n):
+        return last[0] if len(score.answers(lines)) >= n else None
+
     def source_factory(mic, muted):
-        source.append(SpokenSource(clip, muted))
+        source.append(SpokenSource(clip, muted, answered=answered))
         return source[0]
 
     outage = []
@@ -273,6 +287,8 @@ def run_case(case, clip, world, make_session):
                 error = f"Live failed: {err}"
         answer = " ".join(score.answers(lines))
         ok, evidence = case.check(answer)
+        if ok and case.then and spoken_local:
+            ok, evidence = False, f"the local voice spoke while Live was connected: {spoken_local[0][:80]!r}"
         if not ok and case.setup is maths_page:
             _keep_picture(case.id)
     except Exception as err:
@@ -335,9 +351,12 @@ def clips(cases):
     people = People(config.DATA_DIR / "humantest" / "voices", names=PEOPLE_VOICES[:1])
     out = {}
     for case in cases:
-        audio = np.asarray(people.say(case.say), np.float32)
-        lead = np.zeros(8000, np.float32)
-        out[case.id] = (np.clip(np.concatenate([lead, audio]), -1, 1) * 32767).astype(np.int16)
+        said = []
+        for words in (case.say, *case.then):
+            audio = np.asarray(people.say(words), np.float32)
+            lead = np.zeros(8000, np.float32)
+            said.append((np.clip(np.concatenate([lead, audio]), -1, 1) * 32767).astype(np.int16))
+        out[case.id] = said if case.then else said[0]
     return out
 
 

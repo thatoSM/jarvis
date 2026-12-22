@@ -157,6 +157,7 @@ class Keyboard(Base):
 
     def test_two_lines_in_notepad_ask_nothing(self):
         self.keyboard("Untitled - Notepad")
+        self.patch(self.uia, "text_area", lambda handle: {"name": "Text editor", "text": "".join(self.typed)})
         self.assertIn("box shows it", pc.pc_type_window("Notepad", "apples\nbananas"))
         self.front = "apples - Notepad"  # Windows 11 renames the tab after its first line
         self.assertFalse(pc._key_needs_question("enter"))
@@ -519,6 +520,164 @@ class Run2(Base):
         threading.Thread(target=late, daemon=True).start()  # left over from the request before
         row = self.run_one(lambda say: (now.set(), done.wait(5)), passes=False)
         self.assertFalse(row["unavailable"])
+
+
+class NotepadTyping(Keyboard):
+    """8. The real failure of 16:19: a click at x, y took the cursor away from the text area."""
+
+    def setUp(self):
+        super().setUp()
+        self.area = []  # what the text area shows
+        self.keyboard("Untitled - Notepad")
+        self.patch(self.uia, "text_area", lambda handle: {"name": "Text editor", "text": "".join(self.area)})
+        self.patch(pc.time, "sleep", lambda s: None)
+
+    def test_pc_type_with_x_y_in_notepad_never_clicks(self):
+        desk = FakePC("Untitled - Notepad", [(445, 156, "edit", "Text editor")])
+        self.desktop(desk)
+        self.patch(pc.sight, "foreground_title", lambda: "Untitled - Notepad")
+        self.patch(winsearch, "type_text", self.area.append)
+        confirm.begin_turn("type bundles")
+        self.assertIn("box shows it", pc.pc_type("bundles", 445, 156))
+        self.assertEqual((desk.done, self.area), ([], ["bundles"]))
+
+    def test_words_that_cannot_be_read_back_are_never_typed_twice(self):
+        typed = []
+        self.patch(winsearch, "type_text", typed.append)  # the box never shows it
+        confirm.begin_turn("type bundles")
+        self.assertIn("could not confirm", pc.pc_type_window("Notepad", "bundles"))
+        self.assertIn("did not type it again", pc.pc_type_window("Notepad", "bundles"))
+        self.assertEqual(typed, ["bundles"])
+        confirm.begin_turn("type bundles")  # you ask again: a new request
+        pc.pc_type_window("Notepad", "bundles")
+        self.assertEqual(typed, ["bundles", "bundles"])
+
+    def test_the_log_names_the_box_and_never_its_text(self):
+        self.patch(self.uia, "focused", lambda: {"password": False, "name": "Menu bar", "text": "my secret words"})
+        self.patch(winsearch, "type_text", self.area.append)
+        confirm.begin_turn("type bundles")
+        with mock.patch("builtins.print") as printed:
+            pc.pc_type_window("Notepad", "bundles")
+        logged = " ".join(str(c.args[0]) for c in printed.call_args_list)
+        self.assertIn("Menu bar", logged)
+        self.assertNotIn("secret", logged)
+        self.assertNotIn("bundles", logged)
+
+    # the Keyboard tests are not run twice
+    test_a_sum_is_typed_on_the_keyboard_and_the_display_is_read = test_no_display_means_no_result_is_claimed = None
+    test_calculator_buttons_are_not_clicked = test_two_lines_in_notepad_ask_nothing = None
+    test_never_into_a_password_box_or_a_command_window = None
+
+
+class Voice(Base):
+    """9. The true result is said by Gemini in its own voice; the local voice only when Gemini stays silent."""
+
+    def run_it(self, gemini, tools):
+        for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
+                            ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
+            self.patch(config, name, value)
+        self.patch(live, "RELAY_WAIT", 0.3)
+        player, local, lines = FakePlayer(), [], []
+        s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
+                             tools=tools, models=["live-a"], probe=lambda: True)
+        s.say_local = local.append
+        s.converse(None, say=lines.append)
+        return [chunk[0] for chunk in player.audio], local, lines
+
+    def gemini(self, obeys=True):
+        gemini = Gemini("run command prompt", [("pc_press", {"keys": "win+r"})], "I've opened the command prompt for you.")
+        gemini.told = []
+
+        async def send_realtime_input(**kw):
+            if "text" in kw:
+                gemini.told.append(kw["text"])
+                if obeys:
+                    gemini.queue.put_nowait(speaks(7, "I won't press win+r: it opens a command box."))
+        gemini.send_realtime_input = send_realtime_input
+        return gemini
+
+    def test_gemini_says_it_once_and_the_local_voice_stays_quiet(self):
+        gemini = self.gemini()
+        audio, local, lines = self.run_it(gemini, [pc.pc_press])
+        self.assertEqual((audio, local, len(gemini.told)), ([1, 7], [], 1))
+        self.assertIn("won't press win+r", gemini.told[0])
+
+    def test_silent_for_too_long_means_the_local_voice(self):
+        audio, local, _lines = self.run_it(self.gemini(obeys=False), [pc.pc_press])
+        self.assertEqual((audio, len(local)), ([1], 1))
+
+    def test_a_tool_name_or_plan_is_not_said(self):
+        def open_app(app_name: str) -> str:
+            return "Opened notepad."
+        gemini = Gemini("open notepad", [("open_app", {"app_name": "Notepad"})], "I'll use the window tool to open it.")
+        audio, _local, lines = self.run_it(gemini, [open_app])
+        self.assertNotIn(11, audio)
+        self.assertNotIn("window tool", " ".join(x for x in lines if x.startswith("Jarvis:")))
+        self.assertIsNone(live._PLAN.search("I opened the Snipping Tool app."))
+
+    def test_a_new_tab_with_notepad_in_front_is_a_notepad_tab(self):
+        from jarvis import localcmd, localextra
+        pressed = []
+        self.patch(localextra.sight, "foreground_title", lambda: "Untitled - Notepad")
+        self.patch(localextra.winfocus, "focus", lambda *a, **k: self.fail("it went looking for a browser"))
+        self.patch(localextra, "send_keys", pressed.append)
+        self.patch(localextra, "_blocked", lambda: None)
+        self.assertEqual(localcmd.try_local("Open a new tab."), "New tab.")
+        self.assertEqual(pressed, ["ctrl+t"])
+
+
+class Conversation(Base):
+    """10 and 11."""
+
+    def test_note_type_is_three_requests_in_one_conversation(self):
+        case = next(c for c in cases.CASES if c.id == "note_type")
+        self.assertEqual((case.say, *case.then), ("Open Notepad.", "Open a new tab.", "Type bundles."))
+        self.assertEqual(len(cases.CASES), 40)
+        row = score.judge(case, True, "", ["Opened.", "New tab.", "Typed."], 0, [], 1.0)
+        self.assertEqual((row["spoke_once"], row["repeated"]), (True, False))
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        for text, ok in (("TEXT: bundles", True), ("TEXT: bundlesbundles", False), ("TEXT: ", False)):
+            self.patch(cases.env, "inside_text", lambda *a, text=text: text)
+            self.assertEqual(case.check("")[0], ok, text)
+
+    def test_the_next_request_is_spoken_after_the_answer(self):
+        self.patch(run, "TURN_GAP", 0.0)
+        heard, got = [], []
+        source = run.SpokenSource([np.full(10, 1, np.int16), np.full(10, 2, np.int16)], lambda: False,
+                                  answered=lambda n: 1.0 if heard else None)
+        source.start(lambda block: got.append(block[:2]))
+        time.sleep(0.4)
+        self.assertNotIn(b"\x02\x00", got)
+        heard.append(1)
+        time.sleep(0.5)
+        source.stop()
+        self.assertIn(b"\x02\x00", got)
+
+    def test_the_local_voice_fails_the_conversation(self):
+        class World:
+            window = None
+
+            def begin(self):
+                pass
+
+            def cleanup(self, opens=()):
+                return []
+
+        def make(source_factory, player_factory):
+            session = pytypes.SimpleNamespace()
+            session.converse = lambda mic, say=None: session.say_local("Notepad is open.")
+            return session
+        case = cases.Case("x", "one", lambda answer: (True, "fine"), then=("two",))
+        row = run.run_case(case, [np.zeros(10, np.int16)] * 2, World(), make)
+        self.assertFalse(row["correct"])
+        self.assertIn("local voice", row["evidence"])
+
+    def test_typed_and_stopped_is_not_logged_as_failed(self):
+        req = Request("type notepad in search")
+        req.record("pc_type_window", {}, "Typed 'notepad' in Windows search. I did not press Enter or open anything.")
+        self.assertFalse(req.calls[-1][3])
+        req.record("pc_press", {}, "I did not press Enter: you asked me only to type in search.")
+        self.assertTrue(req.calls[-1][3])
 
 
 class RealtestItself(Base):

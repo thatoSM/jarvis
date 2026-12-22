@@ -65,6 +65,11 @@ ERROR_RECONNECTS = 3
 BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request before handing the results back together
 ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
+RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
+_RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
+# tool names and plans ("I'll use the window tool") are never for your ears
+_PLAN = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
+                   r"\b(i'?ll|i will|i'?m going to|i am going to|let me)\s+(use|call)\b[^.!?]*(?<!snipping )\b(tool|function)\b", re.I)
 HOLD_FAILED = 8.0  # longer after a failed action: the whole sentence is checked against what happened before it is played
 # Words that only say work is starting. A turn made of these is not yet the answer.
 _PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
@@ -232,7 +237,10 @@ class _Convo:
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
         self.answer_due = None  # when to say the outcome ourselves if he says nothing
-        self.truth = None  # what really happened, to be said in place of a claim that it worked
+        self.truth = None  # a line waiting to be handed to Gemini to say (e.g. what really happened)
+        self.truth_at = None
+        self.relay = None  # the line Gemini has been asked to say: {"line", "at", "started", "recorded"}
+        self.truth_recorded = False  # the line is already in the log and history: saying it must not record it twice
         self.ack_part = ""  # "On" of an "On it." that Google split over two turns
         self.got_anything = False  # any transcript or audio came back: from now on a failure is not a fallback case
         self.audio_seen = False
@@ -596,19 +604,18 @@ class LiveSession:
                     link, convo.lost = None, None
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
-                if convo.truth and not player.busy() and not convo.tools_active:
-                    await self._say_truth(convo, say)
+                await self._relay_due(types, convo, player, now, say)
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
                 limit = HOLD_FAILED if convo.request is not None and convo.request.problem() else HOLD_MAX
                 if convo.held_since is not None and now - convo.held_since >= limit:
                     self._release(player, convo, say)
                 if convo.answer_due is not None and now >= convo.answer_due:
-                    await self._say_outcome(player, convo, say)
+                    self._say_outcome(player, convo, say)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
-                        and not waiting_for_google):
+                        and not waiting_for_google and not convo.truth and not convo.relay):
                     break
                 self._handle_stop(convo, player, say)
                 age = now - convo.start
@@ -776,7 +783,7 @@ class LiveSession:
         except Exception:
             pass
         if answer:
-            self.say_local(answer)
+            self._have_said(convo, answer, recorded=True)
 
     def _captions_due(self, convo, now):
         """Hand the subtitle bar the words whose time has come (the newest due text replaces the older ones)."""
@@ -961,6 +968,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.got_anything = True
+            convo.truth = convo.relay = None  # you are talking: that line is over
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
             convo.user_text += it.text
             if convo.request is not None:
@@ -988,12 +996,17 @@ class LiveSession:
         ot = getattr(content, "output_transcription", None)
         if ot is not None and ot.text and not convo.local_handled:
             convo.got_anything = True
+            if convo.relay is not None:
+                convo.relay["started"] = True
             mode = self._voice_mode(convo)
             if mode == "hold":
                 convo.held_text += ot.text
                 if convo.held_since is None:
                     convo.held_since = self.clock()
             elif mode == "play":
+                if _PLAN.search(convo.model_text + ot.text):  # streaming: cut it off as soon as it shows
+                    player.clear()
+                    convo.drop_audio = True
                 convo.model_text += ot.text
                 convo.answer.text = convo.model_text
                 new_words = True
@@ -1009,6 +1022,8 @@ class LiveSession:
                     continue
                 if data:
                     convo.answer_due = None  # he is saying how it went
+                    if convo.relay is not None:
+                        convo.relay["started"] = True
                     mode = self._voice_mode(convo)
                     if mode == "hold":
                         convo.held.append(data)
@@ -1031,6 +1046,8 @@ class LiveSession:
                     req.final = True
                 if convo.truth:
                     req.final = True
+                if convo.relay is not None and convo.relay["started"]:
+                    req.final = True
                 if convo.model_text.strip():
                     req.spoken.append(convo.model_text.strip())
                     convo.acked = True
@@ -1041,6 +1058,10 @@ class LiveSession:
                 return
             convo.drop_audio = False
             convo.blocked = set()  # the answer after a reconnect is over: asking for the same thing again is allowed
+            if convo.relay is not None and convo.relay["started"]:
+                if convo.relay["recorded"]:
+                    convo.model_text = ""  # already in the log: this was only the voice
+                convo.relay = None
             if convo.local_handled:
                 if convo.local_answer:
                     convo.model_text = convo.local_answer
@@ -1102,6 +1123,8 @@ class LiveSession:
 
     def _voice_mode(self, convo):
         """What to do with his voice now: "play", "hold" (decide when the answer is whole) or "drop"."""
+        if convo.relay is not None:
+            return "hold"  # the line we asked him to say: checked whole before it is played
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
@@ -1127,7 +1150,14 @@ class LiveSession:
             return
         if convo.request is not None and convo.request.false_claim(text):
             say(f"(live: not saying {text.strip()[:60]!r}: that is not what happened)")
-            convo.truth, convo.repeat = convo.request.problem(), True
+            convo.repeat = True
+            self._have_said(convo, convo.request.problem())
+            return
+        if _PLAN.search(text or ""):
+            rest = " ".join(s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if not _PLAN.search(s))
+            say("(live: not saying a tool name or plan aloud)")
+            if rest and not _PREAMBLE.match(rest):
+                self._have_said(convo, rest)
             return
         convo.releasing = True
         convo.model_text += text
@@ -1137,30 +1167,49 @@ class LiveSession:
         if self.captions is not None and text:
             convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
 
-    async def _say_outcome(self, player, convo, say):
-        """An action gave a result and he said nothing about it: say it ourselves, never leave you guessing."""
+    def _say_outcome(self, player, convo, say):
+        """An action gave a result and he said nothing about it: have it said, never leave you guessing."""
         if player.busy() or convo.tools_active or convo.held or confirm.is_asking():
             return
         convo.answer_due = None
         line = convo.request.outcome() if convo.request is not None else ""
         if not line or convo.request.already_said(line):
             return
-        convo.request.spoken.append(line)
-        say(f"(live: no answer from Google, saying the result: {line})")
-        await asyncio.to_thread(self.say_local, line)
+        say(f"(live: no answer from Google, having the result said: {line})")
+        self._have_said(convo, line)
 
-    async def _say_truth(self, convo, say):
-        line, convo.truth = convo.truth, None
+    def _have_said(self, convo, line, recorded=False):
+        """Queue a line for Gemini to say. `recorded`: it is already in the log and history."""
+        convo.truth, convo.truth_at, convo.truth_recorded = line, self.clock(), recorded
+
+    async def _relay_due(self, types, convo, player, now, say):
+        """Hand a waiting line to Gemini, in his normal voice. The local voice only when the line is down or he stays silent."""
+        if convo.truth and not convo.tools_active and not player.busy() and (convo.turn_done or now - convo.truth_at >= RELAY_WAIT):
+            line, convo.truth = convo.truth, None
+            convo.local_handled, convo.local_due, convo.drop_audio = False, None, False
+            convo.relay = {"line": line, "at": now, "started": False, "recorded": convo.truth_recorded}
+            try:
+                if convo.lost or convo.reconnect:
+                    raise ConnectionError("the line is down")
+                await convo.session.send_realtime_input(text=_RELAY.format(line=line.replace('"', "'")))
+            except Exception:
+                await self._local_instead(convo, say)
+        elif convo.relay and not convo.relay["started"] and now - convo.relay["at"] >= RELAY_WAIT:
+            await self._local_instead(convo, say)
+
+    async def _local_instead(self, convo, say):
+        relay, convo.relay = convo.relay, None
         if convo.request is not None:
-            convo.request.spoken.append(line)
-        say(f"(live: saying what really happened: {line})")
-        await asyncio.to_thread(self.say_local, line)
+            convo.request.spoken.append(relay["line"])
+            convo.request.final = True  # whatever Gemini sends about it later is dropped
+        say(f"(live: Google did not say it, so the local voice does: {relay['line']})")
+        await asyncio.to_thread(self.say_local, relay["line"])
 
     def _end_request(self, convo):
         """Stop ends all of it: the permission, the held answer and the wait for an answer."""
         if convo.request is not None:
             convo.request.stop()
-        convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth = [], "", None, None, None
+        convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth, convo.relay = [], "", None, None, None, None
 
     def _request_for_call(self, convo):
         req = convo.request
@@ -1173,7 +1222,7 @@ class LiveSession:
             convo.acked = True  # he has already said "On it."
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
         convo.releasing = convo.repeat = False
-        req.final, convo.truth = False, None
+        req.final, convo.truth, convo.relay = False, None, None
         convo.answer_due = None
         return req
 

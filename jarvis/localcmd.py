@@ -134,6 +134,8 @@ def _run(t, original=""):
         name = m.group(1).strip()
         name = apps.clean_name(name)
         # WHY the second test: a long name is only a command when it really is an installed app, not a sentence
+        if re.search(r"\b(tab|window|document|page)$", name):
+            return None  # "open a new tab" is something to do in an app, not an app to open
         if name not in ("it", "that", "this", "something", "a file", "file") and (
                 len(name.split()) <= 3 or names.key(name) in {names.key(n) for n in names.installed()}):
             return _open(t, name)

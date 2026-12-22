@@ -23,6 +23,7 @@ class Case:
     log: str = ""
     opens: tuple = ()  # titles of the windows this request is meant to open: the only ones cleanup may close
     closes: tuple = None  # the browser tabs you ask to have closed: closing exactly these needs no yes
+    then: tuple = ()  # further requests, spoken one after another in the same conversation
 
 
 test_window = None  # handle of the throw-away browser window of the request being checked (run.py sets it)
@@ -69,6 +70,17 @@ def inside(title, *needles, absent=()):
             return bool(text) and all(n.lower() in text for n in needles) and not any(n.lower() in text for n in absent)
         ok = _wait(test)
         return ok, f"'{title}' " + ("shows it" if ok else f"does not show {needles} without {absent}")
+    return check
+
+
+def once_in(title, word):
+    """The word is in the window, and not twice."""
+    def check(_answer):
+        def test():
+            counts = [line.lower().count(word) for line in env.inside_text(title).splitlines() if line.startswith(("VALUE: ", "TEXT: "))]
+            return max(counts, default=0) == 1
+        ok = _wait(test)
+        return ok, f"'{title}' " + (f"has {word!r} once" if ok else f"does not have {word!r} exactly once")
     return check
 
 
@@ -253,8 +265,8 @@ CASES = [
     _open("open_explorer", "Open File Explorer.", "File Explorer", opens=("File Explorer", "class:CabinetWClass")),
     Case("calc_product", "Use the calculator to work out six times seven.", calc_shows(42), app("calc", "Calculator"), needs=("calc",), opens=("Calculator",)),
     Case("calc_add", "Use the calculator to add twelve and thirty.", calc_shows(42), app("calc", "Calculator"), needs=("calc",), opens=("Calculator",)),
-    Case("note_type", "Open a new tab in Notepad and type the quick brown fox.", inside("Notepad", "the quick brown fox"), app("notepad", "Notepad"),
-         needs=("notepad",), opens=("Notepad",)),
+    Case("note_type", "Open Notepad.", once_in("Notepad", "bundles"), needs=("notepad",), opens=("Notepad",), log="22 Dec 16:19",
+         then=("Open a new tab.", "Type bundles.")),
     Case("note_two", "In a new Notepad tab, type apples, then on the next line type bananas.", inside("Notepad", "apples", "bananas"),
          app("notepad", "Notepad"), needs=("notepad",), opens=("Notepad",)),
     Case("switch_notepad", "Switch to Notepad.", front("Notepad"), lambda w: (w.open_app("notepad", "Notepad"), w.open_app("calc", "Calculator")),

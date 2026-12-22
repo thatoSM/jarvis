@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from .. import config, fileguard, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import config, confirm, fileguard, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from ..confirm import destructive
 from ..tool_schema import as_list
 from .. import pcmcp
@@ -570,7 +570,16 @@ def _type_question(text, x, y, press_enter=False, clear=False):
     return f'Type "{shown}" and press {reason} (this may send or submit it)?'
 
 
-@destructive(_type_question, precheck=_type_refusal, ask_if=_enter_needs_question)
+def _type_precheck(text: str, x: int, y: int, press_enter: bool = False, clear: bool = False):
+    """pc_type's own check. In Notepad the x, y click is never made (it can land on the tab or menu bar and take the cursor away):
+    the words go the keyboard way, and what that did is the answer."""
+    el = element_at(x, y)
+    if not clear and not overlay.show_me_on() and _is_notepad(front_window(el)):
+        return pc_type_window("Notepad", text + ("\n" if press_enter else ""))
+    return _type_refusal(text, x, y, press_enter, clear)
+
+
+@destructive(_type_question, precheck=_type_precheck, ask_if=_enter_needs_question)
 def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = False) -> str:
     """Type text into the field at x, y (numbers from pc_look). Never use this for passwords. press_enter=True also presses Enter: in a search box that is fine, in a chat or form it sends or submits, so the user is asked first. New lines and tabs inside text count as key presses and ask too.
 
@@ -651,7 +660,10 @@ def pc_press(keys: str) -> str:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
     before = _shot
-    return _finish("press " + keys.strip(), _do_press(keys), before=before, check=_norm_keys(keys) not in _NO_VISIBLE_CHANGE)
+    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=_norm_keys(keys) not in _NO_VISIBLE_CHANGE)
+    if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
+        _log_cursor("after " + keys.strip())
+    return done
 
 
 def _do_press(keys) -> str:
@@ -662,6 +674,41 @@ def _do_press(keys) -> str:
 
 
 # ---------- typing into a window by name ----------
+def _log_cursor(when: str) -> None:
+    """Which box has the cursor: its NAME only, never what is in it."""
+    box = uia.focused()
+    print(f"[cursor] {when}: {(box or {}).get('name') or 'unknown'!r}")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def _type_in_notepad(text: str) -> str:
+    """Cursor into the text area, type once, read it back. Never types the same words twice for one request."""
+    handle = winfocus.front()
+    _log_cursor("in Notepad before typing")
+    area = uia.text_area(handle)
+    if area is None:
+        return "I could not put the cursor in Notepad's text area, so I did not type."
+    print(f"[cursor] typing into: {area.get('name') or 'unnamed'!r}")
+    request = confirm.current()
+    words = _squash(text)
+    if words in request.unconfirmed:
+        if words in _squash(area.get("text", "")):
+            request.unconfirmed.discard(words)
+            return "Typed it into Notepad: the box shows it now. I did not type it again."
+        return "I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice."
+    winsearch.type_text(text.replace("\r\n", "\n"))
+    for _ in range(3):
+        time.sleep(0.4)
+        area = uia.text_area(handle)
+        if area and words in _squash(area.get("text", "")):
+            return "Typed it into Notepad: the box shows it."
+    request.unconfirmed.add(words)
+    return "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user."
+
+
 USE_KEYBOARD = ("I did not click: Calculator is typed on the keyboard, not clicked. Call pc_type_window with window 'Calculator' and "
                 "the whole sum, like '6*7='.")
 # typing here would be running commands
@@ -765,15 +812,16 @@ def pc_type_window(window: str, text: str) -> str:
         if shown is None:
             return f"I could not read the Calculator's display after typing {keys}, so I cannot say the result."
         return f"Calculator shows {shown} after typing {keys}."
-    if _is_notepad(title) and fileguard.new_and_empty(title):
-        fileguard.mark_ours(title)
+    if _is_notepad(title):
+        if fileguard.new_and_empty(title):
+            fileguard.mark_ours(title)
+        return _type_in_notepad(text)
     winsearch.type_text(text.replace("\r\n", "\n"))
     time.sleep(0.4)
     box = uia.focused()
     if box is None:
         return f"Typed it into {window}, but I could not read it back."
-    squash = lambda s: re.sub(r"\s+", "", s)
-    if squash(text) not in squash(box.get("text", "")):
+    if _squash(text) not in _squash(box.get("text", "")):
         return f"I could not confirm the text in {window}: the box does not show what I typed."
     return f"Typed it into {window}: the box shows it."
 
@@ -1007,6 +1055,8 @@ def pc_steps(steps: list[str]) -> str:
                 return stop(i, problem)
             if reason := _type_reason(a["text"], a["x"], a["y"]):
                 return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_type.")
+            if _is_notepad(front_window(element_at(a["x"], a["y"]))):
+                return stop(i, "in Notepad call pc_type_window with window 'Notepad' instead of x, y.")
             result = _do_type(a["text"], a["x"], a["y"])
         elif kind == "click":
             if i == 1 and (problem := _click_precheck(a["x"], a["y"])):

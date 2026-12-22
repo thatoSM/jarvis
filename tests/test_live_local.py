@@ -38,7 +38,7 @@ class LocalInLive(unittest.TestCase):
         s._local_due(c, p, time.monotonic() + 1, said.append)
         s._local_due(c, p, time.monotonic() + 2, said.append)  # a second tick must not run it again
         self.assertEqual(calls, ["what time is it"])
-        self.assertEqual(s.spoken, ["It is noon."])
+        self.assertEqual((c.truth, s.spoken), ("It is noon.", []), "Gemini is asked to say it; no second voice")
         self.assertTrue(c.local_handled and c.drop_audio)
         self.assertEqual(len(s.local_log), 1)
 
