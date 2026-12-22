@@ -190,7 +190,8 @@ class WindowTests(unittest.TestCase):
 
     def test_start_returns_none_when_the_bar_cannot_open(self):
         said = []
-        with mock.patch.object(captions.CaptionBar, "start", return_value=False):
+        with mock.patch.object(captions.CaptionBar, "start", return_value=False), \
+                mock.patch.object(captions.look, "open_bar", return_value=None):  # on Windows the new bar would open
             self.assertIsNone(captions.start(log=said.append))
 
 
