@@ -30,7 +30,7 @@ Once: `powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNo
 
 ## The look
 
-One bar at the bottom, above the taskbar: an orb, what he is doing, and the subtitles. It never takes your clicks or keyboard, is left out of screenshots, and hides in full-screen games (except while he can see your screen). `LOOK=classic` in `.env` brings the old subtitle bar, red sign and colours back. The pictures below are drawn by the bar's own code on Linux, so your font will look a little different.
+One bar at the bottom, above the taskbar: an orb that shows what he is doing by motion and colour, and the subtitles. Text is only for what is said, questions that need your yes, and problems. It never takes your clicks or keyboard, is left out of screenshots, and hides in full-screen games (except while he can see your screen). `LOOK=classic` in `.env` brings the old subtitle bar, red sign and colours back. The pictures below are drawn by the bar's own code on Linux, so your font will look a little different.
 
 | State | Bar |
 |---|---|

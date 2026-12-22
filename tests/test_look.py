@@ -55,7 +55,7 @@ class LookTests(unittest.TestCase):
     def test_states_and_priority(self):
         self.assertFalse(look.scene(EMPTY).visible)
         look.now.state = "listening"
-        self.assertEqual(look.scene(EMPTY).label, "Listening")
+        self.assertEqual((look.scene(EMPTY).orb, look.scene(EMPTY).label), ("listening", ""))
         look.now.problem("Gemini is down.")
         self.assertEqual(look.scene(EMPTY).orb, "problem")
         look.now.waiting = True
@@ -98,6 +98,15 @@ class LookTests(unittest.TestCase):
         self.assertLess(short.width, 200)
         self.assertLessEqual(long.width, 768)
         self.assertLess(long.height, 90, "two lines at most")
+
+    def test_no_words_for_listening_thinking_or_speaking(self):
+        renderer = look.Renderer(1.0, 1920)
+        for state in ("listening", "thinking", "speaking"):
+            look.now.state = state
+            seen = look.scene(EMPTY)
+            self.assertEqual((seen.label, seen.lines), ("", ()), state)
+            self.assertEqual(renderer.frame(seen).width, look.PAD * 2 + look.ORB, "only the orb")
+        self.assertNotEqual(look._orb_colour("listening"), look._orb_colour("speaking"))
 
     def test_reconnecting_and_the_colours(self):
         status.publish("reconnecting")

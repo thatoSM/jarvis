@@ -1,7 +1,8 @@
 """One look for everything Jarvis shows: a rounded dark bar above the taskbar with an orb, a state label and the subtitles.
 
-    orb: idle = hidden, listening = bars follow your mic, thinking = turning ring, speaking = bars follow his voice,
-         waiting for your yes = steady amber, problem = steady red
+    orb: idle = hidden, listening = grey bars follow your mic, thinking = turning ring, speaking = blue bars follow his
+         voice, waiting for your yes = steady amber, problem = steady red
+    No words for listening, thinking or speaking: motion and colour say it. Text is for what is said, questions and problems.
     an eye and "Can see your screen" whenever he can see the screen. That is never hidden, not even in a full-screen game.
 
 The voice threads only write a few values into `now` (never wait, never draw). The bar's own thread reads them, draws with
@@ -19,8 +20,7 @@ from . import config, gpumanager
 
 BACKGROUND, BORDER, TEXT, MINE = "#111A24", "#2B3A4A", "#EEF4FA", "#9FB0C0"
 NORMAL, NEEDS_YES, PROBLEM = "#4CC9F0", "#F5B942", "#FF7A70"
-LABELS = {"listening": "Listening", "thinking": "Thinking", "speaking": "Speaking", "waiting": "Say yes or no", "problem": "Problem",
-          "reconnecting": "Reconnecting", "idle": ""}
+LABELS = {"waiting": "Say yes or no", "reconnecting": "Reconnecting"}  # every other state is shown by the orb alone
 FADE = 0.10  # seconds to fade in or out
 # sizes at 100% display scaling
 TEXT_PX, LABEL_PX, ORB, PAD, MAX_SHARE = 14, 11, 32, 14, 0.40
@@ -95,7 +95,7 @@ def scene(view, fullscreen=False, state=None):
         lines = (((s.problem_text[:70], "reply"),),)
     seeing = s.sight == "on" or bool(s.reading)
     visible = bool(seeing or (not fullscreen and (orb != "idle" or lines or eye)))
-    return Scene(orb, LABELS[orb], eye, lines, visible)
+    return Scene(orb, LABELS.get(orb, ""), eye, lines, visible)
 
 
 # ---------- drawing (pure Pillow) ----------
@@ -114,7 +114,7 @@ def _rgba(colour, alpha=255):
 
 
 def _orb_colour(orb):
-    return NEEDS_YES if orb == "waiting" else PROBLEM if orb == "problem" else NORMAL
+    return {"waiting": NEEDS_YES, "problem": PROBLEM, "listening": MINE}.get(orb, NORMAL)
 
 
 class Renderer:
@@ -167,6 +167,8 @@ class Renderer:
         row = ascent + descent
         text_width = max([head_width] + [font.getlength("".join(t for t, _ in line)) for line in lines])
         w = min(self.max_width, round(left + text_width + px(PAD)) + 1)
+        if not text_width:
+            w = px(PAD * 2 + ORB)  # only the orb
         h = max(px(ORB + 12), head + row * len(lines) + px(14))
         big = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
         ImageDraw.Draw(big).rounded_rectangle([1, 1, w * 2 - 2, h * 2 - 2], radius=px(16) * 2, fill=_rgba(BACKGROUND, 245),
