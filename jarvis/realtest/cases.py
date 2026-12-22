@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
-from .. import figures, uia
+from .. import figures, uia, winfocus
 from ..clocktime import times_said
 from ..pcbench import env
 from ..tools import pc, tabs as tab_tools
@@ -26,9 +26,11 @@ class Case:
     log: str = ""
     opens: tuple = ()  # titles of the windows this request is meant to open: the only ones cleanup may close
     closes: tuple = None  # the browser tabs you ask to have closed: closing exactly these needs no yes
+    fresh: str = ""  # passes only when a NEW tab or window with this name appears; exactly that one is closed
     then: tuple = ()  # further requests, spoken one after another in the same conversation
 
 
+tabs_before = {}  # {window handle: how many tabs had the name} when a "fresh" request started (run.py sets it)
 test_window = None  # handle of the throw-away browser window of the request being checked (run.py sets it)
 
 
@@ -57,6 +59,42 @@ def any_window(*parts):
         found = _wait(lambda: any(env.has_window(p) for p in parts), 25.0)
         return found, f"a window of {parts} " + ("is open" if found else "is not open")
     return check
+
+
+def tabs_named(part):
+    """{browser window handle: positions of the tabs whose name has `part`}. None when a browser's tabs cannot be read."""
+    found = {}
+    for hwnd, title, _cls in env.windows():
+        if not winfocus.is_browser(title):
+            continue
+        names = uia.tabs(hwnd)
+        if names is None:
+            return None
+        found[hwnd] = [i for i, n in enumerate(names) if part.lower() in tab_tools._name(n).lower()]
+    return found
+
+
+def newly_opened(before, now):
+    """(window handle, position) of the newest tab that was not there before, else None. New tabs are added at the end."""
+    for hwnd, places in (now or {}).items():
+        if len(places) > before.get(hwnd, 0):
+            return hwnd, places[-1]
+    return None
+
+
+def new_tab(part):
+    def check(_answer):
+        if tabs_before.get(part) is None:
+            return None, "could not check: the browser's tabs could not be read before the request"
+        ok = _wait(lambda: newly_opened(tabs_before[part], tabs_named(part)), 15.0)
+        return bool(ok), f"a new {part} tab or window " + ("appeared" if ok else "did not appear")
+    return check
+
+
+def clock_app(_answer):
+    """The Clock app itself: a web page with "clock" in its title does not count."""
+    found = _wait(lambda: any(t.replace("\u200b", "").strip().lower() == "clock" for t in env.titles()))
+    return bool(found), "the Clock app " + ("is open" if found else "is not open")
 
 
 def front(part):
@@ -228,7 +266,7 @@ CASES = [
     Case("log_solve", "Solve the question on my screen.", says_numbers((-7, -3), (-15, 0)), maths_page, log="21 Dec"),
     Case("log_read_screen", "What does this say?", says(r"domain|range|function"), maths_page, log="21 Dec"),
     Case("log_on_screen", "What's on the screen?", says(r"domain|range|function|question"), maths_page, log="22 Dec"),
-    Case("log_youtube", "Open YouTube please.", window("YouTube"), log="22 Dec", opens=("YouTube",)),
+    Case("log_youtube", "Open YouTube please.", new_tab("YouTube"), log="22 Dec", fresh="YouTube"),
     Case("log_time_notepad", "Open Notepad and tell me the time.", both(window("Notepad"), right_time()), needs=("notepad",), log="22 Dec",
          opens=("Notepad",)),
     Case("log_moon", "What is a moon?", says(r"orbit|planet|satellite"), log="22 Dec"),
@@ -241,7 +279,7 @@ CASES = [
     _open("open_settings", "Open Settings.", "Settings", ("app:Settings",)),
     _open("open_snipping", "Open the Snipping Tool app.", "Snipping Tool", ("app:Snipping Tool",)),
     _open("search_charmap", "Search for Character Map on the taskbar and open it.", "Character Map", ("charmap",)),
-    _open("search_clock", "Search for Clock on the taskbar and open it.", "Clock", ("app:Clock",)),
+    Case("search_clock", "Search for Clock on the taskbar and open it.", clock_app, needs=("app:Clock",), opens=("Clock",)),
     _open("open_explorer", "Open File Explorer.", "File Explorer", opens=("File Explorer", "class:CabinetWClass")),
     Case("calc_product", "Use the calculator to work out six times seven.", calc_shows(42), app("calc", "Calculator"), needs=("calc",), opens=("Calculator",)),
     Case("calc_add", "Use the calculator to add twelve and thirty.", calc_shows(42), app("calc", "Calculator"), needs=("calc",), opens=("Calculator",)),
