@@ -276,6 +276,10 @@ def run_case(case, clip, world, make_session):
                 spare.append(why)
         record(where, why)
     geminilog.record = note
+
+    def reader(data):  # only for our own maths page: nothing of yours is ever written down
+        _log_reader(case.id, data)
+    screenread.on_read = reader if case.setup is maths_page else None
     log_call = request.log_call
 
     def calls(name, args, result, bad):
@@ -319,6 +323,7 @@ def run_case(case, clip, world, make_session):
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
         geminilog.record = record
+        screenread.on_read = None
         request.log_call = log_call
         left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
@@ -341,6 +346,17 @@ def retry_outages(rows, cases, again, sleep=time.sleep):
         sleep(wait)
         for i in waiting:
             rows[i] = again(next(c for c in cases if c.id == rows[i]["id"]))
+
+
+def _log_reader(ident, data):
+    """What the screen reader read and answered, so a wrong spoken number can be traced to the reader or to the voice."""
+    try:
+        folder = config.DATA_DIR / "realtest"
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "screen-reader.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {ident}\n  read: {data.get('transcript', '')!r}\n  answer: {data.get('answer', '')!r}\n")
+    except OSError as err:
+        print(f"(could not save what the reader said: {err})")
 
 
 def _keep_picture(ident):

@@ -18,6 +18,7 @@ os.environ["PC_CONTROL"] = "1"
 from jarvis import config, confirm, intent, live, names, screenread, stopflag, winfocus, winsearch
 from jarvis.realtest import cases, run, score
 from jarvis.request import Request
+from jarvis import uia
 from jarvis.tools import apps, pc, tabs
 from tests.test_live import FakeConnect, FakePlayer, FakeSource, FakeTypes, content, msg, said
 from tests.test_log_1153 import FakePC, Gemini, speaks, voice
@@ -443,8 +444,8 @@ class Run2(Base):
 
     def check_tabs(self, inside):
         self.patch(cases, "test_window", 5, create=True)
-        self.patch(cases.env, "inside_window", lambda hwnd: inside if hwnd == 5 else "", create=True)
-        self.patch(cases.env, "inside_text", lambda *a: "")  # found by title, "Sign in" was in front: nothing
+        names = [line[6:] for line in inside.splitlines()]
+        self.patch(uia, "tabs", lambda hwnd: names if hwnd == 5 else [])
         self.patch(cases, "_wait", lambda test, seconds=8.0: test())
         return next(c for c in cases.CASES if c.id == "log_four_tabs").check("I closed the four tabs.")
 

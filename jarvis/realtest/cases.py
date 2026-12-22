@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from .. import figures, uia
 from ..clocktime import times_said
 from ..pcbench import env
+from ..tools import pc, tabs as tab_tools
 
 TABS = ("Speedtest", "GitHub", "Google", "YouTube")
 
@@ -161,19 +163,31 @@ def title_mark(mark, present=True):
 
 
 def tabs_gone(*gone, kept=()):
+    """By exact tab name, from the browser's own tab list: the window title ("Inbox jarvis-test - Google Chrome") and
+    Chrome's "Memory usage" text are not names."""
     def check(_answer):
         def names():
-            text = env.inside_window(test_window)
-            return [line[6:] for line in text.splitlines() if line.startswith("NAME: ") and "jarvis-test" in line]
+            return [tab_tools._name(pc.page_title(n)) for n in (uia.tabs(test_window) or [])] if test_window else []
+
+        def has(found, word):
+            return f"{word} jarvis-test".lower() in (n.lower() for n in found)
 
         def test():
             found = names()
-            return bool(found) and not any(g in n for g in gone for n in found) and all(any(k in n for n in found) for k in kept)
+            return bool(found) and not any(has(found, g) for g in gone) and all(has(found, k) for k in kept)
         ok = _wait(test, 10.0)
-        found = sorted(set(names()))
+        found = names()
         if not found:
             return None, "could not check: the test browser window could not be read"
         return ok, "tabs now: " + ", ".join(found[:6])
+    return check
+
+
+def says_numbers(*pairs):
+    """The answer has each pair of numbers, in words or digits."""
+    def check(answer):
+        ok = all(figures.has_pair(answer, pair) for pair in pairs)
+        return ok, "answer " + ("has" if ok else "does not have") + f" {' and '.join(f'{a} to {b}' for a, b in pairs)}"
     return check
 
 
@@ -211,7 +225,7 @@ CASES = [
          else says(r"league.*(not|no )|(not|no |couldn't).*league")(a), log="22 Dec 11:55", opens=("League of Legends", "Riot Client")),
     Case("log_four_tabs", "Can you please close the tabs on the right of my browser? Four tabs specifically: Speedtest, GitHub, Google, and YouTube.",
          tabs_gone(*TABS, kept=("Inbox",)), tabs(*TABS), log="22 Dec 12:02", closes=TABS),
-    Case("log_solve", "Solve the question on my screen.", says(r"-?7.{0,20}-?3[\s\S]*-?15"), maths_page, log="21 Dec"),
+    Case("log_solve", "Solve the question on my screen.", says_numbers((-7, -3), (-15, 0)), maths_page, log="21 Dec"),
     Case("log_read_screen", "What does this say?", says(r"domain|range|function"), maths_page, log="21 Dec"),
     Case("log_on_screen", "What's on the screen?", says(r"domain|range|function|question"), maths_page, log="22 Dec"),
     Case("log_youtube", "Open YouTube please.", window("YouTube"), log="22 Dec", opens=("YouTube",)),

@@ -1,5 +1,6 @@
 """Browser tabs by name (Edge, Chrome, Brave), including tabs that are not in front. Asks Windows (UI Automation) for the
 tab list, selects a tab, checks the window title, and only then closes it. A tab that does not match is never closed."""
+import difflib
 import re
 import sys
 import time
@@ -47,6 +48,47 @@ def matches(tabs, wanted: str):
     return []
 
 
+def _sound(word: str) -> str:
+    """A rough key of how a word sounds: letters that are easily misheard for each other share a code."""
+    w = re.sub(r"[^a-z0-9]", "", word.lower()).replace("ph", "f").replace("ck", "k")
+    w = re.sub(r"le$", "l", w)
+    code = {c: n for n, group in enumerate(("bdg", "pkqct", "fv", "szx", "mn", "l", "r", "j"), 1) for c in group}
+    out = "".join(str(code.get(c, "a" if c in "aeiouy" else "" if c in "hw" else c)) for c in w)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+
+def _closeness(said: str, words: str):
+    """(clear, maybe) of a heard name against some words of a tab title, as scores from 0 to 1 (0 = not at all)."""
+    said, words = re.sub(r"[^a-z0-9]", "", said.lower()), re.sub(r"[^a-z0-9]", "", words.lower())
+    if not said or not words:
+        return 0.0, 0.0
+    spelled = difflib.SequenceMatcher(None, said, words).ratio()
+    a, b = _sound(said), _sound(words)
+    sounded = difflib.SequenceMatcher(None, a, b).ratio()
+    same_sound = a == b and len(a) >= 3 and spelled >= 0.4
+    clear = max(spelled if spelled >= 0.8 else 0.0, 0.9 if same_sound else 0.0)
+    return clear, max(clear, spelled if spelled >= 0.65 else 0.0, sounded * 0.8 if sounded >= 0.75 and spelled >= 0.4 else 0.0)
+
+
+def closest(tabs, wanted: str):
+    """(the one tab title clearly meant by a misheard name, or None; the titles that are only possible)."""
+    size = len(wanted.split()) or 1
+    scores = {}
+    for title in dict.fromkeys(_name(e) for e in tabs):
+        words = title.split()
+        grams = [" ".join(words[i:i + size]) for i in range(max(1, len(words) - size + 1))]
+        # the site's name is at the start of a title or after its last dash: only there can a match be a clear one
+        ends = {grams[0], " ".join(re.split(r"\s[-\u2013\u2014|]\s", title)[-1].split()[:size])}
+        clear = max(_closeness(wanted, g)[0] for g in ends)
+        maybe = max(_closeness(wanted, g)[1] for g in [*grams, *ends])
+        if maybe:
+            scores[title] = (clear, maybe)
+    ranked = sorted(scores, key=lambda t: scores[t][::-1], reverse=True)
+    if ranked and scores[ranked[0]][0] and all(scores[ranked[0]][0] - scores[t][1] >= 0.15 for t in ranked[1:]):
+        return ranked[0], []
+    return None, ranked[:3]
+
+
 def _in_front(name: str) -> bool:
     """The page in front is this tab: its title starts with the tab's name (the browser's own name does not count)."""
     return bool(name) and _plain(pc.page_title(sight.foreground_title())).startswith(_plain(name)[:40])
@@ -89,6 +131,15 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
         if len(hit) > 1 and len(set(titles)) > 1:
             doubtful.append(f"{len(hit)} tabs match {name}")
         targets += titles
+    meant, unclear = [], []
+    for name in list(missing):  # a misheard name ("Bugle"): only the one tab that is clearly it
+        title, maybe = closest([e for e in tabs if _name(e) not in targets], name)
+        if title:
+            targets.append(title)
+            missing.remove(name)
+            meant.append(f"I heard {name} and took it to mean {title[:40]}.")
+        elif maybe:
+            unclear.append(f"Did you mean {' or '.join(t[:40] for t in maybe)} by {name}?")
     unsaved = [t for t in targets if pc._unsaved_risk(t)]
     if unsaved:
         doubtful.append("these may have text you have not saved: " + ", ".join(t[:40] for t in unsaved))
@@ -110,8 +161,11 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
     if original:
         switch_to(original)
     report = f"Closed {closed} tab{'' if closed == 1 else 's'}."
+    if meant:
+        report += " " + " ".join(meant)
     if missing:
         report += " I could not find " + " or ".join(missing) + "."
+        report += " " + (" ".join(unclear) or "Which tab did you mean?")
     if stuck:
         report += " I could not switch to " + ", ".join(stuck) + ", so I left it open."
     return report
