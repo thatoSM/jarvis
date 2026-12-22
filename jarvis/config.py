@@ -225,6 +225,7 @@ ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did l
 ACTION_LOG_FILE = DATA_DIR / "actions.jsonl"
 MISTAKE_LOG = _flag("MISTAKE_LOG", False)  # OFF: "that was wrong" records nothing
 MISTAKE_LOG_FILE = DATA_DIR / "mistakes.jsonl"
+RECORD_FAILURES = _flag("RECORD_FAILURES", False)  # OFF: 1 = "that was wrong" saves the last 30 s of sound and log, on this PC only
 TEST_CASES_FILE = DATA_DIR / "test-cases.jsonl"  # written only when you say "fix that ..."
 FORCE_OFFLINE = False  # set by --offline and the offline test
 

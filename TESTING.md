@@ -362,7 +362,6 @@ Wake threshold note: 0.50 is stricter than before. On your PC five of your ten e
 2. Still offline, try each: "hey jarvis, set a one minute timer called tea" (expected: he confirms, and about a minute later says "Your tea timer is done."), "search my notes for <a word in one of your notes>", "open notepad" (asks yes/no), "system status". Then "search the web for the weather". **Expected:** he says web search needs the internet.
 3. Turn Wi-Fi on and ask a question. **Expected:** once Gemini answers (it can take up to a minute after the last failure) he says "Back online."
 4. Timer ring: set a 30 second timer, then keep talking to him. **Expected:** the timer waits until he stops talking, then speaks. If the mic hears the ring as speech, tell me.
-5. Optional vision (only if you want it): `ollama pull moondream` (1.7 GB), add `SCREEN_VISION=1` to `.env`, restart, ask "what's on my screen?". **Expected:** a short description starting "(Local vision model, may be wrong.)". Without that line in `.env` the tool does not exist.
 
 ## Speed: where the wait goes, and the opt-in faster settings
 

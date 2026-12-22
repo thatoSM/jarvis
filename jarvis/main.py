@@ -419,6 +419,8 @@ def share_mic(listener, stt, barge=None, mic=None):
         print(micpick.startup_report(level=getattr(mic, 'last_level', None)))
     except Exception:
         pass
+    from . import failures
+    failures.start(mic)  # off unless RECORD_FAILURES=1
     listener.mic = mic
     listener.transcribe = getattr(stt, "transcribe_plain", stt.transcribe)
     if barge is not None:

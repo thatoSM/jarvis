@@ -1,0 +1,54 @@
+# Real failures and the test that replays each one
+
+Rules:
+
+1. No pull request merges unless the whole set passes (`python -m unittest discover tests`, which CI runs).
+2. Every new bug gets a replay test first. It must fail on the old code. Then comes the fix.
+
+| What went wrong on the PC | Replay test |
+|---|---|
+| 08:39 a "solve" request cut the Live answer and said it could not see the screen | test_log_0839 |
+| 08:40 he stopped himself on "I'm Jarvis, here..." | test_log_0839 |
+| 08:40 "continue" / "I'm waiting" did not restart the sentence | test_log_0839 |
+| 08:41 "Hey James", "Hey Charles", "Hey Chavis" did not wake him | test_log_0839 |
+| KeyError 'pc_read_screen' | test_pc_bugs |
+| Screen answer options labelled "B)" gave "no match" | test_pc_bugs |
+| Tab keys went to the wrong window | test_pc_bugs |
+| Notes search took 32 s | test_notes_rag |
+| Screen and task tests passed on any reply; checkall hid the reason | test_honest_checks |
+| Screen answers were slow; mic judged before the gain | test_screen_speed_and_mic |
+| He heard his own voice as a new request | test_live_own_voice |
+| Barge-in and self-test failures from real logs | test_real_barge_log, test_real_selftest_log |
+| An old action was replayed from history | test_replayed_history |
+| Gemini failed and he stayed silent or pretended | test_gemini_fallback, test_gemini_failure_honesty |
+| Helper did not start; black windows flashed; a crash in the window thread | test_helper_launch, test_no_console_flash, test_tkhost |
+| Maths question misread from the screen | test_screen_read |
+| Short "yes" missed; stop not heard over loud speakers | test_master_hearing_failures, test_stop_everywhere |
+| Follow-up window overlapped speech; other log fixes | test_followup_overlap, test_log_fixes |
+| PC helper errors | test_pc_helper_errors |
+
+Whole conversations of 10 or more turns: `tests/test_conversations.py`. The model in them is scripted.
+
+## Not covered by a replay test
+
+These need a real voice, room or model, so no test can prove them. They are still **unmet** (see HUMANTEST.md):
+
+- Words that only sound like "Jarvis" still wake him 2 or 3 times in 8.
+- TV speech is answered 1 to 3 times.
+- Speech to text gets 6 to 7% of words wrong (target under 5%).
+
+## Record a new failure
+
+Put `RECORD_FAILURES=1` in `.env`. When something goes wrong, say "that was wrong". The last 30 seconds of sound and log are
+saved in `data\failures\` on your PC only. Git ignores it, nothing uploads it, and it is deleted after 30 days.
+"Delete my logs" removes it at once.
+
+## Features removed because another one already did the job
+
+| Removed | Kept |
+|---|---|
+| Helium model for hard questions | the normal Gemini model |
+| Local vision model (moondream) for "what's on my screen" | screen reading with Gemini |
+| Wikipedia tool | web search |
+
+Both stop listeners stay: one hears "hey jarvis", the other catches "stop" as a word. They do different jobs.
