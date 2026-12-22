@@ -63,7 +63,7 @@ class WikipediaTests(unittest.TestCase):
             self.assertIn("UNVERIFIED", wikipedia.wikipedia_lookup("thing"))
 
 
-def fake_embed(texts):
+def fake_embed(texts, timeout=30):
     """Topic axes: [physics, cooking, other]. Words decide the vector, like a tiny embedding model."""
     out = []
     for text in texts:
@@ -109,12 +109,25 @@ class RagTests(unittest.TestCase):
             rag.sync()
         self.assertEqual(rag._db().execute("SELECT COUNT(*) FROM note_vectors").fetchone()[0], 0)
 
-    def test_ollama_down_falls_back_to_word_search_and_says_so(self):
+    def test_a_word_match_never_waits_for_ollama(self):
         add_note("physics", "Newton and force")
-        with mock.patch.object(ollama_api, "_post", side_effect=OFFLINE):
+        with mock.patch.object(ollama_api, "embed") as emb:
             result = search_notes("Newton")
-        self.assertIn("plain word search", result)
         self.assertIn("Newton", result)
+        emb.assert_not_called()
+
+    def test_a_slow_model_is_cut_off_inside_the_budget(self):
+        add_note("physics", "Newton and force")
+        waits = []
+
+        def slow(texts, timeout=30):
+            waits.append(timeout)
+            raise ollama_api.OllamaUnavailable("timed out")
+        with mock.patch.object(ollama_api, "embed", side_effect=slow), mock.patch.object(ollama_api, "warm_embed") as warm:
+            self.assertIn("not available", search_notes("gravity"))
+        self.assertLessEqual(max(waits), rag.BUDGET)
+        self.assertLess(rag.BUDGET, 3)
+        warm.assert_called_once()
 
     def test_down_is_remembered_so_tools_stay_fast(self):
         with mock.patch.object(ollama_api, "_post", side_effect=OFFLINE) as post:
@@ -127,7 +140,7 @@ class RagTests(unittest.TestCase):
         add_note("physics", "Newton: force equals mass times acceleration")
         env = {"STUDYSTASH_URL": "", "STUDYSTASH_TOKEN": "", "STUDYSTASH_EMAIL": "", "STUDYSTASH_PASSWORD": ""}
         with mock.patch.dict(os.environ, env), mock.patch.object(ollama_api, "embed", side_effect=fake_embed):
-            result = studystash.search_studystash("force")
+            result = studystash.search_studystash("what is force")
         self.assertIn("StudyStash unavailable", result)
         self.assertIn("searched offline", result)
         self.assertIn("by meaning", result)

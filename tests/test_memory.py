@@ -41,7 +41,7 @@ class MemoryTests(unittest.TestCase):
         self.assertNotIn("maths", list_notes("physics"))
         self.assertIn("F = m * a", search_notes("m * a"))
         self.assertEqual(search_notes("100%").count("#"), 1)  # % matched literally
-        self.assertEqual(search_notes("zzz"), "No notes found.")
+        self.assertIn("No notes", search_notes("zzz"))
 
     def test_history_order_and_starts_with_user(self):
         memory.save_message("model", "orphan")

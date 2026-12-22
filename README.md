@@ -64,7 +64,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
-- `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by meaning via Ollama, plain word search if Ollama is off)
+- `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by word first, then by meaning via Ollama)
 - `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`); `jarvis/tools/wikipedia.py` - `wikipedia_lookup`
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/autostart.py` - tray icon + supervisor that starts and restarts Jarvis at logon (`install-autostart.ps1`)
@@ -201,7 +201,7 @@ When Jarvis is on the local model **and** there is no internet, he says it once,
 | Works offline | Does not work offline |
 |---|---|
 | Chat (local Ollama model, weaker than Gemini) | Web search (says it needs the internet) |
-| Notes search (by meaning if Ollama runs, else by words) | Wikipedia (you get an answer from the local model, labelled UNVERIFIED) |
+| Notes search (by words, then by meaning if Ollama runs) | Wikipedia (you get an answer from the local model, labelled UNVERIFIED) |
 | PC actions (open apps, with yes/no) | StudyStash search (searches your local notes instead and says so) |
 | Timers: "set a 10 minute timer for pasta" (forgotten if Jarvis restarts) | |
 | System status | |
@@ -318,11 +318,11 @@ STUDYSTASH_EMAIL=you@example.com
 STUDYSTASH_PASSWORD=your-studystash-password
 ```
 Jarvis logs in by itself because StudyStash access tokens expire after 15 minutes. You can put an access token in `STUDYSTASH_TOKEN` instead, but it will stop working quickly.
-Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis says so and searches your local notes instead, by meaning when Ollama is running.
+Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis says so and searches your local notes instead.
 
 ## Wikipedia and notes search
 - "Look up Alan Turing on Wikipedia": uses the free Wikipedia API (no download, no key). With Wi-Fi off, Jarvis says it is offline and answers from the local Ollama model, labelled **UNVERIFIED**.
-- Notes search is by meaning: Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running it says so and does a plain word search.
+- Notes search looks for your words first. If no note has them it searches by meaning (at most 2.5 s): Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running or is still loading, it says the meaning search was not available.
 - `.env` options: `EMBED_MODEL` (default `nomic-embed-text`). Ollama is asked to unload models 60 seconds after use, so the GPU is free again.
 
 
