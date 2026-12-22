@@ -25,6 +25,8 @@ class WakeListener:
     mic = None  # the SharedMic (main.py sets it); None = open a stream each time
     transcribe = None  # Whisper, for waking on the word "jarvis" (main.py sets it)
     woke_by, wake_prefix, wake_text = None, (), ""
+    clock = staticmethod(time.monotonic)
+    _near_at = float("-inf")  # when a "hey <name close to Jarvis>" was last heard
     def __init__(self):
         import openwakeword
         from openwakeword.model import Model
@@ -124,7 +126,14 @@ class WakeListener:
     def _phrase_has_wake(self, phrase):
         audio = np.concatenate(phrase)
         text = self.transcribe(audio) or ""
-        found = followup.mentions_wake(text)
+        # WHY .last: Whisper's "not sure" filter returns "" for a mumbled "hey James", but still keeps the words
+        raw = text or getattr(getattr(getattr(self.transcribe, "__self__", None), "last", None), "text", "")
+        found = followup.mentions_wake(raw)
+        if not found and followup.near_name(raw):
+            now = self.clock()
+            found = now - self._near_at <= followup.NEAR_SECONDS  # the second try within 15 s: you are calling him
+            self._near_at = float("-inf") if found else now
+        text = raw
         if config.WAKE_DEBUG:
             self.log(f"[wake] words: Whisper heard {text!r} -> {'WAKE' if found else 'no jarvis'}")
         if found:

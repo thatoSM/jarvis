@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag, thinking
+from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -221,6 +221,8 @@ class _Convo:
         self.local_handled = False  # this turn was done by us: Gemini's own answer and tool calls are dropped
         self.local_answer = ""
         self.closing = False  # you said "that's all": close as soon as the answer has been played
+        self.answer = _Answer()  # the answer arriving now
+        self.keep_local = 0  # turn_complete messages still to come from a cut answer while we are replaying it
 
 
 END_PHRASES = ("that's all", "thats all", "that is all", "that will be all", "goodbye jarvis", "good bye jarvis")
@@ -229,6 +231,36 @@ END_PHRASES = ("that's all", "thats all", "that is all", "that will be all", "go
 def idle_seconds():
     """How long the line stays open in silence. FOLLOWUP_SECONDS changed in .env (or a test) wins; the default is the 30 s Thato asked for."""
     return config.LIVE_FOLLOWUP_SECONDS if config.FOLLOWUP_SECONDS == config.FOLLOWUP_DEFAULT else config.FOLLOWUP_SECONDS
+
+
+_RESUME = re.compile(r"^\W*(?:(?:hey|okay|ok|yes|please|jarvis)\W+)*(?:continue|carry on|go on|keep going|i'?m waiting|i am waiting)(?:\W+(?:please|jarvis))*\W*$", re.I)
+RESUME_WITHIN = 120.0  # seconds after a cut during which "continue" means that answer
+
+
+class _Answer:
+    """One spoken answer, kept so that a cut one can be said again from the start of its sentence."""
+
+    def __init__(self):
+        self.audio, self.text, self.started, self.ends, self.complete = bytearray(), "", None, float("-inf"), False
+
+
+def sentence_restart(audio: bytes, text: str, heard_seconds: float):
+    """(audio, text) from the start of the sentence that was being said `heard_seconds` into the answer. Where a sentence starts
+    in the audio is estimated from its share of the letters, then moved to the quietest spot close by (the pause)."""
+    total = len(audio) / (2.0 * RECV_RATE)
+    if total <= 0 or not text.strip():
+        return bytes(audio), text
+    at = int(len(text) * min(1.0, heard_seconds / total))
+    starts = [0] + [m.end() for m in re.finditer(r"[.!?]+\s+", text)]
+    start = max(s for s in starts if s <= at)
+    if start == 0:
+        return bytes(audio), text
+    samples = np.frombuffer(bytes(audio[: len(audio) // 2 * 2]), dtype=np.int16).astype(np.float32)
+    step = RECV_RATE // 20  # 50 ms
+    guess = int(len(samples) * start / len(text))
+    spots = range(max(0, guess - int(1.5 * RECV_RATE)), min(len(samples) - step, guess + int(1.5 * RECV_RATE)), step)
+    cut = min(spots, key=lambda i: (round(float(np.abs(samples[i:i + step]).mean()) / 50), abs(i - guess)), default=guess)
+    return bytes(audio[cut * 2:]), text[start:]
 
 
 def is_end_phrase(text):
@@ -259,7 +291,9 @@ class LiveSession:
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
-        self.hard_handler = None  # main.py sets it: text -> answer from the TEXT model with high thinking (maths etc.)
+        self._last_answer = None  # the newest answer that started playing
+        self._cut = None  # (answer, seconds heard, when) of the last answer you stopped
+        self._spoken_text, self._spoken_until = "", float("-inf")  # his last finished answer, kept until 3 s after it has played
         self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
         self.model = None  # the model that last worked
@@ -280,6 +314,15 @@ class LiveSession:
         finally:
             self._local_busy -= 1
             self._last_audio_end = self.clock()
+
+    def his_words(self, convo):
+        """Everything he may be saying right now. Google finishes SENDING an answer long before it has been played, so the
+        last answer counts until 3 s after playback really ended."""
+        now = self.clock()
+        if self._player is not None and self._spoken_text and now < self._spoken_until and self._player.busy():
+            self._spoken_until = now + 3.0
+        old = self._spoken_text if now < self._spoken_until else ""
+        return f"{old} {convo.model_text}".strip()
 
     def soft_cue(self):
         """The quiet "still working" sound through the Live player (his one voice stays the only voice)."""
@@ -378,7 +421,7 @@ class LiveSession:
         types = self._types()
         cm, session = await self._open(lambda: live_config(types, self.tool_list, convo.handle), say)
         convo.cm, convo.session = cm, session
-        self.spoken_now = lambda: convo.model_text
+        self.spoken_now = lambda: self.his_words(convo)
         say(f"[live] model: {self.model}")
         player = self._player_factory() if self._player_factory else Player()
         self._player = player
@@ -437,6 +480,8 @@ class LiveSession:
             while not convo.done:
                 await asyncio.sleep(0.05)
                 now = self.clock()
+                if self._spoken_text and now < self._spoken_until and player.busy():
+                    self._spoken_until = now + 3.0
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
                 self._local_due(convo, player, now, say)
@@ -446,7 +491,7 @@ class LiveSession:
                 age = now - convo.start
                 task_running = convo.tool_running or now - convo.last_tool_end < config.LIVE_TASK_GRACE
                 # WHY: LIVE_MAX_SECONDS is for a chat that drags on, it must not cut a PC task in half
-                if (age > config.LIVE_MAX_SECONDS and not task_running) or age > config.LIVE_HARD_SECONDS:
+                if (age > config.LIVE_MAX_SECONDS and not task_running and not player.busy()) or age > config.LIVE_HARD_SECONDS:
                     break
                 if sender.done() and sender.exception():
                     convo.error = sender.exception()
@@ -462,8 +507,8 @@ class LiveSession:
                 task.cancel()
             await asyncio.gather(sender, receiver, *convo.tool_tasks, return_exceptions=True)
             self._finish_turn(convo, say)
-            deadline = self.clock() + 15
-            while player.busy() and self.clock() < deadline:  # let the last words finish
+            deadline = self.clock() + 120
+            while player.busy() and not stopflag.is_stopped() and self.clock() < deadline:  # let the last words finish
                 await asyncio.sleep(0.05)
             if hasattr(player, "close"):
                 player.close()
@@ -493,42 +538,63 @@ class LiveSession:
             convo.quiet_since = now
         convo.deadline = max(convo.quiet_since, convo.last_voice_at) + (0 if convo.closing else idle_seconds())
 
+    def _utterance(self, convo):
+        return convo.user_text[max(convo.local_from, convo.text_at_stop):].strip()
+
+    def _try_resume(self, convo, player, say):
+        """"continue" / "I'm waiting" after you stopped him: say it again from the start of the cut sentence, in his own voice."""
+        if self._cut is None or convo.local_handled or not _RESUME.match(self._utterance(convo)):
+            return False
+        answer, heard, when = self._cut
+        self._cut = None
+        if self.clock() - when > RESUME_WITHIN or not answer.audio:
+            return False
+        audio, text = sentence_restart(bytes(answer.audio), answer.text, heard)
+        stopflag.clear()
+        convo.local_handled, convo.drop_audio, convo.local_answer = True, True, text
+        convo.local_from, convo.local_due, convo.caption_queue = len(convo.user_text), None, []
+        convo.keep_local = 0 if answer.complete else 1
+        player.clear()
+        for i in range(0, len(audio), RECV_RATE // 5):  # 100 ms pieces, so a stop can still empty the queue
+            player.write(audio[i:i + RECV_RATE // 5])
+        again = _Answer()
+        again.audio, again.text, again.started, again.complete = bytearray(audio), text, self.clock(), True
+        again.ends = again.started + len(audio) / (2.0 * RECV_RATE)
+        self._last_answer, convo.play_end, self._last_audio_end = again, again.ends, self.clock()
+        self._spoken_text, self._spoken_until = text, again.ends + 3.0
+        if self.captions is not None:
+            self.captions.live_reply(text, again.ends - again.started)
+        status.publish("speaking")
+        say("[live] saying the cut sentence again")
+        return True
+
     def _local_due(self, convo, player, now, say):
-        """Your words have settled: a simple command is done here at once (no model, no internet), a hard maths-type question goes to the
-        text model with high thinking. Either way Gemini's own answer and tool calls for this turn are dropped, so nothing runs or is said twice."""
+        """Your words have settled: a simple command is done here at once (no model, no internet) and Gemini's own answer and
+        tool calls for this turn are dropped, so nothing runs or is said twice. Questions always stay with Live, and an answer
+        that has already started is never taken over."""
         if convo.local_due is None or now < convo.local_due or convo.local_handled or stopflag.is_stopped():
             return
         convo.local_due = None
-        text = convo.user_text[max(convo.local_from, convo.text_at_stop):].strip()
+        text = self._utterance(convo)
         if not text or convo.tool_running:
             return
+        if self._try_resume(convo, player, say):
+            return
+        if convo.answer.started is not None and not convo.drop_audio:
+            return  # he is already answering this: never cut it
         spoke_at = convo.last_user_text_at or now
-        answer, hard = None, False
+        answer = None
         try:
             if self.local_handler is not None:
                 answer = self.local_handler(text)
         except Exception as err:
             say(f"(live: local command failed: {err})")
-        if answer is None and self.hard_handler is not None and thinking.is_reasoning(text):
-            hard = True
-        if answer is None and not hard:
+        if answer is None:
             return
         convo.local_handled = True
         convo.drop_audio = True
         convo.local_from = len(convo.user_text)
-        player.clear()  # Gemini may already have started talking
-        if not hard:
-            took = self.clock() - spoke_at
-            self._local_finish(convo, text, answer, took, "command", say)
-            return
-
-        def work():  # the text model takes seconds: never on the event loop
-            try:
-                ans = self.hard_handler(text)
-            except Exception as err:
-                ans = f"Sorry, I could not work that out: {err}"
-            self._local_finish(convo, text, ans, self.clock() - spoke_at, "hard question", say)
-        threading.Thread(target=work, daemon=True, name="live-hard").start()
+        self._local_finish(convo, text, answer, self.clock() - spoke_at, "command", say)
 
     def _local_finish(self, convo, text, answer, took, kind, say):
         convo.local_answer = answer or ""
@@ -560,6 +626,9 @@ class LiveSession:
         if not stopflag.is_stopped() or at <= convo.handled_stop:
             return
         convo.handled_stop = at
+        last = self._last_answer
+        if last is not None and last.started is not None and (last.ends > at or (last is convo.answer and not last.complete)):
+            self._cut = (last, max(0.0, at - last.started), at)  # "continue" will start this sentence again
         player.clear()
         convo.drop_audio = True
         convo.caption_queue = []
@@ -660,13 +729,10 @@ class LiveSession:
 
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
-            player.clear()  # Gemini noticed you talking over it
-            convo.caption_queue = []
-            if self.captions is not None:
-                self.captions.clear()
+            # Gemini heard something while it was answering. What it already sent still plays: only YOU stopping him cuts it.
             convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
-        if it is not None and it.text and self.is_echo(it.text, convo.model_text):
+        if it is not None and it.text and self.is_echo(it.text, self.his_words(convo)):
             say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
             it = None
         if it is not None and it.text:
@@ -684,7 +750,7 @@ class LiveSession:
                 self._clear_stop_if_new_instruction(convo)
             convo.deadline = None
             convo.last_user_text_at = self.clock()
-            if not convo.local_handled and (self.local_handler or self.hard_handler):
+            if not convo.local_handled and (self.local_handler or self._cut):
                 convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
         new_words = False
@@ -692,11 +758,16 @@ class LiveSession:
         if ot is not None and ot.text and not convo.local_handled:
             convo.got_anything = True
             convo.model_text += ot.text
+            convo.answer.text = convo.model_text
             new_words = True
         turn = getattr(content, "model_turn", None)
         if turn is not None:
             for part in turn.parts or []:
                 data = part.inline_data.data if part.inline_data else None
+                if data:
+                    self._try_resume(convo, player, say)  # Gemini answered "continue" before the words settled
+                if data and not convo.local_handled:
+                    convo.answer.audio += data  # kept even when dropped after a stop: "continue" needs the whole answer
                 if data and (convo.drop_audio or convo.local_handled):
                     continue
                 if data:
@@ -712,10 +783,17 @@ class LiveSession:
                     convo.last_chunk_start, convo.play_end = start, start + len(data) / (2.0 * RECV_RATE)  # 16-bit mono
                     player.write(data)
                     self._last_audio_end = self.clock()
+                    if convo.answer.started is None:
+                        convo.answer.started = start
+                    convo.answer.ends, self._last_answer = convo.play_end, convo.answer
         if new_words and self.captions is not None and not convo.drop_audio:
             # shown when this part of the voice starts playing (after this message's own audio is queued), not when Google's text arrives
             convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
         if getattr(content, "turn_complete", False):
+            convo.answer.complete = True
+            if convo.keep_local:  # the end of the answer you cut: Gemini's reply to "continue" is still to come
+                convo.keep_local -= 1
+                return
             convo.drop_audio = False
             if convo.local_handled:
                 if convo.local_answer:
@@ -732,6 +810,9 @@ class LiveSession:
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
+        if model:  # it may still be playing: his_words() needs it until 3 s after
+            self._spoken_text = model
+            self._spoken_until = max(convo.play_end, self.clock()) + 3.0
         if user or model:
             if user:
                 say(f"You: {user}")
@@ -744,6 +825,7 @@ class LiveSession:
         if convo.turn_open:
             confirm.end_turn()
         convo.user_text, convo.model_text, convo.turn_open = "", "", False
+        convo.answer, convo.local_from = _Answer(), 0
         convo.text_at_stop = 0
 
     async def _on_tool_call(self, session, types, call, convo):
