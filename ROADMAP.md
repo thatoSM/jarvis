@@ -75,6 +75,8 @@ Status: `todo`, `doing`, `done (PR #)`.
 | 18 | Action history, with undo where possible | done: "what did you do", "undo that"; written to disk only with `ACTION_LOG=1` |
 
 ## Checkpoint (after phase 4)
+Status: reached on 22 Dec 2026. Numbers in HUMANTEST.md ("Master plan checkpoint"). Waiting for the PC results.
+
 Run all tests, humantest and Windows pcbench in CI and fix what fails. Then STOP and give: a before/after table, a list of everything NOT TESTED, one PowerShell block (venv activation, git pull, setup, doctor, mic, enrol, checkall, pcbench, daily 30, offlinetest) and a 5-line summary. Fix every failure in the PC results before phase 5.
 
 ## Phase 5: only after the PC passes
