@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import appdata, checkpoint, config, confirm, features, localcmd, memory, trace
+from . import appdata, checkpoint, config, confirm, features, localcmd, memory, phone, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -85,7 +85,8 @@ class Api:
     def open_page(self, name):
         appdata.use(name)
         data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
-                "settings": self.settings, "help": lambda: []}.get(name)
+                "settings": self.settings, "help": lambda: [],
+                "phone": lambda: phone.info() if features.on("phone") else [["Phone", "switched off: turn it on in Settings"]]}.get(name)
         return {"name": name, "data": data() if data else [], "parts": appdata.visible()}
 
     def settings(self):

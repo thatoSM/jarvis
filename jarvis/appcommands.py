@@ -5,13 +5,13 @@ from . import appdata
 from . import result as res
 
 PAGES = {"pc": "pc", "p c": "pc", "computer": "pc", "history": "history", "logs": "logs", "log": "logs", "memory": "memory",
-         "settings": "settings", "help": "help"}
+         "settings": "settings", "help": "help", "phone": "phone"}
 
 
 def try_local(t: str, original: str = ""):
     from . import appwindow
     m = re.fullmatch(r"(?:open|show) (?:the )?(?:jarvis(?: app)?|your app|the app)", t) or \
-        re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
+        re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|phone|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
     if m:
         if m.groups() and m.group(1):
             appdata.use(PAGES[m.group(1)])

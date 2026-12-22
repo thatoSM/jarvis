@@ -1,0 +1,89 @@
+"""Voice typing, on command only. "type this: ..." types once; "start voice typing" types what you say until "stop typing", with a
+small sign on screen. Never into a password field or a private window, and it never presses Enter."""
+import re
+import subprocess
+import sys
+import time
+
+from . import config, gamemode, health, sight, uia
+from . import result as res
+from .winproc import NO_WINDOW
+
+IDLE = 120.0  # it switches itself off after two quiet minutes
+_mode = {"on": False, "at": 0.0, "sign": None}
+_SIGN = ("import tkinter as t\nw=t.Tk();w.overrideredirect(True);w.attributes('-topmost',True)\n"
+         "t.Label(w,text='VOICE TYPING  (say: stop typing)',bg='#8fe3ee',fg='#0b1214',font=('Segoe UI',12,'bold'),padx=14,pady=6).pack()\n"
+         "w.geometry('+20+20');w.after(1800000,w.destroy);w.mainloop()")
+
+
+def _say(maker, text, *more):
+    return maker(text, *more, say=text)
+
+
+def refusal():
+    """Why nothing may be typed right now, or ""."""
+    if gamemode.why():
+        return "game mode is on"
+    if health.screen_locked():
+        return "the screen is locked"
+    if health.window_is_elevated():
+        return "that window needs administrator rights"
+    why = sight.is_sensitive(sight.foreground_title())
+    if why:
+        return why
+    box = uia.focused()
+    if box is None:
+        return "I cannot tell which box has the cursor"
+    return "that is a password field" if box.get("password") else ""
+
+
+def send(text):
+    from pynput.keyboard import Controller
+    Controller().type(text)
+
+
+def clean(text):
+    return re.sub(r"[\r\n\t]+", " ", text).strip()  # never an Enter, never a Tab
+
+
+def type_text(text):
+    text = clean(text)
+    why = refusal()
+    if why:
+        return _say(res.refused, f"I typed nothing: {why}.", "not_allowed")
+    send(text + " ")
+    return _say(res.unconfirmed, "Typed.", "not read back", "nothing")
+
+
+def _sign(show):
+    if _mode["sign"] is not None:
+        _mode["sign"].terminate()
+        _mode["sign"] = None
+    if show and not config.UNDER_TEST:
+        _mode["sign"] = subprocess.Popen([sys.executable, "-c", _SIGN], creationflags=NO_WINDOW)
+
+
+def stop(text="Voice typing off."):
+    _mode["on"] = False
+    _sign(False)
+    return _say(res.ok, text, "switched off")
+
+
+def try_local(t: str, original: str = ""):
+    if _mode["on"]:
+        if time.monotonic() - _mode["at"] > IDLE:
+            stop()
+        elif re.fullmatch(r"(?:stop|end|finish)(?: voice)? typing|stop", t):
+            return stop()
+        else:
+            _mode["at"] = time.monotonic()
+            said = re.sub(r"^\W*(?:hey )?jarvis\W+", "", original, flags=re.I)
+            return type_text(said)
+    if re.fullmatch(r"(?:start|turn on)(?: voice)? typing(?: mode)?|start dictation", t):
+        _mode.update(on=True, at=time.monotonic())
+        _sign(True)
+        return _say(res.ok, "Voice typing on. Say stop typing to end.", "switched on")
+    m = re.search(r"(?:^|\b)type this\W+(.+)$", original.strip(), re.I | re.S)
+    if m and t.startswith("type this"):
+        return type_text(m.group(1))
+    return None
