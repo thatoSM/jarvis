@@ -334,7 +334,7 @@ class StatusAndLogTests(unittest.TestCase):
     def test_tray_colours_are_grey_green_blue_orange(self):
         from jarvis import autostart
         c = autostart.STATE_COLORS
-        self.assertEqual(set(c), {"idle", "listening", "thinking", "speaking"})
+        self.assertEqual(set(c), {"idle", "listening", "thinking", "speaking", "reconnecting"})
         self.assertTrue(c["listening"][1] > c["listening"][0] and c["listening"][1] > c["listening"][2])  # green
         self.assertTrue(c["thinking"][2] > c["thinking"][0])  # blue
         self.assertTrue(c["speaking"][0] > c["speaking"][2])  # orange

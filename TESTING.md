@@ -810,3 +810,10 @@ Both show a small practice window for the screen tasks and only pass when the re
 6. Start Jarvis and say, one at a time: "new tab", "close tab", "open downloads", "take a note buy bread", "what did you do", "undo that".
 7. Say "what do you know about me", then "change fact 1 to something". He must ask yes or no first.
 8. Turn Wi-Fi off. Open Notepad with some text and say "what is on my screen", then "click File". He must say he read it offline.
+
+## Dropped or silent Live line (5 min, wake word) - NOT TESTED on a real PC
+1. Start Jarvis, say "hey jarvis", ask anything and let him answer.
+2. Turn Wi-Fi off for about 3 seconds, then on. Ask a follow-up. The window prints the error code, then `resumed` or `new session`.
+3. With the line open and quiet, say "hey Jarvis". It prints `he is listening` and he answers your next words.
+4. Say "hey Jarvis" while he is talking: he stops, as before.
+5. Watch a video full screen, then talk to him: no `because a full-screen game is running` line should appear.

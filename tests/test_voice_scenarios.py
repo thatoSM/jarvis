@@ -551,14 +551,14 @@ class RealWakeListenerTests(unittest.TestCase):
         real = [0.83, 0.55, 0.94, 0.50, 0.38, 0.39, 0.45, 0.33, 0.58, 0.37]
         self.assertEqual(sum(score >= config.WAKE_THRESHOLD for score in real), 5)
 
-    def test_a_lone_spike_is_not_a_wake_but_two_blocks_in_a_row_are(self):
+    def test_a_lone_medium_spike_is_not_a_wake_but_two_blocks_in_a_row_are(self):
         wake, listener = self.make(gain=1.0)
         import itertools
-        scores = itertools.cycle([0.9, 0.1])
+        scores = itertools.cycle([0.55, 0.1])
         listener.wake.predict = lambda block: {"hey_jarvis": next(scores)}
         self.assertFalse(self.run_wait(wake, listener, 1000))  # spikes never touch twice in a row
         wake, listener = self.make(gain=1.0)
-        scores = itertools.chain([0.1, 0.9, 0.9], itertools.repeat(0.0))
+        scores = itertools.chain([0.1, 0.55, 0.55], itertools.repeat(0.0))
         listener.wake.predict = lambda block: {"hey_jarvis": next(scores)}
         self.assertTrue(self.run_wait(wake, listener, 1000))
 

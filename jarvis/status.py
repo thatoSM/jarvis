@@ -1,6 +1,7 @@
 """What Jarvis is doing right now, as one word in data/state.txt: idle, listening, thinking or speaking.
 The tray icon lives in another process (the autostart supervisor, jarvis/autostart.py), so it reads this file.
-Colours: idle = grey, listening = green, thinking = blue, speaking = orange. Never raises: a status light must not stop Jarvis."""
+Colours: idle = grey, listening = green, thinking = blue, speaking = orange,
+reconnecting = amber. Never raises: a status light must not stop Jarvis."""
 import os
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 from . import config
 
 PATH = Path(os.getenv("JARVIS_STATE_FILE") or config.ROOT / "data" / "state.txt")
-STATES = ("idle", "listening", "thinking", "speaking")
+STATES = ("idle", "listening", "thinking", "speaking", "reconnecting")
 _last = None
 
 

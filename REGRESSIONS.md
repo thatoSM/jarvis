@@ -11,6 +11,11 @@ Rules:
 | 08:40 he stopped himself on "I'm Jarvis, here..." | test_log_0839 |
 | 08:40 "continue" / "I'm waiting" did not restart the sentence | test_log_0839 |
 | 08:41 "Hey James", "Hey Charles", "Hey Chavis" did not wake him | test_log_0839 |
+| 09:59 the one try to resume Live failed ("already connected") and he gave up | test_live_drops |
+| 09:58 Google sent nothing for 70 s while you spoke | test_live_drops |
+| 09:59 "hey Jarvis" in a quiet Live line only set the stop flag | test_live_drops |
+| One-frame wake scores of 0.90 and 0.62 were ignored | test_live_drops |
+| A full-screen window counted as a game and Whisper shrank | test_live_drops |
 | KeyError 'pc_read_screen' | test_pc_bugs |
 | Screen answer options labelled "B)" gave "no match" | test_pc_bugs |
 | Tab keys went to the wrong window | test_pc_bugs |
