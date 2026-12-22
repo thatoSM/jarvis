@@ -1,0 +1,328 @@
+"""Runs the 40 requests. Each is spoken by a second Piper voice straight into Gemini Live (the real path: transcripts, tool
+calls, yes/no permission, one answer), with the real tools on real apps. Then the PC is checked and tidied."""
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .. import config, confirm, localcmd, overlay, speakerid, stopflag
+from ..pcbench import env
+from ..pcbench.tracker import Tracker
+from ..tools.apps import _window_of
+from ..winproc import NO_WINDOW
+from . import score
+from .cases import CASES
+
+CHUNK = 2048  # samples per message, as the real microphone sends them
+MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style='font-size:28px'><p>Question. The function f has "
+         "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
+
+
+class SpokenSource:
+    """Stands in for the microphone: plays one clip in real time, then room silence. Waits while he is talking."""
+
+    def __init__(self, clip, muted, clock=time.monotonic):
+        self.clip, self.muted, self.clock = clip, muted, clock
+        self.ended_at = None
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self, on_chunk):
+        def run():
+            at = 0
+            while not self._stop.is_set():
+                time.sleep(CHUNK / 16000.0)
+                if self.muted():
+                    continue
+                block = self.clip[at:at + CHUNK]
+                at += CHUNK
+                if len(block) < CHUNK:
+                    self.ended_at = self.ended_at or self.clock()
+                    block = np.concatenate([block, np.zeros(CHUNK - len(block), np.int16)])
+                on_chunk(block.tobytes())
+        self._thread = threading.Thread(target=run, daemon=True, name="realtest-mic")
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=2)
+
+
+class Speakerless:
+    """A player that makes no sound and keeps time, so the run does not talk over your room."""
+
+    def __init__(self):
+        self.until = 0.0
+
+    def write(self, pcm):
+        self.until = max(time.monotonic(), self.until) + len(pcm) / 48000.0
+
+    def clear(self):
+        self.until = 0.0
+
+    def busy(self):
+        return time.monotonic() < self.until
+
+    def close(self):
+        pass
+
+
+class World:
+    """What a case needs open, in a throw-away browser profile, and the cleanup of everything a case opened."""
+
+    def __init__(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="jarvis-realtest-"))
+        self.browsers = []
+        self.session = env.Session()
+
+    def begin(self):
+        self.session = env.Session()
+
+    def open_app(self, name, title):
+        subprocess.Popen(["cmd", "/c", "start", "", name], creationflags=NO_WINDOW)
+        deadline = time.monotonic() + 10
+        while not env.has_window(title) and time.monotonic() < deadline:
+            time.sleep(0.3)
+        time.sleep(0.8)
+        if name == "calc":  # WHY: a Calculator left showing an old answer must not pass the next check
+            from .. import winfocus, winsearch
+            if winfocus.focus(lambda t: t == "Calculator", wait=0.5):
+                winsearch.press("esc")
+
+    def keys(self, name):
+        from .. import winsearch
+        winsearch.press(name)
+        time.sleep(1.0)
+
+    def _browser_exe(self):
+        for base in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", ""), os.environ.get("LOCALAPPDATA", "")):
+            for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
+                if base and os.path.exists(os.path.join(base, tail)):
+                    return os.path.join(base, tail)
+        return shutil.which("msedge") or shutil.which("chrome")
+
+    def _require_front(self):
+        """WHY: the cases close tabs and click Send with an automatic yes. They may only ever do that on our own test pages."""
+        from .. import winfocus
+
+        def ours(title):
+            return "jarvis-test" in title or env.PAGE_TITLE in title
+        if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
+            raise RuntimeError("the test browser window did not come to the front, so nothing was done in your browser")
+
+    def _show(self, files):
+        exe = self._browser_exe()
+        if not exe:
+            raise RuntimeError("no Edge, Chrome or Brave found for a throw-away window")
+        profile = self.folder / f"profile-{len(self.browsers)}"  # its own profile: your tabs are never in this window
+        self.browsers.append(subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                                               "--new-window", *files], creationflags=NO_WINDOW))
+        time.sleep(3.0)
+
+    def browser(self, names):
+        files = []
+        for name in names:
+            f = self.folder / f"{name}.html"
+            f.write_text(f"<!doctype html><title>{name} jarvis-test</title><h1>{name}</h1>", encoding="utf-8")
+            files.append(f.as_uri())
+        self._show(files)  # the first one (Inbox) is the tab in front
+        self._require_front()
+
+    def page(self):
+        f = self.folder / "page.html"
+        f.write_text(env.PAGE_HTML, encoding="utf-8")
+        self._show([f.as_uri()])
+        self._require_front()
+
+    def maths(self):
+        f = self.folder / "maths.html"
+        f.write_text(MATHS, encoding="utf-8")
+        self._show([f.as_uri()])
+        self._require_front()
+
+    def cleanup(self, opens=()):
+        """Close what the request was meant to open and nothing else. Returns the titles of other new windows, left alone."""
+        for process in self.browsers:  # our own throw-away browser profiles
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW) if env.IS_WIN else process.kill()
+        if self.browsers:
+            time.sleep(0.5)
+        self.browsers = []
+        left = self._close_windows(opens)
+        if "Notepad" in opens:
+            self._drop_saved_tabs()
+        overlay.set_show_me(False)
+        from ..tools import timers
+        for entry in list(timers._timers.values()):
+            entry["timer"].cancel()  # the ten-minute test timer must not ring later
+        timers._timers.clear()
+        if env.IS_WIN and env.foreground_title() == "Search":
+            from .. import winsearch
+            winsearch.press("esc")
+        return left
+
+    def _close_windows(self, opens):
+        mine = _window_of(*[o for o in opens if not o.startswith("class:")])
+        classes = {o[6:] for o in opens if o.startswith("class:")}
+        left = []
+        for hwnd, title, cls in env.windows():
+            if hwnd in self.session.hwnds:
+                continue  # it was there before this request
+            if mine(title) or cls in classes:
+                self._close(hwnd)
+            elif title not in ("Search", "Program Manager"):
+                left.append(title)
+        if "YouTube" in opens and mine(env.foreground_title()):  # it opened as a tab in your browser: only that tab is closed
+            from ..localextra import send_keys
+            send_keys("ctrl+w")
+        return left
+
+    def _close(self, hwnd):
+        import ctypes
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        time.sleep(0.3)
+
+    def _drop_saved_tabs(self):
+        """Notepad keeps our test text as a saved tab: remove only the ones that appeared during this request."""
+        folder = env.notepad_state_dir()
+        for name in env.notepad_saved_tabs() - self.session.tabs:
+            for f in (folder.glob(name[:-4] + "*") if folder else ()):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+
+    def close(self):
+        self.cleanup()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def run_case(case, clip, world, make_session):
+    """One request. make_session(source_factory, player_factory) -> a LiveSession wired like the real one."""
+    lines, spoken_local, last = [], [], [None]
+    source = []
+
+    def source_factory(mic, muted):
+        source.append(SpokenSource(clip, muted))
+        return source[0]
+
+    def say(text):
+        print("   " + text)
+        if text.startswith("Jarvis: "):
+            lines.append(text[8:])
+            last[0] = time.monotonic()
+
+    stopflag.clear()
+    overlay.set_show_me(False)
+    world.begin()
+    error, left = "", []
+    try:
+        if case.setup:
+            case.setup(world)
+        # a question nobody expects is answered "no", so a surprise can never be approved
+        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True) as tracker:
+            live = make_session(source_factory, Speakerless)
+
+            def local(answer):
+                spoken_local.append(answer)
+                lines.append(answer)
+                last[0] = time.monotonic()
+            live.say_local = local
+            try:
+                live.converse(None, say=say)
+            except Exception as err:
+                error = f"Live failed: {err}"
+        answer = " ".join(score.answers(lines))
+        ok, evidence = case.check(answer)
+    except Exception as err:
+        ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
+    finally:
+        left = world.cleanup(case.opens)
+    ended = source[0].ended_at if source else None
+    seconds = last[0] - ended if last[0] and ended else 0.0
+    asked = len(tracker.questions) if tracker else 0
+    unapproved = tracker.unapproved if tracker else []
+    row = score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
+    row["left_open"] = left or []
+    return row
+
+
+def real_session(stt_transcribe):
+    from ..live import LiveSession
+
+    def make(source_factory, player_factory):
+        live = LiveSession(source_factory=source_factory, player_factory=player_factory)
+        live.local_handler = localcmd.try_local
+        live.transcribe = stt_transcribe
+        if config.SIGHT and config.PC_CONTROL:
+            from ..main import make_sight
+            live.sight_factory = make_sight
+        return live
+    return make
+
+
+def clips(cases):
+    """Each request as 16 kHz PCM, in a voice that is not Jarvis's own."""
+    from ..humantest.audio import PEOPLE_VOICES, People
+    people = People(config.DATA_DIR / "humantest" / "voices", names=PEOPLE_VOICES[:1])
+    out = {}
+    for case in cases:
+        audio = np.asarray(people.say(case.say), np.float32)
+        lead = np.zeros(8000, np.float32)
+        out[case.id] = (np.clip(np.concatenate([lead, audio]), -1, 1) * 32767).astype(np.int16)
+    return out
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="40 spoken requests on your real PC, checked on the PC")
+    ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--only", default="", help="comma list of case ids")
+    args = ap.parse_args(argv)
+    if not env.IS_WIN:
+        print("realtest needs Windows: it opens real apps. The offline checks are tests/test_realtest.py.")
+        return 2
+    if not config.GEMINI_API_KEY:
+        print("GEMINI_API_KEY is empty in .env: realtest talks to the real Gemini Live.")
+        return 2
+    chosen = [c for c in CASES if not args.only or c.id in args.only.split(",")]
+    skipped = [c.id for c in chosen if any(not env.which(n) for n in c.needs)]
+    chosen = [c for c in chosen if c.id not in skipped]
+    print(f"{len(chosen)} requests, {args.runs} runs. Do not touch the mouse or keyboard. Close your own Notepad and Calculator first.")
+    spoken = clips(chosen)
+    from ..stt import Transcriber
+    stt = Transcriber()
+    make = real_session(stt.transcribe)
+    speakerid.current = lambda *_a, **_k: None  # the test voice is not yours: the speaker lock would ignore every request
+    config.FOLLOWUP_SECONDS = 6.0  # the line closes 6 s after his answer, so the next request starts clean
+    out = config.DATA_DIR / "realtest"
+    out.mkdir(parents=True, exist_ok=True)
+    report = out / "REPORT.md"
+    world, runs = World(), []
+    try:
+        for n in range(args.runs):
+            rows = []
+            runs.append(rows)
+            for i, case in enumerate(chosen, 1):
+                print(f"\n[run {n + 1}, {i}/{len(chosen)}] {case.say}")
+                row = run_case(case, spoken[case.id], world, make)
+                rows.append(row)
+                print(f"   -> {'ok' if row['correct'] else 'FAILED'} ({row['evidence']})")
+                report.write_text(score.report(runs, skipped), encoding="utf-8")  # saved after every request
+    except KeyboardInterrupt:
+        print("Stopped.")
+    finally:
+        world.close()
+        confirm.set_confirmer(None)
+    print("\n" + score.report(runs, skipped).split("\n| id")[0])
+    print(f"Report: {report}")
+    return 0 if len(runs) >= 2 and all(score.passed(score.totals(r)) for r in runs[-2:]) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
