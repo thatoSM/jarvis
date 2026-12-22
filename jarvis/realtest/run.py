@@ -22,6 +22,7 @@ from .cases import CASES, maths_page
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
 _OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN|opening handshake", re.I)
+FRONT_WAIT = 20.0  # seconds for the test browser window to show and come to the front
 RETRY_WAITS = (30.0, 60.0, 120.0)  # seconds before each new try of the requests that could not be checked
 
 
@@ -140,7 +141,11 @@ class World:
 
         def ours(title):
             return "jarvis-test" in title or env.PAGE_TITLE in title
-        if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
+        deadline = time.monotonic() + FRONT_WAIT  # a browser's first start with a new profile can be slow
+        while env.IS_WIN and not winfocus.focus(ours, wait=1.0):
+            if time.monotonic() < deadline:
+                time.sleep(1.0)
+                continue
             raise CouldNotCheck("the test browser window did not come to the front, so nothing was done in your browser")
         self.window = winfocus.front()
 

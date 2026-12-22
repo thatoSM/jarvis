@@ -19,7 +19,13 @@ def main():
         assert exe.lower().endswith("chrome.exe"), "Chrome was not picked first"
         for n in range(2):  # a second new profile must be as clean as the first
             world.begin()
-            world.page()
+            try:
+                world.page()
+            except run.CouldNotCheck:
+                print("windows:", ascii([(t, c) for _h, t, c in env.windows()]))
+                print("front:", ascii(env.foreground_title()))
+                (Path(os.environ.get("RUNNER_TEMP", ".")) / "testpage-failed.png").write_bytes(screenread._grab_local())
+                raise
             problem = world.page_problem()
             print(f"profile {n + 1}: {problem or 'visible, uncovered and still'}")
             time.sleep(8)  # late popups (sign-in, sync) come after the page
