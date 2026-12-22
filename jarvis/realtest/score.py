@@ -17,7 +17,8 @@ def answers(lines):
             joined.append(line)
     for text in joined:
         text = re.sub(r"^on it\b[.!,]?\s*", "", text, flags=re.I)
-        if text and not _ACK.match(text) and not (out and out[-1].lower() == text.lower()):
+        # a lone "it." is half of "On it.", not an answer
+        if text and not _ACK.match(text) and not re.match(r"^it\W*$", text, re.I) and not (out and out[-1].lower() == text.lower()):
             out.append(text)
     return out
 

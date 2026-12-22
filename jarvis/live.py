@@ -67,6 +67,7 @@ BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request b
 ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
+FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
 # tool names and plans ("I'll use the window tool") are never for your ears
 _TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
@@ -252,7 +253,7 @@ class _Convo:
         self.truth_at = None
         self.relay = None  # the line Gemini has been asked to say: {"line", "at", "started", "recorded"}
         self.truth_recorded = False  # the line is already in the log and history: saying it must not record it twice
-        self.ack_part = ""  # "On" of an "On it." that Google split over two turns
+        self.gate = _AckGate()  # half an "On it." waits here for its other half
         self.got_anything = False  # any transcript or audio came back: from now on a failure is not a fallback case
         self.audio_seen = False
         self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
@@ -314,6 +315,59 @@ def idle_seconds():
 
 _RESUME = re.compile(r"^\W*(?:(?:hey|okay|ok|yes|please|jarvis)\W+)*(?:continue|carry on|go on|keep going|i'?m waiting|i am waiting)(?:\W+(?:please|jarvis))*\W*$", re.I)
 RESUME_WITHIN = 120.0  # seconds after a cut during which "continue" means that answer
+
+
+class _AckGate:
+    """Holds back the start of an answer until it cannot be half of "On it.": Google can split those two words over several
+    messages, even over two turns, and whatever came between used to swallow one half. Both go on together, or neither."""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.text, self.audio, self.since, self.open = "", [], None, False
+        self.sounded = False  # sound went ahead of its words: if they turn out to be "On it.", the rest of it must play too
+
+    def feed(self, text, audio, now):
+        """(text, audio) that may go on now."""
+        if self.open:
+            return text, audio
+        if not text and not self.text:
+            self.sounded = self.sounded or bool(audio)
+            return "", audio  # sound with no words yet is never delayed
+        if _norm(self.text) == "on" and text and not _norm(self.text + text).startswith("on it"):
+            if _norm(text).startswith(("it", "on")):
+                self.text, self.audio = "", []  # a second start: the first half is dropped
+            elif not text.startswith(" "):
+                self.text, self.audio = "", []  # a new sentence: that "On" never got its "it"
+        self.text += text
+        self.audio += audio
+        if self.since is None and self.text:
+            self.since = now
+        if not self.text or _norm(self.text) in ("o", "on", "on i", "i", "it"):
+            return "", []
+        return self.flush()
+
+    def flush(self):
+        out = self.text, self.audio
+        self.text, self.audio, self.since, self.open = "", [], None, True
+        return out
+
+    def due(self, now):
+        """A lone half that has waited long enough is thrown away."""
+        if self.since is not None and now - self.since >= FRAGMENT_WAIT:
+            self.clear()
+
+    def end_turn(self):
+        """turn_complete: (text, audio) still to go on. A lone "On" waits for the next turn; a lone "it." is dropped."""
+        words, out = _norm(self.text), ("", [])
+        if words == "on":
+            self.open = False
+            return out
+        if words not in ("it", "i", "o", "on i"):  # includes "": nothing held
+            out = self.text, self.audio
+        self.clear()
+        return out
 
 
 class _Answer:
@@ -615,6 +669,7 @@ class LiveSession:
                     link, convo.lost = None, None
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
+                convo.gate.due(now)
                 await self._relay_due(types, convo, player, now, say)
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
@@ -623,12 +678,13 @@ class LiveSession:
                 limit = HOLD_FAILED if slow else HOLD_MAX
                 if convo.held_since is not None and now - convo.held_since >= limit:
                     self._release(player, convo, say)
+                    convo.turn_done = True  # Google may never close this turn: without this the line would stay open
                 if convo.answer_due is not None and now >= convo.answer_due:
                     self._say_outcome(player, convo, say)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
-                        and not waiting_for_google and not convo.truth and not convo.relay):
+                        and not waiting_for_google and not self._owes_answer(convo)):
                     break
                 self._handle_stop(convo, player, say)
                 age = now - convo.start
@@ -648,6 +704,9 @@ class LiveSession:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self._finish_turn(convo, say)
+            if convo.truth and convo.error is None and not stopflag.is_stopped():
+                line, convo.truth = convo.truth, None
+                await asyncio.to_thread(self.say_local, line)
             deadline = self.clock() + 120
             while player.busy() and not stopflag.is_stopped() and self.clock() < deadline:  # let the last words finish
                 await asyncio.sleep(0.05)
@@ -820,6 +879,7 @@ class LiveSession:
             self._cut = (last, max(0.0, at - last.started), at)  # "continue" will start this sentence again
         player.clear()
         convo.drop_audio = True
+        convo.gate.clear()
         self._end_request(convo)
         convo.caption_queue = []
         convo.play_end = convo.last_chunk_start = float("-inf")
@@ -959,6 +1019,7 @@ class LiveSession:
         convo.block_all = fresh and convo.turn_actions > 0
         convo.generation += 1
         if fresh:
+            convo.gate.clear()
             convo.outbox.clear()  # the new session never asked for these
             convo.handle = None
             if convo.tools_active == 0:
@@ -976,6 +1037,8 @@ class LiveSession:
             # Gemini heard something while it was answering. What it already sent still plays: only YOU stopping him cuts it.
             convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
+        if it is not None and it.text and _norm(convo.gate.text) == "it":
+            convo.gate.clear()
         if it is not None and it.text and self.is_echo(it.text, self.his_words(convo)):
             say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
             it = None
@@ -1005,56 +1068,20 @@ class LiveSession:
             if not convo.local_handled and (self.local_handler or self._cut):
                 convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
-        new_words = False
         ot = getattr(content, "output_transcription", None)
-        if ot is not None and ot.text and not convo.local_handled:
-            convo.got_anything = True
-            if convo.relay is not None:
-                convo.relay["started"] = True
-            mode = self._voice_mode(convo)
-            if mode == "hold":
-                convo.held_text += ot.text
-                if convo.held_since is None:
-                    convo.held_since = self.clock()
-            elif mode == "play":
-                pattern = _PLAN if convo.request is not None else _TOOL_NAMES
-                if pattern.search(convo.model_text + ot.text) or _COORDS.search(convo.model_text + ot.text):  # streaming: cut it off
-                    player.clear()
-                    if convo.tools_active or convo.outbox:
-                        convo.acked = True  # a plan instead of "On it.": no more talk until the result
-                    else:
-                        convo.drop_audio = True
-                convo.model_text += ot.text
-                convo.answer.text = convo.model_text
-                new_words = True
         turn = getattr(content, "model_turn", None)
-        if turn is not None:
-            for part in turn.parts or []:
-                data = part.inline_data.data if part.inline_data else None
-                if data:
-                    self._try_resume(convo, player, say)  # Gemini answered "continue" before the words settled
-                if data and not convo.local_handled:
-                    convo.answer.audio += data  # kept even when dropped after a stop: "continue" needs the whole answer
-                if data and (convo.drop_audio or convo.local_handled):
-                    continue
-                if data:
-                    convo.answer_due = None  # he is saying how it went
-                    if convo.relay is not None:
-                        convo.relay["started"] = True
-                    mode = self._voice_mode(convo)
-                    if mode == "hold":
-                        convo.held.append(data)
-                        if convo.held_since is None:
-                            convo.held_since = self.clock()
-                    elif mode == "play":
-                        if convo.tools_active or convo.outbox:
-                            if convo.request is not None:
-                                convo.ack_bytes += len(data)
-                        self._play(data, player, convo, say)
-        if new_words and self.captions is not None and not convo.drop_audio:
-            # shown when this part of the voice starts playing (after this message's own audio is queued), not when Google's text arrives
-            convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
+        audio = [p.inline_data.data for p in (turn.parts or []) if p.inline_data and p.inline_data.data] if turn is not None else []
+        text = ot.text if ot is not None and ot.text else ""
+        if text or audio:
+            text, audio = convo.gate.feed(text, audio, self.clock())
+            if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled):
+                for data in audio:  # its first half is already out: never stop in the middle
+                    self._play(data, player, convo, say)
+                convo.model_text += text
+            else:
+                self._on_voice(text, audio, player, convo, say)
         if getattr(content, "turn_complete", False):
+            self._on_voice(*convo.gate.end_turn(), player, convo, say)
             self._release(player, convo, say)
             convo.releasing = convo.repeat = False
             req = convo.request
@@ -1086,21 +1113,66 @@ class LiveSession:
             self._finish_turn(convo, say)
             convo.audio_seen = False
             if (req is not None and req.handed_back and not req.final and not req.stopped and not convo.tools_active and not convo.outbox
-                    and not convo.truth and convo.relay is None and all(_PREAMBLE.match(x) for x in req.spoken)
-                    and any(name not in REPEATABLE for name in convo.acting)):
+                    and not convo.truth and convo.relay is None and all(_PREAMBLE.match(x) for x in req.spoken)):
                 convo.answer_due = self.clock() + self.no_answer_seconds  # it did something and said nothing: one sentence is owed
             # the line stays open for a follow-up: _countdown closes it idle_seconds() after the last word is really spoken
             convo.turn_done, convo.quiet_since = True, None
             convo.deadline = None
             status.publish("listening")
 
+    def _on_voice(self, text, audio, player, convo, say):
+        """His words and sound, as they may go on: play them, hold them to be checked whole, or drop them."""
+        if not text and not audio:
+            return
+        new_words = False
+        if text and not convo.local_handled:
+            convo.got_anything = True
+            if convo.relay is not None:
+                convo.relay["started"] = True
+            mode = self._voice_mode(convo)
+            if mode == "hold":
+                convo.held_text += text
+                if convo.held_since is None:
+                    convo.held_since = self.clock()
+            elif mode == "play":
+                pattern = _PLAN if convo.request is not None else _TOOL_NAMES
+                if pattern.search(convo.model_text + text) or _COORDS.search(convo.model_text + text):  # streaming: cut it off
+                    player.clear()
+                    if convo.tools_active or convo.outbox:
+                        convo.acked = True  # a plan instead of "On it.": no more talk until the result
+                    else:
+                        convo.drop_audio = True
+                convo.model_text += text
+                convo.answer.text = convo.model_text
+                if convo.relay is None and not _PREAMBLE.match(convo.model_text):
+                    convo.truth = None  # his own answer got there first: the waiting line is not said as well
+                new_words = True
+        for data in audio:
+            self._try_resume(convo, player, say)  # Gemini answered "continue" before the words settled
+            if convo.local_handled:
+                continue
+            convo.answer.audio += data  # kept even when dropped after a stop: "continue" needs the whole answer
+            if convo.drop_audio:
+                continue
+            convo.answer_due = None  # he is saying how it went
+            if convo.relay is not None:
+                convo.relay["started"] = True
+            mode = self._voice_mode(convo)
+            if mode == "hold":
+                convo.held.append(data)
+                if convo.held_since is None:
+                    convo.held_since = self.clock()
+            elif mode == "play":
+                if convo.tools_active or convo.outbox:
+                    if convo.request is not None:
+                        convo.ack_bytes += len(data)
+                self._play(data, player, convo, say)
+        if new_words and self.captions is not None and not convo.drop_audio:
+            # shown when this part of the voice starts playing (after this message's own audio is queued), not when Google's text arrives
+            convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
+
     def _finish_turn(self, convo, say):
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
-        if convo.ack_part and re.match(r"\s*it\b", convo.model_text, re.I):
-            convo.model_text = f"{convo.ack_part} {convo.model_text.strip()}"
-        convo.ack_part = ""
-        if convo.model_text.strip().lower() == "on":  # half of "On it.": keep it for the rest
-            convo.ack_part, convo.model_text = convo.model_text.strip(), ""
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
         if model:  # it may still be playing: his_words() needs it until 3 s after
@@ -1207,6 +1279,8 @@ class LiveSession:
                 self._have_said(convo, clean)
             return
         convo.releasing = True
+        if convo.relay is None and not _PREAMBLE.match(text):
+            convo.truth = None
         convo.model_text += text
         convo.answer.text = convo.model_text
         for data in held:
@@ -1214,8 +1288,14 @@ class LiveSession:
         if self.captions is not None and text:
             convo.caption_queue.append((max(self.clock(), convo.last_chunk_start), convo.model_text))
 
+    def _owes_answer(self, convo):
+        """True while something you asked for has not been said yet: the line must not close."""
+        req = convo.request
+        waiting = convo.truth or convo.relay or convo.held or convo.held_text or convo.gate.audio
+        return bool(waiting or (convo.answer_due is not None and req is not None and not req.stopped))
+
     def _say_outcome(self, player, convo, say):
-        """An action gave a result and he said nothing about it: have it said, never leave you guessing."""
+        """A tool gave a result and he said nothing about it: have it said, never leave you guessing."""
         if player.busy() or convo.tools_active or convo.held or confirm.is_asking():
             return
         convo.answer_due = None
@@ -1304,6 +1384,8 @@ class LiveSession:
                             convo.turn_actions += 1
                             result = await self._run_one(fc, req)
                     req.record(fc.name, dict(fc.args or {}), result)
+                    req.reads = fc.name in REPEATABLE
+                    req.heard_back = str(result)
                 convo.outbox.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
         finally:
             convo.tools_active -= 1
@@ -1327,7 +1409,8 @@ class LiveSession:
             print(f"(live: could not hand the tool result back: {describe(err)})")
         if any(name not in REPEATABLE for name in convo.acting):
             convo.answered = True
-            convo.answer_due = self.clock() + self.no_answer_seconds
+        if not req.stopped:
+            convo.answer_due = self.clock() + self.no_answer_seconds  # every tool result is owed one spoken answer, reads too
 
     def _check_hearing(self, req):
         """Local Whisper's ears, run beside the tool (never delaying it): when the two differ strongly, its words are kept."""
