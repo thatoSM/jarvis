@@ -84,15 +84,15 @@ def report(runs, skipped=()):
                 f"wrong refusals {t['wrong_refusals']}, repeated {t['repeated']}, unapproved {t['unapproved']}, median {t['median_seconds']} s"
                 + (f", Google unavailable {t['unavailable']}" if t["unavailable"] else "")
                 + (f", could not check {t['unchecked']}" if t["unchecked"] else ""), "",
-                "| id | said | ok | once | seconds | answer | what the PC showed |", "|---|---|---|---|---|---|---|"]
+                "| id | said | ok | once | seconds | answer | what the PC showed | tools |", "|---|---|---|---|---|---|---|---|"]
         for r in rows:
             if left_out(r):
                 why = "Google unavailable" if r.get("unavailable") else "could not check"
-                out.append(f"| {r['id']} | {r['said']} | {why} | - | - | - | {str(r.get('evidence', '-')).replace('|', '/')} |")
+                out.append(f"| {r['id']} | {r['said']} | {why} | - | - | - | {str(r.get('evidence', '-')).replace('|', '/')} | - |")
             elif not r["correct"] or not r["spoke_once"] or r["false_claim"] or r["wrong_refusal"] or r["unapproved"]:
                 cell = lambda v: str(v).replace("|", "/").replace("\n", " ")
                 out.append(f"| {r['id']} | {cell(r['said'])} | {'yes' if r['correct'] else 'NO'} | {'yes' if r['spoke_once'] else 'NO'} | "
-                           f"{r['seconds']} | {cell(r['answer'])} | {cell(r['evidence'])} |")
+                           f"{r['seconds']} | {cell(r['answer'])} | {cell(r['evidence'])} | {cell(r.get('tools', ''))} |")
         out.append("")
     left = sorted({f"{title} (after {r['id']})" for rows in runs for r in rows for title in r.get("left_open", ())})
     if left:

@@ -5,7 +5,7 @@ The mistake log is OFF unless MISTAKE_LOG=1. "Fix that, it should be X" is your 
 import json
 import time
 
-from . import config, failures
+from . import config, failures, trace
 
 last = None  # (heard, answered) of the newest exchange, in memory only
 
@@ -53,7 +53,7 @@ def fix(meant=""):
 
 def delete_all():
     gone = failures.delete_all()
-    for path in (config.MISTAKE_LOG_FILE, config.TEST_CASES_FILE, config.ACTION_LOG_FILE):
+    for path in (config.MISTAKE_LOG_FILE, config.TEST_CASES_FILE, config.ACTION_LOG_FILE, *trace.files()):
         if path.exists():
             path.unlink()
             gone += 1

@@ -17,6 +17,7 @@ on:
       - "tests/windows_pythonw_smoke.py"
       - "tests/windows_uia_smoke.py"
       - "tests/windows_page_smoke.py"
+      - "tests/windows_checks_smoke.py"
       - "tests/windows_window_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
@@ -84,6 +85,9 @@ jobs:
       - name: The realtest page in a new Chrome profile - nothing covers it
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_page_smoke.py
+      - name: Every realtest check passes and fails when it should, in Chrome and in Edge
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_checks_smoke.py
       - name: The window that is read - a page titled "Jarvis ..." in front of a smaller window
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_window_smoke.py
