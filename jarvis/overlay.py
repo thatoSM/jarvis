@@ -12,7 +12,7 @@ Drawing is behind a tiny backend (draw / banner / clear / close) so the tests ca
 import sys
 import threading
 
-from . import config, tkhost
+from . import config, look, tkhost
 
 TRANSPARENT = "#010101"  # this exact colour is see-through and click-through
 RING = 34  # ring radius in pixels
@@ -191,17 +191,19 @@ class TkOverlay:
 
     def _text_box(self, label, x, y):
         canvas = self._canvas
-        t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold"), fill="white")
+        t = canvas.create_text(x, y, text=label, anchor="nw", font=("Segoe UI", 13, "bold") if look.classic() else ("Segoe UI", 11), fill="white" if look.classic() else look.TEXT)
         bx = canvas.bbox(t)
-        r = canvas.create_rectangle(bx[0] - 8, bx[1] - 4, bx[2] + 8, bx[3] + 4, fill="#0b5fff", outline="white", width=2)
+        r = canvas.create_rectangle(bx[0] - 8, bx[1] - 4, bx[2] + 8, bx[3] + 4, fill="#0b5fff" if look.classic() else look.BACKGROUND,
+                                    outline="white" if look.classic() else look.BORDER, width=2)
         canvas.tag_raise(t, r)
 
     def _draw(self, root, x, y, label, hold):
         self._ensure(root)
         self._wipe()
         canvas, (w, h) = self._canvas, self._size
-        canvas.create_oval(x - RING, y - RING, x + RING, y + RING, outline="#ff2d55", width=5)
-        canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill="#ff2d55", outline="")
+        marker = "#ff2d55" if look.classic() else look.NEEDS_YES if look.now.waiting else look.NORMAL
+        canvas.create_oval(x - RING, y - RING, x + RING, y + RING, outline=marker, width=5)
+        canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=marker, outline="")
         lx = min(max(8, x + RING + 10), w - 360)
         self._text_box(label, lx, max(8, y - 14))
         self._show_for(root, hold)

@@ -7,7 +7,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from . import status, voices
+from . import look, status, voices
 
 BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -172,6 +172,7 @@ class Speaker:
                     self._played.append(sentence)
                     self._playing = (audio, rate, time.perf_counter())
                     sd.play(audio, rate)
+                    look.now.voice(audio, rate)
                     if self.on_sentence_start:
                         try:
                             self.on_sentence_start(sentence, len(audio) / rate)

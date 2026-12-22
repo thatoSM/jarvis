@@ -158,7 +158,8 @@ class NoAssetsCommitted(unittest.TestCase):
             files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
         except (OSError, subprocess.CalledProcessError):
             self.skipTest("not a git checkout")
-        bad = [f for f in files if f.lower().endswith((".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp"))]
+        # docs/look/ holds drawings of the status bar made by jarvis/look.py, not photos
+        bad = [f for f in files if f.lower().endswith((".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("docs/look/")]
         self.assertEqual(bad, [], "the avatar is a real face: never commit models or photos")
 
 

@@ -3,12 +3,13 @@ import csv
 import threading
 import time
 
-from . import config
+from . import config, look
 
 _lock = threading.Lock()
 
 
 def record(where: str, why: str) -> None:
+    look.now.problem(sentence(why))  # the bar turns red for a few seconds
     try:
         path = config.GEMINI_FAIL_LOG
         path.parent.mkdir(parents=True, exist_ok=True)

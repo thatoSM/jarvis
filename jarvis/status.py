@@ -6,17 +6,23 @@ import os
 import time
 from pathlib import Path
 
-from . import config
+from . import config, look
 
 PATH = Path(os.getenv("JARVIS_STATE_FILE") or config.ROOT / "data" / "state.txt")
-STATES = ("idle", "listening", "thinking", "speaking", "reconnecting")
+STATES = ("idle", "listening", "thinking", "speaking", "reconnecting", "waiting", "problem")
 _last = None
+_base, _held = "idle", None  # what he is doing, and a state that covers it for a while (waiting for your yes)
 
 
 def publish(state, path=None):
     """Write the state if it changed. Written to a temp file and renamed, so the tray never reads half a word."""
-    global _last
-    if state not in STATES or state == _last:
+    global _last, _base
+    if state not in STATES:
+        return
+    _base = state
+    look.now.state = state
+    state = _held or state
+    if state == _last:
         return
     _last = state
     path = Path(path or PATH)
@@ -27,6 +33,13 @@ def publish(state, path=None):
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def hold(state, path=None):
+    """Show `state` on the tray over whatever he is doing; None = back to what he is doing."""
+    global _held
+    _held = state
+    publish(_base, path)
 
 
 def read(path=None, max_age=None):

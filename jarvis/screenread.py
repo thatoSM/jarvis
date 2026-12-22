@@ -13,7 +13,7 @@ import re
 import sys
 import time
 
-from . import config, sight
+from . import config, look, sight
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
 MIN_CROP = 240  # a "window" smaller than this (tooltip, tray popup) is not worth cropping to
@@ -382,6 +382,7 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
         on_sentence(refusal)
         return refusal
     said = []
+    look.now.reading += 1
 
     def emit(sentence):
         said.append(sentence)
@@ -405,6 +406,8 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
             tail = "The connection dropped while I was reading, so that was only part of it."
             on_sentence(tail)
             said.append(tail)
+    finally:
+        look.now.reading -= 1
     return " ".join(said) or None
 
 
@@ -418,6 +421,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     if alone:
         start_timing()
     mark("tool call")
+    look.now.reading += 1
     try:
         raw = (grab or (lambda: _grab_helper() or _grab_local()))()
         jpeg, size, cropped = prepare(raw)
@@ -431,6 +435,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     except Exception as err:
         return f"I couldn't look at the screen: {type(err).__name__}."
     finally:
+        look.now.reading -= 1
         if alone:
             end_timing()
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
