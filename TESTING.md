@@ -856,3 +856,19 @@ Close your own Notepad, Calculator and YouTube first, and do not touch the mouse
 **Pass:** 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
 
 It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.
+
+## Chess coach (NOT TESTED on a real PC)
+
+```powershell
+cd "C:\Users\Ryzen 5 PC\projects\jarvis"
+git pull
+.\setup.ps1
+.\run.ps1 -Mode chess-setup
+.\run.ps1
+```
+1. Say "turn on chess coach".
+2. Open your drill page in Chrome, on Spar, and play a few moves.
+3. Say "my move is knight f3 because it develops". Time it: the answer should start within 2 seconds.
+4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
+
+It reads the move list only; it never clicks. It refuses games that start from a set position, and any page that is not Spar.
