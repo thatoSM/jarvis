@@ -13,6 +13,7 @@ FEATURES = {
     "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
     "app": ("The Jarvis app", r"(?:jarvis )?app", "jarvis.appcommands"),
     "control": ("PC control commands", r"(?:pc|system) controls?", "jarvis.control"),
+    "usage": ("Usage and internet", r"usage(?: and internet| tracking)?", "jarvis.usage"),
 }
 
 
@@ -41,6 +42,15 @@ def set_on(name: str, value: bool) -> None:
     _file().write_text(json.dumps(saved), encoding="utf-8")
 
 
+def start_background():
+    """Features that work in the background (only those switched on)."""
+    for name, (_, _, module) in FEATURES.items():
+        if on(name):
+            start = getattr(importlib.import_module(module), "start", None)
+            if start:
+                start()
+
+
 def _switch(t: str):
     for name, (label, spoken, _) in FEATURES.items():
         m = re.fullmatch(rf"(?:turn|switch) (on|off) (?:the )?(?:{spoken})|(?:turn|switch) (?:the )?(?:{spoken}) (on|off)", t)
@@ -49,6 +59,8 @@ def _switch(t: str):
             set_on(name, value)
             if on(name) != value:
                 return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
+            if value:
+                start_background()
             return res.ok(f"{label} is {'on' if value else 'off'}.", "read the setting back")
     return None
 

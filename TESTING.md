@@ -897,3 +897,9 @@ Run `.\setup.ps1`, then `.\run.ps1`, and say "turn on pc control". Then try, che
 Time each from the end of your words: target under 1 second (Wi-Fi and Bluetooth use PowerShell and will be slower).
 
 **Fans are not built.** To build them safely send your FanControl configuration file (FanControl: menu, then save the current configuration; it holds fan curves, no passwords).
+
+## Usage, care and internet (NOT TESTED on a real PC)
+
+Say "turn on usage and internet". Use the PC for ten minutes, then: "my usage today", "limit chrome to 1 minutes" (a balloon should appear once),
+"pc care", "my biggest files", "clean up my downloads" (it must list and ask; say no first), "why is the internet slow", unplug the internet for a minute
+(one "internet is down" balloon), "speed test", "delete my usage".

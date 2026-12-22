@@ -596,6 +596,8 @@ def main():
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
+    from . import features
+    features.start_background()  # nothing unless you switched one on
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)
