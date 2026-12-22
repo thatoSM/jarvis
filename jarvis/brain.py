@@ -87,9 +87,6 @@ class GeminiBrain:
         models = [main] + ([light] if light and light != main else [])
         if self.clock() < self._fallback_until and len(models) > 1:
             models = models[1:]  # the main model just failed: go straight to the lighter one for a minute
-        helium = config.HELIUM and thinking.is_reasoning(text)
-        if helium:
-            models = [config.HELIUM_MODEL, light or main]
         error = None
         for model in models:
             self._use(model)
@@ -97,18 +94,13 @@ class GeminiBrain:
                 try:
                     answer = self._ask_once(text, on_spoken if on_sentence else None, timings)
                 except Exception as err:
-                    if helium and model == config.HELIUM_MODEL and not spoken:
-                        error = err  # not on your key, out of quota, anything: the lighter model answers instead
-                        break
                     if spoken or not is_transient(err):
                         raise
                     error = err
                     if attempt < config.GEMINI_RETRIES:
                         self.sleep(2 ** attempt)  # 1 s, then 2 s
                     continue
-                if helium:
-                    self._use(main)  # hard questions only: the next one starts on the usual model
-                elif model != main:
+                if model != main:
                     self._fallback_until = self.clock() + config.GEMINI_FALLBACK_HOLD
                 else:
                     self._fallback_until = 0.0

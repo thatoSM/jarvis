@@ -5,7 +5,7 @@ The mistake log is OFF unless MISTAKE_LOG=1. "Fix that, it should be X" is your 
 import json
 import time
 
-from . import config
+from . import config, failures
 
 last = None  # (heard, answered) of the newest exchange, in memory only
 
@@ -29,6 +29,11 @@ def cases():
 
 
 def wrong():
+    if config.RECORD_FAILURES:
+        failures.save(*(last or ("", "")))
+        if config.MISTAKE_LOG and last:
+            _append(config.MISTAKE_LOG_FILE, {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": last[0], "answered": last[1]})
+        return "Saved the last 30 seconds on this PC."
     if not last:
         return "There is nothing to mark yet."
     if not config.MISTAKE_LOG:
@@ -47,7 +52,7 @@ def fix(meant=""):
 
 
 def delete_all():
-    gone = 0
+    gone = failures.delete_all()
     for path in (config.MISTAKE_LOG_FILE, config.TEST_CASES_FILE, config.ACTION_LOG_FILE):
         if path.exists():
             path.unlink()

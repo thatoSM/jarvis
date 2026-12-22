@@ -136,11 +136,6 @@ LOGPROB_MIN = float(os.getenv("LOGPROB_MIN", "-1.0"))  # ...or its average log-p
 COMPRESSION_MAX = float(os.getenv("COMPRESSION_MAX", "2.4"))  # repetitive text ("you you you you") compresses too well: Whisper's loop sign
 CONTEXT_IDLE_SECONDS = float(os.getenv("CONTEXT_IDLE_SECONDS", "120"))  # after this much quiet the chat context is forgotten (facts and notes stay)
 WAKE_LOG = _flag("WAKE_LOG", True)  # one line per wake in data/wake-triggers.csv, to tune false wakes
-# Screen questions ("what's on my screen?") with a small local vision model. OFF by default: it is a 1.7 GB download.
-# Turn on in .env:  SCREEN_VISION=1  after  ollama pull moondream  (1.7 GB on the Ollama library page). The screenshot goes
-# only to your own Ollama, is never saved, and nothing is looked at unless you ask.
-SCREEN_VISION = os.getenv("SCREEN_VISION", "0").strip().lower() in {"1", "true", "yes", "on"}
-VISION_MODEL = os.getenv("VISION_MODEL", "moondream")
 SCREEN_READ = _flag("SCREEN_READ", True)  # pc_read_screen: one sharp screenshot answered by Gemini for "solve this" / "what does this say" (memory only)
 ROOT = Path(__file__).resolve().parent.parent  # the folder with requirements.txt
 VOICES_DIR = ROOT / "voices"
@@ -168,13 +163,12 @@ SYSTEM_PROMPT = (
     "Never take the user's name from what you hear: a different name in the transcript is a mishearing "
     "(or the TV), so ignore it, never use it, and never save it with remember_fact. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
-    "Use your tools when they help: the time, timers, opening an app, searching the web, looking things up on Wikipedia, "
+    "Use your tools when they help: the time, timers, opening an app, searching the web, "
     "saving or recalling facts about the user, study notes, and searching the user's StudyStash library. "
     "Only when the user asks about the computer itself (system status, health, disks, memory, startup programs, projects) "
     "use system_check and system_details, and system_action to change something. "
     "Never bring up the computer's health, disks, temperatures or services on your own, and never add such news to another answer. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
-    "If a Wikipedia answer says it is unverified or offline, tell the user that. "
     "To delete a note, find its number with list_notes or search_notes first. "
     "Tools that open apps or delete things ask the user for a yes/no themselves, "
     "so never ask for confirmation yourself: just call the tool. "
@@ -227,12 +221,11 @@ def system_prompt(local: bool = False) -> str:
     return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
 
 
-HELIUM = _flag("HELIUM", False)  # OFF. 1 = gemini-helium for hard text questions and screen reading, Flash-Lite if it fails
-HELIUM_MODEL = os.getenv("HELIUM_MODEL", "gemini-helium")
 ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did lives in memory only
 ACTION_LOG_FILE = DATA_DIR / "actions.jsonl"
 MISTAKE_LOG = _flag("MISTAKE_LOG", False)  # OFF: "that was wrong" records nothing
 MISTAKE_LOG_FILE = DATA_DIR / "mistakes.jsonl"
+RECORD_FAILURES = _flag("RECORD_FAILURES", False)  # OFF: 1 = "that was wrong" saves the last 30 s of sound and log, on this PC only
 TEST_CASES_FILE = DATA_DIR / "test-cases.jsonl"  # written only when you say "fix that ..."
 FORCE_OFFLINE = False  # set by --offline and the offline test
 

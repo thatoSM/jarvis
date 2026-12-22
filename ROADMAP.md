@@ -4,6 +4,11 @@ This plan replaces every earlier brief, including the old "STOP until the PC tes
 
 **Goal:** the best free Windows voice assistant for daily use: fast, honest, safe, useful offline, and better than OpenAI Skydive on the tasks actually done.
 
+## Feature freeze
+
+No new features (PR 4, the new look, and Phase 5) until Jarvis is **stable**: 7 days of normal use with no cut answers, no wrong actions and no crashes.
+No pull request merges unless the whole regression set passes. Every new bug gets a replay test that fails first (see REGRESSIONS.md).
+
 ## Rules
 - One PR per item, with a test that fails before and passes after. Merge once CI passes.
 - Free only. Never enable billing. Must fit a GTX 1660 SUPER (6 GB) and 16 GB RAM.

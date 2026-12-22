@@ -1,4 +1,4 @@
-"""Master plan items 7 to 18: daily 30, local tasks, helium, GPU care, model bench, offline control, what Jarvis learns."""
+"""Master plan items 7 to 18: daily 30, local tasks, GPU care, model bench, offline control, what Jarvis learns."""
 import io
 import tempfile
 import unittest
@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_commands  # noqa: F401  (fake Gemini before jarvis.tools is imported)
-from jarvis import (actionlog, brain, config, confirm, daily30, gpumanager, heliumbench, localcmd, localextra, memory,
+from jarvis import (actionlog, brain, config, confirm, daily30, gpumanager, localcmd, localextra, memory,
                     mistakes, modelbench, offlinepc, offlinescreen, sight)
 from jarvis.gpu import parse
 from jarvis.tools import memory_tools, pc
@@ -155,33 +155,6 @@ class GpuCare(unittest.TestCase):
         self.assertFalse(gpumanager.fits("llama3.2:3b", card(), gaming=True)[0])
         self.assertTrue(gpumanager.game_running(query=lambda: 3))
         self.assertFalse(gpumanager.game_running(query=lambda: 5))
-
-
-class Helium(unittest.TestCase):
-    def test_off_by_default(self):
-        self.assertFalse(config.HELIUM)
-
-    def test_hard_questions_try_helium_and_fall_back_to_flash_lite(self):
-        used = []
-        b = brain.GeminiBrain.__new__(brain.GeminiBrain)
-        b.model, b.clock, b._fallback_until, b.sleep = config.GEMINI_MODEL, lambda: 0.0, 0.0, lambda s: None
-        b._use = lambda model: setattr(b, "model", model)
-
-        def once(text, on_sentence, timings):
-            used.append(b.model)
-            if b.model == config.HELIUM_MODEL:
-                raise RuntimeError("404 model not found")
-            return "x is 8"
-        b._ask_once = once
-        with mock.patch.object(config, "HELIUM", True):
-            self.assertEqual(b.ask("solve 3x + 7 = 31 step by step"), "x is 8")
-        self.assertEqual(used, [config.HELIUM_MODEL, config.GEMINI_FALLBACK_MODEL])
-        self.assertEqual(b.model, config.GEMINI_MODEL)
-
-    def test_benchmark_scores_known_answers(self):
-        rows = heliumbench.run(["m"], ask=lambda model, q, image=None: "408", make_picture=lambda q: b"")
-        self.assertEqual(rows[0][2], 1)
-        self.assertIn("| m | text | 1/6 |", heliumbench.report(rows))
 
 
 class ModelBench(unittest.TestCase):

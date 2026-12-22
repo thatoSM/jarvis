@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, geminilog, intent, memory, speakerid, status, stopflag
+from . import config, confirm, geminilog, intent, memory, mistakes, speakerid, status, stopflag
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .tools import ALL_TOOLS
@@ -821,6 +821,7 @@ class LiveSession:
             if user and model:
                 memory.save_message("user", user, confirm.turn_asked())  # action flag: this exchange asked a yes/no
                 memory.save_message("model", model, confirm.turn_asked())
+                mistakes.note(user, model)  # so "that was wrong" knows what it was about in Live too
                 convo.exchanges += 1
         if convo.turn_open:
             confirm.end_turn()

@@ -65,7 +65,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
 - `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by word first, then by meaning via Ollama)
-- `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`); `jarvis/tools/wikipedia.py` - `wikipedia_lookup`
+- `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`)
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
 - `jarvis/autostart.py` - tray icon + supervisor that starts and restarts Jarvis at logon (`install-autostart.ps1`)
 - `jarvis/dashboard/` - system dashboard: `host.py` (the only code that touches the PC), `probes.py`, `checks.py`, `actions.py`
@@ -196,29 +196,17 @@ Everything else (memory, startup programs, projects, ordinary warnings) is only 
 
 ## What works with no internet
 
-When Jarvis is on the local model **and** there is no internet, he says it once, right after the answer you are getting (never over it): "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search, Wikipedia and StudyStash search." When Gemini answers again he says "Back online." Ask "what works offline?" any time (`offline_help` tool).
+When Jarvis is on the local model **and** there is no internet, he says it once, right after the answer you are getting (never over it): "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search and StudyStash search." When Gemini answers again he says "Back online." Ask "what works offline?" any time (`offline_help` tool).
 
 | Works offline | Does not work offline |
 |---|---|
 | Chat (local Ollama model, weaker than Gemini) | Web search (says it needs the internet) |
-| Notes search (by words, then by meaning if Ollama runs) | Wikipedia (you get an answer from the local model, labelled UNVERIFIED) |
+| Notes search (by words, then by meaning if Ollama runs) | Screen questions (needs Gemini) |
 | PC actions (open apps, with yes/no) | StudyStash search (searches your local notes instead and says so) |
 | Timers: "set a 10 minute timer for pasta" (forgotten if Jarvis restarts) | |
 | System status | |
 
 `tests/test_offline_notice.py` blocks the network and runs every "works" row, so this table cannot quietly become untrue.
-
-### "What's on my screen?" (optional, off by default)
-
-A small local vision model, **moondream** (1.7 GB on the Ollama library page, so under the 2 GB limit; it is not downloaded for you). To turn it on:
-
-```powershell
-ollama pull moondream          # 1.7 GB download, only if you want this
-# then add this line to .env:
-# SCREEN_VISION=1
-```
-
-Then ask "what's on my screen?". The screenshot is sent only to your own Ollama, kept in memory, never saved, and only taken when you ask. It is small and can be wrong, and it uses video memory only for `OLLAMA_KEEP_ALIVE` seconds.
 
 ## Offline mode results
 
@@ -320,8 +308,7 @@ STUDYSTASH_PASSWORD=your-studystash-password
 Jarvis logs in by itself because StudyStash access tokens expire after 15 minutes. You can put an access token in `STUDYSTASH_TOKEN` instead, but it will stop working quickly.
 Try: "Search StudyStash for derivatives". If the server is asleep you will see `waking StudyStash…` (Render's free tier needs up to a minute). If it never wakes, Jarvis says so and searches your local notes instead.
 
-## Wikipedia and notes search
-- "Look up Alan Turing on Wikipedia": uses the free Wikipedia API (no download, no key). With Wi-Fi off, Jarvis says it is offline and answers from the local Ollama model, labelled **UNVERIFIED**.
+## Notes search
 - Notes search looks for your words first. If no note has them it searches by meaning (at most 2.5 s): Jarvis embeds each note once with `nomic-embed-text` (already in Ollama; about 270 MB) and keeps the vectors in `data/jarvis.db`. Works offline. If Ollama is not running or is still loading, it says the meaning search was not available.
 - `.env` options: `EMBED_MODEL` (default `nomic-embed-text`). Ollama is asked to unload models 60 seconds after use, so the GPU is free again.
 

@@ -162,8 +162,8 @@ def _():
 
 @check("Windows OCR reads the words in a picture (offline screen reading)")
 def _ocr():
-    from jarvis import heliumbench, offlinescreen
-    out = offlinescreen.ocr_jpeg(heliumbench.picture("The quick brown fox jumps over the lazy dog"))
+    from jarvis import checkall, offlinescreen
+    out = offlinescreen.ocr_jpeg(checkall.render_question("The quick brown fox jumps over the lazy dog", []))
     print("   OCR read:", out.strip()[:100])
     assert "quick" in out.lower() and "lazy" in out.lower(), "OCR did not read the test picture"
 
