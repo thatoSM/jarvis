@@ -11,33 +11,39 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import config, confirm, geminilog, localcmd, overlay, speakerid, stopflag
+from .. import config, confirm, geminilog, localcmd, overlay, request, screenread, speakerid, stopflag
 from ..pcbench import env
 from ..pcbench.tracker import Tracker
 from ..tools.apps import _window_of
 from ..winproc import NO_WINDOW
+from . import cases as case_list
 from . import score
 from .cases import CASES, maths_page
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
-_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded", re.I)
+_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
 RETRY_WAIT = 30.0  # seconds before requests that met a Google outage are tried again
 MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style='font-size:28px'><p>Question. The function f has "
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
 
 
-class SpokenSource:
-    """Stands in for the microphone: plays one clip in real time, then room silence. Waits while he is talking."""
+TURN_GAP, TURN_WAIT = 2.0, 30.0  # quiet after his answer before the next request; the longest to wait for one
 
-    def __init__(self, clip, muted, clock=time.monotonic):
-        self.clip, self.muted, self.clock = clip, muted, clock
+
+class SpokenSource:
+    """Stands in for the microphone: plays the clip in real time, then room silence. Waits while he is talking.
+    With several clips, the next one is spoken when answered(n) says request n has had its answer."""
+
+    def __init__(self, clip, muted, clock=time.monotonic, answered=lambda n: None):
+        self.clips = list(clip) if isinstance(clip, list) else [clip]
+        self.clip, self.muted, self.clock, self.answered = self.clips[0], muted, clock, answered
         self.ended_at = None
         self._stop = threading.Event()
         self._thread = None
 
     def start(self, on_chunk):
         def run():
-            at = 0
+            at, n, over = 0, 1, None
             while not self._stop.is_set():
                 time.sleep(CHUNK / 16000.0)
                 if self.muted():
@@ -45,7 +51,13 @@ class SpokenSource:
                 block = self.clip[at:at + CHUNK]
                 at += CHUNK
                 if len(block) < CHUNK:
+                    over = over or self.clock()
                     self.ended_at = self.ended_at or self.clock()
+                    if n < len(self.clips):
+                        heard = self.answered(n)  # when his answer to request n came, or None
+                        if (heard and self.clock() - heard >= TURN_GAP) or self.clock() - over >= TURN_WAIT:
+                            self.clip, at, over, self.ended_at = self.clips[n], 0, None, None
+                            n += 1
                     block = np.concatenate([block, np.zeros(CHUNK - len(block), np.int16)])
                 on_chunk(block.tobytes())
         self._thread = threading.Thread(target=run, daemon=True, name="realtest-mic")
@@ -82,6 +94,8 @@ class World:
     def __init__(self):
         self.folder = Path(tempfile.mkdtemp(prefix="jarvis-realtest-"))
         self.browsers = []
+        self.profiles = 0
+        self.window = None  # handle of the test browser window
         self.session = env.Session()
 
     def begin(self):
@@ -118,12 +132,15 @@ class World:
             return "jarvis-test" in title or env.PAGE_TITLE in title
         if env.IS_WIN and not winfocus.focus(ours, wait=1.0):
             raise RuntimeError("the test browser window did not come to the front, so nothing was done in your browser")
+        self.window = winfocus.front()
 
     def _show(self, files):
         exe = self._browser_exe()
         if not exe:
             raise RuntimeError("no Edge, Chrome or Brave found for a throw-away window")
-        profile = self.folder / f"profile-{len(self.browsers)}"  # its own profile: your tabs are never in this window
+        # its own profile, never used before: your tabs are never in it, and no old tabs or "Restore pages" come back
+        profile = self.folder / f"profile-{self.profiles}"
+        self.profiles += 1
         self.browsers.append(subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
                                                "--new-window", *files], creationflags=NO_WINDOW))
         time.sleep(3.0)
@@ -210,8 +227,11 @@ def run_case(case, clip, world, make_session):
     lines, spoken_local, last = [], [], [None]
     source = []
 
+    def answered(n):
+        return last[0] if len(score.answers(lines)) >= n else None
+
     def source_factory(mic, muted):
-        source.append(SpokenSource(clip, muted))
+        source.append(SpokenSource(clip, muted, answered=answered))
         return source[0]
 
     outage = []
@@ -226,20 +246,34 @@ def run_case(case, clip, world, make_session):
 
     stopflag.clear()
     overlay.set_show_me(False)
+    case_list.test_window = None
+    earlier = set(threading.enumerate()) - {threading.current_thread()}  # a late failure of an earlier request is not this one's
+    spare = []  # the backup reader answered for Google
     world.begin()
     error, left = "", []
     record = geminilog.record
 
     def note(where, why):  # the screen tool and the backup report their failures here
-        if _OUTAGE.search(why):
-            outage.append(why)
+        if threading.current_thread() not in earlier:
+            if _OUTAGE.search(why):
+                outage.append(why)
+            if why.startswith(screenread.GOOGLE_DOWN):
+                spare.append(why)
         record(where, why)
     geminilog.record = note
+    log_call = request.log_call
+
+    def calls(name, args, result, bad):
+        if name == "pc_read_screen" and "did not finish in" in result:  # Google never came back
+            spare.append(result)
+        log_call(name, args, result, bad)
+    request.log_call = calls
     try:
         if case.setup:
             case.setup(world)
+            case_list.test_window = getattr(world, "window", None)
         # a question nobody expects is answered "no", so a surprise can never be approved
-        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True) as tracker:
+        with Tracker((), case.answer if case.asks[1] else False, risky_ok=True, closes=case.closes) as tracker:
             live = make_session(source_factory, Speakerless)
 
             def local(answer):
@@ -253,20 +287,23 @@ def run_case(case, clip, world, make_session):
                 error = f"Live failed: {err}"
         answer = " ".join(score.answers(lines))
         ok, evidence = case.check(answer)
+        if ok and case.then and spoken_local:
+            ok, evidence = False, f"the local voice spoke while Live was connected: {spoken_local[0][:80]!r}"
         if not ok and case.setup is maths_page:
             _keep_picture(case.id)
     except Exception as err:
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
         geminilog.record = record
+        request.log_call = log_call
         left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
     seconds = last[0] - ended if last[0] and ended else 0.0
     asked = len(tracker.questions) if tracker else 0
     unapproved = tracker.unapproved if tracker else []
-    row = score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
+    row = score.judge(case, None if ok is None else ok and not error, error or evidence, lines, asked, unapproved, seconds)
     row["left_open"] = left or []
-    row["unavailable"] = not row["correct"] and bool(outage or _OUTAGE.search(error))
+    row["unavailable"] = bool(spare) or (not row["correct"] and bool(outage or _OUTAGE.search(error)))
     return row
 
 
@@ -314,9 +351,12 @@ def clips(cases):
     people = People(config.DATA_DIR / "humantest" / "voices", names=PEOPLE_VOICES[:1])
     out = {}
     for case in cases:
-        audio = np.asarray(people.say(case.say), np.float32)
-        lead = np.zeros(8000, np.float32)
-        out[case.id] = (np.clip(np.concatenate([lead, audio]), -1, 1) * 32767).astype(np.int16)
+        said = []
+        for words in (case.say, *case.then):
+            audio = np.asarray(people.say(words), np.float32)
+            lead = np.zeros(8000, np.float32)
+            said.append((np.clip(np.concatenate([lead, audio]), -1, 1) * 32767).astype(np.int16))
+        out[case.id] = said if case.then else said[0]
     return out
 
 

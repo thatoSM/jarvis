@@ -37,7 +37,7 @@ class Conversation:
         self.c = live._Convo(lambda: self.t)
         self.p = self.s._player = Player(lambda: self.t < self.c.play_end)
         self.s.spoken_now = lambda: self.s.his_words(self.c)
-        self.local_said, self.lines = [], []
+        self.local_said, self.lines, self.relayed = [], [], []
         self.s.local_speak = self.local_said.append
         self.commands = commands or {}
         self.s.local_handler = lambda text: self.commands.get(text.strip().lower().rstrip(".?!"))
@@ -86,6 +86,7 @@ class Conversation:
         if echo:
             self.feed_back(echo)
         self.recv(turn_complete=True)
+        self.say_waiting_line()
         new = self.p.queue[queued_before:] if self.p.cleared == cleared_before else list(self.p.queue)
         spoke_locally = len(self.local_said) > local_before
         self.test.assertFalse(spoke_locally and new, f"two voices answered {you!r}")
@@ -94,6 +95,22 @@ class Conversation:
         if listen:
             self.playing_ends()
         return b"".join(new)
+
+    def say_waiting_line(self):
+        """A line the PC worked out (a local command's answer) goes to Gemini, who says it in his own voice."""
+        if not self.c.truth:
+            return
+        sent = []
+
+        async def send_realtime_input(**kw):
+            sent.append(kw["text"])
+        self.c.session = NS(send_realtime_input=send_realtime_input)
+        asyncio.run(self.s._relay_due(None, self.c, self.p, self.t, self.lines.append))
+        line = sent[0].split('nothing else: "', 1)[1].rstrip('"')
+        self.relayed.append(line)
+        self._mark += 1
+        self.recv(text=line, data=audio(self._mark, 1.0))
+        self.recv(turn_complete=True)
 
     def check(self):
         self.test.assertEqual(self.p.cleared <= self.stops * 2, True, "an answer was cut although you did not stop him")

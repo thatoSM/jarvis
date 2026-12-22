@@ -28,6 +28,22 @@ if ($Ask -eq 'focused') {
   exit 0
 }
 $window = $A::FromHandle([IntPtr]$Handle)
+if ($Ask -eq 'textarea') {
+  # the editor on screen (a hidden tab's editor is off screen): put the cursor in it and read it
+  foreach ($type in @([System.Windows.Automation.ControlType]::Document, [System.Windows.Automation.ControlType]::Edit)) {
+    foreach ($e in (Find $window $A::ControlTypeProperty $type)) {
+      if ($e.Current.IsOffscreen -or -not $e.Current.IsKeyboardFocusable) { continue }
+      $e.SetFocus()
+      $text = ''
+      $p = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$p)) { $text = $p.DocumentRange.GetText(20000) }
+      elseif ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $text = $p.Current.Value }
+      ConvertTo-Json -Compress @{ name = "$($e.Current.Name)"; text = "$text" }
+      exit 0
+    }
+  }
+  exit 0
+}
 if ($Ask -eq 'display') {
   $found = Find $window $A::AutomationIdProperty 'CalculatorResults'
   if ($found.Count) { ConvertTo-Json -Compress @{ display = "$($found[0].Current.Name)" } }
@@ -83,6 +99,11 @@ def display(handle):
     """What the Calculator shows ("42"), or None."""
     name = (_ask("display", handle) or {}).get("display")
     return None if name is None else name.replace("Display is", "").strip()
+
+
+def text_area(handle):
+    """Put the cursor in the window's text area. {"name": str, "text": str} of it, or None."""
+    return _ask("textarea", handle)
 
 
 def focused():

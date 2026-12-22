@@ -58,7 +58,9 @@ TAB_KEYS = ("ctrl+t", "ctrl+tab", "ctrl+shift+tab", "ctrl+shift+t")
 
 
 def _press(combo, said):
-    if combo in TAB_KEYS and not winfocus.focus(winfocus.is_browser):
+    # WHY: Notepad has tabs too; with it in front, "open a new tab" means a Notepad tab, not the browser
+    notepad = sight.foreground_title().endswith("- Notepad")
+    if combo in TAB_KEYS and not notepad and not winfocus.focus(winfocus.is_browser):
         return "I could not bring a browser to the front, so I did not press anything."
     if problem := _blocked():
         return problem

@@ -94,6 +94,24 @@ class PcBase(unittest.TestCase):
         return pc.pc_look(web_page_only=True)
 
 
+def fake_keyboard(test, title):
+    """Notepad is typed on the keyboard: a fake one, with a text area that shows what was typed. title() -> front window.
+    Returns the list of what was typed."""
+    from jarvis import uia, winfocus, winsearch
+    from jarvis.tools import pc
+    typed = []
+    for obj, name, value in ((pc.sight, "foreground_title", title), (winfocus, "focus", lambda match, wait=0.3: match(title())),
+                             (winsearch, "type_text", typed.append), (pc.health, "screen_locked", lambda: False),
+                             (pc.health, "window_is_elevated", lambda: False),
+                             (uia, "focused", lambda: {"password": False, "name": "Text editor", "text": "".join(typed)}),
+                             (uia, "text_area", lambda handle: {"name": "Text editor", "text": "".join(typed)}),
+                             (pc.time, "sleep", lambda s: None)):
+        patcher = mock.patch.object(obj, name, value)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    return typed
+
+
 class PcTools(PcBase):
     # ----- client -----
     def test_client_lists_server_tools_and_passes_arguments(self):
@@ -232,9 +250,10 @@ class PcTools(PcBase):
     def test_plain_newlines_in_notepad_do_not_ask_but_tabs_do(self):
         self.set_screen('window "Untitled - Notepad"\n├── (400,300) edit "Text editor"  [action: type]\n')
         self.look()
+        typed = fake_keyboard(self, lambda: "Untitled - Notepad")
         pc.pc_type("line one\nline two\r\nline three", 400, 300)
         self.assertEqual(self.confirm.asked, [])
-        self.assertEqual(self.calls()[-1]["tool"], "Type")
+        self.assertEqual(typed, ["line one\nline two\r\nline three".replace("\r\n", "\n")])
         pc.pc_type("a\tb", 400, 300)
         self.assertEqual(len(self.confirm.asked), 1)
 

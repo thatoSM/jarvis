@@ -43,8 +43,12 @@ def _truth(result) -> str:
     return first
 
 
+# said after a SUCCESS in Windows search ("typed it and stopped, as asked"): not a failure
+_AS_ASKED = "I did not press Enter or open anything."
+
+
 def failed(result) -> bool:
-    return bool(_FAILED.search(str(result).split("\n", 1)[0])) or "Check: NOT VERIFIED" in str(result)
+    return bool(_FAILED.search(str(result).split("\n", 1)[0].replace(_AS_ASKED, ""))) or "Check: NOT VERIFIED" in str(result)
 
 
 def reason_of(result) -> str:
@@ -81,6 +85,7 @@ class Request:
         self.declined = set()  # questions already answered with no
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.fails = {}  # (tool, reason) -> how often
+        self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
         self._lock = threading.Lock()

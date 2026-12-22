@@ -11,6 +11,7 @@ import os
 import json
 import re
 import sys
+import threading
 import time
 
 from . import config, look, sight
@@ -55,11 +56,62 @@ def google_down(err) -> bool:
                                    "connectionerror", "getaddrinfo"))
 
 
-def backup(question: str, read=None, title=None):
+# Google keeps the first and best chance. The PC's own reader is prepared late and used only if Google fails or is not in by the
+# time the tool must answer (Live gives a tool TOOL_GIVE_UP = 25 s; good Google answers have taken 23 s).
+PREPARE_BACKUP_AT, ANSWER_BY = 15.0, 24.0
+GOOGLE_DOWN = "GOOGLE DOWN: "  # marks these lines in gemini-failures.csv (realtest counts them as "Google unavailable")
+
+
+class _Later:
+    """One call running in its own thread; wait() for it as long as you like."""
+
+    def __init__(self, work, name):
+        self.value = self.error = None
+        self._done = threading.Event()
+
+        def run():
+            try:
+                self.value = work()
+            except BaseException as err:  # handed to whoever is still waiting; a late failure is nobody's business
+                self.error = err
+            finally:
+                self._done.set()
+        threading.Thread(target=run, daemon=True, name=name).start()
+
+    def wait(self, seconds) -> bool:
+        return self._done.wait(max(0.0, seconds))
+
+
+def google_or_backup(question, jpeg, ask, title=None):
+    """(Google's data, None) or (None, the backup's answer). Raises ScreenReadError when neither has one."""
+    began = time.monotonic()
+    google = _Later(lambda: solve(question, jpeg, ask), "screen-google")
+    spare = None
+    if not google.wait(PREPARE_BACKUP_AT):
+        spare = _Later(lambda: backup(question, jpeg=jpeg, title=title), "screen-backup")
+    if google.wait(began + ANSWER_BY - time.monotonic()):
+        if google.error is None:
+            return google.value, None
+        if not isinstance(google.error, GoogleDown):
+            raise google.error
+        failure = google.error
+    else:
+        failure = GoogleDown("I couldn't read the screen because Gemini did not answer in time.")
+    spare = spare or _Later(lambda: backup(question, jpeg=jpeg, title=title), "screen-backup")
+    spare.wait(max(0.5, began + ANSWER_BY - time.monotonic()))
+    from . import geminilog
+    geminilog.record("read_screen", GOOGLE_DOWN + str(failure))
+    if spare.value:
+        return None, spare.value
+    raise ScreenReadError(str(failure))
+
+
+def backup(question: str, read=None, title=None, jpeg=None):
     """The offline reader's answer, marked as the backup; None when it has nothing."""
     from . import offlinescreen
     try:
-        text = (read or offlinescreen.read)(title=title)
+        sources = {"ui": lambda: offlinescreen.ocr_jpeg(jpeg), "ocr": offlinescreen.ui_text} if jpeg else {}  # the same picture first
+        text = (read or offlinescreen.read)(title=title, **sources)
     except Exception as err:
         print(f"(backup screen reader failed: {err})")
         return None
@@ -463,13 +515,13 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         raw = (grab or (lambda: _grab_helper() or _grab_local()))()
         jpeg, size, cropped = prepare(raw)
         mark("screenshot")
-        data = solve(question, jpeg, ask)
+        data, spare = google_or_backup(question, jpeg, ask, title=title)
         mark("Gemini")
+        if spare:
+            return spare
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
-        if isinstance(err, GoogleDown) and (spare := backup(question, title=title)):
-            return spare
         return str(err)
     except Exception as err:
         return f"I couldn't look at the screen: {type(err).__name__}."

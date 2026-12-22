@@ -22,10 +22,8 @@ class FileProtection(base.PcBase):
         super().setUp()
         fileguard.forget()
         self.addCleanup(fileguard.forget)
-        patcher = mock.patch.object(sight, "foreground_title", lambda: self.front)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.front = ""
+        self.keys = base.fake_keyboard(self, lambda: self.front)  # also patches sight.foreground_title
 
     def open(self, title):
         self.front = title
@@ -34,7 +32,7 @@ class FileProtection(base.PcBase):
         pc.pc_look()
 
     def typed(self):
-        return [c for c in self.calls() if c["tool"] in ("Type", "Shortcut")]
+        return [c for c in self.calls() if c["tool"] in ("Type", "Shortcut")] + self.keys
 
     def test_new_empty_tab_is_typed_into_without_asking(self):
         self.open("Untitled - Notepad")

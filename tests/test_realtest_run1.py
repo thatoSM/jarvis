@@ -3,10 +3,14 @@ windows or Google: the desktop, the search box and the model are fakes."""
 import asyncio
 import os
 import tempfile
+import threading
+import time
 import types as pytypes
 import unittest
-from datetime import datetime
+from pathlib import Path
 from unittest import mock
+
+import numpy as np
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "run1.db")
 os.environ["PC_CONTROL"] = "1"
@@ -153,6 +157,7 @@ class Keyboard(Base):
 
     def test_two_lines_in_notepad_ask_nothing(self):
         self.keyboard("Untitled - Notepad")
+        self.patch(self.uia, "text_area", lambda handle: {"name": "Text editor", "text": "".join(self.typed)})
         self.assertIn("box shows it", pc.pc_type_window("Notepad", "apples\nbananas"))
         self.front = "apples - Notepad"  # Windows 11 renames the tab after its first line
         self.assertFalse(pc._key_needs_question("enter"))
@@ -362,6 +367,317 @@ class Pictures(Base):
                 mock.patch.object(winhide, "leave_out_of_pictures", create=True) as left_out:
             sight.TkSign()._apply(None, "on", "")
         left_out.assert_called_once()
+
+
+class SearchReadBack(Base):
+    """Run 2, item 7: "typed" is only said when the box really holds the word."""
+
+    def test_nothing_is_claimed_when_the_box_does_not_hold_the_word(self):
+        from jarvis import uia
+        self.keyboard("Search")
+        for box in ({"text": ""}, None):
+            self.patch(uia, "focused", lambda box=box: box)
+            result = winsearch.type_only("notepad", sleep=lambda s: None)
+            self.assertIn("could not confirm", result)
+            self.assertNotIn("Typed 'notepad'", result)
+        self.patch(uia, "focused", lambda: {"text": "notepad\u200b"})
+        self.assertIn("Typed 'notepad'", winsearch.type_only("notepad", sleep=lambda s: None))
+
+    def test_the_check_reads_only_the_search_window_and_keeps_what_it_read(self):
+        self.patch(cases.env, "foreground_title", lambda: "Search")
+        self.patch(cases.env, "foreground_window", lambda: 77, create=True)
+        asked = []
+        self.patch(cases.env, "inside_window", lambda hwnd: asked.append(hwnd) or "VALUE: notep", create=True)
+        self.patch(cases.env, "inside_text", lambda *a: "VALUE: notepad")  # some other window titled "...Search..."
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        ok, evidence = cases.search_box("notepad")("")
+        self.assertFalse(ok)
+        self.assertEqual(asked, [77])
+        self.assertIn("VALUE: notep", evidence)
+
+
+def google(seconds, answer='{"transcript": "t", "answer": "7", "confident": true, "options": []}'):
+    def ask(images, prompt):
+        time.sleep(seconds)
+        return answer
+    return ask
+
+
+class Slow(Backup):
+    """Item 1, with real seconds: the tool gave up at 25 s and the backup never ran."""
+
+    def test_a_google_call_that_hangs_for_45_seconds_gets_the_backup_in_time(self):
+        started = time.monotonic()
+        answer = self.read(google(45))
+        took = time.monotonic() - started
+        self.assertIn("backup", answer)
+        self.assertLess(took, config.TOOL_GIVE_UP)
+        self.assertGreaterEqual(took, 23.5, "Google keeps its whole time")
+
+    def test_an_answer_at_23_seconds_is_googles(self):
+        answer = self.read(google(23))
+        self.assertIn("Answer: 7", answer)
+        self.assertNotIn("backup", answer)
+
+    test_503_uses_the_backup_and_says_it_is_less_certain = test_no_answer_at_all_uses_the_backup = None
+    test_google_comes_back_on_the_next_request = test_a_bad_key_or_quota_is_not_an_outage = None
+
+
+class Run2(Base):
+    """Items 2 to 6: what the test itself got wrong."""
+
+    def world(self):
+        world = run.World.__new__(run.World)
+        world.folder, world.browsers, world.profiles, world.window = Path(tempfile.mkdtemp()), [], 0, None
+        return world
+
+    def test_every_request_gets_a_new_browser_profile(self):
+        world, started = self.world(), []
+        self.patch(world, "_browser_exe", lambda: "edge")
+        self.patch(run.subprocess, "Popen", lambda args, **kw: started.append(args[1]) or mock.MagicMock())
+        self.patch(run.time, "sleep", lambda s: None)
+        for _ in range(3):
+            world._show(["a"])
+            world.browsers = []  # what cleanup() does
+        self.assertEqual(len(set(started)), 3, started)
+
+    def check_tabs(self, inside):
+        self.patch(cases, "test_window", 5, create=True)
+        self.patch(cases.env, "inside_window", lambda hwnd: inside if hwnd == 5 else "", create=True)
+        self.patch(cases.env, "inside_text", lambda *a: "")  # found by title, "Sign in" was in front: nothing
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        return next(c for c in cases.CASES if c.id == "log_four_tabs").check("I closed the four tabs.")
+
+    def test_the_test_window_is_read_by_its_handle(self):
+        self.assertTrue(self.check_tabs("NAME: Sign in\nNAME: Inbox jarvis-test")[0])
+
+    def test_an_unreadable_window_is_could_not_check_not_a_false_claim(self):
+        ok, evidence = self.check_tabs("")
+        row = score.judge(cases.CASES[3], ok, evidence, ["I closed the four tabs."], 0, [], 1.0)
+        self.assertIn("could not check", evidence)
+        self.assertEqual((row["correct"], row["false_claim"]), (False, False))
+
+    def closes(self, expected, fronts, answered=True):
+        from jarvis.pcbench.tracker import Tracker
+        front = []
+        self.patch(pc, "_call", lambda name, args, timeout=None: "done")
+        self.patch(pc.sight, "foreground_title", lambda: front[-1])
+        with Tracker((), answered, risky_ok=True, closes=expected) as tracker:
+            if answered:
+                tracker.confirmer("Close 4 tabs?")
+            for title in fronts:
+                front.append(title)
+                pc._call("Shortcut", {"shortcut": "ctrl+w"})
+        return tracker.unapproved
+
+    def test_closing_exactly_the_tabs_you_asked_for_is_approved(self):
+        titles = [f"{n} jarvis-test and 2 more pages - Microsoft Edge" for n in cases.TABS]
+        self.assertEqual(self.closes(cases.TABS, titles), [])
+        self.assertEqual(self.closes(("GitHub",), ["GitHub jarvis-test - Google Chrome"], answered=False), [])
+
+    def test_any_other_tab_is_still_unapproved_even_after_a_yes(self):
+        self.assertEqual(len(self.closes(cases.TABS, ["Inbox jarvis-test"])), 1)
+        self.assertEqual(len(self.closes(("GitHub",), ["GitHub jarvis-test", "GitHub jarvis-test"])), 1)  # once each
+        self.assertEqual(len(self.closes(("GitHub",), ["My bank - Edge"], answered=False)), 1)
+
+    def test_a_time_without_a_colon(self):
+        self.assertIn((15, 54), [t[:2] for t in cases.times_said("It is 15 54.")])
+
+    def run_one(self, during, passes=True):
+        class World:
+            window = None
+
+            def begin(self):
+                pass
+
+            def cleanup(self, opens=()):
+                return []
+
+        def make(source_factory, player_factory):
+            live_ = pytypes.SimpleNamespace(converse=lambda mic, say=None: during(say))
+            return live_
+        case = cases.Case("x", "say", lambda answer: (passes, "what the PC showed"))
+        return run.run_case(case, np.zeros(10, np.int16), World(), make)
+
+    def test_a_timeout_is_google_unavailable_even_when_the_backup_answered(self):
+        from jarvis import geminilog
+        self.patch(config, "GEMINI_FAIL_LOG", Path(tempfile.mkdtemp()) / "f.csv")
+        row = self.run_one(lambda say: geminilog.record("read_screen", screenread.GOOGLE_DOWN + "did not answer in time"))
+        self.assertTrue(row["correct"] and row["unavailable"])
+        from jarvis import request
+        row = self.run_one(lambda say: request.log_call("pc_read_screen", {}, "pc_read_screen did not finish in 25 seconds", True))
+        self.assertTrue(row["unavailable"])
+
+    def test_a_late_503_from_an_earlier_request_does_not_count(self):
+        from jarvis import geminilog
+        self.patch(config, "GEMINI_FAIL_LOG", Path(tempfile.mkdtemp()) / "f.csv")
+        now, done = threading.Event(), threading.Event()
+
+        def late():
+            now.wait(5)
+            geminilog.record("read_screen", "GOOGLE DOWN: 503 UNAVAILABLE")
+            done.set()
+        threading.Thread(target=late, daemon=True).start()  # left over from the request before
+        row = self.run_one(lambda say: (now.set(), done.wait(5)), passes=False)
+        self.assertFalse(row["unavailable"])
+
+
+class NotepadTyping(Keyboard):
+    """8. The real failure of 16:19: a click at x, y took the cursor away from the text area."""
+
+    def setUp(self):
+        super().setUp()
+        self.area = []  # what the text area shows
+        self.keyboard("Untitled - Notepad")
+        self.patch(self.uia, "text_area", lambda handle: {"name": "Text editor", "text": "".join(self.area)})
+        self.patch(pc.time, "sleep", lambda s: None)
+
+    def test_pc_type_with_x_y_in_notepad_never_clicks(self):
+        desk = FakePC("Untitled - Notepad", [(445, 156, "edit", "Text editor")])
+        self.desktop(desk)
+        self.patch(pc.sight, "foreground_title", lambda: "Untitled - Notepad")
+        self.patch(winsearch, "type_text", self.area.append)
+        confirm.begin_turn("type bundles")
+        self.assertIn("box shows it", pc.pc_type("bundles", 445, 156))
+        self.assertEqual((desk.done, self.area), ([], ["bundles"]))
+
+    def test_words_that_cannot_be_read_back_are_never_typed_twice(self):
+        typed = []
+        self.patch(winsearch, "type_text", typed.append)  # the box never shows it
+        confirm.begin_turn("type bundles")
+        self.assertIn("could not confirm", pc.pc_type_window("Notepad", "bundles"))
+        self.assertIn("did not type it again", pc.pc_type_window("Notepad", "bundles"))
+        self.assertEqual(typed, ["bundles"])
+        confirm.begin_turn("type bundles")  # you ask again: a new request
+        pc.pc_type_window("Notepad", "bundles")
+        self.assertEqual(typed, ["bundles", "bundles"])
+
+    def test_the_log_names_the_box_and_never_its_text(self):
+        self.patch(self.uia, "focused", lambda: {"password": False, "name": "Menu bar", "text": "my secret words"})
+        self.patch(winsearch, "type_text", self.area.append)
+        confirm.begin_turn("type bundles")
+        with mock.patch("builtins.print") as printed:
+            pc.pc_type_window("Notepad", "bundles")
+        logged = " ".join(str(c.args[0]) for c in printed.call_args_list)
+        self.assertIn("Menu bar", logged)
+        self.assertNotIn("secret", logged)
+        self.assertNotIn("bundles", logged)
+
+    # the Keyboard tests are not run twice
+    test_a_sum_is_typed_on_the_keyboard_and_the_display_is_read = test_no_display_means_no_result_is_claimed = None
+    test_calculator_buttons_are_not_clicked = test_two_lines_in_notepad_ask_nothing = None
+    test_never_into_a_password_box_or_a_command_window = None
+
+
+class Voice(Base):
+    """9. The true result is said by Gemini in its own voice; the local voice only when Gemini stays silent."""
+
+    def run_it(self, gemini, tools):
+        for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
+                            ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
+            self.patch(config, name, value)
+        self.patch(live, "RELAY_WAIT", 0.3)
+        player, local, lines = FakePlayer(), [], []
+        s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
+                             tools=tools, models=["live-a"], probe=lambda: True)
+        s.say_local = local.append
+        s.converse(None, say=lines.append)
+        return [chunk[0] for chunk in player.audio], local, lines
+
+    def gemini(self, obeys=True):
+        gemini = Gemini("run command prompt", [("pc_press", {"keys": "win+r"})], "I've opened the command prompt for you.")
+        gemini.told = []
+
+        async def send_realtime_input(**kw):
+            if "text" in kw:
+                gemini.told.append(kw["text"])
+                if obeys:
+                    gemini.queue.put_nowait(speaks(7, "I won't press win+r: it opens a command box."))
+        gemini.send_realtime_input = send_realtime_input
+        return gemini
+
+    def test_gemini_says_it_once_and_the_local_voice_stays_quiet(self):
+        gemini = self.gemini()
+        audio, local, lines = self.run_it(gemini, [pc.pc_press])
+        self.assertEqual((audio, local, len(gemini.told)), ([1, 7], [], 1))
+        self.assertIn("won't press win+r", gemini.told[0])
+
+    def test_silent_for_too_long_means_the_local_voice(self):
+        audio, local, _lines = self.run_it(self.gemini(obeys=False), [pc.pc_press])
+        self.assertEqual((audio, len(local)), ([1], 1))
+
+    def test_a_tool_name_or_plan_is_not_said(self):
+        def open_app(app_name: str) -> str:
+            return "Opened notepad."
+        gemini = Gemini("open notepad", [("open_app", {"app_name": "Notepad"})], "I'll use the window tool to open it.")
+        audio, _local, lines = self.run_it(gemini, [open_app])
+        self.assertNotIn(11, audio)
+        self.assertNotIn("window tool", " ".join(x for x in lines if x.startswith("Jarvis:")))
+        self.assertIsNone(live._PLAN.search("I opened the Snipping Tool app."))
+
+    def test_a_new_tab_with_notepad_in_front_is_a_notepad_tab(self):
+        from jarvis import localcmd, localextra
+        pressed = []
+        self.patch(localextra.sight, "foreground_title", lambda: "Untitled - Notepad")
+        self.patch(localextra.winfocus, "focus", lambda *a, **k: self.fail("it went looking for a browser"))
+        self.patch(localextra, "send_keys", pressed.append)
+        self.patch(localextra, "_blocked", lambda: None)
+        self.assertEqual(localcmd.try_local("Open a new tab."), "New tab.")
+        self.assertEqual(pressed, ["ctrl+t"])
+
+
+class Conversation(Base):
+    """10 and 11."""
+
+    def test_note_type_is_three_requests_in_one_conversation(self):
+        case = next(c for c in cases.CASES if c.id == "note_type")
+        self.assertEqual((case.say, *case.then), ("Open Notepad.", "Open a new tab.", "Type bundles."))
+        self.assertEqual(len(cases.CASES), 40)
+        row = score.judge(case, True, "", ["Opened.", "New tab.", "Typed."], 0, [], 1.0)
+        self.assertEqual((row["spoke_once"], row["repeated"]), (True, False))
+        self.patch(cases, "_wait", lambda test, seconds=8.0: test())
+        for text, ok in (("TEXT: bundles", True), ("TEXT: bundlesbundles", False), ("TEXT: ", False)):
+            self.patch(cases.env, "inside_text", lambda *a, text=text: text)
+            self.assertEqual(case.check("")[0], ok, text)
+
+    def test_the_next_request_is_spoken_after_the_answer(self):
+        self.patch(run, "TURN_GAP", 0.0)
+        heard, got = [], []
+        source = run.SpokenSource([np.full(10, 1, np.int16), np.full(10, 2, np.int16)], lambda: False,
+                                  answered=lambda n: 1.0 if heard else None)
+        source.start(lambda block: got.append(block[:2]))
+        time.sleep(0.4)
+        self.assertNotIn(b"\x02\x00", got)
+        heard.append(1)
+        time.sleep(0.5)
+        source.stop()
+        self.assertIn(b"\x02\x00", got)
+
+    def test_the_local_voice_fails_the_conversation(self):
+        class World:
+            window = None
+
+            def begin(self):
+                pass
+
+            def cleanup(self, opens=()):
+                return []
+
+        def make(source_factory, player_factory):
+            session = pytypes.SimpleNamespace()
+            session.converse = lambda mic, say=None: session.say_local("Notepad is open.")
+            return session
+        case = cases.Case("x", "one", lambda answer: (True, "fine"), then=("two",))
+        row = run.run_case(case, [np.zeros(10, np.int16)] * 2, World(), make)
+        self.assertFalse(row["correct"])
+        self.assertIn("local voice", row["evidence"])
+
+    def test_typed_and_stopped_is_not_logged_as_failed(self):
+        req = Request("type notepad in search")
+        req.record("pc_type_window", {}, "Typed 'notepad' in Windows search. I did not press Enter or open anything.")
+        self.assertFalse(req.calls[-1][3])
+        req.record("pc_press", {}, "I did not press Enter: you asked me only to type in search.")
+        self.assertTrue(req.calls[-1][3])
 
 
 class RealtestItself(Base):
