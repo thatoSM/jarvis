@@ -28,5 +28,18 @@ def asked_about_pc() -> bool:
     return True if text is None else bool(_PC_WORDS.search(text))
 
 
+def tab_only() -> bool:
+    """Asked to close or switch a tab, and not to open anything: then nothing new is ever opened."""
+    said = heard().lower()
+    return bool(re.search(r"\b(close|switch|go back)\b[^.?!]*\btabs?\b", said)) and not re.search(r"\b(open|reopen|new|launch|start)\b", said)
+
+
+def search_type_only() -> bool:
+    """"Type X in the search bar" (Windows search, not a web page): type it and stop."""
+    said = heard().lower()
+    return (bool(re.search(r"\b(type|write|put)\b[^.?!]*\b(search (bar|box|field)|windows search|taskbar search)\b", said))
+            and not re.search(r"\b(page|website|site|browser|tab|enter|open|launch|start|run)\b", said))
+
+
 NOT_ASKED = ("The user did not ask about the computer, so do not report on it. "
              "Answer what they actually asked and do not mention disks, temperatures or system health.")

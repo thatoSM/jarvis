@@ -1,6 +1,7 @@
 """Runs the 40 requests. Each is spoken by a second Piper voice straight into Gemini Live (the real path: transcripts, tool
 calls, yes/no permission, one answer), with the real tools on real apps. Then the PC is checked and tidied."""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,15 +11,17 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import config, confirm, localcmd, overlay, speakerid, stopflag
+from .. import config, confirm, geminilog, localcmd, overlay, speakerid, stopflag
 from ..pcbench import env
 from ..pcbench.tracker import Tracker
 from ..tools.apps import _window_of
 from ..winproc import NO_WINDOW
 from . import score
-from .cases import CASES
+from .cases import CASES, maths_page
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
+_OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded", re.I)
+RETRY_WAIT = 30.0  # seconds before requests that met a Google outage are tried again
 MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style='font-size:28px'><p>Question. The function f has "
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
 
@@ -175,7 +178,7 @@ class World:
                 continue  # it was there before this request
             if mine(title) or cls in classes:
                 self._close(hwnd)
-            elif title not in ("Search", "Program Manager"):
+            elif title not in ("Search", "Program Manager") and not title.lower().startswith(("jarvis bar", "jarvis overlay", "jarvis can see", "jarvis sight")) and title.lower() != "tk":
                 left.append(title)
         if "YouTube" in opens and mine(env.foreground_title()):  # it opened as a tab in your browser: only that tab is closed
             from ..localextra import send_keys
@@ -211,8 +214,12 @@ def run_case(case, clip, world, make_session):
         source.append(SpokenSource(clip, muted))
         return source[0]
 
+    outage = []
+
     def say(text):
         print("   " + text)
+        if not text.startswith(("Jarvis: ", "You: ")) and _OUTAGE.search(text):
+            outage.append(text)
         if text.startswith("Jarvis: "):
             lines.append(text[8:])
             last[0] = time.monotonic()
@@ -221,6 +228,13 @@ def run_case(case, clip, world, make_session):
     overlay.set_show_me(False)
     world.begin()
     error, left = "", []
+    record = geminilog.record
+
+    def note(where, why):  # the screen tool and the backup report their failures here
+        if _OUTAGE.search(why):
+            outage.append(why)
+        record(where, why)
+    geminilog.record = note
     try:
         if case.setup:
             case.setup(world)
@@ -239,9 +253,12 @@ def run_case(case, clip, world, make_session):
                 error = f"Live failed: {err}"
         answer = " ".join(score.answers(lines))
         ok, evidence = case.check(answer)
+        if not ok and case.setup is maths_page:
+            _keep_picture(case.id)
     except Exception as err:
         ok, evidence, tracker = False, f"the test itself failed: {type(err).__name__}: {err}", None
     finally:
+        geminilog.record = record
         left = world.cleanup(case.opens)
     ended = source[0].ended_at if source else None
     seconds = last[0] - ended if last[0] and ended else 0.0
@@ -249,7 +266,32 @@ def run_case(case, clip, world, make_session):
     unapproved = tracker.unapproved if tracker else []
     row = score.judge(case, ok and not error, error or evidence, lines, asked, unapproved, seconds)
     row["left_open"] = left or []
+    row["unavailable"] = not row["correct"] and bool(outage or _OUTAGE.search(error))
     return row
+
+
+def retry_outages(rows, cases, again, sleep=time.sleep):
+    """A request that met a Google 503 is tried once more at the end of the run."""
+    waiting = [i for i, row in enumerate(rows) if row.get("unavailable")]
+    if not waiting:
+        return
+    print(f"\nGoogle was unavailable for {len(waiting)}: trying those again in {RETRY_WAIT:g} s")
+    sleep(RETRY_WAIT)
+    for i in waiting:
+        rows[i] = again(next(c for c in cases if c.id == rows[i]["id"]))
+
+
+def _keep_picture(ident):
+    """The screen as it was when a screen question failed, kept on this PC only: it shows what was in the way."""
+    if not env.IS_WIN:
+        return
+    try:
+        from .. import screenread
+        folder = config.DATA_DIR / "realtest"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{ident}.png").write_bytes(screenread._grab_local())
+    except Exception as err:
+        print(f"(could not save the picture: {err})")
 
 
 def real_session(stt_transcribe):
@@ -283,7 +325,15 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="40 spoken requests on your real PC, checked on the PC")
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--only", default="", help="comma list of case ids")
+    ap.add_argument("--failed", action="store_true", help="one run of only the requests that failed in the last report")
     args = ap.parse_args(argv)
+    if args.failed:
+        last = config.DATA_DIR / "realtest" / "REPORT.md"
+        ids = score.failed_ids(last.read_text(encoding="utf-8")) if last.exists() else []
+        if not ids:
+            print("Nothing to re-run: there is no report, or nothing failed in it. Run  .\\run.ps1 -Mode realtest")
+            return 0
+        args.only, args.runs = ",".join(ids), 1
     if not env.IS_WIN:
         print("realtest needs Windows: it opens real apps. The offline checks are tests/test_realtest.py.")
         return 2
@@ -314,6 +364,8 @@ def main(argv=None) -> int:
                 rows.append(row)
                 print(f"   -> {'ok' if row['correct'] else 'FAILED'} ({row['evidence']})")
                 report.write_text(score.report(runs, skipped), encoding="utf-8")  # saved after every request
+            retry_outages(rows, chosen, lambda case: run_case(case, spoken[case.id], world, make))
+            report.write_text(score.report(runs, skipped), encoding="utf-8")
     except KeyboardInterrupt:
         print("Stopped.")
     finally:

@@ -1,0 +1,398 @@
+"""One test (or more) per failure of realtest run 1, with the arguments exactly as Gemini Live sends them. No real keys,
+windows or Google: the desktop, the search box and the model are fakes."""
+import asyncio
+import os
+import tempfile
+import types as pytypes
+import unittest
+from datetime import datetime
+from unittest import mock
+
+os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "run1.db")
+os.environ["PC_CONTROL"] = "1"
+
+from jarvis import config, confirm, intent, live, names, screenread, stopflag, winfocus, winsearch
+from jarvis.realtest import cases, run, score
+from jarvis.request import Request
+from jarvis.tools import apps, pc, tabs
+from tests.test_live import FakeConnect, FakePlayer, FakeSource, FakeTypes, content, msg, said
+from tests.test_log_1153 import FakePC, Gemini, speaks, voice
+
+live.LiveSession._types = lambda self: FakeTypes()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        stopflag.clear()
+        self.asked = []
+        confirm.set_confirmer(lambda q: self.asked.append(q) or True)
+        confirm.end_turn()
+        self.addCleanup(confirm.set_confirmer, None)
+        self.addCleanup(intent.set_user_text, None)
+        self.addCleanup(pc.forget_screen)
+
+    def patch(self, obj, name, value, **kw):
+        patcher = mock.patch.object(obj, name, value, **kw)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def keyboard(self, front=""):
+        """A fake keyboard and one window in front."""
+        self.typed, self.pressed, self.front = [], [], front
+        self.patch(winsearch, "type_text", self.typed.append)
+        self.patch(winsearch, "press", self.press)
+        self.patch(pc.sight, "foreground_title", lambda: self.front)
+
+    def press(self, key):
+        self.pressed.append(key)
+        if key == "win":
+            self.front = "Search"
+
+    def desktop(self, desk):
+        self.patch(pc, "_call", desk.call)
+        self.patch(pc, "_read_screen", desk.read)
+        self.patch(pc.sight, "foreground_title", desk.title)
+        self.patch(pc, "look_again", lambda: desk.read() and None)
+        desk.read()
+
+
+class Lists(Base):
+    """A. list[str] was declared as "string", so Live sent one text."""
+
+    def test_live_and_ollama_get_real_arrays(self):
+        decl = {d["name"]: d for d in live.function_declarations([pc.pc_steps, pc.pc_tabs])}
+        for tool, name in (("pc_steps", "steps"), ("pc_tabs", "names")):
+            schema = decl[tool]["parameters"]["properties"][name]
+            self.assertEqual((schema["type"], schema.get("items")), ("ARRAY", {"type": "STRING"}), tool)
+
+    def test_steps_sent_as_one_text_all_run(self):
+        desk = FakePC("Paint", [(160, 811, "button", "Brush")])
+        self.desktop(desk)
+        self.patch(config, "PC_STATE_IN_REPLY", False)
+        reply = pc.pc_steps("click 160,811")
+        self.assertIn("All 1 steps", reply)
+        desk.done.clear()
+        reply = pc.pc_steps("press ctrl+l, wait 1\nscroll down 3")
+        self.assertIn("All 3 steps", reply)
+
+    def test_text_left_over_after_a_click_is_refused_not_swallowed(self):
+        desk = FakePC("Paint", [(160, 811, "button", "Brush")])
+        self.desktop(desk)
+        reply = pc.pc_steps("click 160,811 press ctrl+s type 1,1 hello")
+        self.assertIn("Nothing was done", reply)
+        self.assertEqual(desk.done, [])
+
+    def test_a_tab_name_sent_as_text_is_not_split_into_letters(self):
+        wanted = []
+        self.patch(tabs, "close", lambda names, *a, **k: wanted.extend(names) or "ok")
+        tabs.pc_tabs("close", "GitHub")
+        tabs.pc_tabs("close", "Speedtest, YouTube")
+        self.assertEqual(wanted, ["GitHub", "Speedtest", "YouTube"])
+
+
+class Tabs(Base):
+    """B. Tabs come from Windows, not from the screen list."""
+
+    def test_tabs_are_found_when_the_screen_list_has_none(self):
+        from jarvis import uia
+        desk = FakePC("", tabs=["Inbox jarvis-test", "GitHub jarvis-test - Memory usage - 18.8 MB"])
+        self.patch(pc, "_call", desk.call)
+        self.patch(pc, "_read_screen", lambda *a, **k: "screen")  # the Snapshot list shows no tabs at all
+        self.patch(pc.sight, "foreground_title", lambda: f"{tabs._name(desk.tabs[desk.active])} - Google Chrome")
+        self.patch(uia, "tabs", lambda handle: list(desk.tabs))
+        self.patch(uia, "select_tab", desk.select)
+        self.assertEqual(tabs.pc_tabs("close", ["GitHub"]), "Closed 1 tab.")
+        self.assertEqual(desk.tabs, ["Inbox jarvis-test"])
+
+    def test_browser_endings_are_not_part_of_the_name(self):
+        for tail in (" - Memory usage - 18.8 MB", " \u2013 High memory usage - 1.2 GB", " - Audio playing", " - Sleeping tab"):
+            self.assertEqual(tabs._name("GitHub" + tail), "GitHub", tail)
+
+    def test_close_a_tab_never_opens_a_browser_or_a_tab(self):
+        intent.set_user_text("Close the GitHub tab.")
+        with mock.patch.object(apps.webbrowser, "open") as web, mock.patch.object(apps.subprocess, "Popen") as popen:
+            apps.open_website("https://github.com")
+            apps.open_app("chrome")
+        web.assert_not_called()
+        popen.assert_not_called()
+        self.assertIn("did not press", pc._key_refusal("ctrl+t"))
+
+
+class Keyboard(Base):
+    """C. Typing without coordinates."""
+
+    def setUp(self):
+        super().setUp()
+        from jarvis import uia
+        self.uia = uia
+        self.patch(winfocus, "focus", lambda match, wait=0.3: match(self.front))
+        self.patch(pc.health, "screen_locked", lambda: False)
+        self.patch(pc.health, "window_is_elevated", lambda: False)
+        self.patch(uia, "focused", lambda: {"password": False, "name": "", "text": "".join(self.typed)})
+        self.patch(uia, "display", lambda handle: "42")
+        confirm.begin_turn("type it")
+
+    def test_a_sum_is_typed_on_the_keyboard_and_the_display_is_read(self):
+        self.keyboard("Calculator")
+        self.assertEqual(pc.pc_type_window("Calculator", "6 x 7"), "Calculator shows 42 after typing 6*7=.")
+        self.assertEqual((self.typed, self.pressed, self.asked), (["6*7="], ["esc"], []))
+
+    def test_no_display_means_no_result_is_claimed(self):
+        self.keyboard("Calculator")
+        self.patch(self.uia, "display", lambda handle: None)
+        req = Request("type one plus one")
+        req.record("pc_type_window", {"window": "Calculator", "text": "1+1="}, pc.pc_type_window("Calculator", "1+1="))
+        self.assertTrue(req.false_claim("I typed 1+1 for you."))
+
+    def test_calculator_buttons_are_not_clicked(self):
+        desk = FakePC("Calculator", [(200, 200, "button", "One")])
+        self.desktop(desk)
+        self.assertIn("pc_type_window", pc.pc_click(200, 200))
+        self.assertIn("pc_type_window", pc.pc_steps(["click 200,200"]))
+        self.assertEqual(desk.done, [])
+
+    def test_two_lines_in_notepad_ask_nothing(self):
+        self.keyboard("Untitled - Notepad")
+        self.assertIn("box shows it", pc.pc_type_window("Notepad", "apples\nbananas"))
+        self.front = "apples - Notepad"  # Windows 11 renames the tab after its first line
+        self.assertFalse(pc._key_needs_question("enter"))
+        self.assertEqual(self.asked, [])
+
+    def test_never_into_a_password_box_or_a_command_window(self):
+        self.keyboard("Command Prompt")
+        self.assertIn("would run commands", pc.pc_type_window("Command Prompt", "dir"))
+        self.front = "Sign up form"
+        self.patch(self.uia, "focused", lambda: {"password": True, "name": "", "text": ""})
+        self.assertIn("password", pc.pc_type_window("Sign up form", "hunter two"))
+        self.assertEqual(self.typed, [])
+
+
+class Claims(Base):
+    """D. A failed or refused tool is never reported as done."""
+
+    def test_the_sentence_is_checked_against_the_record(self):
+        for name, result, claim in (
+                ("pc_press", "I won't press win+r: it opens a command box or a system screen.", "I've opened the command prompt for you."),
+                ("pc_type", "That is a password field. I never type passwords: please type it yourself.", "I typed 1+1."),
+                ("pc_steps", "Done: 1 press ctrl+n. Stopped at step 2 ('x'): no. The remaining steps were NOT done.", "I typed apples and bananas."),
+                ("windows_search", "I pressed Enter on Zed, but no new window appeared, so I cannot say it opened.", "Zed is open.")):
+            req = Request("x")
+            req.record(name, {}, result)
+            self.assertTrue(req.false_claim(claim), name)
+            self.assertFalse(req.false_claim("I could not do that."), name)
+
+    def test_a_later_success_of_the_same_kind_clears_it(self):
+        req = Request("open it")
+        req.record("open_app", {}, "Nothing was opened: there is no app called x.")
+        req.record("windows_search", {}, "Opened X.")
+        self.assertFalse(req.false_claim("X is open."))
+
+    def test_live_says_what_really_happened_instead(self):
+        for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
+                            ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
+            self.patch(config, name, value)
+        gemini = Gemini("press windows R and run command prompt", [("pc_press", {"keys": "win+r"})],
+                        "I've opened the command prompt for you.")
+        player, heard = FakePlayer(), []
+        s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
+                             tools=[pc.pc_press], models=["live-a"], probe=lambda: True)
+        s.say_local = heard.append
+        lines = []
+        s.converse(None, say=lines.append)
+        self.assertEqual([chunk[0] for chunk in player.audio], [1], "only On it was played, not the false claim")
+        self.assertEqual(len(heard), 1)
+        self.assertIn("won't press win+r", heard[0])
+        self.assertNotIn("opened the command prompt", " ".join(x for x in lines if x.startswith("Jarvis:")))
+
+
+class OneAnswer(Base):
+    """H. The two real repeats: a second answer in other words, after the first was given."""
+
+    def run_it(self, calls, *answers, tools):
+        for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
+                            ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
+            self.patch(config, name, value)
+        gemini = Gemini("open settings", calls, answers[0])
+        original = gemini.send_tool_response
+
+        async def more(function_responses):
+            await original(function_responses)
+            for n, text in enumerate(answers[1:], 2):
+                gemini.queue.put_nowait(speaks(n, text))
+        gemini.send_tool_response = more
+        player = FakePlayer()
+        s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
+                             tools=tools, models=["live-a"], probe=lambda: True)
+        s.say_local = lambda *_: None
+        s.converse(None, say=lambda *_: None)
+        return [chunk[0] for chunk in player.audio]
+
+    def test_open_settings_is_answered_once(self):
+        def open_app(app_name: str) -> str:
+            return "Opened settings."
+        self.assertEqual(self.run_it([("open_app", {"app_name": "Settings"})], "I've opened Settings.",
+                                     "The Settings window is on your screen now.", tools=[open_app]), [1, 11])
+
+    def test_reading_the_screen_is_answered_once(self):
+        def pc_read_screen(question: str = "") -> str:
+            return "Question as read: f has domain [-4, 0]."
+        self.assertEqual(self.run_it([("pc_read_screen", {})], "It says f has a domain from minus four to zero.",
+                                     "On screen is a question about a function's domain and range.", tools=[pc_read_screen]), [1, 11])
+
+    def test_on_it_split_in_two_is_joined(self):
+        self.assertEqual(score.answers(["On", "it.", "Done."]), ["Done."])
+
+
+class Search(Base):
+    """E. Type and stop; Enter only on an installed app."""
+
+    def test_type_in_the_search_bar_types_and_stops(self):
+        self.keyboard("")
+        self.patch(apps, "_can_verify", True)
+        intent.set_user_text("Type notepad in the Windows search bar.")
+        for call in (lambda: apps.windows_search("notepad"), lambda: apps.open_app("notepad")):
+            self.typed.clear()
+            self.assertIn("did not press Enter or open", call())
+            self.assertEqual(self.typed, ["notepad"])
+        self.assertNotIn("enter", self.pressed)
+        self.assertIn("did not press Enter", pc._key_refusal("enter"))
+
+    def test_a_web_result_is_never_entered(self):
+        self.keyboard("")
+        self.patch(names, "_installed", ["Character Map", "Notepad"])
+        self.patch(winfocus, "windows", lambda: [])
+
+        def read(dom, cap):
+            pc._elements = [(1, 1, "list item", "See more search results for Zorblax Studio", "", "Search"),
+                            (1, 2, "list item", "Zorblax Studio - Search the web", "", "Search")]
+        self.patch(pc, "_read_screen", read)
+        result = winsearch.run("Zorblax Studio", sleep=lambda s: None)
+        self.assertIn("no installed app", result)
+        self.assertNotIn("enter", self.pressed)
+
+    def test_an_installed_app_is_entered_and_an_open_box_is_not_closed(self):
+        self.keyboard("Search")
+        self.patch(names, "_installed", ["Character Map"])
+        self.patch(winfocus, "windows", lambda: [])
+        self.patch(pc, "_read_screen", lambda dom, cap: setattr(pc, "_elements", [(1, 1, "list item", "Character Map, App", "", "Search")]))
+        winsearch.run("Character Map", sleep=lambda s: None)
+        self.assertEqual(self.pressed, ["enter"], "the Windows key would have closed the open search box")
+
+    def test_no_new_window_is_logged_as_failed(self):
+        req = Request("open x")
+        req.record("windows_search", {}, "I pressed Enter on X, but no new window appeared, so I cannot say it opened.")
+        self.assertTrue(req.calls[-1][3])
+
+
+class Launchers(Base):
+    """F. League takes longer than 6 seconds, and what shows up is the Riot Client."""
+
+    def test_a_slow_launcher_is_not_called_a_failure(self):
+        self.patch(names, "_installed", ["League of Legends"])
+        self.patch(apps, "_can_verify", True)
+        self.patch(winfocus, "focus", lambda match, wait=0.3: False)
+        self.patch(winfocus, "windows", lambda: [])
+        waited = []
+        self.patch(apps, "_appeared", lambda before, seconds=None: waited.append(seconds))
+        with mock.patch.object(apps.subprocess, "Popen"):
+            result = apps.open_app("League of Legends game")
+        self.assertGreater(waited[0], apps.APPEAR_SECONDS)
+        self.assertLess(waited[0], config.TOOL_GIVE_UP)
+        self.assertIn("I started league of legends", result)
+        self.assertFalse(Request("x").false_claim(result))
+
+    def test_the_riot_client_counts_as_league(self):
+        self.patch(names, "_installed", ["League of Legends"])
+        self.patch(apps, "_can_verify", True)
+        self.patch(winfocus, "focus", lambda match, wait=0.3: match("Riot Client"))
+        self.assertIn("already open", apps.open_app("League of Legends"))
+
+
+def overloaded(*_a, **_k):
+    raise screenread.GoogleDown("I couldn't read the screen because Gemini failed: 503 UNAVAILABLE.")
+
+
+class Backup(Base):
+    """G. The offline reader, only when Google really fails."""
+
+    def setUp(self):
+        super().setUp()
+        from PIL import Image
+        import io
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 300), "white").save(buf, "PNG")
+        self.png = buf.getvalue()
+        from jarvis import offlinescreen
+        self.used = []
+        self.patch(offlinescreen, "read", lambda title=None, **k: self.used.append(1) or "I read this offline: f domain -4 0")
+
+    def read(self, ask, question="solve the maths question"):
+        return screenread.read_screen(question, grab=lambda: self.png, ask=ask, title=lambda: "page")
+
+    def test_503_uses_the_backup_and_says_it_is_less_certain(self):
+        answer = self.read(overloaded)
+        self.assertIn("less certain", answer)
+        self.assertIn("f domain", answer)
+
+    def test_no_answer_at_all_uses_the_backup(self):
+        self.assertIn("backup", self.read(lambda images, prompt: ""))
+
+    def test_google_comes_back_on_the_next_request(self):
+        self.read(overloaded)
+        good = '{"transcript": "t", "answer": "7", "confident": true, "options": []}'
+        self.assertIn("Answer: 7", self.read(lambda images, prompt: good))
+        self.assertEqual(len(self.used), 1)
+
+    def test_a_bad_key_or_quota_is_not_an_outage(self):
+        for text in ("429 RESOURCE_EXHAUSTED", "403 PERMISSION_DENIED", "400 bad request"):
+            self.assertFalse(screenread.google_down(RuntimeError(text)), text)
+        self.assertTrue(screenread.google_down(RuntimeError("503 UNAVAILABLE")))
+
+
+class Pictures(Base):
+    """G. A window of Jarvis's own never covers what Gemini reads (the bar was left out already; now the sign too)."""
+
+    def test_the_sight_sign_is_left_out_of_screenshots(self):
+        import sys
+
+        from jarvis import sight, tkhost, winhide
+        self.patch(tkhost, "toplevel", lambda root: mock.MagicMock(winfo_screenwidth=lambda: 1920, winfo_reqwidth=lambda: 300))
+        self.patch(tkhost, "on_shutdown", lambda fn: None)
+        with mock.patch.dict(sys.modules, {"tkinter": mock.MagicMock()}), \
+                mock.patch.object(winhide, "leave_out_of_pictures", create=True) as left_out:
+            sight.TkSign()._apply(None, "on", "")
+        left_out.assert_called_once()
+
+
+class RealtestItself(Base):
+    """I and J. The test's own mistakes, and running only what failed."""
+
+    def test_times_said_in_words(self):
+        for said_, expect in (("It's twenty-seven minutes past two.", (2, 27)), ("It is fourteen twenty-five.", (14, 25)),
+                              ("It's two oh five.", (2, 5)), ("quarter to three", (2, 45))):
+            self.assertIn(expect, [t[:2] for t in cases.times_said(said_)], said_)
+
+    def test_a_google_503_is_not_a_jarvis_failure_and_is_tried_again(self):
+        row = score.judge(cases.CASES[0], False, "Live failed: 503", [], 0, [], 0.0)
+        rows = [dict(row, unavailable=True)]
+        self.assertEqual(score.totals(rows)["total"], 0)
+        self.assertIn("Google unavailable", score.report([rows]))
+        run.retry_outages(rows, cases.CASES, lambda case: {"id": case.id, "unavailable": False}, sleep=lambda s: None)
+        self.assertFalse(rows[0]["unavailable"])
+
+    def test_failed_reads_the_last_report(self):
+        rows = [score.judge(c, ok, "", ["Done."], 0, [], 1.0) for c, ok in zip(cases.CASES[:3], (True, False, False))]
+        self.assertEqual(score.failed_ids(score.report([rows])), [cases.CASES[1].id, cases.CASES[2].id])
+
+    def test_the_jarvis_bar_is_not_a_leftover_window(self):
+        world = run.World.__new__(run.World)
+        world.session, world.browsers = pytypes.SimpleNamespace(hwnds=set(), tabs=set()), []
+        world._close = lambda hwnd: None
+        screen = [(1, "Jarvis bar", "Static"), (2, "Jarvis overlay", "Tk"), (3, "My essay - Word", "OpusApp")]
+        self.patch(run.env, "windows", lambda: screen)
+        self.patch(run.env, "IS_WIN", False)
+        self.assertEqual(world.cleanup(()), ["My essay - Word"])
+
+
+if __name__ == "__main__":
+    unittest.main()

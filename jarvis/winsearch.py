@@ -3,7 +3,7 @@ the top result, Enter. The backup for open_app when an app is not on the Start M
 import sys
 import time
 
-from . import sight, winfocus
+from . import names, sight, winfocus
 
 SEARCH_TITLES = ("search", "start")
 
@@ -11,6 +11,9 @@ SEARCH_TITLES = ("search", "start")
 def _keys():
     from pynput.keyboard import Controller, Key  # imported late: needs a desktop
     return Controller(), Key
+
+
+NOT_OPENED = "I did not press Enter or open anything."
 
 
 def press(name: str) -> None:
@@ -35,13 +38,39 @@ def search_is_open(wait=2.0, sleep=time.sleep) -> bool:
         sleep(0.1)
 
 
+def installed_app(found: str) -> bool:
+    """True when a search result is an app on this PC (never a web result, a file or "See more search results")."""
+    low = found.lower().replace("\u200b", "").strip()
+    if "search result" in low or "web" in low.split():
+        return False
+    title = names.key(low.split(",")[0])  # results read like "Character Map, App"
+    return any(names.key(app) == title for app in names.installed())
+
+
+def bring_up(sleep=time.sleep) -> bool:
+    """Windows search in front. WHY the check: pressing the Windows key on an open search box closes it."""
+    if (sight.foreground_title() or "").strip().lower() in SEARCH_TITLES:
+        return True
+    press("win")
+    return search_is_open(sleep=sleep)
+
+
+def type_only(text: str, sleep=time.sleep) -> str:
+    """Put text in the Windows search box and stop there."""
+    if not bring_up(sleep):
+        return "Nothing was typed: Windows search did not come up."
+    type_text(text)
+    sleep(0.5)
+    return f"Typed {text!r} in Windows search. {NOT_OPENED}"
+
+
 def top_result(query: str):
-    """The name of the first search result that matches the query, else None."""
+    """The name of the first search result that is an installed app matching the query, else None."""
     from .tools import pc
     pc._read_screen(False, pc.LOOK_CHARS)
     words = query.lower().split()
     for _x, _y, kind, name, _extra, window in pc._elements:
-        if kind != "edit" and window.strip().lower() in SEARCH_TITLES and all(w in name.lower() for w in words):
+        if kind != "edit" and window.strip().lower() in SEARCH_TITLES and all(w in name.lower() for w in words) and installed_app(name):
             return name
     return None
 
@@ -49,8 +78,7 @@ def top_result(query: str):
 def run(query: str, sleep=time.sleep) -> str:
     before = {h for h, _t in winfocus.windows()}
     elevated = ""
-    press("win")
-    if not search_is_open(sleep=sleep):
+    if not bring_up(sleep):
         from . import health
         if health.window_is_elevated():
             elevated = " The window in front runs as administrator and blocked it: minimise it and ask again."
@@ -60,7 +88,7 @@ def run(query: str, sleep=time.sleep) -> str:
     found = top_result(query)
     if found is None:
         press("esc")
-        return f"Nothing was opened: Windows search did not show {query!r}, so I did not press Enter."
+        return f"Nothing was opened: there is no installed app called {query!r} in Windows search, so I did not press Enter."
     press("enter")
     for _ in range(60):
         sleep(0.1)

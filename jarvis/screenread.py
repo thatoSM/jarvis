@@ -36,6 +36,38 @@ class ScreenReadError(Exception):
     """Something stopped the look. str(err) is ONE sentence, safe to say aloud."""
 
 
+class GoogleDown(ScreenReadError):
+    """Google itself failed (503, no connection, nothing back) after the fallback model too: the only case for the backup."""
+
+
+BACKUP = "Google is unavailable just now, so this is the backup reader on the PC. "
+LESS_SURE = ("It can only read the words, not work them out or see the diagram, so I am less certain than usual: "
+             "ask me again in a moment for a proper answer. ")
+
+
+def google_down(err) -> bool:
+    """A 503 (or another server error), a timeout or no connection. Not a bad key, a quota or a bad request."""
+    code = getattr(err, "code", None) or getattr(err, "status_code", None)
+    if code in (500, 502, 503, 504):
+        return True
+    text = f"{type(err).__name__} {err}".lower()
+    return any(w in text for w in ("503", "unavailable", "overloaded", "timeout", "timed out", "deadline", "connecterror",
+                                   "connectionerror", "getaddrinfo"))
+
+
+def backup(question: str, read=None, title=None):
+    """The offline reader's answer, marked as the backup; None when it has nothing."""
+    from . import offlinescreen
+    try:
+        text = (read or offlinescreen.read)(title=title)
+    except Exception as err:
+        print(f"(backup screen reader failed: {err})")
+        return None
+    if not text or text == offlinescreen.UNSURE:
+        return None
+    return BACKUP + (LESS_SURE if HARD_SCREEN.search(question or "") or re.search(r"\bdiagram\b", question or "", re.I) else "") + text
+
+
 # ---------- where the time goes ----------
 _stages = []  # [(name, time)] of the screen question being answered now
 last_timing = ""  # the finished line, for reports
@@ -259,6 +291,8 @@ def _model_call(images, prompt):
             return reply.text or ""
         except Exception as err:
             last = err
+    if google_down(last):
+        raise GoogleDown(f"I couldn't read the screen because Gemini failed: {str(last)[:80]}.")
     raise ScreenReadError(f"I couldn't read the screen because Gemini failed: {str(last)[:80]}.")
 
 
@@ -309,7 +343,10 @@ def solve(question: str, jpeg: bytes, ask=_model_call) -> dict:
     Returns the model's dict plus "status": "ok" | "unsure" | "no_match"."""
     prompt = PROMPT.format(question=question.replace('"', "'")[:300])
     _think.level = level_for(question)
-    data = parse(ask([jpeg], prompt))
+    raw_reply = ask([jpeg], prompt)
+    data = parse(raw_reply)
+    if not raw_reply.strip():
+        raise GoogleDown("I couldn't read the screen: Gemini gave no answer.")
     if not data:
         raise ScreenReadError("I couldn't read the screen: the answer came back in a form I could not use.")
     if data.get("confident") is False or not matches_option(data):
@@ -431,6 +468,8 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
+        if isinstance(err, GoogleDown) and (spare := backup(question, title=title)):
+            return spare
         return str(err)
     except Exception as err:
         return f"I couldn't look at the screen: {type(err).__name__}."

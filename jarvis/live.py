@@ -65,6 +65,9 @@ ERROR_RECONNECTS = 3
 BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request before handing the results back together
 ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
+HOLD_FAILED = 8.0  # longer after a failed action: the whole sentence is checked against what happened before it is played
+# Words that only say work is starting. A turn made of these is not yet the answer.
+_PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
 NO_ANSWER_SECONDS = 4.0  # results handed back and nothing heard for this long: say the outcome ourselves
 
 
@@ -91,7 +94,8 @@ def function_declarations(tools=None):
         if props:  # Gemini rejects an object schema with no properties
             decl["parameters"] = {
                 "type": "OBJECT",
-                "properties": {k: {"type": v["type"].upper(), "description": v["description"]} for k, v in props.items()},
+                "properties": {k: {"type": v["type"].upper(), "description": v["description"],
+                                   **({"items": {"type": v["items"]["type"].upper()}} if "items" in v else {})} for k, v in props.items()},
                 "required": spec["parameters"]["required"],
             }
         out.append(decl)
@@ -228,6 +232,8 @@ class _Convo:
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
         self.answer_due = None  # when to say the outcome ourselves if he says nothing
+        self.truth = None  # what really happened, to be said in place of a claim that it worked
+        self.ack_part = ""  # "On" of an "On it." that Google split over two turns
         self.got_anything = False  # any transcript or audio came back: from now on a failure is not a fallback case
         self.audio_seen = False
         self.deadline = self.start + config.LIVE_NO_SPEECH_SECONDS  # nobody speaks after the wake word: close
@@ -590,9 +596,12 @@ class LiveSession:
                     link, convo.lost = None, None
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
+                if convo.truth and not player.busy() and not convo.tools_active:
+                    await self._say_truth(convo, say)
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
-                if convo.held_since is not None and now - convo.held_since >= HOLD_MAX:
+                limit = HOLD_FAILED if convo.request is not None and convo.request.problem() else HOLD_MAX
+                if convo.held_since is not None and now - convo.held_since >= limit:
                     self._release(player, convo, say)
                 if convo.answer_due is not None and now >= convo.answer_due:
                     await self._say_outcome(player, convo, say)
@@ -1018,6 +1027,10 @@ class LiveSession:
             convo.releasing = convo.repeat = False
             req = convo.request
             if req is not None:
+                if req.handed_back and not convo.tools_active and not convo.outbox and not _PREAMBLE.match(convo.model_text):
+                    req.final = True
+                if convo.truth:
+                    req.final = True
                 if convo.model_text.strip():
                     req.spoken.append(convo.model_text.strip())
                     convo.acked = True
@@ -1041,6 +1054,11 @@ class LiveSession:
 
     def _finish_turn(self, convo, say):
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
+        if convo.ack_part and re.match(r"\s*it\b", convo.model_text, re.I):
+            convo.model_text = f"{convo.ack_part} {convo.model_text.strip()}"
+        convo.ack_part = ""
+        if convo.model_text.strip().lower() == "on":  # half of "On it.": keep it for the rest
+            convo.ack_part, convo.model_text = convo.model_text.strip(), ""
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
         if model:  # it may still be playing: his_words() needs it until 3 s after
@@ -1085,6 +1103,8 @@ class LiveSession:
     def _voice_mode(self, convo):
         """What to do with his voice now: "play", "hold" (decide when the answer is whole) or "drop"."""
         req = convo.request
+        if req is not None and req.final and not convo.tools_active and not convo.outbox:
+            return "drop"  # one request, one answer: this one has had it
         if req is None or not any(name not in REPEATABLE for name in convo.acting):
             return "play"  # no action behind this: answers stream exactly as before
         if convo.repeat:
@@ -1104,6 +1124,10 @@ class LiveSession:
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
             convo.repeat = True
+            return
+        if convo.request is not None and convo.request.false_claim(text):
+            say(f"(live: not saying {text.strip()[:60]!r}: that is not what happened)")
+            convo.truth, convo.repeat = convo.request.problem(), True
             return
         convo.releasing = True
         convo.model_text += text
@@ -1125,11 +1149,18 @@ class LiveSession:
         say(f"(live: no answer from Google, saying the result: {line})")
         await asyncio.to_thread(self.say_local, line)
 
+    async def _say_truth(self, convo, say):
+        line, convo.truth = convo.truth, None
+        if convo.request is not None:
+            convo.request.spoken.append(line)
+        say(f"(live: saying what really happened: {line})")
+        await asyncio.to_thread(self.say_local, line)
+
     def _end_request(self, convo):
         """Stop ends all of it: the permission, the held answer and the wait for an answer."""
         if convo.request is not None:
             convo.request.stop()
-        convo.held, convo.held_text, convo.held_since, convo.answer_due = [], "", None, None
+        convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth = [], "", None, None, None
 
     def _request_for_call(self, convo):
         req = convo.request
@@ -1141,7 +1172,8 @@ class LiveSession:
         if convo.answer.started is not None or req.spoken:
             convo.acked = True  # he has already said "On it."
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
-        convo.releasing = False
+        convo.releasing = convo.repeat = False
+        req.final, convo.truth = False, None
         convo.answer_due = None
         return req
 
@@ -1190,6 +1222,7 @@ class LiveSession:
         if convo.tools_active or not convo.outbox:
             return  # another call of this request is still running: its task hands everything back
         responses, convo.outbox = convo.outbox, []
+        req.handed_back = True
         if convo.generation != generation and convo.handle is None:
             return  # a fresh session never asked for this: it has the recap instead
         try:

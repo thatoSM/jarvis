@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import config, fileguard, tkhost
+from . import config, fileguard, tkhost, winhide
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -131,6 +131,7 @@ class TkSign:
         self._win.update_idletasks()
         self._win.geometry(f"+{max(0, (self._win.winfo_screenwidth() - self._win.winfo_reqwidth()) // 2)}+4")
         self._win.deiconify()
+        winhide.leave_out_of_pictures(self._win)
 
 
 # ---------- the sender ----------

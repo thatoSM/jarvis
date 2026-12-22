@@ -10,7 +10,7 @@ from unittest import mock
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "log1153.db")
 os.environ["PC_CONTROL"] = "1"
 
-from jarvis import config, confirm, live, names, overlay, stopflag
+from jarvis import config, confirm, live, names, overlay, stopflag, uia
 from jarvis.tools import apps, pc
 from tests.test_live import FakeConnect, FakePlayer, FakeSource, FakeTypes, content, msg, said
 
@@ -66,6 +66,10 @@ class FakePC:
         pc._elements += [(x, y, kind, name, "", self.window) for x, y, kind, name in self.elements]
         return "screen"
 
+    def select(self, handle, index):
+        self.active = index
+        return True
+
     def call(self, name, args, timeout=None):
         if (stopped := stopflag.refusal()) is not None:
             return stopped
@@ -102,6 +106,8 @@ class LogReplay(unittest.TestCase):
             self.patch(pc, "_call", desk.call)
             self.patch(pc, "_read_screen", desk.read)
             self.patch(pc.sight, "foreground_title", desk.title)
+            self.patch(uia, "tabs", lambda handle: list(desk.tabs))  # tabs are asked of Windows itself, not the screen list
+            self.patch(uia, "select_tab", desk.select)
             desk.read()
         gemini = Gemini(words, calls, answer)
         self.player = FakePlayer()
@@ -129,6 +135,7 @@ class LogReplay(unittest.TestCase):
         gemini = self.run_it("type league of legends in the search bar",
                              [("pc_type", {"text": "league of legends", "x": 300, "y": 700, "press_enter": True})], "Typed it.", desk)
         self.assertEqual([n for n, _a in desk.done], ["Type"], gemini.responses)
+        self.assertFalse(desk.done[0][1]["press_enter"], "typed and stopped: Enter would open something")
         self.assertEqual(self.asked, [])
 
     def test_a_send_after_on_it_is_still_asked_and_the_yes_counts(self):

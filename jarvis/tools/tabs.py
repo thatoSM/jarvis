@@ -1,31 +1,39 @@
-"""Browser tabs by name (Edge, Chrome, Brave), including tabs that are not in front. Reads the tab list from the screen,
-switches to each one, checks the window title, and only then closes it. A tab that does not match is never closed."""
+"""Browser tabs by name (Edge, Chrome, Brave), including tabs that are not in front. Asks Windows (UI Automation) for the
+tab list, selects a tab, checks the window title, and only then closes it. A tab that does not match is never closed."""
 import re
 import sys
+import time
 
-from .. import config, overlay, sight, stopflag, winfocus
+from .. import config, overlay, sight, stopflag, uia, winfocus
 from ..confirm import permission
+from ..tool_schema import as_list
 from . import pc
 
-_SUFFIX = re.compile(r"\s*[-–]\s*(memory usage|part of group|audio playing|muted|pinned|sleeping).*$", re.I)
+# what the browser adds to a tab's name: "- Memory usage - 18.8 MB", "- Audio playing", "- Sleeping tab" ...
+_SUFFIX = re.compile(r"\s*[-\u2013\u2014]\s*((high )?memory usage|part of (the )?group|audio playing|playing audio|(un)?muted|pinned|"
+                     r"(inactive|sleeping) tab|sleeping|unloaded)\b.*$", re.I)
 
 
-def _name(element) -> str:
-    return _SUFFIX.sub("", element[3]).strip()
+def _name(tab: str) -> str:
+    return _SUFFIX.sub("", tab).strip()
 
 
 def _plain(text) -> str:
     return " ".join((text or "").lower().replace("\u200b", "").split())
 
 
-def read_tabs():
-    """The tab items of the browser window in front, left to right (a fresh look: positions move when a tab closes)."""
+def _browser():
+    """Handle of the browser window in front (brought there first), else None."""
     if sys.platform == "win32" and not config.UNDER_TEST:
         winfocus.focus(winfocus.is_browser)
-    pc._read_screen(False, pc.LOOK_CHARS)
-    title = _plain(sight.foreground_title())
-    found = [e for e in pc._elements if e[2] == "tab item" and (not e[5] or _plain(e[5]) == title or winfocus.is_browser(e[5]))]
-    return sorted(found, key=lambda e: (e[1], e[0]))
+        if not winfocus.is_browser(sight.foreground_title()):
+            return None
+    return winfocus.front()
+
+
+def read_tabs() -> list:
+    """Tab names of the browser in front, left to right (asked again after every change)."""
+    return uia.tabs(_browser()) or []
 
 
 def matches(tabs, wanted: str):
@@ -44,18 +52,21 @@ def _in_front(name: str) -> bool:
     return bool(name) and _plain(pc.page_title(sight.foreground_title())).startswith(_plain(name)[:40])
 
 
+def _select(index: int, name: str) -> bool:
+    if not uia.select_tab(_browser(), index):
+        return False
+    end = time.monotonic() + 1.0
+    while not _in_front(name) and time.monotonic() < end:  # the title follows a moment later
+        time.sleep(0.05)
+    return _in_front(name)
+
+
 def switch_to(name: str) -> bool:
     """Bring the tab called `name` to the front. True only when the window title says so."""
     if _in_front(name):
         return True
-    tab = next((e for e in read_tabs() if _name(e) == name), None)
-    if tab is None:
-        return False
-    before = pc._pic_now
-    if pc._call("Click", {"loc": [tab[0], tab[1]], "button": "left", "clicks": 1}).startswith(pc._BLOCKED):
-        return False
-    pc.wait_for_change(before, 0.5)
-    return _in_front(name)
+    index = next((i for i, t in enumerate(read_tabs()) if _name(t) == name), None)
+    return index is not None and _select(index, name)
 
 
 def close(wanted, front_title: str = "", tabs=None) -> str:
@@ -113,7 +124,7 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
         action: 'close' (the named tabs), 'switch' (go to the first named tab), 'close_right' (close every tab to the right of the one in front), 'close_duplicates', or 'reopen' (the last closed tab).
         names: Words from the tab titles, for example ['Speedtest', 'GitHub'].
     """
-    action, names = (action or "").strip().lower(), [str(n) for n in (names or []) if str(n).strip()]
+    action, names = (action or "").strip().lower(), [n for n in as_list(names) if n.strip()]
     if (stopped := stopflag.refusal()) is not None:
         return stopped
     if overlay.show_me_on():
@@ -152,14 +163,12 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
             return refused
         closed = 0
         for title in extra:
-            current = read_tabs()
-            same = [e for e in current if _name(e) == title]
+            same = [i for i, t in enumerate(read_tabs()) if _name(t) == title]
             if not same or stopflag.refusal() is not None:
                 continue
-            tab = same[-1]  # the right-most one: for duplicates the first stays
-            pc._call("Click", {"loc": [tab[0], tab[1]], "button": "left", "clicks": 1})
-            pc.wait_for_change(pc._pic_now, 0.3)
-            if _in_front(title) and not pc._call("Shortcut", {"shortcut": "ctrl+w"}).startswith(pc._BLOCKED):
+            # the right-most one: for duplicates the first stays
+            if _select(same[-1], title) and not pc._call("Shortcut", {"shortcut": "ctrl+w"}).startswith(pc._BLOCKED):
                 closed += 1
+                pc.wait_for_change(pc._pic_now, 0.3)
         return f"Closed {closed} tab{'' if closed == 1 else 's'}."
     return "Say close, switch, close_right, close_duplicates or reopen."

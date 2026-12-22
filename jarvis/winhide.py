@@ -94,6 +94,21 @@ def _win_hide(hwnd):
     ctypes.windll.user32.ShowWindow(hwnd, 0)  # 0 = SW_HIDE
 
 
+def leave_out_of_pictures(widget) -> None:
+    """Jarvis's own tk window stays on your screen but is left out of screenshots, so it never covers what Gemini reads."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+        user32.SetWindowDisplayAffinity(user32.GetAncestor(widget.winfo_id(), 2), 0x11)  # GA_ROOT, WDA_EXCLUDEFROMCAPTURE
+    except Exception as err:
+        print(f"(could not leave a window out of screenshots: {err})")
+
+
 def hide_helper_console(root_pid=None):
     """Start the hider for the helper tree under `root_pid` (default: this process, because the helper is our child).
     Does nothing off Windows. Returns the thread (or None)."""
