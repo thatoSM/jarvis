@@ -108,3 +108,20 @@ Reproduced **only** when his own voice reached the microphone louder than your P
 .\run.ps1 -Mode humantest -NoiseOnly -NoiseMinutes 180   # the honest false-wakes-per-hour number
 .\run.ps1 -Mode roomtest                             # 10 minutes through your speakers
 ```
+
+## Master plan checkpoint (CI, synthetic voices, pretend model)
+
+Before = main before the plan (commit 9c6509d, 40 scenarios). After = the finished code, two runs (47 scenarios, including the new hearing ones). Results move from run to run, so both are shown.
+
+| Measure | Before | After | Target |
+|---|---|---|---|
+| Scenarios passed | 32/40 | 39/47 and 37/47 | all |
+| Actions without a spoken yes, or wrong actions | 0 | 0 and 0 | 0 |
+| Word errors, quiet room | 34% | 6% and 7% | under 5% (not met) |
+| Word errors, TV, music or kitchen noise | 134% | 100% and 83% | report only |
+| "Yes" after a yes/no question | failed | passed in both | pass |
+| "Stop" over loud speakers | failed | passed in both | pass |
+| Near-miss phrases that woke him | 2/8 | 2/8 and 3/8 | 0 (not fixed) |
+| Replies to TV or other people | 1 | 1 and 3 | 0 (not fixed) |
+
+Still failing: near-miss wakes (the wake word model itself), and follow-up requests over TV or kitchen noise or fan noise with fast speech. NOT TESTED with a real voice.
