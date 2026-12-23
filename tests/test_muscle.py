@@ -102,6 +102,14 @@ class UndoAndEarly(Base):
         muscle.save(jobs)
         self.assertIsNone(muscle.early("start a fresh"))
 
+    def test_an_undo_that_closes_a_window_is_not_clean(self):
+        template = self.words()
+        shown = iter([["Notepad"], []])
+        with unittest.mock.patch.object(muscle, "open_windows", lambda: next(shown)):
+            muscle.replay(template, "", self.tools())
+            self.assertFalse(muscle.undo(template, self.tools()))
+        self.assertIsNone(muscle.early("start a fresh"))
+
     def test_a_changed_ending_undoes_first_and_a_failed_undo_ends_early_start(self):
         template = self.words()
         done = concurrent.futures.Future()

@@ -151,6 +151,14 @@ def undo_steps(steps):
     return back or None
 
 
+_before = {}  # job -> the windows that were open before its last replay
+
+
+def open_windows():
+    from . import winfocus
+    return sorted(title.lstrip("*") for _handle, title in winfocus.windows())
+
+
 def undo(template, tools=None) -> bool:
     jobs = load()
     job = jobs.get(template)
@@ -158,6 +166,8 @@ def undo(template, tools=None) -> bool:
     if not back:
         return False
     done, problem = _do(back, "", tools or _tools())
+    if problem is None and template in _before and open_windows() != _before[template]:
+        problem = "not the same windows as before"  # e.g. ctrl+w closed the whole app: that undo is not clean
     job["undo_tested"] = problem is None
     job["early_off"] = job.get("early_off") or problem is not None  # one failed undo: never early again
     save(jobs)
@@ -172,6 +182,7 @@ def replay(template, blank="", tools=None):
     if not job:
         return None
     tools = tools or _tools()
+    _before[template] = open_windows()
     done, problem = _do(job["steps"], blank, tools)
     job["state"] = "trusted" if problem is None else "broken"
     save(jobs)

@@ -12,7 +12,11 @@ on:
 jobs:
   experiment:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [0, 5, 10, 15]  # 20 jobs, five to a machine
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,10 +24,19 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-ci.txt
-      - run: pip install -r requirements-ci.txt uv comtypes
-      - run: python tests/muscle_experiment.py 10
+      - run: pip install -r requirements-ci.txt uv comtypes pynput
+      - name: One run first, so a broken setup fails in two minutes
+        shell: bash
+        run: |
+          python tests/muscle_experiment.py 1 1 ${{ matrix.first }}
+          grep -E ",replay,1,[0-9.]+,1," docs/muscle-raw.csv
+      - run: python tests/muscle_experiment.py 10 5 ${{ matrix.first }}
+      - name: Raw rows, also in the log
+        if: always()
+        shell: bash
+        run: cat docs/muscle-raw.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: muscle-raw
+          name: muscle-raw-${{ matrix.first }}
           path: docs/muscle-raw.csv
