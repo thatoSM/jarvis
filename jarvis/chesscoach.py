@@ -5,6 +5,7 @@ It reads the move list as text from the browser, rebuilds the board with python-
 piece. While the coach is on and your game page is in front, Stockfish gets the answers ready before you ask. Nothing it
 finds is shown or said until you have said your move or asked for a hint."""
 import json
+import os
 import random
 import re
 import shutil
@@ -13,13 +14,16 @@ import sys
 import threading
 import time
 
-from . import chesspage, config, sight, uia, winfocus
+from . import chesspage, chesstalk, config, names, sight, uia, winfocus
 from . import result as res
 from .chesspage import Unclear
 
-MOVETIME, CHECKTIME = 0.7, 0.2  # seconds: the best lines, and one move you named that was not ready
+MOVETIME, DEEPTIME = 0.6, 5.0  # seconds: the best lines at once, then the deeper look while you are still thinking
+CHECKTIME, PRETIME, QUICK = 0.65, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
 LIKELY = 16  # moves scored in advance besides the best lines
+DEEPLINES = 2  # more lines split the search and made the labels worse in the self-test
 WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
+TIE = 20  # centipawns: a smaller gap than this is a tie
 WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
 PIECES = {"knight": 2, "bishop": 3, "rook": 4, "queen": 5, "king": 6, "pawn": 1}
 NAMES = {value: name for name, value in PIECES.items()}
@@ -28,10 +32,10 @@ MY_MOVE = re.compile(r"\b(?:my move is|i(?:'m| am)? going to play|i(?:'m| am) th
                      r"i'?d play|i would play|i will play|i'?ll play|i played|coach my move)\b(.*)", re.I | re.S)
 REASON = re.compile(r"\b(?:because|since|so that|as it|as he|which|cause)\b", re.I)
 
-_last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None}
+_last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None, "scores": None, "text": ""}
 _hints = {"fen": None, "step": 0}
 _engine = {"it": None}
-_cache = {}  # fen -> {"lines": [...], "moves": {uci: (score, line)}}: only for the position it was worked out for
+_cache = {}  # fen -> {"lines": [...], "deep": bool, "moves": {uci: (score, line, best)}}: only for that position
 _lock = threading.RLock()  # one Stockfish, one question at a time
 _asking = threading.Event()  # you are waiting for an answer: the background stands back
 _watch = {"thread": None, "stop": None}
@@ -39,21 +43,12 @@ _reader = uia.PageReader()
 
 
 # ---------- your words -> one legal move ----------
-def _say_square(text):
-    return re.sub(r"\b([a-h])\s+([1-8])\b", r"\1\2", text)
-
-
 def parse_move(said: str, board):
     """(legal moves that fit your words). One = understood; several = which one; none = not legal here."""
     import chess
-    text = REASON.split(said.lower())[0]
-    for heard, meant in (("night", "knight"), ("nite", "knight"), ("horse", "knight"), ("captures", "takes"), ("capture", "takes"),
-                         ("see", "c"), ("be", "b")):
-        after = r"(?=\s*(?:[1-8]|one|two|three|four|five|six|seven|eight)\b)" if heard in ("see", "be") else r"\b"  # "see three" = c3
-        text = re.sub(rf"\b{heard}{after}", meant, text)
-    for word, digit in zip("one two three four five six seven eight".split(), "12345678"):
-        text = re.sub(rf"(?<=\b[a-h])\s*{word}\b", digit, text)
-    text = _say_square(re.sub(r"[,.!?]", " ", text))
+    text = REASON.split(chesstalk.normalise(said))[0]
+    text = re.sub(r"\b(?:captures?|take)\b", "takes", text).replace("takes back", "takes")
+    text = re.sub(r"[,.!?]", " ", text)
     if re.search(r"\bcastl|\bo ?-? ?o\b", text):
         long_side = bool(re.search(r"queen|long|o-o-o", text))
         moves = [m for m in board.legal_moves if board.is_castling(m) and (chess.square_file(m.to_square) == 2) == long_side]
@@ -68,21 +63,40 @@ def parse_move(said: str, board):
                 except ValueError:
                     pass
     if not squares:
-        return []
+        file = re.search(r"\b([a-h]) pawn\b", text)  # "push the d pawn"
+        if not file:
+            return []
+        return [m for m in board.legal_moves if board.piece_type_at(m.from_square) == chess.PAWN
+                and chess.square_name(m.from_square)[0] == file[1] and m.promotion in (None, chess.QUEEN)]
     to, takes = chess.parse_square(squares[-1]), "takes" in text
     if piece is None and not takes:
         piece = 1
     moves = [m for m in board.legal_moves if m.to_square == to and (piece is None or board.piece_type_at(m.from_square) == piece)]
     if takes:
         moves = [m for m in moves if board.is_capture(m)]
+        file = re.search(r"\b([a-h]) takes\b", text)  # "c takes d3" is the c pawn, never the bishop on c4
+        if file and piece is None:
+            moves = [m for m in moves if board.piece_type_at(m.from_square) == chess.PAWN
+                     and chess.square_name(m.from_square)[0] == file[1]] or moves
     if len(moves) > 1:  # "rook a d1", "the knight on b1 to d2"
         before = text[: text.rfind(squares[-1])]
         hint = re.findall(r"\b([a-h])([1-8])?\b", before)
         if hint:
             file, rank = hint[-1]
             moves = [m for m in moves if chess.square_name(m.from_square).startswith(file + rank)] or moves
-    queens = [m for m in moves if m.promotion in (None, chess.QUEEN)]
-    return queens or moves
+    wanted = re.search(r"\b(?:mak\w+|promot\w+)\b.*\b(knight|bishop|rook|queen)\b", text)  # "making a rook"
+    promotion = PIECES[wanted[1]] if wanted else chess.QUEEN
+    chosen = [m for m in moves if m.promotion in (None, promotion)]
+    return chosen or moves
+
+
+def recapture(board, move) -> bool:
+    """You take on the square where they have just taken."""
+    if not board.move_stack or not board.is_capture(move) or board.peek().to_square != move.to_square:
+        return False
+    before = board.copy()
+    last = before.pop()
+    return before.is_capture(last)
 
 
 def speak(board, move) -> str:
@@ -92,7 +106,8 @@ def speak(board, move) -> str:
         text = "castle " + ("queen side" if chess.square_file(move.to_square) == 2 else "king side")
     else:
         text = NAMES[board.piece_type_at(move.from_square)]
-        text += (" takes " if board.is_capture(move) else " to ") + chess.square_name(move.to_square)
+        verb = " takes back on " if recapture(board, move) else " takes " if board.is_capture(move) else " to "
+        text += verb + chess.square_name(move.to_square)
         if move.promotion:
             text += " making a " + NAMES[move.promotion]
     after = board.copy()
@@ -112,14 +127,18 @@ def front():
     return winfocus.front(), sight.foreground_title()
 
 
-def page():
+def page(fresh=False):
     """(title, text) of the browser page in front. Never brings a window forward: you must be on the page yourself."""
     handle, title = front()
     if sys.platform == "win32" and not winfocus.is_browser(title):
         raise Unclear("your game page is not in front")
     if chesspage.kind(title) == "blocked" and chesspage.why_blocked(title, "") == chesspage.PERSON:
         return title, ""  # a person's game is not even read
-    text = _reader.read(handle) or uia.page_text(handle)
+    if fresh:
+        _reader.close()  # a reader that has been running a while may be looking at an old copy of the page
+        text = uia.page_text(handle)
+    else:
+        text = _reader.read(handle) or uia.page_text(handle)
     if front()[1] != title:
         raise Unclear("the page changed while I was reading it")
     if not text:
@@ -127,9 +146,9 @@ def page():
     return title, text
 
 
-def read_page():
+def read_page(fresh=False):
     """The position in front, after the check that help is allowed there. Runs again for every question and every move."""
-    title, text = page()
+    title, text = page(fresh=True) if fresh else page()
     try:
         return chesspage.read(title, text)
     except chesspage.Refused:
@@ -153,7 +172,7 @@ def engine():
             raise Unclear("Stockfish is not downloaded yet. Run .\\run.ps1 -Mode chess-setup")
         more = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         it = chess.engine.SimpleEngine.popen_uci(path, **more)
-        it.configure({"Threads": 1})
+        it.configure({"Threads": min(2, max(1, (os.cpu_count() or 2) // 2)), "Hash": 128})
         _engine["it"] = it
         import atexit
         atexit.register(close)
@@ -185,30 +204,49 @@ def analyse(board):
     return [(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos]
 
 
-def analyse_move(board, move):
+def analyse_move(board, move, best, seconds):
+    """(your score, your line, the best move's score), both from one search so they can be compared."""
     import chess.engine
-    info = engine().analyse(board, chess.engine.Limit(time=CHECKTIME), root_moves=[move])
-    return info["score"].pov(board.turn), info["pv"]
+    infos = engine().analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[best, move])
+    found = {i["pv"][0]: (i["score"].pov(board.turn), i["pv"]) for i in infos}
+    return found[move][0], found[move][1], found[best][0]
 
 
 def lines_for(board):
     with _lock:
         fen = board.fen()
         if fen not in _cache:
-            _cache[fen] = {"lines": analyse(board), "moves": {}}
+            _cache[fen] = {"lines": analyse(board), "moves": {}, "deep": False}
         return _cache[fen]["lines"]
 
 
-def score_for(board, move):
-    """(score, line) for one move: already known from the best lines or worked out in advance, else checked now."""
+def deepen(board):
+    """A longer look at the best lines. It stops the moment you ask something."""
+    import chess.engine
     with _lock:
-        for first, score, line in lines_for(board):
+        shallow = lines_for(board)
+        with engine().analysis(board, chess.engine.Limit(time=DEEPTIME), multipv=DEEPLINES) as search:
+            for _ in search:
+                if _asking.is_set():
+                    break
+            infos = [i for i in search.multipv if i.get("pv") and "score" in i]
+        entry = _cache[board.fen()]
+        if len(infos) >= len(shallow) and not _asking.is_set():
+            entry.update(lines=[(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos], moves={}, deep=True)
+
+
+def score_for(board, move):
+    """(score, line, the best move's score) for one move: from the best lines or worked out in advance, else checked now."""
+    with _lock:
+        cold = board.fen() not in _cache
+        lines = lines_for(board)
+        for first, score, line in lines:
             if first == move:
-                return score, line
-        known = _cache[board.fen()]["moves"]
-        if move.uci() not in known:
-            known[move.uci()] = analyse_move(board, move)
-        return known[move.uci()]
+                return score, line, lines[0][1]
+        entry = _cache[board.fen()]
+        if move.uci() not in entry["moves"]:
+            entry["moves"][move.uci()] = analyse_move(board, move, lines[0][0], QUICK if cold else CHECKTIME)
+        return entry["moves"][move.uci()]
 
 
 def likely(board):
@@ -244,10 +282,15 @@ def step() -> bool:
         if board.fen() not in _cache:
             lines_for(board)
             return True
-        known = {first.uci() for first, _, _ in lines_for(board)} | set(_cache[board.fen()]["moves"])
+        entry = _cache[board.fen()]
+        if not entry["deep"]:
+            deepen(board)
+            return True
+        lines = entry["lines"]
+        known = {first.uci() for first, _, _ in lines} | set(entry["moves"])
         for move in likely(board):
             if move.uci() not in known:
-                score_for(board, move)
+                entry["moves"][move.uci()] = analyse_move(board, move, lines[0][0], PRETIME)
                 return True
     return False
 
@@ -312,11 +355,37 @@ def material(board, side):
 
 
 def sacrifices(board, line) -> bool:
-    """Do you end up at least two pawns of material down after the next exchanges of Stockfish's own line?"""
+    """Do you end up at least two pawns of material down after the next exchanges of Stockfish's own line?
+    The count is taken only when the captures are over: a line that stops in the middle of an exchange looks like a sacrifice."""
     after, before = board.copy(), material(board, board.turn)
-    for move in line[:4]:
+    for index, move in enumerate(line):
+        if index >= 4 and not after.is_capture(move):
+            break
         after.push(move)
-    return material(after, board.turn) <= before - 2
+    value = settled(after)
+    return (value if after.turn == board.turn else -value) <= before - 2
+
+
+def settled(board, alpha=-99, beta=99, depth=10) -> int:
+    """Material for the side to move once it has taken whatever is worth taking."""
+    best = material(board, board.turn)
+    if depth == 0 or best >= beta:
+        return best
+    alpha = max(alpha, best)
+    for move in sorted(board.generate_legal_captures(), key=lambda m: -VALUE[board.piece_type_at(m.to_square) or 1]):
+        board.push(move)
+        value = -settled(board, -beta, -alpha, depth - 1)
+        board.pop()
+        best, alpha = max(best, value), max(alpha, value)
+        if alpha >= beta:
+            break
+    return best
+
+
+def tied(best_score, my_score) -> bool:
+    if best_score.is_mate() or my_score.is_mate():
+        return False
+    return best_score.score() - my_score.score() < TIE
 
 
 def label(board, move, lines, my_score, my_line) -> str:
@@ -324,7 +393,12 @@ def label(board, move, lines, my_score, my_line) -> str:
     best, mine = chance(best_score), chance(my_score)
     second = chance(lines[1][1]) if len(lines) > 1 else 0.0
     loss = max(0.0, best - mine)
-    top = move == best_move or loss < 1
+    top = move == best_move or loss < 1 or tied(best_score, my_score)  # a tie is a best move
+    # WHY: far ahead, +35 and mate look the same as winning chances, but walking past a short mate is never "best"
+    if move != best_move and best_score.is_mate() and 0 < best_score.mate() <= 3 and not my_score.is_mate():
+        return "missed win"
+    if recapture(board, move) and (top or loss < 5):
+        return "best"  # taking back is obvious: never "great" or "brilliant"
     if top and len(lines) > 1 and loss <= 2 and mine >= 45 and second < 80 and sacrifices(board, my_line):
         return "brilliant"
     if move == best_move and len(lines) > 1 and best - second >= 10:
@@ -362,6 +436,8 @@ def idea(board, move) -> str:
         return "it is mate"
     if after.is_check():
         return "it gives check"
+    if recapture(board, move):
+        return f"it takes back the {NAMES[board.piece_type_at(move.to_square)]}"
     if board.is_capture(move):
         taken = board.piece_type_at(move.to_square) or chess.PAWN
         return f"it wins a {NAMES[taken]}" if not after.is_attacked_by(after.turn, move.to_square) else f"it takes the {NAMES[taken]}"
@@ -428,47 +504,145 @@ def _find_move(said, board):
 
 def verdict(said: str):
     found = read_page()
-    board, sans = found.board, found.sans
-    where_now = f" after {sans[-1]}" if sans else " here"
-    board, moves = _find_move(said, board)
+    board, moves = _find_move(said, found.board)
+    if not moves and chesstalk.names_a_move(said):
+        found = read_page(fresh=True)  # the board may have moved on since what we read
+        board, moves = _find_move(said, found.board)
     if found.over and board.fen() == found.board.fen():
         return _said(res.asked, "That game is over, so there is no move to judge.")
     if not moves:
-        return _said(res.asked, f"I cannot find that legal move{where_now}. Say the piece and the square.")
+        if not chesstalk.names_a_move(said):
+            return _said(res.asked, "I did not catch a move. Say the piece and the square.")
+        return _said(res.asked, f"That is not a legal move here. {_last_seen(found.board)} Did you play yours on the board?")
     if len(moves) > 1:
         import chess
-        where = " or ".join(chess.square_name(m.from_square) for m in moves)
-        return _said(res.asked, f"Which one, from {where}?")
-    move = moves[0]
+        froms = sorted({chess.square_name(m.from_square) for m in moves})
+        if len(froms) > 1:
+            return _said(res.asked, f"Which one, from {' or '.join(froms)}?")
+        return _said(res.asked, f"Which one, to {' or '.join(sorted(chess.square_name(m.to_square) for m in moves))}?")
+    return judge(board, moves[0])
+
+
+def _last_seen(board) -> str:
+    """"The last move I see is knight takes d5, by Black." """
+    if not board.move_stack:
+        return "I see no moves yet."
+    before = board.copy()
+    move = before.pop()
+    return f"The last move I see is {speak(before, move)}, by {'White' if before.turn else 'Black'}."
+
+
+def judge(board, move):
+    my_score, my_line, best_score = score_for(board, move)
     lines = lines_for(board)
-    best_move, best_score, _ = lines[0]
-    my_score, my_line = score_for(board, move)
+    best_move = lines[0][0]
+    lines = [(best_move, best_score, lines[0][2])] + lines[1:]
     what = label(board, move, lines, my_score, my_line)
-    _count(board.fen(), move == best_move)
-    _last.update(at=time.monotonic(), board=board, best=lines[0][2], mine=my_line, info=what)
+    tie = move != best_move and tied(best_score, my_score)
+    _count(board.fen(), move == best_move or tie)
     name = speak(board, move)
-    if move == best_move or what in ("best", "great", "brilliant"):
-        first = f"{what.capitalize()}: {name} is {'the only good move' if what == 'great' else 'the move'}."
+    if tie:
+        text = f"{name.capitalize()} is just as good as {speak(board, best_move)}."
+    elif move == best_move or what in ("best", "great", "brilliant"):
+        only = what == "great"
+        first = f"{what.capitalize()}: {name} is {'the only good move' if only else 'the move'}."
         reason = idea(board, move)
         second = "" if reason in ("it is mate", "it gives check") else f" {reason.capitalize()}."
-        return _said(res.ok, first + second, ("Stockfish",))
-    article = {"inaccuracy": "an ", "mistake": "a ", "blunder": "a ", "missed win": "a "}.get(what, "")
-    text = (f"{name.capitalize()} is {article}{what}. {with_idea(board, best_move, 'Best is ' + speak(board, best_move))} "
-            f"{missed(board, move, best_move, my_score, my_line, best_score)}")
+        text = first + second
+    else:
+        article = {"inaccuracy": "an ", "mistake": "a ", "blunder": "a ", "missed win": "a "}.get(what, "")
+        text = (f"{name.capitalize()} is {article}{what}. {with_idea(board, best_move, 'Best is ' + speak(board, best_move))} "
+                f"{missed(board, move, best_move, my_score, my_line, best_score)}")
+    _last.update(at=time.monotonic(), board=board, best=lines[0][2], mine=my_line, info=what, scores=(my_score, best_score), text=text)
     return _said(res.ok, text, ("Stockfish",))
+
+
+def judge_last():
+    """"Is that good or brilliant?": the move you have just played."""
+    found = read_page()
+    stack = list(found.board.move_stack)
+    if _fresh_verdict() and (not stack or _last["mine"][0] in stack[-2:]):
+        return _said(res.ok, _last["text"], ("Stockfish",))
+    if not stack:
+        return _said(res.asked, "I see no move of yours to judge yet. Say your move.")
+    board = found.board.copy()
+    move = board.pop()
+    if board.move_stack:  # the computer has replied: yours is the one before
+        move = board.pop()
+    return judge(board, move)
 
 
 def _fresh_verdict():
     return _last["board"] is not None and time.monotonic() - _last["at"] <= WHY_WINDOW
 
 
+def _squares(squares) -> str:
+    import chess
+    names_ = [chess.square_name(s) for s in squares]
+    return names_[0] if len(names_) == 1 else f"{', '.join(names_[:-1])} and {names_[-1]}"
+
+
+def purpose(board, move) -> str:
+    """What the move is for, in a few words, from the board alone."""
+    import chess
+    text = idea(board, move)
+    if text != "Stockfish likes it best":
+        return text.removeprefix("it ")
+    after = board.copy()
+    after.push(move)
+    piece = board.piece_type_at(move.from_square)
+    centre = [s for s in after.attacks(move.to_square) if chess.square_file(s) in (2, 3, 4, 5) and chess.square_rank(s) in (2, 3, 4, 5)
+              and (piece != chess.PAWN or after.color_at(s) is None or after.color_at(s) == board.turn)]
+    if piece == chess.PAWN and centre:
+        return f"supports {_squares(centre[:2])}"
+    if piece in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(move.from_square) in (0, 7):
+        return "brings a piece into the game"
+    return f"eyes {_squares(centre[:2])}" if centre else "is a quiet move that changes little at once"
+
+
+def drawback(board, move) -> str:
+    """The main thing wrong with it: a piece left to be taken, else a bishop it shuts in. "" when there is none."""
+    import chess
+    after = board.copy()
+    after.push(move)
+    side = board.turn
+    moved = after.piece_at(move.to_square)
+    if moved.piece_type != chess.KING and after.is_attacked_by(not side, move.to_square):
+        cheapest = min(VALUE[after.piece_type_at(s)] or 99 for s in after.attackers(not side, move.to_square))
+        if not after.is_attacked_by(side, move.to_square) or cheapest < VALUE[moved.piece_type]:
+            return f"leaves the {NAMES[moved.piece_type]} on {chess.square_name(move.to_square)} to be taken"
+    for square in after.pieces(chess.BISHOP, side):
+        if chess.square_rank(square) == (0 if side == chess.WHITE else 7) and square != move.to_square \
+                and len(board.attacks(square) & ~board.occupied_co[side]) > len(after.attacks(square) & ~after.occupied_co[side]):
+            return f"shuts in the {chess.square_name(square)} bishop"
+    return ""
+
+
 def why():
+    """The idea of your move in one or two sentences, and what the best one does when that is another."""
     if not _fresh_verdict():
         return None
     read_page()  # still a page where help is allowed
-    board, line = _last["board"], _last["best"]
-    walk, said = board.copy(), []
-    for move in line[:5]:
+    board, best, mine = _last["board"], _last["best"][0], _last["mine"][0]
+    wrong = drawback(board, mine)
+    def name(move):
+        return speak(board, move).split(",")[0].capitalize()  # "check" and "mate" are said once, by purpose()
+    said = f"{name(mine)} {purpose(board, mine)}{f' but {wrong}' if wrong else ''}."
+    if mine != best and not tied(_last["scores"][1], _last["scores"][0]):
+        said += f" {name(best)} is stronger: it {purpose(board, best)}."
+    elif not wrong and len(_last["mine"]) > 1:
+        after = board.copy()
+        after.push(mine)
+        said += f" Expect {speak(after, _last['mine'][1])} in reply."
+    return _said(res.ok, said, ("Stockfish",))
+
+
+def show_line():
+    if not _fresh_verdict():
+        return None
+    read_page()
+    walk, said = _last["board"].copy(), []
+    for move in _last["best"][:5]:
         said.append(speak(walk, move))
         walk.push(move)
     return _said(res.ok, f"The main line is {', then '.join(said)}.", ("Stockfish's line",))
@@ -509,34 +683,71 @@ def score():
     return _said(res.ok, f"You have found the best move {stats['found']} times in {n} position{'' if n == 1 else 's'}.", ("your saved count",))
 
 
+_UNFINISHED = re.compile(r"\b(?:my move is|i(?:'m| am)? going to (?:play|push|move)|i played|i(?: will|'ll) play|i(?:'m| am) thinking(?: of| about)?)"
+                         r"[\s,.…-]*(?:(?:the|a|my|um+|uh+)[\s,.…-]*)*$", re.I)
+
+
+def unfinished(text: str) -> bool:
+    """"My move is" with no move yet: the rest is still coming."""
+    return bool(_UNFINISHED.search(text or ""))
+
+
+def wait_for_rest():
+    reply = _said(res.asked, "")
+    reply.silent = True  # nothing is said: your next words finish the sentence
+    return reply
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z' ]", " ", (text or "").lower()).replace("jarvis", " ").split())
+
+
 def _ask(t: str, original: str):
-    m = MY_MOVE.search(original)
-    if m:
-        return lambda: verdict(m.group(1))
-    if re.fullmatch(r"why( is that| not)?", t):
-        return why if _fresh_verdict() else None  # any other "why" is Gemini's
+    """What these words ask the coach to do, as a function not yet called. None = not for the coach."""
+    said = original or t
+    if unfinished(said):
+        return wait_for_rest
+    if re.search(r"\bshow (me )?the (main )?line\b", t):
+        return show_line if _fresh_verdict() else None
+    if _fresh_verdict() and re.search(r"\bwhy\b", t):
+        return why  # also when you add your own reason
     # asking for the best move IS asking for a hint: Gemini must never guess it
-    if re.fullmatch(r"(give me )?(a |another |the next )?hint|next hint|what(s| is|'s) the best move( here)?|what should i (play|do)( here)?", t):
+    if re.fullmatch(r"(give me )?(a |another |the next )?hint|next hint", t) or \
+            (re.search(r"\bbest move\b|\bwhat should i (play|do)\b", t) and not chesstalk.names_a_move(said)):
         return hint
     if re.fullmatch(r"coach me|look at (the|this|my) (board|position|game)", t):
         return look
     if re.fullmatch(r"how many (moves|best moves) (have i|did i) f(ind|ound)|my chess score", t):
         return score
+    if re.search(r"\b(is|was) (that|this|it)\b.*\b(good|bad|brilliant|great|best|blunder|mistake)\b|\bgood or brilliant\b", t) \
+            and not chesstalk.names_a_move(said):
+        return judge_last
+    m = MY_MOVE.search(said)
+    if m and m.group(1).strip():
+        return lambda: verdict(m.group(1))
+    if _fresh_verdict() and not chesstalk.names_a_move(said) and re.search(rf"\b{chesstalk.PIECE}\b", t):
+        return why  # "the bishop on c1 is blocked": talk about the verdict you just got
+    if chesstalk.is_talk(said):
+        return lambda: verdict(said)
     return None
+
+
+def _on() -> bool:
+    from . import features
+    return features.on("chess")
 
 
 def owns(text: str) -> bool:
     """These words are for the coach: Gemini's voice is held back until this PC has answered."""
-    from . import features
-    return features.on("chess") and _ask(" ".join(re.sub(r"[^a-z' ]", " ", text.lower()).replace("jarvis", " ").split()), text) is not None
+    return _on() and _ask(_plain(text), text) is not None
 
 
-def job(t: str, original: str = ""):
-    """Only called while the chess coach is on. None = not a chess sentence."""
-    ask = _ask(t, original)
-    if ask is None:
-        return None
+def listening() -> bool:
+    """True while the coach is on: then this PC's own hearing is used on your words too."""
+    return _on()
 
+
+def _run(ask):
     def todo():
         _asking.set()
         try:
@@ -552,6 +763,78 @@ def job(t: str, original: str = ""):
         finally:
             _asking.clear()
     return todo
+
+
+def _either(first: str, second: str, one, two):
+    """Both hearings ask for a move: the legal one wins; two different legal ones and you are asked."""
+    board = read_page().board
+    found = []
+    for said in (first, second):
+        match = MY_MOVE.search(said)
+        start, moves = _find_move(match.group(1) if match and match.group(1).strip() else said, board)
+        found.append((start, moves))
+    (board1, moves1), (board2, moves2) = found
+    if not moves1 and not moves2:
+        return one()
+    if not moves1:
+        return two()
+    if not moves2:
+        return one()
+    both = [m for m in moves1 if m in moves2]
+    if both:
+        return judge(board1, both[0]) if len(both) == 1 else one()
+    if len(moves1) > 1 or len(moves2) > 1:
+        return one() if len(moves1) == 1 else two()
+    choices = {speak(board1, moves1[0]): (board1, moves1[0]), speak(board2, moves2[0]): (board2, moves2[0])}
+
+    def chosen(name):
+        return _run(lambda: judge(*choices[name]))()
+    return _said(res.asked, names.ask(list(choices), chosen))
+
+
+def heard(google: str, mine: str):
+    """Live, coach on: Google's words and this PC's own words for one sentence. A function that answers it, or None."""
+    one, two = _ask(_plain(google), google), _ask(_plain(mine), mine) if mine else None
+    if one is None and two is None:
+        return None
+    if wait_for_rest in (one, two):  # one hearing may already have the move
+        other = two if one is wait_for_rest else one
+        if other is None or other is wait_for_rest:
+            return _run(wait_for_rest)
+    moves = [chesstalk.names_a_move(t) for t in (google, mine)]
+    fixed = (why, show_line, hint, look, score, judge_last, wait_for_rest)
+    if one is not None and two is not None and all(moves) and one not in fixed and two not in fixed:
+        return _run(lambda: _either(google, mine, one, two))
+    if one is None or (two is not None and moves[1] and not moves[0]):
+        return _run(two)
+    return _run(one)
+
+
+def for_him(text: str) -> bool:
+    """Chess, a command or a clear question. With the coach on, everything else is left unanswered."""
+    from . import localcmd
+    return chesstalk.is_for_him(text) or localcmd.matches(text)
+
+
+def job(t: str, original: str = ""):
+    """Only called while the chess coach is on. None = not a chess sentence."""
+    ask = _ask(t, original)
+    return _run(ask) if ask else None
+
+
+def off_job(t: str, original: str = ""):
+    """The coach is off and you talk about a move: say so and offer to turn it on. None = not about a move."""
+    if not chesstalk.is_move_talk(original or t):
+        return None
+
+    def offer():
+        def turn_on(_choice):
+            from . import features
+            return features.try_local("turn on chess coach")
+        question = "The chess coach is off, so I cannot judge chess moves. Turn on the chess coach?"
+        names.ask(["the chess coach"], turn_on)
+        return _said(res.asked, question)
+    return offer
 
 
 def try_local(t: str, original: str = ""):

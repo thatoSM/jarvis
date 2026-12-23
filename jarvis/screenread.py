@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import config, winhide, figures, look, request, sight
+from . import chesspage, chesstalk, config, winhide, figures, look, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -516,11 +516,22 @@ def _model_stream(images, prompt):
         yield chunk.text or ""
 
 
+def chess_refusal(question: str, title: str) -> str:
+    """No move advice from a picture, whatever the page: only the chess coach judges moves, where chesspage.py allows it."""
+    if refusal := chesspage.picture_refusal(title):
+        return refusal
+    return chesspage.CHESS_PICTURE if chesstalk.is_move_talk(question) else ""
+
+
 def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, title=None):
     """Speak the answer sentence by sentence as it arrives. None = nothing was said, so use the normal path."""
     from .cancel import GaveUp, Stopped
     from .streaming import Interrupted, SentenceStreamer
-    why = sight.is_sensitive((title or sight.foreground_title)())
+    front = (title or sight.foreground_title)()
+    if chess := chess_refusal(question, front):
+        on_sentence(chess)
+        return chess
+    why = sight.is_sensitive(front)
     if why:
         refusal = f"I did not look: {why}."
         on_sentence(refusal)
@@ -557,7 +568,10 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
 
 def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     """The whole job. grab() -> raw screenshot bytes (injectable), title() -> front window title."""
-    why = sight.is_sensitive((title or sight.foreground_title)())
+    front = (title or sight.foreground_title)()
+    if chess := chess_refusal(question, front):
+        return res.refused(chess, "sensitive", chess)
+    why = sight.is_sensitive(front)
     if why:
         return res.refused(f"I did not look: {why}. Open something else, or tell me what it says.", "sensitive")
     began = time.perf_counter()
@@ -588,6 +602,8 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         look.now.reading -= 1
         if alone:
             end_timing()
+    if data and chesstalk.model_claims(f"{data.get('answer', '')} {data.get('check', '')}"):
+        return res.refused(chesspage.CHESS_PICTURE, "sensitive", chesspage.CHESS_PICTURE)  # a board in a picture or another app
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
     told = describe(data, size, cropped)
     must_match(question, data, told)

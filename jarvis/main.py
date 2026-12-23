@@ -68,6 +68,8 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             # WHY a thread: the model call cannot be interrupted, but WAITING for it can. A stop (Esc twice, "hey jarvis")
             # ends the wait at once, even while the model is still thinking and nothing has been said yet.
             local = localcmd.try_local(text)  # time, timer, volume, scroll, stop, open: no model, no internet, well under 1 s
+            if getattr(local, "silent", False):
+                return None  # half a sentence ("my move is"): wait for the rest
             answer = checkpoint.local(local) if local is not None else cancel.run(
                 lambda: _answer(brain, text, say if speaker else None), extra=lambda: bool(barge and barge.interrupted),
                 slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)), give_up=config.TOOL_GIVE_UP,
@@ -403,7 +405,11 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.local_matcher, live.local_reads_only = localcmd.matches, localcmd.reads_only
         live.local_owns = chesscoach.owns
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
-        live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
+        live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
+        live.coach = chesscoach
+        if speaker:
+            live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
+            speaker.divert = live.announce
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)

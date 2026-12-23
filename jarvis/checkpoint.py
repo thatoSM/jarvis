@@ -4,7 +4,7 @@ What may be said must match how the tools went (their status, never their wordin
 hold no screen positions, tool names or plans, and say nothing twice."""
 import re
 
-from . import figures, request, result as res
+from . import chesstalk, figures, request, result as res
 from .clocktime import exact, times_said
 
 _TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
@@ -32,6 +32,7 @@ _ACTION_WORDS = re.compile(r"\b(click|press|tap|hit|send|submit|post|delete|remo
                            r"start|run|launch|switch|shut)\b", re.I)
 _CLAIMS = re.compile(r"\b(clicked|pressed|sent|submitted|posted|deleted|removed|closed|opened|typed|written|wrote|bought|paid|"
                      r"installed|started|launched|switched|done)\b", re.I)
+NO_CHESS = "I do not judge chess moves myself. Ask the chess coach."
 NO_ANSWER = "Sorry, I did not get an answer to that. Please ask me again."
 ANSWERED, DONE, FAILED, ASKED = "answered", "done", "failed", "asked"
 
@@ -83,7 +84,16 @@ def unrepeated(text: str) -> str:
     return " ".join(kept)
 
 
+def no_chess(text: str) -> str:
+    """A model never claims Stockfish and never praises or suggests a move: those sentences are swapped for one of ours."""
+    if not chesstalk.model_claims(text):
+        return text
+    kept = [s for s in _SENTENCES.split(text.strip()) if not chesstalk.model_claims(s)]
+    return " ".join([*kept, NO_CHESS])
+
+
 def _checked(req, text: str, whole: bool) -> str:
+    text = no_chess(text) if text else text
     out = clean(req, text, whole)
     if not out:
         return ""

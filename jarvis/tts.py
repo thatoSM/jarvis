@@ -35,6 +35,8 @@ class Speaker:
         self.engine = engine or "custom"  # "kokoro" or "piper"; goes into the latency log
         self.on_sentence_start = None  # captions set this: called as (sentence, seconds) when a sentence starts playing
         self.cues = None  # main.py sets this: the thinking hum must stop the moment the first word plays
+        self.divert = None  # main.py sets this: during a Live conversation his Live voice reads instead (live.announce)
+        self._diverted = []
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
         self._streaming = False
@@ -53,8 +55,11 @@ class Speaker:
         self._spoke_at, self._first_audio_at = time.perf_counter(), None
         self._played = []
 
-    def speak(self, text):
-        """Returns immediately; audio plays in the background."""
+    def speak(self, text, local=False):
+        """Returns immediately; audio plays in the background. local=True: this voice, even during a Live conversation."""
+        if not local and self.divert is not None and (reading := self.divert(text)) is not None:
+            self._diverted.append(reading)
+            return
         self._begin()
         status.publish("speaking")
         for sentence in split_sentences(text):
@@ -71,12 +76,18 @@ class Speaker:
 
     def wait(self):
         """Block until everything queued has finished playing."""
+        while self._diverted:
+            try:
+                self._diverted.pop(0).result(timeout=40)
+            except Exception:
+                pass  # cancelled with the conversation: nothing left to wait for
         self._text_q.join()
         self._audio_q.join()
         self._streaming = False
 
     def is_speaking(self):
-        return self._text_q.unfinished_tasks > 0 or self._audio_q.unfinished_tasks > 0
+        self._diverted = [f for f in self._diverted if not f.done()]
+        return bool(self._diverted) or self._text_q.unfinished_tasks > 0 or self._audio_q.unfinished_tasks > 0
 
     def played_text(self):
         """What the user heard of the current reply (a sentence cut off mid-way still counts)."""

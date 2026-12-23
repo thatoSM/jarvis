@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import config, fileguard, tkhost, winhide
+from . import chesspage, config, fileguard, tkhost, winhide
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -42,6 +42,8 @@ def is_sensitive(title, elements=()):
     (x, y, kind, name, extra, window). A password field on screen counts only when it is in the window that is in front."""
     if fileguard.secret_title(title):
         return "a secret file (.env, key or password) is in front"
+    if chesspage.chess_title(title):
+        return "a chess page is in front"  # no pictures of a board go to a model
     word = _has_word(title, block_words())
     if word:
         return f"'{word}' page in front"

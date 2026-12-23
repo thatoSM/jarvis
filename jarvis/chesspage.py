@@ -27,6 +27,26 @@ BOT = "That opponent is a BOT account, where engine help is not allowed, so I gi
 UNCLEAR = "I cannot tell that this is a computer game or an analysis board, so I give no analysis, hints or labels."
 
 
+CHESS_PICTURE = "I do not judge chess from a picture of the screen. Turn on the chess coach and ask it."
+
+
+def chess_title(title: str) -> bool:
+    return bool(re.search(r"\bchess\b|chess\.com|lichess|stockfish|repertoire drill", title or "", re.I))
+
+
+def picture_refusal(title: str) -> str:
+    """Why nothing may be read off the screen for this window: "" when it is not a chess window."""
+    if not chess_title(title):
+        return ""
+    return why_blocked(title, "") if kind(title) == "blocked" else CHESS_PICTURE
+
+
+def without_moves(text: str) -> str:
+    """A screen list with the move notation and positions blanked: a model never gets a board to advise on."""
+    text = _FEN.sub("[chess position]", text or "")
+    return re.sub(rf"(?<![\w,.]){_SAN}(?![\w,])", "[move]", text)
+
+
 class Unclear(Exception):
     """The board cannot be trusted, or help is not allowed here; the message says why."""
 
@@ -185,14 +205,18 @@ def _spar(text: str) -> Position:
     if "Spar" not in text or "Resign" not in text:
         raise Unclear("I do not see your Spar page or a computer chess game in front")
     part = text[text.rfind("Resign") + len("Resign"):]
-    part = re.split(r"Game check|How the mentor|Final position", part)[0].replace("(book ends)", " ")
+    # WHY: under the moves come the opponent's name, dates and "+6.3", which would be read as move numbers
+    part = re.split(r"Game check|How the mentor|Final position|(?i:\bopponent\b)", part)[0].replace("(book ends)", " ")
     shown = re.search(r"Start position:\s*" + _FEN.pattern, part)
     board = _board(shown.group(1)) if shown else chess.Board()
     if shown:
         part = part[shown.end():]
     start = re.search(r"(?<![\d.])(\d+)\.(\.\.)?", part)
     if not start:
-        if shown:
+        # WHY the button text: it only reads like this while a game is running. A "Win it" or "Hold it" game shows its
+        # own start position; if its line were missing the normal one would be wrong, so that stays refused.
+        running = "Abandon and start the next game" in text and not re.search(r"Now (?:win|hold) it|(?:Stockfish|They) played \S", text)
+        if shown or running:
             return Position(board, [])
         raise Unclear("I see no moves yet, so I cannot be sure of the position")
     if not shown and (start.group(1) != "1" or start.group(2)):

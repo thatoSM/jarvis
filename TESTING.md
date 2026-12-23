@@ -873,6 +873,20 @@ git pull
 5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
 6. **Refusals.** Open any game between two people (for example on lichess.org/tv) and say "hint": Jarvis must refuse. Do the same on a BOT's game.
 7. **Leaving.** Switch to another window and say "hint": it must say your game page is not in front.
+8. **One voice.** In a Live conversation say a move, then "open Notepad": only his normal voice, never two voices at once.
+9. **Why.** After a verdict say "why": one or two sentences. Say "show me the line" for the moves.
+10. **Wrong move.** Name a move that is not legal: he says the last move he sees and asks if you played yours.
+11. **Coach off.** Turn it off, then ask "is knight c3 okay?": he says the coach is off and offers to turn it on.
+
+With the coach on he ignores talk that is not chess, a command or a clear question.
+
+**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, "why?" and every label against a
+5-second Stockfish search (90% on the same level, 99% within one level). It runs on the Windows check with a look-alike page. Speech itself is not in it.
+
+```powershell
+.\venv\Scripts\python.exe tests\chess_selftest.py --standin
+```
+All ten in one go take about an hour; `--game 1` plays one. Do not touch the mouse or keyboard while it runs.
 
 Where it helps (fixed in code, no setting): your Spar page; Lichess or Chess.com against **their computer**; their analysis boards.
 A person, a BOT account or anything unclear is refused. It only reads the page: it never clicks or moves a piece.

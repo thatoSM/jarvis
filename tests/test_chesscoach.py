@@ -66,7 +66,7 @@ class Switch(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.assertFalse(features.on("chess"))
-        for phrase in ("why", "hint", "coach me", "my move is knight f3"):
+        for phrase in ("why", "hint", "why is the sky blue"):
             self.assertIsNone(features.try_local(phrase, phrase), phrase)
         self.assertEqual(str(localcmd.try_local("Jarvis, turn on chess coach")), "Chess coach is on.")
         self.assertTrue(features.on("chess"))
@@ -81,7 +81,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach.close)
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: shutil.which("stockfish") or "/usr/games/stockfish"),
-                      mock.patch.object(chesscoach, "page", lambda: ("Opening repertoire drill - Google Chrome", PAGE))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", PAGE))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -94,7 +94,10 @@ class Coach(unittest.TestCase):
         wrong = self.say("I want to play queen takes e5 because it takes a pawn")
         self.assertIn("Best is queen takes f7, mate", wrong)
         self.assertLessEqual(wrong.count(". ") + 1, 3, wrong)
-        self.assertIn("main line", self.say("why"))
+        why = self.say("why")
+        self.assertLessEqual(why.count(". ") + 1, 2, why)
+        self.assertNotIn("main line", why)
+        self.assertIn("main line", self.say("show me the line"))
 
     def test_hints_go_one_step_at_a_time(self):
         self.assertIn("checks, captures and threats", self.say("hint"))
