@@ -59,6 +59,9 @@ def _open_or_repair():
     except sqlite3.OperationalError:
         raise  # locked or disk full: the file itself is fine, never move it
     except sqlite3.DatabaseError:
+        from . import backup  # late: backup imports this module
+        if backup.restore(DB_PATH):
+            return _connect()
         kept = health.set_aside(DB_PATH)
         print(f"(My memory file was damaged, so I started a new one; the old one is kept as {kept.name}.)")
         return _connect()

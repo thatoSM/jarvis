@@ -27,6 +27,7 @@ class WakeListener:
     woke_by, wake_prefix, wake_text = None, (), ""
     clock = staticmethod(time.monotonic)
     _near_at = float("-inf")  # when a "hey <name close to Jarvis>" was last heard
+    ignored = 0  # phrases without the name: counted, never written
     def __init__(self):
         import openwakeword
         from openwakeword.model import Model
@@ -141,9 +142,15 @@ class WakeListener:
             self._near_at = float("-inf") if found else now
         text = raw
         if config.WAKE_DEBUG:
-            self.log(f"[wake] words: Whisper heard {text!r} -> {'WAKE' if found else 'no jarvis'}")
+            if found:
+                if self.ignored:
+                    self.log(f"[wake] ignored {self.ignored} phrases without the name")
+                    self.ignored = 0
+                self.log(f"[wake] words: Whisper heard {followup.from_name(text) or text!r} -> WAKE")
+        if not found:
+            self.ignored += 1  # speech before the wake word is only counted
         if found:
-            self.wake_text = text
+            self.wake_text = followup.from_name(text) or text
             rest, _ = followup.strip_wake(text)
             if rest:  # you said the request in the same breath: it is the start of the recording
                 self.wake_prefix = phrase

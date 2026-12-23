@@ -318,6 +318,13 @@ Everything that is not on these two lists, he just does.
 - Gemini never gets a raw shell. Features are all on by default except `phone`.
 - Before every click, key or typing he checks the right window is in front.
 
+## Hidden problems: what protects you
+- He says "saved", "removed" or "sent" only when a tool did it and it could be read back.
+- Speech heard before "hey jarvis" is counted, never written. Old logs: `.\run.ps1 -Mode cleanlog` (asks first).
+- Text on a page, in a file or on the screen is never an order (`jarvis/pagetext.py`).
+- After `-Mode enrol`, a yes to delete, send, buy, install or run must be in your voice.
+- Once a day your database, rules and settings are copied to `data\backup` (7 days kept, never `.env`). A broken one is restored at start.
+
 ## Tests: 20 sample commands
 
 ```powershell

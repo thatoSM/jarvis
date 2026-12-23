@@ -23,6 +23,7 @@ import numpy as np
 
 from . import chesspage, config, confirm, figures, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import checkpoint, chesstalk, connectivity, request, stages
+from . import claims as claims_check
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -1607,6 +1608,12 @@ class LiveSession:
                     convo.held_since = self.clock()
             elif mode == "play":
                 pattern = _PLAN if convo.request is not None else _TOOL_NAMES
+                unproven = claims_check.unproven(convo.request, convo.model_text + text)
+                if unproven and not claims_check.unproven(convo.request, convo.model_text):
+                    say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing was run)")
+                    player.clear()
+                    convo.drop_audio = True
+                    self._have_said(convo, claims_check.LINES[unproven])
                 claims = chesstalk.model_claims(convo.model_text + text)
                 if claims and not chesstalk.model_claims(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
@@ -1649,6 +1656,7 @@ class LiveSession:
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
+        model = claims_check.honest(convo.request, model)  # history must not remember a claim that was not said
         if model:  # it may still be playing: his_words() needs it until 3 s after
             self._spoken_text = model
             self._spoken_until = max(convo.play_end, self.clock()) + 3.0
@@ -1714,6 +1722,8 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
+        if claims_check.asks_write(convo.user_text) and not convo.releasing:
+            return "hold"  # "saved" and "sent" are checked against the tools before one word is played
         acted = req is not None and (req.figures or any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting))
         if not (acted or convo.screen_seen):
             return "play"  # no action behind this: answers stream exactly as before
@@ -1740,6 +1750,12 @@ class LiveSession:
             say(f"(live: not saying {text.strip()[:60]!r}: that is not what happened)")
             convo.repeat = True
             self._have_said(convo, convo.request.problem())
+            return
+        unproven = claims_check.unproven(convo.request, text) if convo.relay is None else ""
+        if unproven:
+            say(f"(live: not saying {text.strip()[:60]!r}: nothing was run)")
+            convo.repeat = True
+            self._have_said(convo, claims_check.LINES[unproven])
             return
         if convo.relay is None and chesstalk.model_claims(text):
             say(f"(live: not saying {text.strip()[:60]!r}: only the chess coach judges moves)")

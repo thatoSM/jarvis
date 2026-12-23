@@ -4,7 +4,7 @@ What may be said must match how the tools went (their status, never their wordin
 hold no screen positions, tool names or plans, and say nothing twice."""
 import re
 
-from . import chesstalk, figures, request, result as res
+from . import chesstalk, claims, figures, request, result as res
 from .clocktime import exact, times_said
 
 _TOOL_NAMES = re.compile(r"\b(pc_\w+|open_app|open_website|windows_search)\b|\b(window|typing|type|click|press|screen) tool\b|"
@@ -112,7 +112,7 @@ def _checked(req, text: str, whole: bool) -> str:
         return ""
     if req is not None and req.false_claim(out):
         out = req.problem()  # it sounded like it worked and the tool says otherwise
-    out = no_denial(req, out)
+    out = claims.honest(req, no_denial(req, out))
     if req is not None and req.admits(out):
         req.admitted = True
     return unrepeated(out)

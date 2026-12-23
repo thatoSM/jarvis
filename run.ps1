@@ -7,6 +7,7 @@
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
 #   .\run.ps1 -Mode hearme   read 30 sentences into your mic; data\hearme\REPORT.md says what he hears wrong and why (-Again, -Delete)
 #   .\run.ps1 -Mode chess-setup   download the official Stockfish for the chess coach (asks first)
+#   .\run.ps1 -Mode cleanlog  delete speech heard before "hey jarvis" from old logs (asks first)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode realtest  80 spoken requests checked on your PC, under 20 minutes (-Unseen: 30 requests in apps with no special code); report in data\realtest\REPORT.md
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
@@ -29,7 +30,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme", "chess-setup")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme", "chess-setup", "cleanlog")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -92,6 +93,11 @@ if ($Mode -eq "hearme") {
     if ($Again) { $more += "--again" }
     if ($Delete) { $more += "--delete" }
     & $py -m jarvis.hearme @more
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "cleanlog") {
+    & $py -m jarvis.cleanlog
     exit $LASTEXITCODE
 }
 
