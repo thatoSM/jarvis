@@ -84,6 +84,12 @@ def typical(found):
     return f"typical {found[len(found) // 2]:.0f} ms, worst 5% {found[int(len(found) * 0.95)]:.0f} ms" if found else "no times"
 
 
+def look(label):
+    for wait_for in (0, 0.3, 1, 2):
+        time.sleep(wait_for)
+        print(f"  focused ({label}, +{wait_for}s): {rules.focus()}")
+
+
 def form(program):
     run = show("form.html")
     try:
@@ -115,6 +121,7 @@ def form(program):
 def password_box(program):
     run = show("form.html", "#pw")
     try:
+        look("password box")
         assert not rules.add({"on": "manual"}, [{"do": "type", "value": "hello"}], program, "secret")
         done = rules.fire(rules.find("secret"), time.perf_counter(), print)
         time.sleep(1)
@@ -151,6 +158,14 @@ def reaction(program, page, colour, word):
 
 def main():
     program = "msedge" if "edge" in browser().lower() else "chrome"
+    run = show("form.html", "#pw")
+    look("fresh browser, password box")
+    close(run)
+    run = show("form.html")
+    look("text box")
+    close(run)
+    if os.getenv("PRACTICE_LOOK_ONLY"):
+        return
     results = [form(program)]
     password_box(program)
     results.append(reaction(program, "list.html", [255, 0, 0], "list"))

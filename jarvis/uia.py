@@ -37,7 +37,7 @@ if ($Ask -eq 'serve') {
       $out = @{}
       try {
         $e = $A::FocusedElement
-        $out = @{ password = [bool]$e.Current.IsPassword; name = "$($e.Current.Name)" }
+        $out = @{ password = [bool]$e.Current.IsPassword; name = "$($e.Current.Name)"; kind = "$($e.Current.ControlType.ProgrammaticName)"; class = "$($e.Current.ClassName)" }
       } catch {}
       [Console]::Out.WriteLine((ConvertTo-Json -Compress $out))
       [Console]::Out.Flush()
