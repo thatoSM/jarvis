@@ -1,0 +1,375 @@
+"""Ten whole games against the coach, the way you use it: before every move a spoken-style sentence, then "why?".
+
+    python tests/chess_selftest.py --spar FOLDER   your real Spar page (a local copy of its files) in Chromium
+    python tests/chess_selftest.py --standin       a look-alike page in a real Chrome, read through Windows itself
+
+For every move: the position read, the move understood, one answer under 1 s, "why?" an idea and not a list, and at the
+end every label against a 5-second Stockfish search. Exit code 0 only if all positions and moves are right and at least
+95% of the labels agree. Speech itself is not tested here: that needs Google and your speakers."""
+import argparse
+import functools
+import http.server
+import json
+import multiprocessing
+import os
+import random
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("JARVIS_DATA_DIR", tempfile.mkdtemp(prefix="chess-selftest-"))  # never your own data
+if shutil.which("/usr/games/stockfish"):
+    os.environ.setdefault("CHESS_ENGINE", "/usr/games/stockfish")
+import chess  # noqa: E402
+import chess.engine  # noqa: E402
+
+from jarvis import checkpoint, chesscoach, features, localcmd  # noqa: E402
+
+TITLE = "Opening repertoire drill"
+MAX_OWN_MOVES = 60
+GAMES = [("w", "start"), ("b", "start"), ("w", "winit"), ("b", "winit"), ("w", "line"),
+         ("b", "line"), ("w", "start"), ("b", "start"), ("w", "start"), ("b", "start")]
+NATO = {"b": "be", "c": "see", "d": "dee", "g": "gee"}
+NUMBERS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"]
+# endgames for the stand-in page's "Win it" games (the real page brings its own)
+WINIT_FENS = {"w": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 30", "b": "3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 30"}
+
+
+# ---------- how you say it ----------
+def spoken_square(square: str) -> str:
+    return f"{NATO.get(square[0], square[0])} {NUMBERS[int(square[1])]}"
+
+
+def sentence(board, move, index: int):
+    """(words, which way of saying it). Every way names one legal move."""
+    if board.is_castling(move):
+        side = "queen side" if chess.square_file(move.to_square) == 2 else "king side"
+        return f"my move is castle {side}", "castle"
+    piece = chess.piece_name(board.piece_type_at(move.from_square))
+    start, to = chess.square_name(move.from_square), chess.square_name(move.to_square)
+    twins = [m for m in board.legal_moves if m.to_square == move.to_square
+             and board.piece_type_at(m.from_square) == board.piece_type_at(move.from_square) and m.from_square != move.from_square]
+    who = f"{piece} on {start}" if twins else piece
+    verb = "takes" if board.is_capture(move) else "to"
+    heard = "night" if piece == "knight" else piece
+    ways = [
+        ("my move is", f"my move is {who} {verb} {to}"),
+        ("I played", f"Okay, I played {piece} on {start} {verb} {to}"),
+        ("going to play", f"I'm going to play {who} {verb} {to}"),
+        ("misheard words", f"my move is {heard if not twins else heard + ' on ' + start} {verb} {spoken_square(to)}"),
+        ("thinking of", f"I am thinking of {who} {verb} {to}"),
+        ("because", f"I want to play {who} {verb} {to} because it helps in the centre"),
+        ("coach my move", f"coach my move, {piece} from {start} {verb} {to}"),
+        ("I'd play", f"I'd play {who} {verb} {to}"),
+    ]
+    if piece == "pawn" and board.is_capture(move):
+        ways.append(("b takes c3", f"my move is {start[0]} takes {to}"))
+    if piece == "pawn" and not board.is_capture(move) and \
+            sum(1 for m in board.legal_moves if m.from_square % 8 == move.from_square % 8
+                and board.piece_type_at(m.from_square) == chess.PAWN) == 1:
+        ways.append(("push the pawn", f"I'm going to push the {start[0]} pawn"))
+    name, words = ways[-1] if len(ways) > 8 and index % 3 == 0 else ways[index % len(ways)]
+    return words, name
+
+
+# ---------- the pages ----------
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def serve(folder):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(folder)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+class RealSpar:
+    """Your own page. It picks the openings, plays the opponent and prints the move list; this only clicks your moves."""
+    name = "your real Spar page in Chromium"
+
+    def __init__(self, folder):
+        from playwright.sync_api import sync_playwright
+        self.server, url = serve(folder)
+        self.play = sync_playwright().start()
+        exe = "/opt/pw-browsers/chromium"
+        self.browser = self.play.chromium.launch(**({"executable_path": exe} if os.path.exists(exe) else {}))
+        self.page = self.browser.new_page(viewport={"width": 1400, "height": 1000})
+        self.page.route(re.compile(r"^https://"), lambda route: route.abort())
+        self.page.goto(url + "/index.html")
+        self.page.wait_for_function("typeof spNew === 'function' && typeof WINIT !== 'undefined'", timeout=60000)
+        self.page.get_by_text("Spar", exact=True).first.click()
+        chesscoach.page = lambda fresh=False: (TITLE, self.page.evaluate("document.body.innerText"))
+        chesscoach.front = lambda: (1, TITLE)  # the background watcher sees it as the window in front
+
+    def new_game(self, colour, kind):
+        self.page.evaluate("""([colour, kind]) => {
+            sp.token++; sfStop(); sp.state = 'idle';
+            Object.assign(spPref, {elo: 1320, adapt: false, clk: 'off', pcol: colour, src: kind === 'start' ? 'start' : 'lines'});
+            if (kind === 'winit') { spKind = 'line'; sp.nextWi = wiPool().find(w => w.col === colour && w.goal !== 'draw'); }
+            if (kind === 'line') { spKind = 'win'; const id = spRepIds().concat(LINES.map(l => l.id)).find(i => colOf(i) === colour);
+                selected.clear(); selected.add(id); sp.next = {lineId: id, v: null}; }
+            sp.lastCol = colour === 'w' ? 'b' : 'w';
+            spNew(false);
+        }""", [colour, kind])
+        self.wait()
+        got = self.page.evaluate("({col: sp.col, winit: !!sp.wi})")
+        assert got == {"col": colour, "winit": kind == "winit"}, f"the page started {got} for {colour} {kind}"
+
+    def wait(self):
+        self.page.wait_for_function("sp.state === 'over' || (sp.state === 'play' && sp.game.turn() === sp.col)", timeout=60000)
+
+    def board(self):
+        state = self.page.evaluate("({start: sp.startFen, ucis: sp.ucis, over: sp.state === 'over'})")
+        board = chess.Board(state["start"]) if state["start"] else chess.Board()
+        for uci in state["ucis"]:
+            board.push_uci(uci)
+        return board, state["over"]
+
+    def move(self, move):
+        self.page.evaluate("([f, t]) => spUser(f, t)", [chess.square_name(move.from_square), chess.square_name(move.to_square)])
+        self.wait()
+
+    def close(self):
+        self.browser.close()
+        self.play.stop()
+        self.server.shutdown()
+
+
+STANDIN = """<!doctype html><meta charset="utf-8"><title>Opening repertoire drill</title><body>
+<div>Spar</div><div>Stockfish<br>10:00</div><div>You<br>10:00</div><div id="status"></div>
+<button>Abandon and start the next game</button> <button>Replay this position</button> <button>Resign</button>
+<div id="moves"></div><div>OPPONENT</div><div>Stockfish 1320 · 50 above your Spar rating (1333, settling: 1/10 games)</div>
+<div>THIS GAME</div><div>Italian vs 3...Bc5 · you were +6.3 here on move 10</div><script>
+async function draw(){ const s = await (await fetch('state.json', {cache: 'no-store'})).json();
+  document.getElementById('status').textContent = s.status; document.getElementById('moves').innerHTML = s.moves; }
+setInterval(draw, 100); draw();</script>"""
+
+
+class StandIn:
+    """A page laid out like the Spar page, in a real browser, read the way Jarvis reads it on your PC."""
+    name = "a look-alike page in real Chrome, read through Windows"
+
+    def __init__(self):
+        from windows_uia_smoke import browser
+        import subprocess
+        from jarvis import winfocus
+        from jarvis.tools import tabs  # noqa: F401
+        self.folder = Path(tempfile.mkdtemp())
+        (self.folder / "index.html").write_text(STANDIN, encoding="utf-8")
+        self.stack, self.start = chess.Board(), None
+        self._write()
+        self.server, url = serve(self.folder)
+        self.opponent = chess.engine.SimpleEngine.popen_uci(chesscoach.engine_path())
+        self.opponent.configure({"Threads": 1, "UCI_LimitStrength": True, "UCI_Elo": 1320})
+        self.process = subprocess.Popen([browser(), f"--user-data-dir={self.folder / 'profile'}", "--no-first-run",
+                                         "--no-default-browser-check", "--disable-sync", "--new-window", "--start-maximized", url + "/index.html"])
+        end = time.monotonic() + 60
+        while not winfocus.focus(lambda t: TITLE in t, wait=1.0):
+            assert time.monotonic() < end, "the page did not come to the front"
+            time.sleep(1)
+        time.sleep(3)
+
+    def _write(self):
+        start = self.start or chess.STARTING_FEN
+        walk, out = chess.Board(start), f'<span>Start position: {start}</span><br>' if self.start else ""
+        for index, move in enumerate(self.stack.move_stack):
+            number = f"{walk.fullmove_number}. " if walk.turn else (f"{walk.fullmove_number}... " if index == 0 else "")
+            out += number + walk.san(move) + " "
+            walk.push(move)
+        text = json.dumps({"status": "Your move.", "moves": out})
+        (self.folder / "state.tmp").write_text(text, encoding="utf-8")
+        for _ in range(50):
+            try:
+                (self.folder / "state.tmp").replace(self.folder / "state.json")
+                return
+            except PermissionError:
+                time.sleep(0.02)  # the browser is reading it
+
+    def _reply(self):
+        if not self.stack.is_game_over():
+            self.stack.push(self.opponent.play(self.stack, chess.engine.Limit(time=0.05)).move)
+
+    def new_game(self, colour, kind):
+        self.start = WINIT_FENS[colour] if kind == "winit" else None
+        self.stack = chess.Board(self.start or chess.STARTING_FEN)
+        if kind == "line":
+            for san in ("e4", "c5", "Nf3", "d6") if colour == "w" else ("d4", "Nf6", "c4", "g6", "Nc3"):
+                self.stack.push_san(san)
+        if self.stack.turn != (colour == "w"):
+            self._reply()
+        self._write()
+        time.sleep(0.6)
+
+    def board(self):
+        return self.stack.copy(), self.stack.is_game_over()
+
+    def move(self, move):
+        self.stack.push(move)
+        self._reply()
+        self._write()
+        time.sleep(0.4)  # the page redraws
+
+    def close(self):
+        import subprocess
+        subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], capture_output=True)
+        self.opponent.quit()
+        self.server.shutdown()
+
+
+# ---------- the games ----------
+def say(words):
+    began = time.monotonic()
+    reply = localcmd.try_local(words)
+    text = "" if reply is None else checkpoint.local(reply)
+    return reply, text, time.monotonic() - began
+
+
+def choose(picker, board, rng):
+    """Mostly good moves with some ordinary and bad ones, so every label turns up and the games finish."""
+    lines = picker.analyse(board, chess.engine.Limit(depth=8), multipv=4)
+    roll = rng.random()
+    if roll < 0.08:
+        return rng.choice(list(board.legal_moves))
+    if roll < 0.30:
+        return rng.choice(lines)["pv"][0]
+    return lines[0]["pv"][0]
+
+
+def think(seconds):
+    """What the watcher does while you look at the board."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and chesscoach.step():
+        pass
+
+
+def why_problem(text):
+    if not text or "cannot" in text.lower():
+        return f"no idea given: {text!r}"
+    if len(re.findall(r"[.!?](?:\s|$)", text)) > 2 or "main line" in text.lower() or ", then " in text:
+        return f"reads like a list: {text!r}"
+    return ""
+
+
+def play(page, number, colour, kind, picker, rng, args, records, problems, counter):
+    page.new_game(colour, kind)
+    for own in range(args.moves):
+        board, over = page.board()
+        if over or board.is_game_over():
+            break
+        think(args.think)
+        move = choose(picker, board, rng)
+        words, way = sentence(board, move, counter[0])
+        counter[0] += 1
+        chesscoach._last.update(at=0.0, board=None, mine=None, info=None)
+        reply, text, took = say(words)
+        where = f"game {number} ({'White' if colour == 'w' else 'Black'}, {kind}) move {board.fullmove_number} {board.san(move)}: {words!r}"
+        row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False}
+        seen = chesscoach._last["board"]
+        if seen is not None:
+            row["position"] = seen.board_fen() == board.board_fen() and seen.turn == board.turn and \
+                seen.castling_rights == board.castling_rights
+            row["move"] = chesscoach._last["mine"][0] == move
+        if not (row["position"] and row["move"]):
+            problems.append(f"{where} -> {text!r} (position {board.fen()})")
+            shown = chesscoach.page()[1]
+            print("PAGE TEXT:", repr(shown[shown.rfind("Resign"):][:700]), flush=True)
+        else:
+            records.append({**row, "start": board.root().fen(), "ucis": [m.uci() for m in board.move_stack], "mine": move.uci(),
+                            "label": chesscoach._last["info"], "where": where, "text": text})
+            if not (reply.own_voice and text):
+                problems.append(f"{where}: not one answer in the coach's voice")
+            if not row["fast"]:
+                problems.append(f"{where}: took {took:.2f}s")
+            _, idea, _ = say("why?")
+            wrong = why_problem(idea)
+            records[-1]["why"] = not wrong
+            if wrong:
+                problems.append(f"{where}: why -> {wrong}")
+        page.move(move)
+    board, _ = page.board()
+    result = board.result() if board.is_game_over() else "stopped or resigned"
+    print(f"game {number}: {'White' if colour == 'w' else 'Black'} {kind}, {board.fullmove_number} moves, {result}", flush=True)
+
+
+# ---------- the labels, checked at 5 seconds ----------
+def check(task):
+    """The same label rules on a 5-second search."""
+    record, path, seconds = task
+    board = chess.Board(record["start"])
+    for uci in record["ucis"]:
+        board.push_uci(uci)
+    move = chess.Move.from_uci(record["mine"])
+    with chess.engine.SimpleEngine.popen_uci(path) as engine:
+        infos = engine.analyse(board, chess.engine.Limit(time=seconds), multipv=2)
+        lines = [(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos]
+        found = next((line for line in lines if line[0] == move), None)
+        if found is None:
+            pair = engine.analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[lines[0][0], move])
+            both = {i["pv"][0]: (i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in pair}
+            found, lines = both[move], [both[lines[0][0]]] + lines[1:]
+    return chesscoach.label(board, move, lines, found[1], found[2])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--spar", help="folder holding a copy of the Spar page's files")
+    parser.add_argument("--standin", action="store_true")
+    parser.add_argument("--games", type=int, default=10)
+    parser.add_argument("--moves", type=int, default=MAX_OWN_MOVES, help="most moves of yours in one game")
+    parser.add_argument("--think", type=float, default=6.0, help="seconds you look at the board before speaking")
+    parser.add_argument("--check", type=float, default=5.0, help="seconds of the checking search")
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--out", default="chess_selftest.json")
+    args = parser.parse_args()
+    path = chesscoach.engine_path()
+    assert path, "Stockfish is not there: run .\\run.ps1 -Mode chess-setup"
+    features.set_on("chess", True)
+    page = RealSpar(args.spar) if args.spar else StandIn()
+    picker = chess.engine.SimpleEngine.popen_uci(path)
+    rng, records, problems, counter = random.Random(args.seed), [], [], [0]
+    random.seed(args.seed)
+    try:
+        for number, (colour, kind) in enumerate(GAMES[:args.games], 1):
+            play(page, number, colour, kind, picker, rng, args, records, problems, counter)
+    finally:
+        page.close()
+        picker.quit()
+        chesscoach.close()
+        features.set_on("chess", False)
+    print(f"checking {len(records)} labels at {args.check:g}s each...", flush=True)
+    with multiprocessing.Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
+        truth = pool.map(check, [(r, path, args.check) for r in records])
+    agreed = sum(r["label"] == t for r, t in zip(records, truth))
+    for r, t in zip(records, truth):
+        r["checked"] = t
+        if r["label"] != t:
+            print(f"label {r['label']!r}, 5 s says {t!r}: {r['where']}")
+    for line in problems:
+        print("PROBLEM", line)
+    total = counter[0]
+    print("\n| game | moves | position right | move right | under 1 s | why ok | label agrees |\n|---|---|---|---|---|---|---|")
+    for number, (colour, kind) in enumerate(GAMES[:args.games], 1):
+        rows = [r for r in records if r["game"] == number]
+        n = len(rows)
+        print(f"| {number} {'White' if colour == 'w' else 'Black'} {kind} | {n} | {sum(r['position'] for r in rows)} | "
+              f"{sum(r['move'] for r in rows)} | {sum(r['fast'] for r in rows)} | {sum(r['why'] for r in rows)} | "
+              f"{sum(r['label'] == r['checked'] for r in rows)} |")
+    share = agreed / len(records) if records else 0.0
+    ways = sorted({r["way"] for r in records})
+    times = sorted(r["took"] for r in records) or [0.0]
+    print(f"\npage: {page.name}\nmoves asked: {total}, position and move right: {len(records)}, labels agree: {agreed} "
+          f"({share:.1%}), slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
+    Path(args.out).write_text(json.dumps({"records": records, "problems": problems, "share": share}), encoding="utf-8")
+    ok = not problems and len(records) == total and share >= 0.95
+    print("chess self-test:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

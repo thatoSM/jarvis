@@ -205,7 +205,8 @@ def _spar(text: str) -> Position:
     if "Spar" not in text or "Resign" not in text:
         raise Unclear("I do not see your Spar page or a computer chess game in front")
     part = text[text.rfind("Resign") + len("Resign"):]
-    part = re.split(r"Game check|How the mentor|Final position", part)[0].replace("(book ends)", " ")
+    # WHY: under the moves come the opponent's name, dates and "+6.3", which would be read as move numbers
+    part = re.split(r"Game check|How the mentor|Final position|(?i:\bopponent\b)", part)[0].replace("(book ends)", " ")
     shown = re.search(r"Start position:\s*" + _FEN.pattern, part)
     board = _board(shown.group(1)) if shown else chess.Board()
     if shown:

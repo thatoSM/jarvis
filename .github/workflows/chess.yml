@@ -1,0 +1,41 @@
+name: Chess self-test
+
+# Ten whole games on a real Windows: a page laid out like the Spar page in real Chrome, read the way Jarvis reads it,
+# with the real Stockfish download. Your own Spar page is private and is not in this repository.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/chess.yml"
+      - "jarvis/chess*.py"
+      - "jarvis/uia.py"
+      - "tests/chess_selftest.py"
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      GEMINI_API_KEY: "fake-key-for-ci"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the libraries
+        run: python -m pip install -r requirements.txt
+      - name: Download the real Stockfish
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -c "import sys; sys.path[:0] = ['tests', '.']; from windows_chess_smoke import get; from jarvis import chess_setup; sys.exit(chess_setup.main(ask=lambda q = '' :'yes', get=get))"
+      - name: Ten games
+        env:
+          PYTHONUTF8: "1"
+        run: python tests\chess_selftest.py --standin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chess-selftest
+          path: chess_selftest.json
+          if-no-files-found: ignore

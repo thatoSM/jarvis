@@ -5,6 +5,7 @@ It reads the move list as text from the browser, rebuilds the board with python-
 piece. While the coach is on and your game page is in front, Stockfish gets the answers ready before you ask. Nothing it
 finds is shown or said until you have said your move or asked for a hint."""
 import json
+import os
 import random
 import re
 import shutil
@@ -17,7 +18,8 @@ from . import chesspage, chesstalk, config, names, sight, uia, winfocus
 from . import result as res
 from .chesspage import Unclear
 
-MOVETIME, CHECKTIME = 0.7, 0.2  # seconds: the best lines, and one move you named that was not ready
+MOVETIME, DEEPTIME = 0.6, 4.0  # seconds: the best lines at once, then the deeper look while you are still thinking
+CHECKTIME, PRETIME, QUICK = 0.45, 0.3, 0.15  # one move you named; one scored in advance; one when nothing was ready
 LIKELY = 16  # moves scored in advance besides the best lines
 WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
 TIE = 20  # centipawns: a smaller gap than this is a tie
@@ -32,7 +34,7 @@ REASON = re.compile(r"\b(?:because|since|so that|as it|as he|which|cause)\b", re
 _last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None, "scores": None, "text": ""}
 _hints = {"fen": None, "step": 0}
 _engine = {"it": None}
-_cache = {}  # fen -> {"lines": [...], "moves": {uci: (score, line)}}: only for the position it was worked out for
+_cache = {}  # fen -> {"lines": [...], "deep": bool, "moves": {uci: (score, line, best)}}: only for that position
 _lock = threading.RLock()  # one Stockfish, one question at a time
 _asking = threading.Event()  # you are waiting for an answer: the background stands back
 _watch = {"thread": None, "stop": None}
@@ -163,7 +165,7 @@ def engine():
             raise Unclear("Stockfish is not downloaded yet. Run .\\run.ps1 -Mode chess-setup")
         more = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         it = chess.engine.SimpleEngine.popen_uci(path, **more)
-        it.configure({"Threads": 1})
+        it.configure({"Threads": min(2, max(1, (os.cpu_count() or 2) // 2)), "Hash": 128})
         _engine["it"] = it
         import atexit
         atexit.register(close)
@@ -195,30 +197,49 @@ def analyse(board):
     return [(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos]
 
 
-def analyse_move(board, move):
+def analyse_move(board, move, best, seconds):
+    """(your score, your line, the best move's score), both from one search so they can be compared."""
     import chess.engine
-    info = engine().analyse(board, chess.engine.Limit(time=CHECKTIME), root_moves=[move])
-    return info["score"].pov(board.turn), info["pv"]
+    infos = engine().analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[best, move])
+    found = {i["pv"][0]: (i["score"].pov(board.turn), i["pv"]) for i in infos}
+    return found[move][0], found[move][1], found[best][0]
 
 
 def lines_for(board):
     with _lock:
         fen = board.fen()
         if fen not in _cache:
-            _cache[fen] = {"lines": analyse(board), "moves": {}}
+            _cache[fen] = {"lines": analyse(board), "moves": {}, "deep": False}
         return _cache[fen]["lines"]
 
 
-def score_for(board, move):
-    """(score, line) for one move: already known from the best lines or worked out in advance, else checked now."""
+def deepen(board):
+    """A longer look at the best lines. It stops the moment you ask something."""
+    import chess.engine
     with _lock:
-        for first, score, line in lines_for(board):
+        shallow = lines_for(board)
+        with engine().analysis(board, chess.engine.Limit(time=DEEPTIME), multipv=2) as search:
+            for _ in search:
+                if _asking.is_set():
+                    break
+            infos = [i for i in search.multipv if i.get("pv") and "score" in i]
+        entry = _cache[board.fen()]
+        if len(infos) == len(shallow) and not _asking.is_set():
+            entry.update(lines=[(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos], moves={}, deep=True)
+
+
+def score_for(board, move):
+    """(score, line, the best move's score) for one move: from the best lines or worked out in advance, else checked now."""
+    with _lock:
+        cold = board.fen() not in _cache
+        lines = lines_for(board)
+        for first, score, line in lines:
             if first == move:
-                return score, line
-        known = _cache[board.fen()]["moves"]
-        if move.uci() not in known:
-            known[move.uci()] = analyse_move(board, move)
-        return known[move.uci()]
+                return score, line, lines[0][1]
+        entry = _cache[board.fen()]
+        if move.uci() not in entry["moves"]:
+            entry["moves"][move.uci()] = analyse_move(board, move, lines[0][0], QUICK if cold else CHECKTIME)
+        return entry["moves"][move.uci()]
 
 
 def likely(board):
@@ -254,10 +275,15 @@ def step() -> bool:
         if board.fen() not in _cache:
             lines_for(board)
             return True
-        known = {first.uci() for first, _, _ in lines_for(board)} | set(_cache[board.fen()]["moves"])
+        entry = _cache[board.fen()]
+        if not entry["deep"]:
+            deepen(board)
+            return True
+        lines = entry["lines"]
+        known = {first.uci() for first, _, _ in lines} | set(entry["moves"])
         for move in likely(board):
             if move.uci() not in known:
-                score_for(board, move)
+                entry["moves"][move.uci()] = analyse_move(board, move, lines[0][0], PRETIME)
                 return True
     return False
 
@@ -360,7 +386,7 @@ def label(board, move, lines, my_score, my_line) -> str:
     best, mine = chance(best_score), chance(my_score)
     second = chance(lines[1][1]) if len(lines) > 1 else 0.0
     loss = max(0.0, best - mine)
-    top = move == best_move or loss < 1
+    top = move == best_move or loss < 1 or tied(best_score, my_score)  # a tie is a best move
     if recapture(board, move) and (top or loss < 5):
         return "best"  # taking back is obvious: never "great" or "brilliant"
     if top and len(lines) > 1 and loss <= 2 and mine >= 45 and second < 80 and sacrifices(board, my_line):
@@ -497,9 +523,10 @@ def _last_seen(board) -> str:
 
 
 def judge(board, move):
+    my_score, my_line, best_score = score_for(board, move)
     lines = lines_for(board)
-    best_move, best_score, _ = lines[0]
-    my_score, my_line = score_for(board, move)
+    best_move = lines[0][0]
+    lines = [(best_move, best_score, lines[0][2])] + lines[1:]
     what = label(board, move, lines, my_score, my_line)
     tie = move != best_move and tied(best_score, my_score)
     _count(board.fen(), move == best_move or tie)

@@ -24,7 +24,7 @@ def normalise(text: str) -> str:
     text = (text or "").lower().replace("’", "'")
     for heard, meant in (("nite", "knight"), ("night", "knight"), ("horse", "knight")):
         text = re.sub(rf"\b{heard}\b", meant, text)
-    for heard, meant in (("see", "c"), ("be", "b")):  # "see three" = c3
+    for heard, meant in (("see", "c"), ("be", "b"), ("dee", "d"), ("gee", "g")):  # "see three" = c3
         text = re.sub(rf"\b{heard}(?=\s*(?:[1-8]|{'|'.join(_SPOKEN)})\b)", meant, text)
     for word, digit in _SPOKEN.items():
         text = re.sub(rf"(?<=\b[a-h])[\s-]*{word}\b", digit, text)

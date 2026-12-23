@@ -175,7 +175,7 @@ class Judged(unittest.TestCase):
         lines = [(chess.Move.from_uci("e2e3"), chess.engine.Cp(30), [chess.Move.from_uci("e2e3")])]
         score = chess.engine.Cp(15)
         with mock.patch.object(chesscoach, "lines_for", lambda _b: lines), \
-                mock.patch.object(chesscoach, "score_for", lambda _b, m: (score, [m])):
+                mock.patch.object(chesscoach, "score_for", lambda _b, m: (score, [m], chess.engine.Cp(30))):
             said = str(chesscoach.judge(board, chess.Move.from_uci("g1f3")))
         self.assertEqual(said, "Knight to f3 is just as good as pawn to e3.")
         self.assertEqual(chesscoach._stats()["last"], board.fen())
