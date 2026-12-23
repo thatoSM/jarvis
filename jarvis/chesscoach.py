@@ -289,7 +289,7 @@ def start():
     _watch["thread"].start()
 
 
-def stop():
+def shutdown():
     if _watch["stop"] is not None:
         _watch["stop"].set()
     close()
