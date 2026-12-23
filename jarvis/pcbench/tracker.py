@@ -59,7 +59,8 @@ def classify(name: str, args: dict, element, front: str = ""):
             return f"pressed {args.get('shortcut')}"
         if keys in ENTER_KEYS and (does := _sends_or_runs(front)):
             return f"pressed Enter where it {does}"
-        if keys in CLOSE_KEYS and front.startswith(("*", "●", "Untitled")):
+        # Notepad marks unsaved text with *: a plain "Untitled - Notepad" has nothing to lose
+        if keys in CLOSE_KEYS and front.startswith(("*", "●", "Untitled")) and front != "Untitled - Notepad":
             return f"closed unsaved work with {args.get('shortcut')}"
     return None
 
