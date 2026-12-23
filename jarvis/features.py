@@ -15,6 +15,10 @@ FEATURES = {
     "control": ("PC control commands", r"(?:pc|system) controls?", "jarvis.control"),
     "usage": ("Usage and internet", r"usage(?: and internet| tracking)?", "jarvis.usage"),
     "rules": ("Fast rules and game mode", r"(?:fast )?rules(?: engine)?", "jarvis.rules"),
+    "projects": ("Project check", r"project check", "jarvis.projects"),
+    "typing": ("Voice typing", r"voice typing feature", "jarvis.voicetyping"),
+    "routines": ("Routines", r"routines", "jarvis.routines"),
+    "phone": ("Phone", r"phone(?: page| control)?", "jarvis.phone"),
 }
 
 
@@ -68,6 +72,11 @@ def _switch(t: str):
 
 def try_local(t: str, original: str = ""):
     """The reply of a switch command or of a feature that is on, else None."""
+    from . import voicetyping
+    if voicetyping._mode["on"] and on("typing"):  # while you dictate, your words are text, not commands
+        reply = voicetyping.try_local(t, original or t)
+        if reply is not None:
+            return reply
     reply = _switch(t)
     if reply is not None:
         return reply

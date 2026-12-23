@@ -64,7 +64,7 @@ const S={idle:{v:0,sp:.35,co:0,ro:.12,c:'#8fe3ee',a:0},thinking:{v:0,sp:1.5,co:1
 const ctl={fan:1,vol:1,net:0};let cur=S.idle,foc=null,load=0,PARTS=[],LIVE={cpu:0,gpu:{},fans:[],why_no_temp:'no reading yet',game:false},LINE={now:0,samples:[],events:[]};
 const has=p=>PARTS.includes(p);
 function set(k){$('app').dataset.s=k;cur=S[k];$('yn').style.display=k==='yes'?'flex':'none';document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
-const NAMES={pc:'PC',history:'History',logs:'Logs',memory:'Memory',settings:'Settings',help:'Help'};
+const NAMES={pc:'PC',history:'History',logs:'Logs',memory:'Memory',phone:'Phone',settings:'Settings',help:'Help'};
 function parts(list){PARTS=list;$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}));document.querySelector('footer').hidden=!has('history');line()}
 try{
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'low-power'});R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x0b1214);
@@ -145,6 +145,7 @@ const VIEW={
  memory:data=>[el('p',String(data.length),'num'),el('p','things remembered','d'),...data.map(f=>{const c=card(f[0],[['',f[1]]]);const b=el('button','Forget');b.onclick=()=>{if(b.dataset.sure)api().forget(f[0]).then(d=>show('memory',d));else{b.dataset.sure=1;b.textContent='Sure?'}};c.append(b);return c})],
  settings:data=>[...[['all','Show everything',data.all],...data.switches].map(([name,label,on])=>{const r=el('div',null,'r'),b=el('button',null,'sw');b.setAttribute('role','switch');b.setAttribute('aria-checked',on);b.setAttribute('aria-label',label);b.append(el('i'));
    b.onclick=()=>api().set_switch(name,!on).then(d=>{show('settings',d);api().boot().then(x=>parts(x.parts))});r.append(el('span',label),b);return r})],
+ phone:data=>[el('p',data[0]?data[0][1]:'-','num'),el('p','phone battery','d'),card('Phone',data)],
  help:()=>[card('By voice or typing',[['Open the app','open Jarvis'],['A page','show the PC page'],['Everything','show everything in the app'],['Undo a mistake','no, I said ...'],['Stop','stop']]),card('Keys',[['Find anything','Ctrl+K'],['Close','Esc']])]};
 const show=(name,data)=>{$('panel').classList.add('on');$('pt').textContent=NAMES[name];$('pb').replaceChildren(...VIEW[name](data));$('pb').dataset.page=name};
 const open=name=>name?api().open_page(name).then(r=>{parts(r.parts);show(name,r.data);$('shut').focus()}):$('panel').classList.remove('on');

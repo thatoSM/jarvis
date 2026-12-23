@@ -912,3 +912,10 @@ Say "turn on fast rules". Then:
 3. "how fast are my rules": send me the two numbers. Target under 10 milliseconds; not measured on a PC yet.
 4. "game mode on", then ask him to click something: he must refuse. "game mode off".
 Rules with window, file, colour or web-value triggers that click live in data\\rules.json.
+
+## Project check, voice typing, routines (NOT TESTED on a real PC)
+
+- Put `PROJECT_REPOS=thatoSM/jarvis` in `.env`. Say "turn on project check", then "check my projects".
+- "turn on voice typing feature". In Notepad: "type this: hello there", "start voice typing", two sentences, "stop typing". A sign must show while it is on. On a password box it must refuse.
+- "turn on routines", then type: `create a routine called morning: open youtube, set a timer for 5 minutes` and "run morning routine".
+- Phone: see PHONE.md.
