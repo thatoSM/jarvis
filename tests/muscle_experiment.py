@@ -4,7 +4,9 @@
                  "slow way" also waits for Google once or more per step, so it is slower than this column)
   replay         the learned job, after you stop talking
   replay+early   the learned job started at your third word
-  early changed  started early, then you end the sentence differently: undo, then the other job
+  early changed  started early, then you end the sentence differently: undo, then the job you really said
+
+"worked" means the right words are in Notepad afterwards, not only that the tools said so.
 
 "Seconds" = from the moment you stop talking until the job is finished (0.35 s of talking per word is assumed).
 Run:  venv\\Scripts\\python tests\\muscle_experiment.py [runs] [jobs] [first job]      (hands off the mouse and keyboard)"""
@@ -41,6 +43,22 @@ TEXTS = ["milk and bread", "ring mum", "study at six", "physics test friday", "d
 JOBS = {f"make a note saying {t}": [step("pc_wait_for", window="Notepad"), write(t)] for t in TEXTS}
 
 
+def classic_notepad_text_area(handle):
+    """The GitHub machine has the old Notepad, whose text box our UI Automation check sees only as a plain pane (found by the
+    first run). Here, and only here, it is read with the plain Windows message instead. Your PC's Notepad does not need this."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    edit = user32.FindWindowExW(handle, None, "Edit", None)
+    if not edit:
+        return real_text_area(handle)
+    text = ctypes.create_unicode_buffer(20000)
+    user32.SendMessageW(edit, 0x000D, 20000, text)  # WM_GETTEXT
+    return {"name": "Text editor", "text": text.value}
+
+
+real_text_area = uia.text_area
+
+
 def windows():
     return sorted(t.lstrip("*") for _h, t in winfocus.windows())
 
@@ -64,7 +82,16 @@ def reset_notepad(running):
     return process
 
 
-def run_one(template, way, tools):
+def text_of(template):
+    return template.split("saying ", 1)[1]
+
+
+def done(result, template):
+    """Really done: the tools said so AND the words are in Notepad."""
+    return result is not None and str(result) == "Done." and state()[1] == text_of(template)
+
+
+def run_one(template, way, tools, other):
     """(seconds after you stop talking, worked, undo clean or None, wrong start)."""
     confirm.begin_turn(template)
     talk = WORD_SECONDS * len(template.split())
@@ -74,7 +101,8 @@ def run_one(template, way, tools):
         time.sleep(talk)
         stopped = time.monotonic()
         result = muscle.replay(template, tools=tools)
-        return time.monotonic() - stopped, result is not None and str(result) == "Done.", None, False
+        took = time.monotonic() - stopped
+        return took, done(result, template), None, False
     config.PC_FAST = True
     words = template.split()
     before = state()
@@ -91,17 +119,20 @@ def run_one(template, way, tools):
     if way == "replay+early":
         result = muscle.settle(template, running, template, lambda w: None) if running else muscle.replay(template, tools=tools)
         pool.shutdown()
-        return time.monotonic() - stopped, result is not None and str(result) == "Done.", None, bool(running and started != template)
+        took = time.monotonic() - stopped
+        return took, done(result, template), None, bool(running and started != template)
     clean = None
     if running:
-        running.result()
-        clean = muscle.undo(started, tools)
+        first = running.result()
+        undone = muscle.undo(started, tools)
         after = state()
-        clean = clean and after == before
+        clean = str(first) == "Done." and undone and after == before  # a job that typed nothing proves no undo
         if not clean:
-            print(f"not clean: {before!r} -> {after!r}")
+            print(f"not clean: {str(first)!r} {before!r} -> {after!r}")
     pool.shutdown()
-    return time.monotonic() - stopped, True, clean, bool(running)
+    result = muscle.replay(other, tools=tools)  # what you really said
+    took = time.monotonic() - stopped
+    return took, done(result, other), clean, bool(running)
 
 
 def main(argv):
@@ -109,6 +140,7 @@ def main(argv):
     first = int(argv[3]) if len(argv) > 3 else 0
     count = int(argv[2]) if len(argv) > 2 else len(JOBS)
     jobs = dict(list(JOBS.items())[first: first + count])
+    uia.text_area = classic_notepad_text_area
     confirm.set_confirmer(lambda question: True)
     muscle.save({t: {"steps": s, "state": "trusted", "undo_tested": True, "early_off": False} for t, s in jobs.items()})
     tools = muscle._tools()
@@ -117,15 +149,17 @@ def main(argv):
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         out = csv.writer(f)
         out.writerow(["job", "way", "run", "seconds_after_you_stop", "worked", "undo_clean", "started_early"])
-        for template in jobs:
+        for index, template in enumerate(jobs):
+            other = list(jobs)[(index + 1) % len(jobs)]
             for way in ("normal", "replay", "replay+early", "early changed"):
                 for run in range(1, runs + 1):
                     notepad = reset_notepad(notepad)  # every run starts from the same empty Notepad
                     book = muscle.load()
-                    book[template].update(state="trusted", undo_tested=True, early_off=False)  # each run is measured on its own
+                    for name in (template, other):
+                        book[name].update(state="trusted", undo_tested=True, early_off=False)  # each run is measured on its own
                     muscle.save(book)
                     try:
-                        took, worked, clean, early = run_one(template, way, tools)
+                        took, worked, clean, early = run_one(template, way, tools, other)
                     except Exception as err:
                         print(f"{template} / {way} / {run}: {type(err).__name__}: {err}")
                         took, worked, clean, early = 0.0, False, None, False
