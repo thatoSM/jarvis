@@ -24,6 +24,13 @@ def row(name, before, after):
     print(f"| {name} | {cells[0]} | {cells[1]} |", flush=True)
 
 
+def one_source(query):
+    try:
+        return list(search.DDGS().text(query, max_results=5))
+    except Exception as err:  # the free site sometimes answers nothing: that is timed too, not a crash
+        return f"search failed: {err}"
+
+
 def file_menu():
     pc.pc_look()
     found = [e for e in pc._elements if e[3].strip().lower() == "file" and "notepad" in e[5].lower()]
@@ -67,7 +74,7 @@ def main():
             row(name, before, after)
         old, new = [], []
         for query in ("Sebokeng", "speed of light", "who wrote Macbeth"):
-            old.append(timed(lambda: list(search.DDGS().text(query, max_results=5)))[0])
+            old.append(timed(lambda: one_source(query))[0])
             new.append(timed(lambda: search.web_search(query))[0])
         row("Web search", old, new)
     finally:
