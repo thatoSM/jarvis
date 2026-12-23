@@ -273,16 +273,28 @@ class McpClient:
         return text
 
 
-def warm_up() -> None:
-    """Start the helper on a background thread (Jarvis does not wait for it). A failure is printed and logged, never raised."""
+RETRY_WAITS = (5.0, 10.0, 20.0, 30.0, 60.0)  # seconds between start tries; the last one repeats
+
+
+def warm_up(sleep=time.sleep) -> threading.Thread:
+    """Start the helper on a background thread (Jarvis does not wait for it) and keep trying until it is up: just after the PC
+    is switched on it can take longer than the handshake allows. A failure is printed, never raised."""
     def go():
-        began = time.perf_counter()
-        try:
-            client().start()
-            print(f"(PC helper ready in {time.perf_counter() - began:.1f} s)")
-        except Exception as err:  # noqa: BLE001 - the first real use tries again and reports the reason
-            print(f"(PC helper did not start at launch: {err}. It will be tried again when you ask for something on the PC.)")
-    threading.Thread(target=go, name="pc-warmup", daemon=True).start()
+        began, tries = time.perf_counter(), 0
+        while True:
+            try:
+                client().start()
+                print(f"(PC helper ready in {time.perf_counter() - began:.1f} s)")
+                return
+            except Exception as err:  # noqa: BLE001 - tried again below; a real use also reports the reason
+                wait = RETRY_WAITS[min(tries, len(RETRY_WAITS) - 1)]
+                if tries < len(RETRY_WAITS):  # then quietly: one line a minute would fill the log
+                    print(f"(PC helper did not start: {err}. Trying again in {wait:.0f} s.)")
+                tries += 1
+                sleep(wait)
+    thread = threading.Thread(target=go, name="pc-warmup", daemon=True)
+    thread.start()
+    return thread
 
 
 _client = None

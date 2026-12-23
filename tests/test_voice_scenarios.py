@@ -29,7 +29,7 @@ for name in ("sounddevice", "piper_tts"):
 sys.modules["sounddevice"].__dict__.setdefault("play", None)
 sys.modules["piper_tts"].__dict__.setdefault("PiperVoice", object)
 
-from jarvis import avatar, bargein, brain as brain_module, config, confirm, followup, latency, main, sounds, tts  # noqa: E402
+from jarvis import avatar, bargein, brain as brain_module, config, confirm, followup, health, latency, main, sounds, tts  # noqa: E402
 from jarvis.streaming import Interrupted  # noqa: E402
 from jarvis.voiceloop import State, VoiceLoop  # noqa: E402
 
@@ -633,7 +633,8 @@ class BackendScenarios(Base):
             answer = main.reply(brain, "q", rig.speaker, barge=rig.barge)
         self.assertIsNone(answer)
         self.assertIn("stopped half-way", out.getvalue())
-        self.assertEqual(rig.speaker.played_text(), "First half.")  # no second voice with another answer
+        # no second voice with another answer: only the one sentence saying what went wrong follows
+        self.assertEqual(rig.speaker.played_text(), "First half. " + health.sentence(RuntimeError("")))
 
     def test_follow_up_window_opens_after_an_offline_answer_too(self):
         rig, log = self.rig(), []

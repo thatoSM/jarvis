@@ -108,7 +108,9 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
         print(f"Jarvis: Sorry, something went wrong ({err})")
         if speaker:
             said = getattr(err, "sentence", None) or health.sentence(err)
-            speaker.speak(said)  # ONE sentence: what failed and why (it was only printed before, so a silent Jarvis looked broken)
+            # ONE sentence: what failed and why. After a half answer it is added to it: speak() would forget what you already heard
+            (speaker.speak_part if spoken else speaker.speak)(said)
+            speaker.wait()
         interruptlog.log("error", trigger=f"{type(err).__name__}: {err}", heard=text, sentences_spoken=len(spoken))
         return None
     finally:

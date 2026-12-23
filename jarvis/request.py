@@ -25,6 +25,11 @@ _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open",
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait"}
+# Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
+LOOKS = READS | {"pc_wait_for"}
+# Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.
+FINAL_REFUSALS = {"blocked_key", "blocked_app", "bad_name", "command_window", "password", "protected", "money_page", "sensitive",
+                  "user_no", "no_yes"}
 _ADMITTED = re.compile(r"\b(no|not|nothing|won't|refused|only|stopped|never)\b|n't\b", re.I)
 
 
@@ -67,6 +72,7 @@ class Request:
         self.final = False  # it has had its answer
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
+        self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
         self.admitted = False  # you have been told that something did not work
@@ -100,6 +106,14 @@ class Request:
                 self.running -= 1
             _local.request = before
 
+    def end(self, refusal) -> None:
+        if self.over is None and isinstance(refusal, res.Result) and refusal.status == res.REFUSED and refusal.reason in FINAL_REFUSALS:
+            self.over = refusal
+
+    def acted(self) -> bool:
+        """An action tool was called for it (looking around does not count)."""
+        return any(name not in LOOKS for name, _result in self.results)
+
     # --- tool calls ---
     @property
     def reads(self) -> bool:
@@ -114,7 +128,10 @@ class Request:
         return None
 
     def gave_up(self, name):
-        """Text to return instead of running `name` again, once it has failed twice for the same reason."""
+        """Text to return instead of running `name`: after a refusal that ended the request, or two failures for the same reason."""
+        if self.over is not None and name not in LOOKS:
+            return res.refused(f"NOT RUN: this request is over, because this was refused: {self.over.say} Do not try any other way and call no other "
+                               "tool for it. Tell the user in ONE sentence that you did not do it.", self.over.reason, self.over.say)
         for (tool, reason), count in self.fails.items():
             if tool == name and count >= 2:
                 return res.failed(f"NOT RUN: {name} already failed twice for the same reason ({reason}). Do not call it again for this request. "
@@ -124,6 +141,7 @@ class Request:
     def record(self, name, args, result) -> None:
         result = res.of(result)
         self.results.append((name, result))
+        self.end(result)
         self.admitted = False
         bad = failed(result)
         entry = (name, safe_args(args), safe_result(name, args, result), bad)
