@@ -27,7 +27,8 @@ NOTEPAD = "Untitled - Notepad"
 import test_live
 from test_live import content, msg
 from test_silent_and_split import done, heard, reply
-from jarvis import config, live, main, stopflag
+from jarvis import config, live, main, stopflag, windowcmd
+from jarvis.tools import apps, tabs
 
 
 class Front:
@@ -300,6 +301,30 @@ class PiperOff(unittest.TestCase):
         source = inspect.getsource(main)
         self.assertIn("live.one_voice = True", source)
         self.assertNotIn("if speaker:\n            live.one_voice", source)
+
+
+class LastLogFailures(unittest.TestCase):
+    def test_close_the_last_three_tabs_closes_three_not_six(self):
+        names = ["Your plugins", "Installed app", "Inbox", "YouTube", "Clock", "2026 Year in Review"]
+        open_tabs, asked = list(names), []
+        with mock.patch.object(tabs, "read_tabs", lambda: list(open_tabs)), mock.patch.object(tabs, "_name", lambda e: e), \
+                mock.patch.object(tabs, "_select", lambda i, title: open_tabs.append(open_tabs.pop(i)) or True), \
+                mock.patch.object(tabs.pc, "_call", lambda *a, **k: open_tabs.pop() and "ok"), \
+                mock.patch.object(tabs.pc, "wait_for_change", lambda *a, **k: None), \
+                mock.patch.object(tabs, "permission", lambda q: asked.append(q)):
+            stopflag.clear()
+            said = tabs.pc_tabs("close_last", ["three"])
+        self.assertEqual((said, open_tabs, asked), ("Closed 3 tabs.", names[:3], []))
+
+    def test_minimize_notepad_minimises_and_opens_nothing(self):
+        done = []
+        with mock.patch.object(windowcmd, "find", lambda *a, **k: (1, "Untitled - Notepad")), \
+                mock.patch.object(windowcmd, "_resize", lambda window, how: done.append(how) or "Minimised Notepad."), \
+                mock.patch.object(apps.subprocess, "Popen") as popen, mock.patch.object(config, "PC_CONTROL", True):
+            job = windowcmd.job("minimize notepad")
+            self.assertEqual(job(), "Minimised Notepad.")
+        self.assertEqual(done, [windowcmd.SW_MINIMISE])
+        popen.assert_not_called()
 
 
 if __name__ == "__main__":
