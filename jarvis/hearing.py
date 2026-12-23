@@ -34,6 +34,12 @@ def foreign(google, mine=None) -> bool:
     return mine is None or not set(words) & set(_words(mine))
 
 
+def doubtful(text) -> bool:
+    """No common English word at all: it may be room noise that Google wrote down as some language."""
+    words = _words(text)
+    return bool(words) and not any(w in _ENGLISH for w in words)
+
+
 def same(one, two) -> bool:
     """The same request, give or take "the", "please", spacing and number words."""
     def key(text):

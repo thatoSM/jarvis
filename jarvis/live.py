@@ -362,6 +362,7 @@ class _Convo:
         self.pc_hold = False  # sound is held until we know whether these words are for this PC
         self.deciding = False  # the chess coach is on: this PC's own hearing is being asked too
         self.turn_waiting = False  # Google's turn ended while we were still deciding
+        self.noisy = False  # the last words were noise to this PC: check the next ones too
         self.early = None  # (job, future): a learned job started before you finished talking
         self.redo = ""  # this PC's words for a sentence Google wrote in another language: sent to him instead
         self.lines = 0  # lines of ours waiting to be read or being read
@@ -1037,7 +1038,8 @@ class LiveSession:
             return convo.answer.started is None  # his sound came before your words did
         if convo.local_due is None:
             return False
-        return self._coach_on() or self.local_matcher(hearing.fix(text)) or bool(self.local_owns and self.local_owns(text))
+        return (self._coach_on() or self.local_matcher(hearing.fix(text)) or bool(self.local_owns and self.local_owns(text))
+                or self._doubtful(convo, text) and self._wants_ears(text, convo))
 
     def _local_due(self, convo, player, now, say):
         """Your words have settled: a command the PC knows is done here (no model) and Gemini's own tool call and answer for
@@ -1061,7 +1063,7 @@ class LiveSession:
             if not (self.local_matcher and self.local_matcher(text) and not self.coach.owns(text)):
                 self._decide_chess(convo, player, text, say)
                 return
-        elif self._wants_ears(text):
+        elif self._wants_ears(text, convo):
             self._both_ears(convo, player, text, say)
             return
         talking = convo.answer.started is not None and not convo.drop_audio and not _PREAMBLE.match(convo.model_text)
@@ -1085,15 +1087,26 @@ class LiveSession:
         convo.early = (template, running.submit(self._call_local, template, say, lambda _words: muscle.replay(template)))
         running.shutdown(wait=False)
 
-    def _wants_ears(self, text):
+    def _doubtful(self, convo, text):
+        return convo is not None and (convo.noisy or hearing.doubtful(text))
+
+    def _wants_ears(self, text, convo=None):
         """A command (or words in another language) is checked against this PC's own hearing before anything is done."""
         if self.transcribe is None or self.local_matcher is None or not self._recent or self.local_reads_only(text):
             return False
-        return hearing.looks_command(text) or hearing.foreign(text) or bool(self.local_matcher(text))
+        return (hearing.looks_command(text) or hearing.foreign(text) or self._doubtful(convo, text)
+                or bool(self.local_matcher(text)))
 
     def _both_ears(self, convo, player, text, say):
         """Google and this PC hear the same sentence. Act on the one that makes sense; ask when both do and differ."""
         def decide(mine):
+            if mine == "" and self._doubtful(convo, text):  # this PC heard no words in it: stay silent
+                say(f"(live: this PC heard no words in {text!r}: not answering)")
+                convo.noisy = True
+                return _IGNORE
+            if mine:
+                convo.noisy = False
+            mine = mine or ""
             which = hearing.choose(text, mine, self.local_matcher)
             if which != "google":
                 say(f"(live: Google heard {text!r}, this PC heard {mine!r}: {which})")
@@ -1114,7 +1127,7 @@ class LiveSession:
     def _decide_chess(self, convo, player, text, say):
         """Ask this PC's own ears, then: the coach's words are the coach's (no other tool may run for them), else carry on."""
         def decide(mine):
-            job = None
+            mine, job = mine or "", None
             try:
                 job = self.coach.heard(text, mine)
                 if job is not None:
@@ -1143,10 +1156,10 @@ class LiveSession:
             job = None
             try:
                 try:
-                    mine = await asyncio.to_thread(self._hear, audio) or ""
+                    mine = await asyncio.to_thread(self._hear, audio)  # "" = no words in it, None = could not listen
                 except Exception as err:
                     say(f"(live: the second hearing failed: {err})")
-                    mine = ""
+                    mine = None
                 job = decide(mine)
             finally:
                 convo.deciding = False
@@ -1331,7 +1344,7 @@ class LiveSession:
                 wait = WORDS_WAIT * 4 if self._coach_on() else WORDS_WAIT  # his call can beat your words
                 if not (self._coach_on() or {fc.name for fc in calls} <= LOCAL_TOOLS) or waited >= wait:
                     return False
-            elif convo.local_due is None or not (convo.early or self.local_matcher(hearing.fix(text)) or self._wants_ears(text)):
+            elif convo.local_due is None or not (convo.early or self.local_matcher(hearing.fix(text)) or self._wants_ears(text, convo)):
                 return False
             elif self._local_ready(convo, self.clock()):
                 self._local_due(convo, player, self.clock(), say)
