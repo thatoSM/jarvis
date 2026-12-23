@@ -26,7 +26,7 @@ h1{margin:0;font-weight:400;font-size:16px;line-height:1.4;display:none}[data-s=
 #big p.in{opacity:1;transform:none;filter:none;transition:opacity .5s,transform .75s cubic-bezier(.16,1.4,.4,1),filter .5s}#big p.out{opacity:0;transform:translateY(-26px);transition:opacity .5s,transform .5s}
 #fly{position:absolute;left:50%;bottom:150px;font-size:20px;white-space:nowrap;opacity:0;pointer-events:none;z-index:2;transform:translate(-50%,0)}#fly.go{animation:fly .75s cubic-bezier(.5,0,.9,.6)}@keyframes fly{0%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-34vh) scale(.12);filter:blur(3px)}}
 #yn{display:none;gap:10px;margin-top:14px;pointer-events:auto}#yn button{padding:0 22px;border:1px solid var(--sig);border-radius:22px}#yn button:first-child{background:var(--sig);color:#0b1214;font-weight:600}
-.pin{position:absolute;left:0;top:0;text-align:left;min-height:0;border:1px solid transparent;font-size:13px;color:var(--dim);white-space:nowrap;line-height:1.25;padding:3px 9px;border-radius:8px;background:#0b1214c9}.pin{pointer-events:none;opacity:0;transition:opacity .16s}.pin.on,.pin:focus-visible{opacity:1;border-color:var(--sig)}#panel .d{margin:0 0 14px;color:var(--dim);font-size:14px}.num{margin:16px 0 0;font-size:44px;line-height:1.1}.c{display:grid;grid-template-columns:1fr auto;padding:12px 0 0}.c output{color:var(--dim)}.c label{display:block}.c input{grid-column:1/3;width:100%;height:44px;accent-color:var(--sig)}
+.pin{position:absolute;left:0;top:0;text-align:left;min-height:0;border:1px solid transparent;font-size:13px;color:var(--dim);white-space:nowrap;line-height:1.25;padding:3px 9px;border-radius:8px;background:#0b1214c9}.pin{pointer-events:none;opacity:0;transition:opacity .16s}.pin.on,.pin:focus-visible{opacity:1;border-color:var(--sig)}#panel .d{margin:0 0 14px;color:var(--dim);font-size:14px}.f{justify-content:space-between;margin:6px 0;font-size:14px;color:var(--dim)}.f input,.f select{width:65%;height:36px;background:#0b1214;border:1px solid var(--line);border-radius:8px;padding:0 8px;color:var(--ink)}.k>div>button{margin-right:16px;padding:0;color:var(--sig)}.bad{color:#ff7a70}.num{margin:16px 0 0;font-size:44px;line-height:1.1}.c{display:grid;grid-template-columns:1fr auto;padding:12px 0 0}.c output{color:var(--dim)}.c label{display:block}.c input{grid-column:1/3;width:100%;height:44px;accent-color:var(--sig)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{flex:1}.seg [aria-pressed=true]{background:var(--sig);color:#0b1214;font-weight:600}
 .sw{width:52px;flex:none;display:grid;align-items:center;padding:0!important}.sw i{height:28px;border-radius:14px;background:#2a3b3f;position:relative}.sw i::after{content:'';position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--ink);transition:left .16s}.sw[aria-checked=true] i{background:var(--sig)}.sw[aria-checked=true] i::after{left:28px;background:#0b1214}#panel .r{align-items:center}
 .big{width:100%;margin:18px 0;border:1px solid var(--sig)!important;border-radius:22px}.big:disabled{opacity:.45}.u{display:grid;grid-template-columns:1fr auto;padding:10px 0 0;border-bottom:1px solid var(--line)}.u i{grid-column:1/3;height:6px;border-radius:3px;background:var(--sig);margin:6px 0 0}.u button{grid-column:1/3;text-align:left;padding:0;color:var(--dim)}
@@ -64,7 +64,7 @@ const S={idle:{v:0,sp:.35,co:0,ro:.12,c:'#8fe3ee',a:0},thinking:{v:0,sp:1.5,co:1
 const ctl={fan:1,vol:1,net:0};let cur=S.idle,foc=null,load=0,PARTS=[],LIVE={cpu:0,gpu:{},fans:[],why_no_temp:'no reading yet',game:false},LINE={now:0,samples:[],events:[]};
 const has=p=>PARTS.includes(p);
 function set(k){$('app').dataset.s=k;cur=S[k];$('yn').style.display=k==='yes'?'flex':'none';document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
-const NAMES={pc:'PC',history:'History',logs:'Logs',memory:'Memory',phone:'Phone',settings:'Settings',help:'Help'};
+const NAMES={pc:'PC',history:'History',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',settings:'Settings',help:'Help'};
 function parts(list){PARTS=list;$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}));document.querySelector('footer').hidden=!has('history');line()}
 try{
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'low-power'});R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x0b1214);
@@ -146,7 +146,25 @@ const VIEW={
  settings:data=>[...[['all','Show everything',data.all],...data.switches].map(([name,label,on])=>{const r=el('div',null,'r'),b=el('button',null,'sw');b.setAttribute('role','switch');b.setAttribute('aria-checked',on);b.setAttribute('aria-label',label);b.append(el('i'));
    b.onclick=()=>api().set_switch(name,!on).then(d=>{show('settings',d);api().boot().then(x=>parts(x.parts))});r.append(el('span',label),b);return r})],
  phone:data=>[el('p',data[0]?data[0][1]:'-','num'),el('p','phone battery','d'),card('Phone',data)],
+ rules:data=>[el('p',String(data.rules.length),'num'),el('p',data.on?'rules':'rules, switched off in Settings','d'),...(data.problem?[el('p','Not saved: '+data.problem,'bad')]:[]),...data.rules.map(ruleCard),
+   action('New rule',()=>{$('pb').append(ruleCard({name:'',app:'',trigger:{on:'timer',seconds:60},do:[{do:'alert',value:'drink water'}]},true))})],
  help:()=>[card('By voice or typing',[['Open the app','open Jarvis'],['A page','show the PC page'],['Everything','show everything in the app'],['Undo a mistake','no, I said ...'],['Stop','stop']]),card('Keys',[['Find anything','Ctrl+K'],['Close','Esc']])]};
+// a rule as a small form: one box per setting, so it can be changed without writing code
+const TRIGGER={timer:{seconds:60},hotkey:{keys:'<ctrl>+<alt>+j'},window:{title:''},file:{path:''},colour:{at:[0,0]},text:{area:[0,0,500,120],has:''},api:{url:'',field:'',every:60},manual:{}};
+const field=(label,value,choices)=>{const r=el('label',null,'f'),i=el(choices?'select':'input');r.append(el('span',label),i);
+ if(choices)i.append(...choices.map(c=>{const o=el('option',c);o.value=c;return o}));i.value=Array.isArray(value)?value.join(', '):typeof value==='object'?JSON.stringify(value):value;
+ i.read=()=>{const t=i.value.trim();if(Array.isArray(value)||label==='area'||label==='at')return t.split(',').map(Number);if(typeof value==='number')return Number(t);if(typeof value==='boolean')return t==='true';if(typeof value==='object')return JSON.parse(t);return t};return r};
+function ruleCard(rule,fresh){const c=el('div',null,'k'),old=fresh===true?'':rule.name,box=c.appendChild(el('div'));
+ const draw=r=>{const name=field('name',r.name),app=field('app',r.app),on=field('when',r.trigger.on,Object.keys(TRIGGER));
+  const keys=Object.entries({...TRIGGER[r.trigger.on],...r.trigger}).filter(([k])=>k!=='on').map(([k,v])=>[k,field(k,v)]);
+  const steps=r.do.map(s=>Object.entries(s).map(([k,v])=>[k,field(k==='do'?'then':k,v,k==='do'?['alert','open','click','type','press','setting']:null)]));
+  const read=()=>({name:name.lastChild.value,app:app.lastChild.value,trigger:{on:on.lastChild.value,...Object.fromEntries(keys.map(([k,f])=>[k,f.lastChild.read()]).filter(x=>x[1]!==''))},
+   do:steps.map(s=>Object.fromEntries(s.map(([k,f])=>[k,f.lastChild.read()])))});
+  on.lastChild.onchange=()=>draw({name:name.lastChild.value,app:app.lastChild.value,trigger:{on:on.lastChild.value},do:r.do});
+  const save=el('button','Save'),del=el('button',old?'Delete':'Cancel');save.onclick=()=>{let value;try{value=read()}catch(e){save.textContent='Check the boxes';return}api().save_rule(old,value).then(d=>show('rules',d))};
+  del.onclick=()=>{if(!old){c.remove();return}if(del.dataset.sure)api().delete_rule(old).then(d=>show('rules',d));else{del.dataset.sure=1;del.textContent='Sure?'}};
+  box.replaceChildren(name,app,on,...keys.map(k=>k[1]),...steps.flatMap(s=>[el('h3','Step'),...s.map(x=>x[1])]),save,del)};
+ draw(rule);return c}
 const show=(name,data)=>{$('panel').classList.add('on');$('pt').textContent=NAMES[name];$('pb').replaceChildren(...VIEW[name](data));$('pb').dataset.page=name};
 const open=name=>name?api().open_page(name).then(r=>{parts(r.parts);show(name,r.data);$('shut').focus()}):$('panel').classList.remove('on');
 $('nav').onclick=e=>e.target.dataset.p&&open(e.target.dataset.p);$('shut').onclick=()=>open();

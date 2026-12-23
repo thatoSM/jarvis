@@ -29,6 +29,21 @@ class App(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"never reached {state}: {api.poll()}")
 
+    def test_rules_are_edited_on_the_page_with_the_same_checks_as_by_voice(self):
+        from jarvis import rules
+        rules._file().unlink(missing_ok=True)
+        self.addCleanup(lambda: rules._file().unlink(missing_ok=True))
+        features.set_on("rules", True)
+        api = appwindow.Api()
+        rule = {"name": "water", "app": "", "trigger": {"on": "timer", "seconds": 60}, "do": [{"do": "alert", "value": "drink"}]}
+        self.assertEqual(api.save_rule("", rule)["problem"], "")
+        bad = dict(rule, app="outlook", do=[{"do": "type", "value": "hi"}])
+        self.assertIn("never", api.save_rule("water", bad)["problem"])
+        self.assertIn("not complete", api.save_rule("water", {"name": "x"})["problem"])
+        self.assertEqual(api.rules()["rules"][0]["do"], rule["do"])
+        self.assertIn("gamemode", [s[0] for s in api.settings()["switches"]])
+        self.assertEqual(api.delete_rule("water")["rules"], [])
+
     def test_parts_appear_with_use_and_stay(self):
         self.assertEqual(appdata.visible(), [])
         appdata.use("pc")

@@ -17,22 +17,46 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
+# A browser that was never asked before first answers with its whole window, "not a password", even from a password box. Asking
+# wakes it up, so ask again. Still only a window after that = we cannot tell, and password is left empty.
+function Focus() {
+  for ($i = 0; $i -lt 5; $i++) {
+    $e = $A::FocusedElement
+    $kind = $e.Current.ControlType
+    if ($kind -ne [System.Windows.Automation.ControlType]::Pane -and $kind -ne [System.Windows.Automation.ControlType]::Window) {
+      return @{ e = $e; password = [bool]$e.Current.IsPassword }
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  @{ e = $e; password = $(if ($e.Current.IsPassword) { $true } else { $null }) }
+}
 function Find($from, $property, $value) {
   $from.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($property, $value)))
 }
 if ($Ask -eq 'focused') {
-  $e = $A::FocusedElement
+  $found = Focus
+  $e = $found.e
   $text = ''
   $p = $null
   if ($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$p)) { $text = $p.DocumentRange.GetText(5000) }
   elseif ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $text = $p.Current.Value }
-  ConvertTo-Json -Compress @{ password = [bool]$e.Current.IsPassword; name = "$($e.Current.Name)"; text = "$text" }
+  ConvertTo-Json -Compress @{ password = $found.password; name = "$($e.Current.Name)"; text = "$text" }
   exit 0
 }
 if ($Ask -ne 'serve') { $window = $A::FromHandle([IntPtr]$Handle) }
 if ($Ask -eq 'serve') {
   # stays running for the chess coach: one window handle in per line, that page's text out. Starting PowerShell costs ~1 s.
   while (($line = [Console]::In.ReadLine()) -ne $null) {
+    if ($line -eq 'focused') {
+      $out = @{}
+      try {
+        $found = Focus
+        $out = @{ password = $found.password; name = "$($found.e.Current.Name)" }
+      } catch {}
+      [Console]::Out.WriteLine((ConvertTo-Json -Compress $out))
+      [Console]::Out.Flush()
+      continue
+    }
     $text = ''
     try {
       $window = $A::FromHandle([IntPtr][long]$line)
@@ -151,7 +175,17 @@ class PageReader:
         threading.Thread(target=lambda: [lines.put(line) for line in out], daemon=True).start()
 
     def read(self, handle, timeout=5.0):
-        if sys.platform != "win32" or config.UNDER_TEST or not handle:
+        if not handle:
+            return None
+        return (self._line(str(int(handle)), timeout) or {}).get("text") or None
+
+    def focused(self, timeout=2.0):
+        """{"password": bool, "name": str} of the box with the cursor, or None when Windows cannot say."""
+        found = self._line("focused", timeout)
+        return found if found and found.get("password") is not None else None
+
+    def _line(self, line, timeout):
+        if sys.platform != "win32" or config.UNDER_TEST:
             return None
         with self._lock:
             try:
@@ -159,9 +193,9 @@ class PageReader:
                     self._close()
                     self._start()
                     timeout = 20.0  # the first answer waits for PowerShell to start
-                self._run.stdin.write(f"{int(handle)}\n")
+                self._run.stdin.write(line + "\n")
                 self._run.stdin.flush()
-                return json.loads(self._lines.get(timeout=timeout)).get("text") or None
+                return json.loads(self._lines.get(timeout=timeout))
             except (OSError, ValueError, queue.Empty):
                 self._close()  # a late answer must never be taken for the next question's
                 return None
@@ -186,5 +220,5 @@ def text_area(handle):
 
 
 def focused():
-    """{"password": bool, "name": str, "text": str} of the box with the cursor, or None."""
+    """{"password": bool or None when Windows cannot say, "name": str, "text": str} of the box with the cursor, or None."""
     return _ask("focused")

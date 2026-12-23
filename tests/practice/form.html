@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>form 0 ok 0</title>
+<!-- A practice form for the rules. "#pw" puts the cursor in a password box instead: a rule must not type there. -->
+<style>body{font:20px sans-serif;margin:40px}input,button{font:inherit;padding:8px}</style>
+<form id="f"><input id="name" autocomplete="off"><input id="pw" type="password" hidden> <button>Send</button></form><p id="log"></p>
+<script>
+let sent = 0, ok = 0;
+const box = document.getElementById(location.hash === '#pw' ? 'pw' : 'name');
+box.hidden = false;
+box.focus();
+f.onsubmit = e => {
+  e.preventDefault();
+  sent++;
+  if (box.value === 'hello') ok++;
+  box.value = '';
+  box.focus();
+  document.title = `form ${sent} ok ${ok}`;
+};
+if (location.hash === '#pw') pw.oninput = () => document.title = 'form TYPED IN PASSWORD';
+</script>

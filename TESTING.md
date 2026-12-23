@@ -949,7 +949,10 @@ Say "turn on fast rules". Then:
 2. Open Notepad. "when I press control alt j type hello in notepad". Press Ctrl+Alt+J in Notepad (it types), then in Chrome (it must refuse).
 3. "how fast are my rules": send me the two numbers. Target under 10 milliseconds; not measured on a PC yet.
 4. "game mode on", then ask him to click something: he must refuse. "game mode off".
-Rules with window, file, colour or web-value triggers that click live in data\\rules.json.
+5. "watch me do this in notepad", click in the text, type two words, say "stop watching", then "run steps 1". It must repeat them. Watching in a password box must save nothing.
+6. Put your mouse on some text and say "when the text here says ready say it is ready". Type ready there. It checks about once a second.
+7. Say "show the rules page". Change a box and press Save; try Delete.
+8. Start a full-screen game, close it: one balloon asks you. PC control stays off until "game mode off" (also in the tray and the app's Settings). Whisper moves to the processor while game mode is on.
 
 ## Project check, voice typing, routines (NOT TESTED on a real PC)
 

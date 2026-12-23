@@ -170,12 +170,15 @@ class TwoLists(Base):
         self.assertEqual((self.sent(), self.confirm.asked), ([], []))
 
     def test_online_games_are_never_and_game_mode_ends_with_the_game(self):
+        self.addCleanup(gamemode.set_on, False)
         self.assertTrue(myrules.never_input("League of Legends (TM) Client"))
         self.assertFalse(myrules.never_input("League of Legends"))  # the launcher
         with mock.patch.object(gpumanager, "game_running", lambda: True):
             self.assertTrue(myrules.never_input("Notepad"))
             self.assertTrue(gamemode.active())
         with mock.patch.object(gpumanager, "game_running", lambda: False):
+            self.assertTrue(gamemode.active(), "it asks before PC control comes back")
+            gamemode.set_on(False)
             self.assertFalse(gamemode.active())
 
     def test_the_file_can_be_edited_but_never_stays(self):
