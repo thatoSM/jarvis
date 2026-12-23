@@ -139,7 +139,7 @@ def reaction(program, page, colour, word):
         only_then = {"colour": {"at": at, "is": colour}}
         why = rules.add({"on": "colour", "at": at}, [{"do": "click", "at": at, "if": only_then}], program)
         assert not why, why
-        rules._state["timings"] = []
+        rules._state["timings"], rules._state["gap"] = [], 0
         rules.start()
         time.sleep(2)
         tap("g")
@@ -150,8 +150,10 @@ def reaction(program, page, colour, word):
             time.sleep(0.05)
         if last < RUNS:  # say what was there when it stopped
             thread = rules._state["thread"]
+            print(f"  longest the watcher was away: {rules._state.get('gap', 0) * 1000:.0f} ms")
             print(f"  stopped at {last}: title {sight.foreground_title()!r}, pixel {rules.pixel(*at)}, rules {rules.load()}, "
                   f"thread alive {thread is not None and thread.is_alive()}")
+        print(f"  {word}: longest the watcher was away {rules._state.get('gap', 0) * 1000:.0f} ms")
         title = sight.foreground_title()
         line = f"{word}: {last}/{RUNS} clicked; page says {title!r}; rule saw it to click: {typical(rules._state['timings'])}"
         rules.stop_all()

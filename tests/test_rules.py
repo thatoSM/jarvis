@@ -91,6 +91,12 @@ class Rules(unittest.TestCase):
         worker.join(2)
         self.assertEqual(ran, [1])
 
+    def test_a_half_read_file_is_not_an_empty_rule_list(self):
+        self.rule()
+        rules._file().write_text('[{"na', encoding="utf-8")
+        self.assertIsNone(rules._read())
+        self.assertEqual(rules.load(), [])
+
     def test_by_voice(self):
         said = checkpoint.local(localcmd.try_local("every 5 minutes say drink water"))
         self.assertIn("drink water", said)

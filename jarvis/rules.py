@@ -40,16 +40,33 @@ def _file():
     return config.DATA_DIR / "rules.json"
 
 
-def load() -> list:
+def _read():
+    """The rules in the file; [] when there is none; None when it could not be read just now."""
     try:
         return json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError):
+        return None
+
+
+def load() -> list:
+    return _read() or []
 
 
 def save(rules):
+    """Written beside and swapped in, so nobody ever reads half a file."""
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    _file().write_text(json.dumps(rules, indent=1), encoding="utf-8")
+    new = _file().with_suffix(".tmp")
+    new.write_text(json.dumps(rules, indent=1), encoding="utf-8")
+    for attempt in range(50):
+        try:
+            os.replace(new, _file())
+            return
+        except PermissionError:  # Windows: someone is reading it this very moment
+            if attempt == 49:
+                raise
+            time.sleep(0.01)
 
 
 def _words(text):
@@ -159,9 +176,9 @@ def stop_all() -> int:
     return count
 
 
-def live_rules(now=None) -> list:
+def live_rules(now=None, rules=None) -> list:
     now = time.time() if now is None else now
-    return [r for r in load() if r["left"] > 0 and r["until"] > now]
+    return [r for r in (load() if rules is None else rules) if r["left"] > 0 and r["until"] > now]
 
 
 # ---------- Windows ----------
@@ -416,6 +433,10 @@ def _hotkeys(alert):
             def run(rule=rule):
                 _fire_later(rule, alert)
             keys[rule["trigger"]["keys"]] = run
+    signature = json.dumps([{k: v for k, v in r.items() if k != "left"} for r in live_rules() if r["trigger"]["on"] == "hotkey"], sort_keys=True)
+    if _state["hotkeys"] and signature == _state.get("signature"):
+        return  # a counted use changes the file, not the keys
+    _state["signature"] = signature
     if _state["hotkeys"]:
         _state["hotkeys"].stop()
     _state["hotkeys"] = keyboard.GlobalHotKeys(keys) if keys else None
@@ -460,19 +481,22 @@ def _text_loop(todo):
 
 def _loop(alert):
     from . import features
-    memory, stamp, was_game = {}, None, False
+    memory, stamp, was_game, cached, last = {}, None, False, [], time.perf_counter()
     todo = queue.Queue()
     threading.Thread(target=_act, args=(todo, alert), daemon=True, name="rules-act").start()
     threading.Thread(target=_text_loop, args=(todo,), daemon=True, name="rules-text").start()
     while features.on("rules"):
-        rules = live_rules()
+        now = time.perf_counter()
+        _state["gap"], last = max(_state.get("gap", 0), now - last), now  # the longest the watcher was away
         now_stamp = _file().stat().st_mtime_ns if _file().exists() else None
-        if now_stamp != stamp:
-            stamp = now_stamp
+        found = _read() if now_stamp != stamp else None
+        if found is not None:  # only read when the file changed; a failed read keeps what we had and tries again
+            stamp, cached = now_stamp, found
             try:
                 _hotkeys(alert)
             except Exception as err:
                 print(f"(rule hotkeys failed: {err})")
+        rules = live_rules(rules=cached)
         for rule in rules:
             if rule["trigger"]["on"] not in ("hotkey", "manual", "text"):
                 _check(rule, memory, todo)
@@ -481,6 +505,7 @@ def _loop(alert):
         _state["stop"].wait(0.02 if fast else 0.2 if rules else 1.0)
     if _state["hotkeys"]:
         _state["hotkeys"].stop()
+    _state["hotkeys"] = None
     gamemode.tick(was_game, alert)  # rules switched off: give the graphics card back
     todo.put(None)
     _state["thread"] = None
