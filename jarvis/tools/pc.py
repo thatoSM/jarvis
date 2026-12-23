@@ -173,7 +173,7 @@ def _money_page(el=None):
     """Payments are on the NEVER list: a pay button, or anything that confirms on a bank or payment page."""
     title = front_window(el)
     if el is not None and myrules.payment(el[3], title):
-        return res.refused(f"'{el[3]}' makes a payment, and I never do payments. Please press it yourself.", "money_page")
+        return res.refused(f"'{el[3]}' makes a payment, and I never do payments. Please press it yourself.", "money_page", say="That button makes a payment, and I never do payments. Please press it yourself.")
     return None
 
 
@@ -480,7 +480,7 @@ def _click_precheck(x, y, button="left", double=False):
     if _in_calculator(seen):
         return USE_KEYBOARD
     if intent.search_type_only():
-        return res.refused("I did not click: you asked me only to type in search.", "asked_only_type")
+        return res.refused("I did not click: you asked me only to type in search.", "asked_only_type", say="I did not click: you asked me only to type in search.")
     if fastpc.on() and seen is not None and fastpc.still_there(seen[3], x, y):
         _judged[(int(x), int(y))] = (seen[3], time.monotonic())
         return None
@@ -622,9 +622,9 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
     if _in_calculator(el) and el[2] == "button":
         return USE_KEYBOARD
     if _is_secret_field(el):
-        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password")
+        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password", say="That is a password field. I never type passwords, so please type it yourself.")
     if (press_enter or "\n" in text) and myrules.bank_page(front_window(el)):
-        return res.refused("I did not type: Enter on a bank or payment page can pay, and I never do payments.", "money_page")
+        return res.refused("I did not type: Enter on a bank or payment page can pay, and I never do payments.", "money_page", say="I did not type: Enter on a bank or payment page can pay, and I never do payments.")
     return _no(fileguard.refusal_for_secret(front_window(el)))
 
 
@@ -736,11 +736,11 @@ def _key_refusal(keys: str):
     if refusal := _person_game():
         return refusal
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n", "ctrl+shift+n") and intent.tab_only():
-        return res.refused("I did not press it: you asked to close or switch a tab, not to open one.", "asked_tab")
+        return res.refused("I did not press it: you asked to close or switch a tab, not to open one.", "asked_tab", say="I did not press it: you asked to close or switch a tab, not to open one.")
     if _norm_keys(keys) in ("enter", "return") and intent.search_type_only():
-        return res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type")
+        return res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type", say="I did not press Enter: you asked me only to type in search.")
     if _norm_keys(keys) in _ENTER_KEYS and myrules.bank_page(front_window()):
-        return res.refused("I did not press Enter: on a bank or payment page it can pay, and I never do payments.", "money_page")
+        return res.refused("I did not press Enter: on a bank or payment page it can pay, and I never do payments.", "money_page", say="I did not press Enter: on a bank or payment page it can pay, and I never do payments.")
     if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:
         return _no(fileguard.refusal_for_secret(front_window()))
 
@@ -890,7 +890,7 @@ def _front_window_refusal(window: str, text: str):
         return res.failed("I did not type: give the Calculator the sum as keys, like '12+30='.", "bad_arguments")
     box = uia.focused()
     if box and box.get("password"):
-        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password")
+        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password", say="That is a password field. I never type passwords, so please type it yourself.")
     return _no(fileguard.refusal_for_secret(title))
 
 

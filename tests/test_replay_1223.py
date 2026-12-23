@@ -340,6 +340,28 @@ class NoiseStaysSilent(unittest.TestCase):
         self.assertTrue(r.says("The capital of Peru is Lima."))
 
 
+class RefusalText(unittest.TestCase):
+    """15:46:31: "Not saved: the user's name is always ..., whatever the transcript says." was read aloud."""
+
+    def test_only_the_say_text_is_spoken(self):
+        from jarvis.tools.memory_tools import remember_fact
+        patched(self, config, "USER_NAME", "Sam")
+        r = replay.Replay(self)
+        r.tool(remember_fact)
+        r.fake("pc_type_window", "Typed it into Notepad: the box shows it.")
+        r.hears("My name is spelled s a m.")
+        r.calls("remember_fact", key="name", value="Sam")
+        r.calls("pc_type_window", window="Notepad", text="Sam " * 5)
+        r.says("I've opened a new tab in Notepad and typed your name five times.")
+        r.relay()
+        said = r.heard_by_you()
+        self.assertNotIn("transcript", said)
+        self.assertIn("Your name is already set to Sam, so I did not change it.", said)
+
+    def test_no_refusal_reads_its_own_text(self):
+        self.assertEqual(res.refused("Not saved: whatever the transcript says.", "name").say, "I did not do that.")
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()

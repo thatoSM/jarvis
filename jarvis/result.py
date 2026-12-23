@@ -31,6 +31,8 @@ class Result(str):
         """One sentence that may be said to the user about this result."""
         if self._say:
             return self._say
+        if self.status == REFUSED:  # WHY: a refusal's text is an order to the model ("...whatever the transcript says"), not speech
+            return _PLAIN[REFUSED]
         line = str(self).split("\n", 1)[0].strip()
         if self.status == OK:
             return line if line and len(line) < 140 and not _NOT_FOR_EARS.search(line) else _PLAIN[OK]
