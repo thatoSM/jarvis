@@ -115,7 +115,7 @@ def _jobs(t, original="", strict=False):
     """Every way of doing `t` on the PC, best first, as functions not yet called."""
     from . import features, localextra
     yield from features.jobs(t, original or t)  # optional features; all off by default, so this yields nothing
-    if job := localextra.job(t, original or t):
+    if job := localextra.job(t, original or t, strict):
         yield job
     if job := _basic(t, strict):
         yield job

@@ -172,7 +172,7 @@ def run(t, original=""):
     return todo() if todo else None
 
 
-def job(t, original=""):
+def job(t, original="", strict=False):
     """What would be done for t (the cleaned, lower-case command; original keeps capitals and punctuation), as a function not
     yet called. None = not one of ours."""
     for pattern, (combo, said) in SHORTCUTS.items():
@@ -227,4 +227,5 @@ def job(t, original=""):
         return lambda: mistakes.fix(m.group(1).strip())
     if re.fullmatch(r"delete (my |the )?logs", t):
         return lambda: mistakes.delete_all() if confirm.ask("Delete the mistake log, saved test cases and action history?") else "Okay, I kept them."
-    return offlinepc.job(t)
+    # WHY not when strict: "click X" by name may find nothing and pass the words on, so it is never a full match for Live
+    return None if strict else offlinepc.job(t)

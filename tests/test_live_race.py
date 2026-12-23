@@ -207,6 +207,11 @@ class Matching(unittest.TestCase):
         self.titles.pop(0)
         self.assertFalse(localcmd.matches("type hello in notepad"), "no Notepad open: the model opens one first")
 
+    def test_clicking_by_name_is_never_a_full_match(self):
+        with mock.patch.object(config, "PC_CONTROL", True):  # as on Windows
+            for words in ("click save", "type hello in the search box", "type hello in notepad please now"):
+                self.assertFalse(localcmd.matches(words), words)
+
     def test_close_window_asks_first(self):
         with mock.patch.object(confirm, "permission", return_value="no") as ask, mock.patch.object(windowcmd, "shut") as shut:
             localcmd.try_local("close Notepad")
