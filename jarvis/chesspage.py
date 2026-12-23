@@ -30,8 +30,15 @@ UNCLEAR = "I cannot tell that this is a computer game or an analysis board, so I
 CHESS_PICTURE = "I do not judge chess from a picture of the screen. Turn on the chess coach and ask it."
 
 
+# a page about chess is not a board: a video or a search result is never one
+_ABOUT = re.compile(r"(?:-\s*(?:youtube|google search|search|twitch|tiktok)|\bat duckduckgo)$", re.I)
+_BOARD_TITLE = re.compile(r"chess\.com|lichess|stockfish|repertoire drill|\bchess (?:spar|drill)\b|\bspar\b.*\bchess\b", re.I)
+
+
 def chess_title(title: str) -> bool:
-    return bool(re.search(r"\bchess\b|chess\.com|lichess|stockfish|repertoire drill", title or "", re.I))
+    """True only for a real board page: Lichess, Chess.com, Stockfish, or your drill / Spar page."""
+    name = page_title(title)
+    return not _ABOUT.search(name) and bool(_BOARD_TITLE.search(name))
 
 
 def picture_refusal(title: str) -> str:
@@ -71,7 +78,7 @@ def kind(title: str) -> str:
                            ("chesscom-ai", _CHESSCOM_AI), ("chesscom-board", _CHESSCOM_BOARD)):
         if pattern.fullmatch(name):
             return found
-    return "blocked" if _CHESS_SITE.search(name) else "other"
+    return "blocked" if _CHESS_SITE.search(name) and not _ABOUT.search(name) else "other"
 
 
 PERSON_PAGE = ("That chess page may be a game against a person, so I will not click, press or type anything there, "
