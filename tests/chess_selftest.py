@@ -279,7 +279,7 @@ def play(page, number, colour, kind, picker, rng, args, records, problems, save)
         where = f"game {number} ({'White' if colour == 'w' else 'Black'}, {kind}) move {board.fullmove_number} {board.san(move)}: {words!r}"
         row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False,
                **task, "fen": board.fen(), "san": board.san(move), "where": where, "text": text, "label": None,
-               "checked": truth["label"], "best": truth["best"], "check_scores": [truth["best_cp"], truth["mine_cp"]], "coach_scores": None}
+               "checked": truth["label"], "near": truth["near"], "best": truth["best"], "check_scores": [truth["best_cp"], truth["mine_cp"]], "coach_scores": None}
         seen = chesscoach._last["board"]
         if seen is not None:
             row["position"] = seen.board_fen() == board.board_fen() and seen.turn == board.turn and \
@@ -330,7 +330,11 @@ def check(task):
             pair = engine.analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[lines[0][0], move])
             both = {i["pv"][0]: (i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in pair}
             found, lines = both[move], [both[lines[0][0]]] + lines[1:]
-    return {"label": chesscoach.label(board, move, lines, found[1], found[2]), "best": board.san(lines[0][0]),
+    near = set()  # the labels this move would get if its score were up to 0.1 pawns different
+    for shift in range(-10, 11, 2):
+        score = found[1] if found[1].is_mate() else chess.engine.Cp(found[1].score() + shift)
+        near.add(chesscoach.label(board, move, lines, score, found[2]))
+    return {"label": chesscoach.label(board, move, lines, found[1], found[2]), "near": sorted(near), "best": board.san(lines[0][0]),
             "best_cp": pawns(lines[0][1]), "mine_cp": pawns(found[1])}
 
 
@@ -350,6 +354,13 @@ def summary(records, problems, numbers) -> bool:
     share = agreed / total if total else 0.0
     times = sorted(r["took"] for r in records) or [0.0]
     ways = sorted({r["way"] for r in records})
+    border = [r for r in records if r["label"] != r["checked"] and r["label"] in r["near"]]
+    for title, rows in (("on the border (within 0.1 pawns), NOT counted as agreeing", border),
+                        ("clearly different", [r for r in records if r["label"] != r["checked"] and r not in border])):
+        print(f"\nLabels {title}: {len(rows)}")
+        for r in rows:
+            print(f"  coach {r['label']!r} {r['coach_scores']}, check {r['checked']!r} {r['check_scores']} best {r['best']}: "
+                  f"{r['where']} | {r['fen']}")
     for line in problems:
         print("PROBLEM", line)
     missing = [n for n in numbers if not any(r["game"] == n for r in records)]

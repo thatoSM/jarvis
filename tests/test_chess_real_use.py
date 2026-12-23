@@ -88,6 +88,12 @@ class FileTakes(unittest.TestCase):
         board = chess.Board("r1bk3r/1p3p2/pR1Pp1pp/8/2B2P2/3p3N/P1P3PP/2B1K2R w K - 0 21")
         self.assertEqual(chesscoach.parse_move("c takes d3", board), [chess.Move.from_uci("c2d3")])
 
+    def test_walking_past_a_mate_in_one_is_never_best(self):
+        board = chess.Board("2r5/q4p1k/4pQ1P/6P1/8/4R1P1/8/5NK1 w - - 1 41")
+        mate, move = chess.Move.from_uci("f6g7"), chess.Move.from_uci("g1g2")
+        lines = [(mate, chess.engine.Mate(1), [mate]), (move, chess.engine.Cp(3500), [move])]
+        self.assertEqual(chesscoach.label(board, move, lines, chess.engine.Cp(3500), [move]), "missed win")
+
     def test_a_rook_promotion_when_you_say_so(self):
         board = chess.Board("8/6P1/8/8/8/8/k7/4K3 w - - 0 1")
         self.assertEqual(chesscoach.parse_move("pawn to g8", board), [chess.Move.from_uci("g7g8q")])

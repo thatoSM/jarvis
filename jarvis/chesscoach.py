@@ -394,6 +394,9 @@ def label(board, move, lines, my_score, my_line) -> str:
     second = chance(lines[1][1]) if len(lines) > 1 else 0.0
     loss = max(0.0, best - mine)
     top = move == best_move or loss < 1 or tied(best_score, my_score)  # a tie is a best move
+    # WHY: far ahead, +35 and mate look the same as winning chances, but walking past a short mate is never "best"
+    if move != best_move and best_score.is_mate() and 0 < best_score.mate() <= 3 and not my_score.is_mate():
+        return "missed win"
     if recapture(board, move) and (top or loss < 5):
         return "best"  # taking back is obvious: never "great" or "brilliant"
     if top and len(lines) > 1 and loss <= 2 and mine >= 45 and second < 80 and sacrifices(board, my_line):
