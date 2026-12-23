@@ -1,4 +1,5 @@
 """Text-to-speech that speaks a reply sentence by sentence. The voice engine (Kokoro or Piper) lives in voices.py."""
+import concurrent.futures
 import queue
 import re
 import threading
@@ -37,6 +38,7 @@ class Speaker:
         self.cues = None  # main.py sets this: the thinking hum must stop the moment the first word plays
         self.divert = None  # main.py sets this: during a Live conversation his Live voice reads instead (live.announce)
         self._diverted = []
+        self.divert_level = self.divert_stop = None  # how loud that reading is now, and how to silence it (main.py)
         # Two stages joined by queues: while sentence 1 plays, sentence 2 is synthesized.
         self._spoke_at = None  # when speak() was called, for the latency log
         self._streaming = False
@@ -77,10 +79,12 @@ class Speaker:
     def wait(self):
         """Block until everything queued has finished playing."""
         while self._diverted:
+            reading = self._diverted[0]  # it stays listed while it plays: is_speaking() and interrupt() need it
             try:
-                self._diverted.pop(0).result(timeout=40)
-            except Exception:
+                reading.result(timeout=40)
+            except (Exception, concurrent.futures.CancelledError):
                 pass  # cancelled with the conversation: nothing left to wait for
+            self._diverted = [r for r in self._diverted if r is not reading]
         self._text_q.join()
         self._audio_q.join()
         self._streaming = False
@@ -95,6 +99,8 @@ class Speaker:
 
     def playback_rms(self):
         """Loudness (0-1) of the sound coming out of the speakers right now, for echo handling."""
+        if self._diverted and self.divert_level:
+            return self.divert_level()  # the Live voice is reading: its loudness, so his echo is not taken for you
         playing = self._playing
         if playing is None:
             return 0.0
@@ -130,6 +136,11 @@ class Speaker:
 
     def interrupt(self):
         """Stop talking right now: cut the sound that is playing and drop everything queued."""
+        if self._diverted:
+            for reading in list(self._diverted):
+                reading.cancel()
+            if self.divert_stop:
+                self.divert_stop()
         # WHY the lock: the player thread may have checked the generation a moment ago and be about to call
         # sd.play(). Without it, that old sentence started AFTER sd.stop() and played over the new reply.
         with self._play_lock:

@@ -237,6 +237,7 @@ class Player:
         import sounddevice as sd
         self._q = queue.Queue()
         self._playing = False
+        self.level = 0.0  # loudness (0-1) of the piece playing now, for echo handling
         self._stream = sd.RawOutputStream(samplerate=RECV_RATE, channels=1, dtype="int16")
         self._stream.start()
         self._stop = threading.Event()
@@ -272,7 +273,9 @@ class Player:
                 continue
             self._playing = True
             try:
-                look.now.voice(np.frombuffer(pcm, dtype=np.int16), RECV_RATE)
+                samples = np.frombuffer(pcm, dtype=np.int16)
+                self.level = float(np.sqrt(np.mean((samples / 32768.0) ** 2))) if len(samples) else 0.0
+                look.now.voice(samples, RECV_RATE)
                 self._stream.write(pcm)
             except Exception:
                 pass
@@ -537,6 +540,15 @@ class LiveSession:
                 self._last_audio_end = self.clock()
 
     # --- our own lines, in his voice ---
+    def voice_level(self):
+        player = self._player
+        return getattr(player, "level", 0.0) if player is not None and player.busy() else 0.0
+
+    def hush(self):
+        """Drop the sound that is queued: you answered while he was still reading."""
+        if self._player is not None:
+            self._player.clear()
+
     def announce(self, text):
         """Any thread: have `text` read by the Live voice. A future to wait on, or None (no conversation: speak it yourself)."""
         running = self._running
