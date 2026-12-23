@@ -6,6 +6,7 @@ import re
 import sys
 
 from . import confirm, correction, names, overlay, stopflag
+from . import hearing
 from . import result as res
 from .tools import apps, time_tool, timers
 
@@ -60,6 +61,7 @@ def try_local(text):
     meant = correction.parse(text)
     if meant:
         return _correct(meant)
+    text = hearing.fix(text)  # you corrected these very words before
     unsure, _state["unsure"] = _state["unsure"], False
     if not ENABLED:
         return None
@@ -84,7 +86,7 @@ def matches(text) -> bool:
     meant = correction.parse(text)
     if meant:
         return matches(meant)
-    t = _bare(text)
+    t = _bare(hearing.fix(text))
     return bool(ENABLED and t and next(_jobs(t, text, strict=True), None))
 
 

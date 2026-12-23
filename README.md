@@ -325,6 +325,10 @@ Everything that is not on these two lists, he just does.
 - After `-Mode enrol`, a yes to delete, send, buy, install or run must be in your voice.
 - Once a day your database, rules and settings are copied to `data\backup` (7 days kept, never `.env`). A broken one is restored at start.
 
+## Two hearings
+For a command, Google's words and Whisper's words are compared. He uses the one the PC can do, and asks "X or Y?" once when both fit but differ.
+Words in a language you did not speak are never answered. "No, I said ..." is remembered for next time (never for delete or send).
+
 ## Tests: 20 sample commands
 
 ```powershell

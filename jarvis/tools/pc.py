@@ -19,6 +19,7 @@ import threading
 import time
 
 from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import fastpc
 from .. import request
 from .. import result as res
 from ..confirm import destructive
@@ -67,7 +68,9 @@ def _grab_sig():
     try:
         import numpy as np
         from PIL import ImageGrab
-        return np.asarray(ImageGrab.grab().convert("L").resize((128, 72)), dtype=np.int16)
+        box = fastpc.front_box() if fastpc.on() else None
+        size = (256, 144) if fastpc.on() else (128, 72)  # finer for one window: a single typed letter must show
+        return np.asarray(ImageGrab.grab(bbox=box).convert("L").resize(size), dtype=np.int16)
     except Exception:
         return None
 
@@ -78,6 +81,8 @@ def picture_changed(a=None, b=None) -> bool:
     a, b = (_pic_prev, _pic_now) if a is None and b is None else (a, b)
     if a is None or b is None:
         return False
+    if a.shape != b.shape:
+        return True
     import numpy as np
     return int((np.abs(a - b) >= PIC_CELL_DIFF).sum()) >= PIC_CELLS
 
@@ -109,6 +114,8 @@ def wait_for_change(before, limit, grab=None, sleep=None, clock=time.monotonic):
 
 def remember_screen(text: str) -> None:
     """Read the element lines of a snapshot so later clicks can be judged by what they hit."""
+    global _stale
+    _stale = False
     global _elements, _shot, _pic_prev, _pic_now
     _pic_prev, _pic_now = _pic_now, _grab_sig()
     text = plain_text(text)
@@ -142,6 +149,9 @@ def element_at(x: int, y: int, tolerance: int = 6):
         if d <= tolerance and (best is None or d < best[0]):
             best = (d, el)
     return best[1] if best else None
+
+
+_stale = False  # a quick action did not re-read the screen: the list of elements may be old
 
 
 def look_again() -> str | None:
@@ -404,11 +414,29 @@ def _verify(label, state, before, typed, retry):
     return res.unconfirmed(f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", "no_change"), state
 
 
-def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False) -> str:
+def _quick_finish(label: str, result, picture):
+    """The fast end of a click or key: the picture of the front window changed, so nothing else is read. None = not sure."""
+    global _stale
+    if not wait_for_change(picture, QUICK_WAIT):
+        return None
+    _stale = True
+    verify.record(True)
+    _log_step(label, True)
+    return res.Result(f"{result}\nCheck: VERIFIED. The picture of the window changed. Call pc_look only if the next step needs to see it.",
+                      res.OK, "", "the screen picture changed", result._say or res.plain(res.OK))
+
+
+QUICK_WAIT = 0.35  # the longest a click may take to show before the whole screen is read instead
+
+
+def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False,
+            picture=None) -> str:
     """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
     result = res.of(result)
     ok = not _blocked(result)
+    if ok and picture is not None and (quick := _quick_finish(label, result, picture)) is not None:
+        return quick
     outcome = result  # the status this step ends with; only a check or a frozen app can change it
     if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.reason not in _NO_SCREEN)) and stopflag.refusal() is None:
         windows_before = {e[5] for e in _elements}
@@ -452,6 +480,9 @@ def _click_precheck(x, y, button="left", double=False):
         return USE_KEYBOARD
     if intent.search_type_only():
         return res.refused("I did not click: you asked me only to type in search.", "asked_only_type")
+    if fastpc.on() and seen is not None and fastpc.still_there(seen[3], x, y):
+        _judged[(int(x), int(y))] = (seen[3], time.monotonic())
+        return None
     if err := look_again():
         return res.failed(err + " I did not click.", "no_screen")
     now = element_at(x, y)
@@ -519,7 +550,9 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         double: True for a double click (opens things).
     """
     before, el = _shot, element_at(x, y)
-    return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el))
+    picture = _grab_sig() if fastpc.on() else None
+    return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
+                   picture=picture)
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -544,7 +577,7 @@ def _do_click(x, y, button="left", double=False) -> str:
     """The click itself (after the guards). Shared by pc_click and pc_steps."""
     button = button if button in ("left", "right", "middle") else "left"
     name, when = _judged.pop((int(x), int(y)), (None, 0.0))
-    if time.monotonic() - when > RECHECK_AFTER:  # a yes/no question took time: the page may have moved on
+    if time.monotonic() - when > RECHECK_AFTER and not (fastpc.on() and name and fastpc.still_there(name, x, y)):  # a yes/no question took time
         if err := look_again():
             return res.failed(err + " I did not click.", "no_screen")
         now = element_at(x, y)
@@ -648,6 +681,8 @@ def _type_question(text, x, y, press_enter=False, clear=False):
 def _type_precheck(text: str, x: int, y: int, press_enter: bool = False, clear: bool = False):
     """pc_type's own check. In Notepad the x, y click is never made (it can land on the tab or menu bar and take the cursor away):
     the words go the keyboard way, and what that did is the answer."""
+    if _stale:
+        look_again()  # typing is judged by the box it goes into: never by an old list
     el = element_at(x, y)
     if not clear and not overlay.show_me_on() and _is_notepad(front_window(el)):
         return pc_type_window("Notepad", text + ("\n" if press_enter else ""))
@@ -708,6 +743,8 @@ def _key_refusal(keys: str):
 
 def _key_reason(keys: str):
     """The ASK FIRST category this key falls under here, or None."""
+    if _stale and "enter" in _norm_keys(keys):
+        look_again()  # what Enter would do depends on where the cursor is now
     k, title = _norm_keys(keys), front_window()
     if k in _ENTER_KEYS:
         if _is_tool_window(title) or _just_typed_safely(title) or _is_notepad(title):
@@ -743,7 +780,9 @@ def pc_press(keys: str) -> str:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
     before = _shot
-    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=_norm_keys(keys) not in _NO_VISIBLE_CHANGE)
+    check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
+    picture = _grab_sig() if fastpc.on() and check else None
+    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=check, picture=picture)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
     return done
@@ -1027,6 +1066,12 @@ def _do_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: 
     if not text and not window:
         return res.failed("Say what to wait for: some text that should appear on the screen, or the name of a window.", "bad_arguments")
     seconds = max(1, min(int(seconds), 60))
+    if window and not text and fastpc.on():
+        title = fastpc.wait_for_window(window, seconds)
+        if title is None:
+            return res.failed(f"PC control failed: no window named '{window}' appeared in {seconds} seconds.", "timeout",
+                              say=f"{window} did not open.")
+        return res.ok(f"The window '{title}' is open and in front.", "the window is in front")
     args = {"condition": "text_exists" if text else "active_window", "timeout": float(seconds), "interval": 0.25, "use_dom": bool(web_page)}
     if text:
         args["text"] = text
