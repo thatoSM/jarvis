@@ -338,10 +338,17 @@ COMMANDS = [
 ]
 
 
-def try_local(t: str, original: str = ""):
-    """Only called while "rules" is on."""
+def job(t: str, original: str = ""):
+    """Only called while "rules" is on. None = not one of ours."""
     for pattern, run in COMMANDS:
         m = re.fullmatch(pattern, t)
         if m:
-            return run(m)
+            return lambda run=run, m=m: run(m)
     return None
+
+
+def try_local(t: str, original: str = ""):
+    """What "rules" answers, or None."""
+    todo = job(t, original)
+    return todo() if todo else None
+

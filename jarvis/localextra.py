@@ -8,8 +8,8 @@ import time
 from urllib.parse import quote_plus
 
 from . import result as res
-from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, winfocus
-from .tools import apps, memory_tools, notes, studystash, timers
+from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, windowcmd, winfocus
+from .tools import apps, memory_tools, notes, pc, studystash, timers
 from .winproc import NO_WINDOW
 
 KEYS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "tab": 0x09, "t": 0x54, "w": 0x57, "f5": 0x74, "left": 0x25,
@@ -23,8 +23,6 @@ SHORTCUTS = {
     r"go forward": ("alt+right", "Forward."),
     r"(refresh|reload)( (the )?page)?": ("f5", "Refreshed."),
     r"show (the )?desktop|minimi[sz]e (all|everything)": ("win+d", "Desktop."),
-    r"maximi[sz]e( (this|the) window| it)?": ("win+up", "Maximised."),
-    r"minimi[sz]e( (this|the) window| it)": ("win+down", "Minimised."),
     r"zoom in": ("ctrl+plus", "Zoomed in."),
     r"zoom out": ("ctrl+minus", "Zoomed out."),
 }
@@ -148,52 +146,86 @@ def _add_note(text):
     return "Note saved."
 
 
+def _media(key):
+    from . import control
+    if overlay.show_me_on():
+        return "Show-me mode is on, so I pressed nothing. Say stop show me and ask again."
+    return control.media(key)
+
+
+_NOTEPAD = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:(?:please|can you|could you)\s+)?(?:type|write) (.+?) (?:in|into)(?: the| my)? note ?pad\W*$", re.I)
+
+
+def _notepad_text(t, original):
+    """The words of "type X in Notepad", with their capitals. None when it is not that, or no Notepad is open (then the model
+    can open one first)."""
+    if not re.fullmatch(r"(?:type|write) .+ (?:in|into)(?: the| my)? note ?pad", t):
+        return None
+    m = _NOTEPAD.match(original or "")
+    if not m or not any(pc._is_notepad(title) for _h, title in winfocus.windows()):
+        return None
+    return m.group(1).strip().strip('"\u201c\u201d')
+
+
 def run(t, original=""):
-    """t = the cleaned, lower-case command. original keeps capitals and punctuation. None = not one of ours."""
+    todo = job(t, original)
+    return todo() if todo else None
+
+
+def job(t, original="", strict=False):
+    """What would be done for t (the cleaned, lower-case command; original keeps capitals and punctuation), as a function not
+    yet called. None = not one of ours."""
     for pattern, (combo, said) in SHORTCUTS.items():
         if re.fullmatch(pattern, t):
-            return _press(combo, said)
+            return lambda combo=combo, said=said: _press(combo, said)
     if re.fullmatch(r"close (this |the )?tab", t):
-        return _close_tab()
+        return _close_tab
     if m := re.fullmatch(r"(?:search|look) (?:on )?youtube for (.+)|(?:play|search for) (.+) on youtube", t):
-        return _web("https://www.youtube.com/results?search_query=" + quote_plus(m.group(1) or m.group(2)))
+        return lambda: _web("https://www.youtube.com/results?search_query=" + quote_plus(m.group(1) or m.group(2)))
     if m := re.fullmatch(r"(?:search|find|look in) my notes (?:for |about )?(.+)", t):
-        return notes.search_notes(m.group(1))
+        return lambda: notes.search_notes(m.group(1))
     if m := re.fullmatch(r"search (?:studystash|study stash) (?:for )?(.+)", t):
-        return studystash.search_studystash(m.group(1))
+        return lambda: studystash.search_studystash(m.group(1))
     if m := re.fullmatch(r"(?:search|look)(?: for)? (.+?) (?:on|in|from) (?:the |my )?(?:windows )?(?:task ?bar|start menu|windows search|search bar)(.*)", t):
         if re.fullmatch(r" (?:and )?(?:then )?(?:open|start|launch) (?:it|that)(?: up)?", m.group(2)):
-            return apps.windows_search(m.group(1))
+            return lambda: apps.windows_search(m.group(1))
         return None  # anything more than that goes to the model
     if m := re.fullmatch(r"(?:google|search (?:google |the web |online )?for) (.+)", t):
-        return _web("https://www.google.com/search?q=" + quote_plus(m.group(1)))
+        return lambda: _web("https://www.google.com/search?q=" + quote_plus(m.group(1)))
     if m := re.fullmatch(r"(?:open|show)(?: me)? (?:my |the )?(downloads|documents|desktop|pictures|music|videos)(?: folder)?", t):
-        return _folder(m.group(1))
+        return lambda: _folder(m.group(1))
     if re.fullmatch(r"(what('s| is) (the |today's )?date( today)?|what day is it( today)?|today's date)", t):
-        return "It is " + time.strftime("%A %d %B %Y").replace(" 0", " ") + "."
+        return lambda: "It is " + time.strftime("%A %d %B %Y").replace(" 0", " ") + "."
+    if typed := _notepad_text(t, original):
+        return lambda: pc.pc_type_window("Notepad", typed)
+    if found := windowcmd.job(t):
+        return found
+    if m := re.fullmatch(r"(play|pause|resume|next|previous|skip)(?: (?:the |this )?(?:music|song|video|track))?", t):
+        return lambda: _media({"next": "next", "skip": "next", "previous": "previous"}.get(m.group(1), "play"))
     if re.fullmatch(r"(list|show)( me)?( my| the)? timers|what timers (are|do i have)( running)?", t):
-        return timers.list_timers()
+        return lambda: timers.list_timers()
     if m := re.fullmatch(r"(?:set|start) (?:a |an )?(\d+)[ -](second|minute|hour) timer", t):
         amount, unit = float(m.group(1)), m.group(2)
-        return timers.set_timer(**({"seconds": amount} if unit == "second" else {"minutes": amount * (60 if unit == "hour" else 1)}))
+        return lambda: timers.set_timer(**({"seconds": amount} if unit == "second" else {"minutes": amount * (60 if unit == "hour" else 1)}))
     if m := re.fullmatch(r"(?:cancel|stop|delete) (?:the |my )?(?:(\w+) )?timer", t):
-        return timers.cancel_timer(m.group(1) or "")
+        return lambda: timers.cancel_timer(m.group(1) or "")
     if m := re.match(r"^\s*(?:jarvis[, ]+)?(?:take a note|add a note|note that|make a note)[\s:,]+(.+?)[\s.]*$", original, re.I):
-        return _add_note(m.group(1))
+        return lambda: _add_note(m.group(1))
     if re.fullmatch(r"what (do you know|have you saved|do you remember) about me", t):
-        return _list_facts()
+        return lambda: _list_facts()
     if m := re.fullmatch(r"forget (?:fact )?(?:number )?(\d+|my [\w ]+)", t):
-        return _forget(m.group(1))
+        return lambda: _forget(m.group(1))
     if m := re.fullmatch(r"(?:change|correct|update) (?:fact )?(?:number )?(\d+|my [\w ]+?) to (.+)", t):
-        return _change(m.group(1), m.group(2))
+        return lambda: _change(m.group(1), m.group(2))
     if re.fullmatch(r"what (did you|have you) (just )?(do|done)|what did you do", t):
-        return actionlog.recent()
+        return lambda: actionlog.recent()
     if re.fullmatch(r"undo( that| the last (thing|action))?", t):
-        return actionlog.undo()
+        return lambda: actionlog.undo()
     if re.fullmatch(r"that (was|is) wrong", t):
-        return mistakes.wrong()
+        return lambda: mistakes.wrong()
     if m := re.fullmatch(r"fix that(?:,)?(?: it should be| i meant| i said)?(.*)", t):
-        return mistakes.fix(m.group(1).strip())
+        return lambda: mistakes.fix(m.group(1).strip())
     if re.fullmatch(r"delete (my |the )?logs", t):
-        return mistakes.delete_all() if confirm.ask("Delete the mistake log, saved test cases and action history?") else "Okay, I kept them."
-    return offlinepc.run(t)
+        return lambda: mistakes.delete_all() if confirm.ask("Delete the mistake log, saved test cases and action history?") else "Okay, I kept them."
+    # WHY not when strict: "click X" by name may find nothing and pass the words on, so it is never a full match for Live
+    return None if strict else offlinepc.job(t)

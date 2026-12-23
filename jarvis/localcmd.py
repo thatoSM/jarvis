@@ -17,6 +17,8 @@ FILLER = r"(?:(?:please|jarvis|hey|can you|could you|just|now)\s+)*"
 _NUM = r"(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty five|sixty)"
 WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
          "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45, "sixty": 60}
+TIME = r"(what('s| is) the time|what time is it|tell me the time|the time|time please)( now)?"
+DATE = r"(what('s| is) (the |today's )?date|what day is (it|today)|today's date)( today)?( please)?"
 VK = {"up": 0xAF, "down": 0xAE, "mute": 0xAD}
 
 
@@ -61,13 +63,34 @@ def try_local(text):
     unsure, _state["unsure"] = _state["unsure"], False
     if not ENABLED:
         return None
-    t = re.sub(rf"^{FILLER}", "", _clean(text)).strip()
+    t = _bare(text)
     if not t:
         return None
     if unsure and re.match(r"(open|go to|launch|start|set|turn|volume|mute|scroll)\b", t):
         # Whisper itself was not sure of these words: one short question instead of a guess
         return names.ask([t], _run)
     return _run(t, text)
+
+
+def _bare(text):
+    return re.sub(rf"^{FILLER}", "", _clean(text)).strip()
+
+
+def matches(text) -> bool:
+    """Would the PC do these words itself? Looks only: nothing is run. Live uses it to hold back Gemini's tool call.
+    Stricter than try_local for "open ...": the name must be a site or an app this PC knows."""
+    if names.would_answer(text):
+        return True
+    meant = correction.parse(text)
+    if meant:
+        return matches(meant)
+    t = _bare(text)
+    return bool(ENABLED and t and next(_jobs(t, text, strict=True), None))
+
+
+def reads_only(text) -> bool:
+    """The time and the date change nothing: an answer Gemini has already started is left alone."""
+    return bool(re.fullmatch(rf"(?:{TIME}|{DATE})", _bare(text)))
 
 
 def mark_unsure():
@@ -88,62 +111,99 @@ def _correct(meant):
     return f"{undone} {done}".strip()
 
 
-def _run(t, original=""):
+def _jobs(t, original="", strict=False):
+    """Every way of doing `t` on the PC, best first, as functions not yet called."""
     from . import features, localextra
-    feature = features.try_local(t, original or t)  # optional features; all off by default, so this answers nothing
-    if feature is not None:
-        return feature
-    extra = localextra.run(t, original or t)
-    if extra is not None:
-        return extra
+    yield from features.jobs(t, original or t)  # optional features; all off by default, so this yields nothing
+    if job := localextra.job(t, original or t, strict):
+        yield job
+    if job := _basic(t, strict):
+        yield job
+
+
+def _run(t, original=""):
+    for job in _jobs(t, original):
+        answer = job()
+        if answer is not None:
+            return answer
+    return None
+
+
+def _timer(t, m):
+    n, unit = _number(m.group(1)), m.group(2)
+    reply = timers.set_timer(**{"seconds": n} if unit == "second" else {"minutes": n * (60 if unit == "hour" else 1)})
+    number = timers.newest_number()
+    correction.did(t, lambda: timers.cancel_number(number), log=False)
+    return reply
+
+
+def _volume_step(t, way):
+    back = "down" if way == "up" else "up"
+    press_volume(way, 5)
+    correction.did(t, lambda: press_volume(back, 5))
+    return "Louder." if way == "up" else "Quieter."
+
+
+def _mute():
+    press_volume("mute")
+    return "Done."
+
+
+def _level(level):
+    press_volume("down", 50)  # every key press is 2%: go to the bottom, then up
+    press_volume("up", level // 2)
+    return f"Volume {level} percent."
+
+
+def _scroll(t, way):
+    scroll(way)
+    correction.did(t, lambda: scroll("down" if way == "up" else "up"))
+    return "Scrolled."
+
+
+def _basic(t, strict=False):
     if stopflag.is_stop_phrase(t):
-        return "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
-    if re.fullmatch(r"(what('s| is) the time|what time is it|tell me the time|the time|time please)( now)?", t):
-        return "It is " + time_tool.get_time().split(", ")[-1] + "."
-    if re.fullmatch(r"(what('s| is) (the |today's )?date|what day is (it|today)|today's date)( today)?( please)?", t):
-        return "It is " + time_tool.get_time().rsplit(", ", 1)[0] + "."
+        return lambda: "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
+    if re.fullmatch(TIME, t):
+        return lambda: "It is " + time_tool.get_time().split(", ")[-1] + "."
+    if re.fullmatch(DATE, t):
+        return lambda: "It is " + time_tool.get_time().rsplit(", ", 1)[0] + "."
     if overlay.show_me_on() and re.search(r"\b(volume|mute|unmute|louder|quieter|scroll)\b", t):
-        return "Show-me mode is on, so I did not press anything. Say stop show me and ask again."
-    m = re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t)
-    if m:
-        n, unit = _number(m.group(1)), m.group(2)
-        reply = timers.set_timer(**{"seconds": n} if unit == "second" else {"minutes": n * (60 if unit == "hour" else 1)})
-        number = timers.newest_number()
-        correction.did(t, lambda: timers.cancel_number(number), log=False)
-        return reply
+        return lambda: "Show-me mode is on, so I did not press anything. Say stop show me and ask again."
+    if m := re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t):
+        return lambda: _timer(t, m)
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(up|louder)|turn (?:it|the volume) up|volume up", t):
-        press_volume("up", 5)
-        correction.did(t, lambda: press_volume("down", 5))
-        return "Louder."
+        return lambda: _volume_step(t, "up")
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(down|quieter)|turn (?:it|the volume) down|volume down", t):
-        press_volume("down", 5)
-        correction.did(t, lambda: press_volume("up", 5))
-        return "Quieter."
+        return lambda: _volume_step(t, "down")
     if re.fullmatch(r"(mute|unmute)( the sound| the volume| it)?|toggle mute", t):
-        press_volume("mute")
-        return "Done."
-    m = re.fullmatch(r"(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent)?", t)
-    if m:
-        level = max(0, min(100, int(m.group(1))))
-        press_volume("down", 50)  # every key press is 2%: go to the bottom, then up
-        press_volume("up", level // 2)
-        return f"Volume {level} percent."
-    m = re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t)
-    if m:
-        scroll(m.group(1))
-        correction.did(t, lambda: scroll("down" if m.group(1) == "up" else "up"))
-        return "Scrolled."
+        return _mute
+    if m := re.fullmatch(r"(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent)?", t):
+        return lambda: _level(max(0, min(100, int(m.group(1)))))
+    if m := re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t):
+        return lambda: _scroll(t, m.group(1))
     m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9' ]{2,60}?)(?: website| site| app| game| program)?(?: for me)?(?: please)?", t)
     if m:
-        name = m.group(1).strip()
-        name = apps.clean_name(name)
-        # WHY the second test: a long name is only a command when it really is an installed app, not a sentence
+        name = apps.clean_name(m.group(1).strip())
         if re.search(r"\b(tab|window|document|page)$", name):
             return None  # "open a new tab" is something to do in an app, not an app to open
-        if name not in ("it", "that", "this", "something", "a file", "file") and (
-                len(name.split()) <= 3 or names.key(name) in {names.key(n) for n in names.installed()}):
-            return _open(t, name)
+        if name in ("it", "that", "this", "something", "a file", "file"):
+            return None
+        installed = names.key(name) in {names.key(n) for n in names.installed()}
+        # WHY: "open youtube and search cats" is more than opening something, so it is the model's
+        if not installed and re.search(r"\b(and|then|search|type|play)\b", name):
+            return None
+        # WHY the second test: a long name is only a command when it really is an installed app, not a sentence
+        if not (installed or len(name.split()) <= 3):
+            return None
+        if strict and names.resolve(name, _known())[0] not in ("act", "ask"):
+            return None
+        return lambda: _open(t, name)
     return None
+
+
+def _known():
+    return list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
 
 
 def _open(command, name):
@@ -155,8 +215,7 @@ def _open(command, name):
         done = apps.open_website(SITES[chosen])
         rest = done.split(" Wait a moment")[0]
         return done.with_text(rest) if isinstance(done, res.Result) else rest
-    known = list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
-    verdict, found = names.resolve(name, known)
+    verdict, found = names.resolve(name, _known())
     if verdict == "act":
         return go(found)
     if verdict == "ask":

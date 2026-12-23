@@ -919,3 +919,13 @@ Rules with window, file, colour or web-value triggers that click live in data\\r
 - "turn on voice typing feature". In Notepad: "type this: hello there", "start voice typing", two sentences, "stop typing". A sign must show while it is on. On a password box it must refuse.
 - "turn on routines", then type: `create a routine called morning: open youtube, set a timer for 5 minutes` and "run morning routine".
 - Phone: see PHONE.md.
+
+## Local commands and speed (needs your PC)
+Do these after "hey jarvis", one per wake. The terminal must say `done locally` for each, and you must hear one voice only.
+1. Open Notepad first. Then: "open Notepad" / "type hello there in Notepad" / "minimise Notepad" / "switch to Notepad" / "maximise" / "close Notepad" (it must ask yes or no; say no).
+2. In the browser: "new tab" / "close tab" / "switch to Chrome".
+3. With music playing: "pause" / "play" / "next".
+4. "open YouTube and search cats": it must NOT only open YouTube.
+5. Then run `.\run.ps1 -Mode latency` and look at the last table: typical and worst 5% for `local` and `gemini`.
+
+A command's result is now said by the PC's own voice (faster). `LOCAL_ANSWER_VOICE=gemini` in `.env` gives it back to Gemini's voice, about a second slower.

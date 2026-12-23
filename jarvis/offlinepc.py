@@ -23,11 +23,20 @@ def _offline():
     return config.FORCE_OFFLINE or not connectivity.reachable(timeout=0.5)
 
 
-def run(t):
+def job(t):
     click = re.fullmatch(r"(?:click|press|tap)(?: on)?(?: the)? (.+?)(?: button| link| tab| menu)?", t)
     typed = re.fullmatch(r"type (.+) (?:in|into)(?: the)? (.+?)(?: box| field)?", t)
     if not (click or typed) or not config.PC_CONTROL:
         return None
+    return lambda: _click_or_type(click, typed)
+
+
+def run(t):
+    todo = job(t)
+    return todo() if todo else None
+
+
+def _click_or_type(click, typed):
     pc = _tools()
     if err := pc.look_again():
         return f"I could not read the screen, so nothing was done. {err}" if _offline() else None

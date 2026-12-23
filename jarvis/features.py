@@ -56,33 +56,43 @@ def start_background():
                 start()
 
 
-def _switch(t: str):
+def _set(name, label, value):
+    set_on(name, value)
+    if on(name) != value:
+        return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
+    if value:
+        start_background()
+    return res.ok(f"{label} is {'on' if value else 'off'}.", "read the setting back")
+
+
+def _switch_job(t: str):
     for name, (label, spoken, _) in FEATURES.items():
         m = re.fullmatch(rf"(?:turn|switch) (on|off) (?:the )?(?:{spoken})|(?:turn|switch) (?:the )?(?:{spoken}) (on|off)", t)
         if m:
             value = (m.group(1) or m.group(2)) == "on"
-            set_on(name, value)
-            if on(name) != value:
-                return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
-            if value:
-                start_background()
-            return res.ok(f"{label} is {'on' if value else 'off'}.", "read the setting back")
+            return lambda name=name, label=label, value=value: _set(name, label, value)
     return None
+
+
+def jobs(t: str, original: str = ""):
+    """A switch command, or what a feature that is on would do with `t`: functions not yet called."""
+    from . import voicetyping
+    original = original or t
+    if voicetyping._mode["on"] and on("typing"):  # while you dictate, your words are text, not commands
+        if job := voicetyping.job(t, original):
+            yield job
+    if job := _switch_job(t):
+        yield job
+    for name, (_, _, module) in FEATURES.items():
+        if on(name):
+            if job := importlib.import_module(module).job(t, original):
+                yield job
 
 
 def try_local(t: str, original: str = ""):
     """The reply of a switch command or of a feature that is on, else None."""
-    from . import voicetyping
-    if voicetyping._mode["on"] and on("typing"):  # while you dictate, your words are text, not commands
-        reply = voicetyping.try_local(t, original or t)
+    for job in jobs(t, original):
+        reply = job()
         if reply is not None:
             return reply
-    reply = _switch(t)
-    if reply is not None:
-        return reply
-    for name, (_, _, module) in FEATURES.items():
-        if on(name):
-            reply = importlib.import_module(module).try_local(t, original or t)
-            if reply is not None:
-                return reply
     return None

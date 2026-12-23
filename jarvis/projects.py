@@ -46,7 +46,13 @@ def check(fetch=get):
     return _say(res.ok, " ".join(status(r, fetch) for r in repos()), "read from GitHub")
 
 
-def try_local(t: str, original: str = ""):
+def job(t: str, original: str = ""):
     if re.fullmatch(r"(?:check (?:on )?(?:my )?projects?|project (?:check|status)|how are my (?:projects|repos))", t):
-        return check()
+        return lambda: check()
     return None
+
+
+def try_local(t: str, original: str = ""):
+    """Do it, or None when the words are not for this feature."""
+    todo = job(t, original)
+    return todo() if todo else None

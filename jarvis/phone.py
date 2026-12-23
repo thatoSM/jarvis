@@ -78,24 +78,30 @@ def send_text(text, shell=adb):
     return control("input text '" + safe.replace(" ", "%s") + "'", "Typed it on the phone.", shell)
 
 
-def try_local(t: str, original: str = ""):
+def job(t: str, original: str = ""):
     if re.fullmatch(r"(?:(?:my )?phone (?:status|battery)|how is my phone|check my phone)", t):
-        return status()
+        return lambda: status()
     m = re.fullmatch(r"(?:set )?(?:my )?phone volume (?:to )?(\d{1,3})(?: ?percent)?", t)
     if m:
-        return volume(int(m.group(1)))
+        return lambda: volume(int(m.group(1)))
     m = re.fullmatch(r"(?:set )?(?:my )?phone brightness (?:to )?(\d{1,3})(?: ?percent)?", t)
     if m:
-        return control(f"settings put system screen_brightness {round(255 * min(100, int(m.group(1))) / 100)}", "Sent the brightness.")
+        return lambda: control(f"settings put system screen_brightness {round(255 * min(100, int(m.group(1))) / 100)}", "Sent the brightness.")
     m = re.fullmatch(r"(?:turn )?(?:my )?phone do not disturb (on|off)|turn (on|off) do not disturb on my phone", t)
     if m:
-        return control(f"cmd notification set_dnd {(m.group(1) or m.group(2))}", "Sent do not disturb.")
+        return lambda: control(f"cmd notification set_dnd {(m.group(1) or m.group(2))}", "Sent do not disturb.")
     m = re.fullmatch(r"open (\w+) on my phone", t)
     if m:
         if m.group(1) not in APPS:
-            return _say(res.failed, f"I can open {', '.join(APPS)} on your phone.", "not listed", "nothing")
-        return control(f"monkey -p {APPS[m.group(1)]} -c android.intent.category.LAUNCHER 1", f"Asked the phone to open {m.group(1)}.")
+            return lambda: _say(res.failed, f"I can open {', '.join(APPS)} on your phone.", "not listed", "nothing")
+        return lambda: control(f"monkey -p {APPS[m.group(1)]} -c android.intent.category.LAUNCHER 1", f"Asked the phone to open {m.group(1)}.")
     m = re.search(r"type on my phone\W+(.+)$", original, re.I)
     if m:
-        return send_text(m.group(1))
+        return lambda: send_text(m.group(1))
     return None
+
+
+def try_local(t: str, original: str = ""):
+    """Do it, or None when the words are not for this feature."""
+    todo = job(t, original)
+    return todo() if todo else None

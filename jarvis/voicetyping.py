@@ -69,21 +69,33 @@ def stop(text="Voice typing off."):
     return _say(res.ok, text, "switched off")
 
 
-def try_local(t: str, original: str = ""):
+def _start():
+    _mode.update(on=True, at=time.monotonic())
+    _sign(True)
+    return _say(res.ok, "Voice typing on. Say stop typing to end.", "switched on")
+
+
+def _dictate(original):
+    _mode["at"] = time.monotonic()
+    return type_text(re.sub(r"^\W*(?:hey )?jarvis\W+", "", original, flags=re.I))
+
+
+def job(t: str, original: str = ""):
     if _mode["on"]:
         if time.monotonic() - _mode["at"] > IDLE:
             stop()
         elif re.fullmatch(r"(?:stop|end|finish)(?: voice)? typing|stop", t):
-            return stop()
+            return stop
         else:
-            _mode["at"] = time.monotonic()
-            said = re.sub(r"^\W*(?:hey )?jarvis\W+", "", original, flags=re.I)
-            return type_text(said)
+            return lambda: _dictate(original)
     if re.fullmatch(r"(?:start|turn on)(?: voice)? typing(?: mode)?|start dictation", t):
-        _mode.update(on=True, at=time.monotonic())
-        _sign(True)
-        return _say(res.ok, "Voice typing on. Say stop typing to end.", "switched on")
+        return _start
     m = re.search(r"(?:^|\b)type this\W+(.+)$", original.strip(), re.I | re.S)
     if m and t.startswith("type this"):
-        return type_text(m.group(1))
+        return lambda: type_text(m.group(1))
     return None
+
+
+def try_local(t: str, original: str = ""):
+    todo = job(t, original)
+    return todo() if todo else None

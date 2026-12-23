@@ -386,15 +386,23 @@ def _ask(t: str, original: str):
     return None
 
 
-def try_local(t: str, original: str):
-    """Only called while the chess coach is on."""
-    job = _ask(t, original)
-    if job is None:
+def job(t: str, original: str = ""):
+    """Only called while the chess coach is on. None = not a chess sentence."""
+    ask = _ask(t, original)
+    if ask is None:
         return None
-    try:
-        return job()
-    except Unclear as err:
-        return _said(res.failed, f"I cannot judge that: {err}.", (str(err), "the Spar page and Stockfish"))
-    except Exception as err:  # engine crashed or was not a chess engine
-        close()
-        return _said(res.failed, "Stockfish or the board failed, so I cannot judge that.", (str(err)[:100], "Stockfish"))
+
+    def todo():
+        try:
+            return ask()
+        except Unclear as err:
+            return _said(res.failed, f"I cannot judge that: {err}.", (str(err), "the Spar page and Stockfish"))
+        except Exception as err:  # engine crashed or was not a chess engine
+            close()
+            return _said(res.failed, "Stockfish or the board failed, so I cannot judge that.", (str(err)[:100], "Stockfish"))
+    return todo
+
+
+def try_local(t: str, original: str = ""):
+    todo = job(t, original)
+    return todo() if todo else None
