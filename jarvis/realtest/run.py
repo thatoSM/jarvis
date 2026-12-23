@@ -68,7 +68,7 @@ class SpokenSource:
                             self.clip, at, over, self.ended_at = self.clips[n], 0, None, None
                             n += 1
                     rest = np.zeros(CHUNK - len(block), np.int16)
-                    late = self.clock() - over - NOISE_AFTER
+                    late = -1 if over is None else self.clock() - over - NOISE_AFTER  # None: the next request has just begun
                     if self.noise is not None and len(self.noise) >= CHUNK and late >= 0:
                         start = int(late * 16000) % (len(self.noise) - CHUNK + 1)
                         rest = self.noise[start:start + len(rest)]
