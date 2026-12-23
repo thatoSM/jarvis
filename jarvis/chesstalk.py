@@ -16,7 +16,7 @@ _UNITS = r"\b[a-h] ?\d+ (?:minute|second|hour|percent|pm|am|rand|dollar)s?\b"
 _ASKS = re.compile(r"\bbest move\b|\bmy move\b|\bgood or brilliant\b|\b(?:is|was) (?:that|this|it) (?:a )?(?:good|bad|brilliant|great|a blunder|a mistake)\b|"
                    r"\b(?:brilliant|blunder)\b|\bcoach me\b|\bshould i (?:take|push|castle|move|capture|trade)\b|\bstockfish\b", re.I)
 _PIECE_MOVE = re.compile(rf"\b(?:push|move|moving|take|takes|capture|play|played|develop|trade|attack|defend|protect|hang|sacrifice)\w*\b.*\b{PIECE}\b|"
-                         rf"\b{PIECE}\b.*\b(?:takes|to|okay|ok|good|safe|hanging)\b", re.I)
+                         rf"\b{PIECE}\b.*\b(?:takes|to|okay|ok|good|safe|hanging|blocked|stuck|trapped|defended|attacked|pinned)\b", re.I)
 
 
 def normalise(text: str) -> str:
@@ -58,6 +58,19 @@ def is_move_talk(text: str) -> bool:
                 or (piece and names_a_move(text))
                 or re.search(r"\bcastl\w* (?:king|queen) ?side\b", t)
                 or (re.search(r"\bmy move\b|\bshould i take\b", t) and (piece or names_a_move(text))))
+
+
+_COMMAND = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|so|and|now|um+|uh+)\s+)*(?:open|launch|go to|search|google|turn|switch|set|remind|remember|"
+                      r"add|note|type|close|volume|stop|pause|play|mute|scroll|start|show|read|tell|give|take a|delete|check|list|lock|cancel)\b", re.I)
+_QUESTION = re.compile(r"^(?:(?:please|hey|okay|ok|so|and|now|um+|uh+)\s+)*(?:what|who|where|when|why|how|which|is|are|am|can|could|will|would|do|does|did|"
+                       r"should)\b|\bjarvis\b|\?\s*$", re.I)
+
+
+def is_for_him(text: str) -> bool:
+    """While the coach is on: chess talk, a command, or a clear question. Anything else is you talking to yourself or someone."""
+    t = (text or "").strip()
+    return bool(is_talk(t) or _COMMAND.search(t) or _QUESTION.search(t)
+                or re.fullmatch(r"(?i)\W*(?:yes|yeah|yep|no|nope|continue|carry on|that's all|thank you|thanks)\W*", t))
 
 
 # ---------- what a model may never say ----------

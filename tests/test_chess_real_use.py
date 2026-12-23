@@ -136,7 +136,7 @@ class Judged(unittest.TestCase):
         self.addCleanup(names.forget_question)
         self.moves = "1. e4 e5 2. Nf3 Nc6"
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH),
-                      mock.patch.object(chesscoach, "page", lambda: ("Opening repertoire drill - Google Chrome", spar(self.moves)))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", spar(self.moves)))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -155,7 +155,7 @@ class Judged(unittest.TestCase):
 
     def test_two_different_legal_moves_ask_which(self):
         job = chesscoach.heard("my move is pawn to d4", "my move is pawn to d3")
-        self.assertEqual(checkpoint.local(job()), "Pawn to d4 or pawn to d3?")
+        self.assertEqual(checkpoint.local(job()), "Pawn to d4 or Pawn to d3?")
         self.assertIn("pawn to d3", self.say("the second").lower())
 
     def test_i_played_is_judged(self):
@@ -192,6 +192,49 @@ class Judged(unittest.TestCase):
         self.assertIn("pawn to d4", said.lower())
 
 
+@unittest.skipUnless(STOCKFISH, "no Stockfish here")
+class Exchanges(unittest.TestCase):
+    def test_a_line_that_stops_mid_exchange_is_no_sacrifice(self):
+        board = chess.Board("rnbqkb1r/ppp1pp1p/5np1/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4")  # Grunfeld, before 4. cxd5
+        line = [chess.Move.from_uci(u) for u in ("c4d5", "f6d5", "e2e4", "d5c3", "b2c3")]
+        for stop in (1, 4, 5):
+            self.assertFalse(chesscoach.sacrifices(board, line[:stop]), line[:stop])
+
+    def test_a_piece_given_for_a_pawn_still_is_one(self):
+        board = chess.Board("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w - - 0 6")
+        line = [chess.Move.from_uci(u) for u in ("c4f7", "f8f7", "f3g5")]
+        self.assertTrue(chesscoach.sacrifices(board, line[:2]))
+
+
+@unittest.skipUnless(STOCKFISH, "no Stockfish here")
+class StalePage(unittest.TestCase):
+    def setUp(self):
+        features.set_on("chess", True)
+        self.addCleanup(features.set_on, "chess", False)
+        self.addCleanup(chesscoach._forget)
+        self.addCleanup(names.forget_question)
+        self.old, self.new, self.reads = "1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. cxd5", None, []
+
+        def page(fresh=False):
+            self.reads.append(fresh)
+            return "Opening repertoire drill - Google Chrome", spar(self.new if fresh and self.new else self.old)
+        for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(chesscoach, "page", page)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def say(self, words):
+        return checkpoint.local(localcmd.try_local(words))
+
+    def test_an_illegal_move_reads_the_page_again(self):
+        self.new = self.old + " Nxd5 5. e4 Nxc3"
+        self.assertIn("pawn takes back on c3", self.say("pawn on b2 takes knight on c3").lower())
+        self.assertIn(True, self.reads)
+
+    def test_still_illegal_says_the_last_move_seen_and_asks(self):
+        self.assertEqual(self.say("pawn on b2 takes knight on c3"),
+                         "That is not a legal move here. The last move I see is pawn takes d5, by White. Did you play yours on the board?")
+
+
 class LiveEars(unittest.TestCase):
     """Coach on: nothing of Gemini's is heard or run until this PC has heard the sentence too."""
 
@@ -207,7 +250,7 @@ class LiveEars(unittest.TestCase):
         self.s.local_speak = self.done.append
 
     def run_sentence(self, google, mine, job):
-        self.s.coach = NS(listening=lambda: True, owns=lambda _t: False, heard=lambda g, m: job if m == mine else None)
+        self.s.coach = NS(listening=lambda: True, owns=lambda _t: False, for_him=chesstalk.is_for_him, heard=lambda g, m: job if m == mine else None)
         self.s.transcribe = lambda _audio: mine
         self.s._recent.append(b"\0\0" * 512)
 
@@ -238,6 +281,12 @@ class LiveEars(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
+    def test_chatter_is_not_for_him(self):
+        for words in ("hang on I'm eating", "yeah so anyway my brother came by", "hmm let me think"):
+            self.assertFalse(chesstalk.is_for_him(words), words)
+        for words in ("what time is it", "open notepad", "Jarvis are you there", "is knight c3 okay", "yes"):
+            self.assertTrue(chesstalk.is_for_him(words), words)
+
     def test_spoken_squares(self):
         self.assertIn("d4", chesstalk.normalise("pawn on D four"))
 

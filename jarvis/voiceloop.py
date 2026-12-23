@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import cancel, config, followup, guard, latency, localcmd, speakerid, status, stopflag
+from . import cancel, chesscoach, config, features, followup, guard, latency, localcmd, speakerid, status, stopflag
 
 
 class State(Enum):
@@ -230,6 +230,8 @@ class VoiceLoop:
             ignore = f"end phrase ({text!r})"
         elif in_window and followup.looks_like_echo(text, self.last_answer):
             ignore = f"that was his own echo ({text!r})"
+        elif in_window and features.on("chess") and not chesscoach.for_him(text):
+            ignore = f"talk that is not for him while the chess coach is on ({text!r})"
         if ignore:
             if in_window:
                 self.say(f"follow-up window closed: {ignore}")

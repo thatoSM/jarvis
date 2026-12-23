@@ -74,6 +74,7 @@ WORDS_WAIT = 0.4  # seconds such a call waits for the transcript
 QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
 STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
 ALREADY_DONE = "Already done by the PC. Say nothing."
+_IGNORE = object()
 _TURN_END = type("TurnEnd", (), {"interrupted": False, "input_transcription": None, "output_transcription": None,
                                  "model_turn": None, "generation_complete": False, "turn_complete": True})()
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
@@ -1030,6 +1031,9 @@ class LiveSession:
                 job = self.coach.heard(text, mine)
                 if job is not None:
                     say(f"(live: chess. Google heard {text!r}, this PC heard {mine!r})")
+                elif not any(self.coach.for_him(t) for t in (text, mine) if t):
+                    job = _IGNORE  # the coach is on and this was not said to him
+                    say(f"(live: not for me, so no answer: {text!r})")
             except Exception as err:
                 say(f"(live: the second hearing failed: {err})")
                 if self.coach.owns(text):
@@ -1039,7 +1043,9 @@ class LiveSession:
                 convo.tools_active -= 1
                 convo.tool_running = convo.tools_active > 0
             try:
-                if job is None and self.local_matcher and self.local_matcher(text):
+                if job is _IGNORE:
+                    self._ignore(convo, player)
+                elif job is None and self.local_matcher and self.local_matcher(text):
                     self._take(convo, player, text, say, self.local_handler)
                 elif job is not None:
                     self._take(convo, player, text, say, lambda _words: job())
@@ -1053,6 +1059,15 @@ class LiveSession:
         task = asyncio.get_running_loop().create_task(decide())
         convo.tool_tasks.add(task)
         task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
+
+    def _ignore(self, convo, player):
+        """Talk that is not for him: nothing is said and no tool runs for it."""
+        convo.claimed = convo.local_handled = convo.drop_audio = True
+        convo.claimed_at = self.clock()
+        convo.local_from = len(convo.user_text)
+        convo.held, convo.held_text, convo.held_since, convo.caption_queue, convo.pc_hold = [], "", None, [], False
+        convo.promise_due, convo.silent_due, convo.turn_done = None, None, True
+        player.clear()
 
     def _hear(self, audio):
         if self.transcribe is None or not audio:

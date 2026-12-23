@@ -81,7 +81,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach.close)
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: shutil.which("stockfish") or "/usr/games/stockfish"),
-                      mock.patch.object(chesscoach, "page", lambda: ("Opening repertoire drill - Google Chrome", PAGE))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", PAGE))):
             patch.start()
             self.addCleanup(patch.stop)
 

@@ -118,14 +118,18 @@ def front():
     return winfocus.front(), sight.foreground_title()
 
 
-def page():
+def page(fresh=False):
     """(title, text) of the browser page in front. Never brings a window forward: you must be on the page yourself."""
     handle, title = front()
     if sys.platform == "win32" and not winfocus.is_browser(title):
         raise Unclear("your game page is not in front")
     if chesspage.kind(title) == "blocked" and chesspage.why_blocked(title, "") == chesspage.PERSON:
         return title, ""  # a person's game is not even read
-    text = _reader.read(handle) or uia.page_text(handle)
+    if fresh:
+        _reader.close()  # a reader that has been running a while may be looking at an old copy of the page
+        text = uia.page_text(handle)
+    else:
+        text = _reader.read(handle) or uia.page_text(handle)
     if front()[1] != title:
         raise Unclear("the page changed while I was reading it")
     if not text:
@@ -133,9 +137,9 @@ def page():
     return title, text
 
 
-def read_page():
+def read_page(fresh=False):
     """The position in front, after the check that help is allowed there. Runs again for every question and every move."""
-    title, text = page()
+    title, text = page(fresh=True) if fresh else page()
     try:
         return chesspage.read(title, text)
     except chesspage.Refused:
@@ -318,11 +322,31 @@ def material(board, side):
 
 
 def sacrifices(board, line) -> bool:
-    """Do you end up at least two pawns of material down after the next exchanges of Stockfish's own line?"""
+    """Do you end up at least two pawns of material down after the next exchanges of Stockfish's own line?
+    The count is taken only when the captures are over: a line that stops in the middle of an exchange looks like a sacrifice."""
     after, before = board.copy(), material(board, board.turn)
-    for move in line[:4]:
+    for index, move in enumerate(line):
+        if index >= 4 and not after.is_capture(move):
+            break
         after.push(move)
-    return material(after, board.turn) <= before - 2
+    value = settled(after)
+    return (value if after.turn == board.turn else -value) <= before - 2
+
+
+def settled(board, alpha=-99, beta=99, depth=10) -> int:
+    """Material for the side to move once it has taken whatever is worth taking."""
+    best = material(board, board.turn)
+    if depth == 0 or best >= beta:
+        return best
+    alpha = max(alpha, best)
+    for move in sorted(board.generate_legal_captures(), key=lambda m: -VALUE[board.piece_type_at(m.to_square) or 1]):
+        board.push(move)
+        value = -settled(board, -beta, -alpha, depth - 1)
+        board.pop()
+        best, alpha = max(best, value), max(alpha, value)
+        if alpha >= beta:
+            break
+    return best
 
 
 def tied(best_score, my_score) -> bool:
@@ -444,13 +468,16 @@ def _find_move(said, board):
 
 def verdict(said: str):
     found = read_page()
-    board, sans = found.board, found.sans
-    where_now = f" after {sans[-1]}" if sans else " here"
-    board, moves = _find_move(said, board)
+    board, moves = _find_move(said, found.board)
+    if not moves and chesstalk.names_a_move(said):
+        found = read_page(fresh=True)  # the board may have moved on since what we read
+        board, moves = _find_move(said, found.board)
     if found.over and board.fen() == found.board.fen():
         return _said(res.asked, "That game is over, so there is no move to judge.")
     if not moves:
-        return _said(res.asked, f"I cannot find that legal move{where_now}. Say the piece and the square.")
+        if not chesstalk.names_a_move(said):
+            return _said(res.asked, "I did not catch a move. Say the piece and the square.")
+        return _said(res.asked, f"That is not a legal move here. {_last_seen(found.board)} Did you play yours on the board?")
     if len(moves) > 1:
         import chess
         froms = sorted({chess.square_name(m.from_square) for m in moves})
@@ -458,6 +485,15 @@ def verdict(said: str):
             return _said(res.asked, f"Which one, from {' or '.join(froms)}?")
         return _said(res.asked, f"Which one, to {' or '.join(sorted(chess.square_name(m.to_square) for m in moves))}?")
     return judge(board, moves[0])
+
+
+def _last_seen(board) -> str:
+    """"The last move I see is knight takes d5, by Black." """
+    if not board.move_stack:
+        return "I see no moves yet."
+    before = board.copy()
+    move = before.pop()
+    return f"The last move I see is {speak(before, move)}, by {'White' if before.turn else 'Black'}."
 
 
 def judge(board, move):
@@ -735,6 +771,12 @@ def heard(google: str, mine: str):
     if one is None or (two is not None and moves[1] and not moves[0]):
         return _run(two)
     return _run(one)
+
+
+def for_him(text: str) -> bool:
+    """Chess, a command or a clear question. With the coach on, everything else is left unanswered."""
+    from . import localcmd
+    return chesstalk.is_for_him(text) or localcmd.matches(text)
 
 
 def job(t: str, original: str = ""):
