@@ -1,4 +1,6 @@
 """Fast rules: triggers fire on the change, input goes only to the named app in front, the never-list is fixed."""
+import queue
+import threading
 import time
 import unittest
 from unittest import mock
@@ -64,6 +66,30 @@ class Rules(unittest.TestCase):
         self.assertEqual(got, [False, False, True, False])
         memory = {}
         self.assertEqual([rules.seen({"on": "timer", "seconds": 10}, memory, t) for t in (0, 5, 10, 11, 20)], [False, False, True, False, True])
+
+    def test_a_change_is_seen_while_an_earlier_one_is_still_being_acted_on(self):
+        rules.add({"on": "colour", "at": [1, 1]}, [{"do": "alert", "value": "x"}])
+        rule, todo, started, go, ran = rules.load()[0], queue.Queue(), threading.Event(), threading.Event(), []
+
+        def slow(rule, happened, alert):
+            ran.append(1)
+            started.set()
+            go.wait(2)
+        worker = threading.Thread(target=rules._act, args=(todo, print, slow))
+        worker.start()
+        colours = iter([(0, 0, 0), (9, 9, 9), (0, 0, 0)])
+        memory = {}
+        with mock.patch.object(rules, "seen", lambda t, m, now, s=rules.seen: s(t, m, now, colour=lambda x, y: next(colours))):
+            rules._check(rule, memory, todo)
+            rules._check(rule, memory, todo)
+            self.assertTrue(started.wait(2))
+            rules._check(rule, memory, todo)  # the watcher is not held up
+        self.assertEqual(todo.qsize(), 1)
+        rules.stop_all()  # what is still waiting must not run
+        go.set()
+        todo.put(None)
+        worker.join(2)
+        self.assertEqual(ran, [1])
 
     def test_by_voice(self):
         said = checkpoint.local(localcmd.try_local("every 5 minutes say drink water"))

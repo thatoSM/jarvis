@@ -6,6 +6,7 @@ chat, mail, payment or password windows; alerts only for games, anti-cheat games
 an expiry, and "stop all rules" ends every one."""
 import json
 import os
+import queue
 import re
 import sys
 import threading
@@ -422,29 +423,47 @@ def _hotkeys(alert):
         _state["hotkeys"].start()
 
 
-def _check(rule, memory, alert):
+def _check(rule, memory, todo):
     try:
         if seen(rule["trigger"], memory.setdefault(f"{rule['name']}|{rule['until']}", {}), time.monotonic()):
-            fire(rule, time.perf_counter(), alert)
+            todo.put((rule, time.perf_counter()))
     except Exception as err:
         print(f"({rule['name']} failed: {err})")
 
 
-def _text_loop(alert):
+def _act(todo, alert, run=fire):
+    """Acts on what the watchers saw, one at a time. WHY its own thread: while a rule clicks and saves its count, a colour can
+    change and change back, and a watcher that was busy would never see it."""
+    while True:
+        job = todo.get()
+        if job is None:
+            return
+        rule, happened = job
+        if not any(r["name"] == rule["name"] and r["until"] == rule["until"] for r in live_rules()):
+            continue  # stopped, deleted or used up since it was seen
+        try:
+            run(rule, happened, alert)
+        except Exception as err:
+            print(f"({rule['name']} failed: {err})")
+
+
+def _text_loop(todo):
     """Reading words takes about a second, so it has its own thread and never slows the other rules."""
     from . import features
     memory = {}
     while features.on("rules"):
         for rule in live_rules():
             if rule["trigger"]["on"] == "text":
-                _check(rule, memory, alert)
+                _check(rule, memory, todo)
         _state["stop"].wait(1.0)
 
 
 def _loop(alert):
     from . import features
     memory, stamp, was_game = {}, None, False
-    threading.Thread(target=_text_loop, args=(alert,), daemon=True, name="rules-text").start()
+    todo = queue.Queue()
+    threading.Thread(target=_act, args=(todo, alert), daemon=True, name="rules-act").start()
+    threading.Thread(target=_text_loop, args=(todo,), daemon=True, name="rules-text").start()
     while features.on("rules"):
         rules = live_rules()
         now_stamp = _file().stat().st_mtime_ns if _file().exists() else None
@@ -456,13 +475,14 @@ def _loop(alert):
                 print(f"(rule hotkeys failed: {err})")
         for rule in rules:
             if rule["trigger"]["on"] not in ("hotkey", "manual", "text"):
-                _check(rule, memory, alert)
+                _check(rule, memory, todo)
         was_game = gamemode.tick(was_game, alert)
         fast = any(r["trigger"]["on"] == "colour" for r in rules)
         _state["stop"].wait(0.02 if fast else 0.2 if rules else 1.0)
     if _state["hotkeys"]:
         _state["hotkeys"].stop()
     gamemode.tick(was_game, alert)  # rules switched off: give the graphics card back
+    todo.put(None)
     _state["thread"] = None
 
 
