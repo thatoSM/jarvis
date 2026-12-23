@@ -320,6 +320,26 @@ class ClaimedWithNoTool(unittest.TestCase):
         self.assertTrue(r.says("I've opened Notepad."))
 
 
+class NoiseStaysSilent(unittest.TestCase):
+    """17:25-17:27: room noise came out of Google as Swahili and French, and every line was answered."""
+
+    def test_nothing_is_said_when_this_pc_hears_no_words(self):
+        r = replay.Replay(self)
+        for words in At1725.NOISE + ["Ecris. Chaque traine everyday au reveil perfect.", "Okay.", "Switch it back."]:
+            r.hears(words, whisper="")
+            self.assertFalse(r.says("I am here and ready to help whenever you need me."), words)
+            r.finish()
+        self.assertNotIn("ready to help", r.heard_by_you())
+
+    def test_you_are_answered_after_the_noise(self):
+        r = replay.Replay(self)
+        r.hears("Tafadhali", whisper="")
+        r.says("I'm listening.")
+        r.finish()
+        r.hears("What is the capital of Peru?", whisper="What is the capital of Peru?")
+        self.assertTrue(r.says("The capital of Peru is Lima."))
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()

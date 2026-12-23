@@ -79,9 +79,23 @@ class Replay(conv.Conversation):
             return act(**kwargs)
         self.s.tools[name] = run
 
-    def hears(self, words):
-        self.recv(said=words)
-        self.settle()
+    def hears(self, words, whisper=None):
+        """Google writes down `words`; `whisper` is what this PC's own ears made of the same sound (None: not asked)."""
+        if whisper is not None:
+            self.s.transcribe = lambda audio: whisper
+            self.s.local_matcher = self.s.local_matcher or (lambda text: False)
+            self.s.local_handler = self.s.local_handler or (lambda text: None)
+            self.s._recent.append(bytes(3200))
+
+        async def go():
+            content = NS(interrupted=False, turn_complete=False, input_transcription=NS(text=words), output_transcription=None,
+                         model_turn=None)
+            await self.s._on_content(content, self.p, self.c, self.lines.append)
+            self.t += 1.0
+            self.s._local_due(self.c, self.p, self.t, self.lines.append)
+            while self.c.tool_tasks:
+                await asyncio.sleep(0.01)
+        asyncio.run(go())
 
     def calls(self, name, **args):
         """The model calls one tool; returns what the model is handed back."""
