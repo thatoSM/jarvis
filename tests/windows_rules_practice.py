@@ -143,11 +143,15 @@ def reaction(program, page, colour, word):
         rules.start()
         time.sleep(2)
         tap("g")
-        last, moved = 0, time.monotonic()
+        last, moved, traced = 0, time.monotonic(), time.monotonic()
         while last < RUNS and time.monotonic() - moved < 10:
             if number(word) != last:
                 last, moved = number(word), time.monotonic()
             time.sleep(0.05)
+        if last < RUNS:  # say what was there when it stopped
+            thread = rules._state["thread"]
+            print(f"  stopped at {last}: title {sight.foreground_title()!r}, pixel {rules.pixel(*at)}, rules {rules.load()}, "
+                  f"thread alive {thread is not None and thread.is_alive()}")
         title = sight.foreground_title()
         line = f"{word}: {last}/{RUNS} clicked; page says {title!r}; rule saw it to click: {typical(rules._state['timings'])}"
         rules.stop_all()
@@ -158,25 +162,8 @@ def reaction(program, page, colour, word):
 
 def main():
     program = "msedge" if "edge" in browser().lower() else "chrome"
-    seen, holds, send = rules.seen, rules.holds, rules.send
-    t0 = time.monotonic()
-
-    def log_seen(trigger, memory, now, *a, **k):
-        got = seen(trigger, memory, now, *a, **k)
-        if got or memory.get("state") != memory.get("logged"):
-            print(f"  {now - t0:.2f} state {memory.get('state')} fired {got}")
-            memory["logged"] = memory.get("state")
-        return got
-
-    def log_holds(condition, **k):
-        got = holds(condition, **k)
-        print(f"  holds {got}, pixel {rules.pixel(*condition['colour']['at'])}")
-        return got
-    rules.seen, rules.holds = log_seen, log_holds
-    rules.send = lambda action: (print(f"  send {action}"), send(action), print("  sent"))
-    print(reaction(program, "list.html", [255, 0, 0], "list"))
-    return
-    results = []
+    password_box(program)
+    results = [form(program)]
     results.append(reaction(program, "list.html", [255, 0, 0], "list"))
     results.append(reaction(program, "game.html", [0, 255, 0], "game"))
     text = "\n".join(line for _, line in results)
