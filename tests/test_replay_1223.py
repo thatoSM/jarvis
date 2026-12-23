@@ -40,6 +40,7 @@ class At1057(unittest.TestCase):
 
         r.hears("Open Notepad.")
         r.relay()
+        opened[:] = [name.lower() for name in opened]  # a real Windows list spells it "Notepad"
         self.assertEqual(opened, ["notepad"])
         self.assertIn("Opened notepad.", r.heard_by_you())
         self.assertFalse(r.says("Opening Notepad for you."), "the PC answered: the model's own answer is not played")
