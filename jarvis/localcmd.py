@@ -6,6 +6,7 @@ import re
 import sys
 
 from . import confirm, correction, names, overlay, stopflag
+from . import muscle
 from . import hearing
 from . import result as res
 from .tools import apps, time_tool, timers
@@ -121,6 +122,8 @@ def _jobs(t, original="", strict=False):
         yield job
     if job := _basic(t, strict):
         yield job
+    elif found := muscle.match(original or t):
+        yield lambda: muscle.replay(found[0], found[2])
 
 
 def _run(t, original=""):

@@ -51,6 +51,23 @@ def reason_of(result) -> str:
     return re.sub(r"'[^']*'|\"[^\"]*\"|\d+", "_", line)[:80]
 
 
+def _named(name, args):
+    """A click or typing at x, y becomes "use the control called ...": muscle memory never keeps screen positions."""
+    args = dict(args or {})
+    if name not in ("pc_click", "pc_type"):
+        return name, args
+    target = getattr(_local, "target", None)
+    _local.target = None
+    if not target or args.get("button", "left") != "left" or args.get("double") or args.get("press_enter") or args.get("clear"):
+        return name, args  # not a step it can learn
+    return "pc_use", {"control": target, "text": args.get("text", "")}
+
+
+def clicked_on(control: str) -> None:
+    """The tools say what they are about to click or type into, by name."""
+    _local.target = control
+
+
 def safe_args(args: dict) -> dict:
     return {k: (f"<{len(str(v))} characters>" if k.lower() in PRIVATE_ARGS else str(v)[:120]) for k, v in (args or {}).items()}
 
@@ -79,6 +96,7 @@ class Request:
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
         self.calls = []  # (name, safe arguments, safe result, failed)
+        self.raw = []  # (name, arguments, worked) for muscle memory: kept in memory only, never written
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
@@ -153,6 +171,7 @@ class Request:
         result = res.of(result)
         self.results.append((name, result))
         pagetext.seen(name, result)
+        self.raw.append((*_named(name, args), not failed(result)))
         self.end(result)
         self.admitted = False
         bad = failed(result)

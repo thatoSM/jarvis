@@ -19,6 +19,7 @@ import threading
 import time
 
 from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import request
 from .. import fastpc
 from .. import request
 from .. import result as res
@@ -550,6 +551,7 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         double: True for a double click (opens things).
     """
     before, el = _shot, element_at(x, y)
+    request.clicked_on(el[3] if el else "")
     picture = _grab_sig() if fastpc.on() else None
     return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
                    picture=picture)
@@ -702,6 +704,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     """
     before = _shot
     note = ""
+    field = element_at(x, y)
+    request.clicked_on(field[3] if field else "")
     if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
         press_enter, note = False, "\n" + winsearch.NOT_OPENED
     done = _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True)
