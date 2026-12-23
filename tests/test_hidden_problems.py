@@ -1,4 +1,5 @@
 """HIDDEN PROBLEMS JOB. The first tests replay what he said on 23 December at 12:28, 12:29 and 15:22 with no tool run."""
+import sqlite3
 import sys
 import tempfile
 import types
@@ -9,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))  # CI has no audio library
-from jarvis import checkpoint, claims, cleanlog, confirm, followup, pagetext, request
+from jarvis import backup, checkpoint, claims, cleanlog, confirm, followup, main, pagetext, request, speakerid
 from jarvis.request import Request
 from jarvis import result as res
 
@@ -135,7 +136,70 @@ class PagesAreNotMe(unittest.TestCase):
         press(keys="enter")
         self.assertEqual(self.done, ["enter"])
         self.assertTrue(pagetext.asked_for("Delete report.txt?", "delete that report"))
-        self.assertTrue(pagetext.asked_to_act("click the second one"))
+        for words in ("Please fire up Notepad.", "Use the calculator to work out six times seven.", "What is 12 plus 30 on the calculator?",
+                      "Calculator: nine times nine.", "click the second one", "read it and then delete the file"):
+            self.assertFalse(pagetext.only_asked_to_tell(words), words)
+
+
+class YesMustBeMyVoice(unittest.TestCase):
+    def ask(self, verifier, enrolled=True, heard="yes please go ahead"):
+        stt = types.SimpleNamespace(transcribe=lambda audio: heard)
+        print_file = Path(tempfile.mkdtemp()) / "voiceprint.npz"
+        if enrolled:
+            print_file.write_bytes(b"x")
+        with unittest.mock.patch.object(main.speakerid, "current", lambda: verifier), \
+                unittest.mock.patch.object(main.config, "SPEAKER_PRINT", print_file), \
+                unittest.mock.patch.object(main.config, "SPEAKER_VERIFY", True):
+            return main.voice_confirmer(lambda *a: np.ones(32000, dtype=np.float32), stt, None)("Delete it?")
+
+    def verdict(self, ok):
+        return types.SimpleNamespace(check=lambda audio, where: speakerid.Verdict(ok, 0.9 if ok else 0.1, 1.5, "" if ok else "not_you"))
+
+    def test_my_yes_is_a_yes_and_another_voice_is_not(self):
+        self.assertTrue(self.ask(self.verdict(True)))
+        self.assertFalse(self.ask(self.verdict(False)))
+
+    def test_enrolled_but_lock_not_loaded_is_a_no(self):
+        self.assertFalse(self.ask(None))
+        self.assertTrue(self.ask(None, enrolled=False))
+
+
+class DailyBackup(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        for target, name, value in ((backup.config, "DATA_DIR", self.dir), (backup.memory, "DB_PATH", self.dir / "jarvis.db")):
+            patch = unittest.mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        con = sqlite3.connect(self.dir / "jarvis.db")
+        con.execute("CREATE TABLE facts (key TEXT)")
+        con.execute("INSERT INTO facts VALUES ('colour')")
+        con.commit()
+        con.close()
+        (self.dir / "my-rules.txt").write_text("[never]", encoding="utf-8")
+        (self.dir / "features.json").write_text('{"chess": true}', encoding="utf-8")
+        (self.dir / ".env").write_text("GEMINI_API_KEY=not-a-real-key", encoding="utf-8")
+
+    def test_env_is_never_copied_and_seven_days_are_kept(self):
+        for day in range(1, 11):
+            backup.run(say=lambda s: None, today=f"2026-12-{day:02d}")
+        self.assertEqual([d.name for d in backup.days()], [f"2026-12-{day:02d}" for day in range(10, 3, -1)])
+        self.assertEqual(sorted(p.name for p in backup.days()[0].iterdir()), ["features.json", "jarvis.db", "my-rules.txt"])
+
+    def test_a_broken_file_is_restored_and_the_broken_one_kept(self):
+        backup.run(say=lambda s: None, today="2026-12-01")
+        (self.dir / "jarvis.db").write_bytes(b"garbage" * 100)
+        (self.dir / "features.json").write_text("{half", encoding="utf-8")
+        (self.dir / "my-rules.txt").write_text("", encoding="utf-8")
+        said = []
+        backup.run(say=said.append, today="2026-12-02")
+        con = sqlite3.connect(self.dir / "jarvis.db")
+        self.assertEqual(con.execute("SELECT key FROM facts").fetchall(), [("colour",)])
+        con.close()
+        self.assertEqual((self.dir / "features.json").read_text(encoding="utf-8"), '{"chess": true}')
+        self.assertEqual((self.dir / "my-rules.txt").read_text(encoding="utf-8"), "[never]")
+        self.assertEqual(len(list(self.dir.glob("*.damaged-*"))), 3)
+        self.assertEqual(len(said), 3)
 
 
 if __name__ == "__main__":
