@@ -18,7 +18,10 @@ def remember_fact(key: str, value: str) -> str:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated",
             (key, value.strip(), memory._now()),
         )
-    return res.ok(f"Saved: {key} = {value}", "written to the database", say="Saved.")
+    row = memory.db().execute("SELECT value FROM facts WHERE key = ?", (key,)).fetchone()
+    if row is None or row[0] != value.strip():  # "Saved." only when it can be read back
+        return res.failed("Not saved: it is not in the database.", "not_saved", say="I could not save that.")
+    return res.ok(f"Saved: {key} = {value}", "read back from the database", say="Saved.")
 
 
 def recall_facts(query: str = "") -> str:
@@ -46,7 +49,9 @@ def _forget_precheck(key: str):
 def forget_fact(key: str) -> str:
     """Delete one saved fact about the user, by its exact key (use recall_facts to find it)."""
     with memory.db():
-        memory.db().execute("DELETE FROM facts WHERE key = ?", (key.strip().lower(),))
+        gone = memory.db().execute("DELETE FROM facts WHERE key = ?", (key.strip().lower(),)).rowcount
+    if not gone:
+        return res.failed(f"Nothing removed: there is no fact called {key.strip().lower()}.", "not_found", say="I had nothing saved under that.")
     return res.ok(f"Forgot {key.strip().lower()}.", "removed from the database")
 
 
