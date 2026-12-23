@@ -112,10 +112,63 @@ def switch_to(name: str) -> bool:
     return index is not None and _select(index, name)
 
 
+def _notepad_tab(wanted: str):
+    """The newest Notepad tab of ours that `wanted` means, else None."""
+    w = re.sub(r"\s+tab$", "", _plain(wanted))
+    for tab in reversed(pc.made_tabs):
+        name = _plain(tab[1])
+        if w == name or w in ("untitled", "notepad", "the notepad") or (len(w) >= 4 and name.startswith(w)):
+            return tab
+    return None
+
+
+def _close_notepad_tab(tab) -> str:
+    handle, name = tab
+
+    def bring():
+        if not winfocus.raise_window(handle):
+            return None
+        names = uia.tabs(handle) or []
+        at = next((i for i, t in enumerate(names) if _plain(t).lstrip("*").startswith(_plain(name)[:40])), None)
+        return len(names) if at is not None and uia.select_tab(handle, at) else None
+
+    count = bring()
+    if count is None:
+        return res.failed(f"I could not find my Notepad tab {name[:40]}, so I closed nothing.", "not_found", "Notepad's tab list")
+    if sight.foreground_title().startswith("*"):  # a star: its text is not saved
+        if (refused := permission(f"Close the Notepad tab {name[:40]}? Its text is not saved.")) is not None:
+            return refused
+        count = bring()
+        if count is None:
+            return res.failed("The Notepad tab moved while I asked, so I closed nothing.", "not_found", "Notepad's tab list")
+    if pc._blocked(result := pc._call("Shortcut", {"shortcut": "ctrl+w"})):
+        return result
+    end = time.monotonic() + 1.0
+    while len(uia.tabs(handle) or []) >= count:
+        if time.monotonic() > end:
+            return res.failed("Notepad kept the tab open, probably to ask whether to save it. Say save or don't save.",
+                              "still_open", "Notepad's tab list")
+        time.sleep(0.05)
+    pc.made_tabs.remove(tab)
+    return res.ok(f"Closed the Notepad tab {name[:40]}.", "Notepad has one tab fewer")
+
+
 def close(wanted, front_title: str = "", tabs=None) -> str:
     """Close one tab for each name in `wanted`. Asks once for all the doubtful ones together."""
     if overlay.show_me_on():
         return res.refused("Show-me mode is on, so I closed nothing. Tell the user to click the x on each tab, or press ctrl+w.", "show_me")
+    mine = [(n, t) for n in wanted if (t := _notepad_tab(n))]
+    if mine:
+        results = [_close_notepad_tab(t) for _, t in mine]
+        others = [n for n in wanted if n not in [m for m, _ in mine]]
+        if others:
+            results.append(close(others, front_title, tabs))
+        if len(results) == 1:
+            return results[0]
+        report = " ".join(str(r) for r in results)
+        if all(r.status == res.OK for r in results):
+            return res.ok(report, "each tab was checked")
+        return res.partial(report, "some_tabs_left", "the tab lists", say=report)
     tabs = read_tabs() if tabs is None else tabs
     if not tabs:
         if front_title:

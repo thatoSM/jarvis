@@ -789,6 +789,7 @@ def pc_press(keys: str) -> str:
     done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=check, picture=picture)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
+        _note_tab()
     return done
 
 
@@ -800,6 +801,20 @@ def _do_press(keys) -> str:
 
 
 # ---------- typing into a window by name ----------
+made_tabs = []  # [window, title] of each Notepad tab Jarvis opened or filled: pc_tabs only sees browser tabs
+
+
+def _note_tab(before: str = "") -> None:
+    """Remember the Notepad tab in front as one of ours. `before` is the title it had when it was noted last."""
+    title, handle = sight.foreground_title(), winfocus.front()
+    if not _is_notepad(title):
+        return
+    name = re.sub(r"\s*-\s*(notepad|wordpad)$", "", title.strip(), flags=re.I).lstrip("*")
+    for tab in [t for t in made_tabs if t[0] == handle and t[1] in (name, before)]:
+        made_tabs.remove(tab)
+    made_tabs.append([handle, name])
+
+
 def _log_cursor(when: str) -> None:
     """Which box has the cursor: its NAME only, never what is in it."""
     box = uia.focused()
@@ -937,9 +952,13 @@ def pc_type_window(window: str, text: str) -> str:
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
         return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
     if _is_notepad(title):
-        if fileguard.new_and_empty(title):
+        fresh = fileguard.new_and_empty(title)
+        if fresh:
             fileguard.mark_ours(title)
-        return _type_in_notepad(text)
+        done = _type_in_notepad(text)
+        if fresh:
+            _note_tab(before="Untitled")  # Notepad renames the tab after its first line
+        return done
     winsearch.type_text(text.replace("\r\n", "\n"))
     time.sleep(0.4)
     box = uia.focused()
