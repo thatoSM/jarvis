@@ -1691,8 +1691,8 @@ class LiveSession:
                     convo.held_since = self.clock()
             elif mode == "play":
                 pattern = _PLAN if convo.request is not None else _TOOL_NAMES
-                unproven = claims_check.unproven(convo.request, convo.model_text + text)
-                if unproven and not claims_check.unproven(convo.request, convo.model_text):
+                unproven = claims_check.unproven(convo.request, convo.model_text + text, convo.user_text)
+                if unproven and not claims_check.unproven(convo.request, convo.model_text, convo.user_text):
                     say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing was run)")
                     player.clear()
                     convo.drop_audio = True
@@ -1739,7 +1739,7 @@ class LiveSession:
         """Print and save what was said (so the next question, even by the Whisper path, remembers it)."""
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
-        model = claims_check.honest(convo.request, model)  # history must not remember a claim that was not said
+        model = claims_check.honest(convo.request, model, user)  # history must not remember a claim that was not said
         if user:
             hearing.note(user)  # "no, I said X" teaches what the sentence before it meant
         if model:  # it may still be playing: his_words() needs it until 3 s after
@@ -1836,7 +1836,7 @@ class LiveSession:
             convo.repeat = True
             self._have_said(convo, convo.request.problem())
             return
-        unproven = claims_check.unproven(convo.request, text) if convo.relay is None else ""
+        unproven = claims_check.unproven(convo.request, text, convo.user_text) if convo.relay is None else ""
         if unproven:
             say(f"(live: not saying {text.strip()[:60]!r}: nothing was run)")
             convo.repeat = True

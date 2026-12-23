@@ -763,12 +763,13 @@ class Speech(Base):
         return c, bool(player.audio)
 
     def test_coordinates_and_plans_are_not_said(self):
-        c, heard = self.release("I clicked Open at coordinates 106, 254.")
+        clicked = [("pc_click", res.ok("Clicked.", "the screen changed"))]  # a claim needs a tool behind it
+        c, heard = self.release("I clicked Open at coordinates 106, 254.", calls=clicked)
         self.assertEqual((heard, c.truth), (False, "I clicked Open."))
         c, heard = self.release("I'll try a different route.")
         self.assertEqual((heard, c.truth), (False, None))
         for text in ("The page is open.", "The range is [-15, 0] and the domain is [-7, -3].", "I opened the Snipping Tool app."):
-            self.assertTrue(self.release(text)[1], text)
+            self.assertTrue(self.release(text, calls=clicked)[1], text)
 
     def test_the_time_said_is_the_time_the_tool_gave(self):
         calls = [("get_time", res.ok("Tuesday 22 December 2026, 17:13", "the PC clock"))]
