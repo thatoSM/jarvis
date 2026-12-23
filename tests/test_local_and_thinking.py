@@ -22,6 +22,9 @@ class Local(unittest.TestCase):
         self.addCleanup(lambda: setattr(apps, "_needs_question", self._saved[1]))
 
     def test_commands_answered_without_the_model(self):
+        from jarvis import features  # the plain key presses, not Windows' own volume control (tests/test_control.py has that)
+        self.addCleanup(features.set_on, "control", features.on("control"))
+        features.set_on("control", False)
         with mock.patch.object(localcmd, "press_volume") as vol, mock.patch.object(localcmd, "scroll") as scr, \
                 mock.patch.object(apps.subprocess, "Popen") as popen, mock.patch.object(apps.webbrowser, "open", return_value=True) as web:
             self.assertTrue(localcmd.try_local("Jarvis, what time is it?").startswith("It is "))

@@ -17,6 +17,7 @@ from ..winproc import NO_WINDOW
 EASY_APPS = {
     "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge", "firefox": "firefox",
     "brave": "brave", "file explorer": "explorer", "explorer": "explorer",
+    "command prompt": "cmd", "cmd": "cmd", "powershell": "powershell",
 }
 # Names that Start Menu search understands but are not their program name
 ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "word": "winword", "excel": "excel",

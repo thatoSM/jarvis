@@ -767,11 +767,11 @@ def _on() -> bool:
 
 
 def _chess_in_front() -> bool:
+    from . import features
+    if features.chosen("chess"):
+        return True  # you switched the coach on yourself: all chess talk is its own, as before
     title = sight.foreground_title()
-    if title:
-        return chesspage.chess_title(title)
-    from . import features  # the title cannot be read: only a coach you switched on yourself takes the words
-    return features.chosen("chess")
+    return bool(title) and chesspage.chess_title(title)  # on by default: only over a chess page
 
 
 def owns(text: str) -> bool:
