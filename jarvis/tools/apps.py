@@ -10,18 +10,14 @@ from .. import result as res
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
 
-# Any app can be opened now, but the model never supplies a command line: only a plain app NAME that
-# Windows' own "start" resolves (Start Menu / App Paths). Shells and system editors stay blocked.
-BLOCKED_APPS = {
-    "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "terminal", "windows terminal", "wt", "wt.exe",
-    "command prompt", "regedit", "regedit.exe", "registry editor", "mmc", "diskpart", "run", "bash", "wsl", "wsl.exe",
-    "msiexec", "mshta", "wscript", "cscript", "rundll32", "schtasks", "taskschd.msc", "gpedit.msc",
-}
-# Opening any installed app is harmless (close it again), so none asks. Shells and system tools are blocked above; risky things ASK later
+# Any app can be opened, but the model never supplies a command line: only a plain app NAME that Windows' own "start" resolves
+# (Start Menu / App Paths). Typing a command into a terminal is what asks first (jarvis/myrules.py), not opening one.
+# Opening any installed app is harmless (close it again), so none asks. Risky things ASK later
 # at the action itself (send, delete, install, settings...).
 EASY_APPS = {
     "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge", "firefox": "firefox",
     "brave": "brave", "file explorer": "explorer", "explorer": "explorer",
+    "command prompt": "cmd", "cmd": "cmd", "powershell": "powershell",
 }
 # Names that Start Menu search understands but are not their program name
 ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "word": "winword", "excel": "excel",
@@ -94,9 +90,6 @@ def _appeared(before, sleep=time.sleep, seconds=None) -> bool:
 def _check_app(app_name: str):
     if overlay.show_me_on():
         return res.refused(f"Show-me mode is on, so I opened nothing. Tell the user: press the Windows key, type {app_name}, press Enter.", "show_me")
-    key = app_name.strip().lower()
-    if key in BLOCKED_APPS or key.removesuffix(".exe") in BLOCKED_APPS:
-        return res.refused(f"I won't open '{app_name}': command lines and system tools stay closed to me.", "blocked_app")
     if not _PLAIN_NAME.match(app_name.strip()):
         return res.refused(f"'{app_name}' is not a plain app name, so I won't open it.", "bad_name")
 

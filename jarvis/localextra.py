@@ -8,7 +8,7 @@ import time
 from urllib.parse import quote_plus
 
 from . import result as res
-from . import actionlog, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, windowcmd, winfocus
+from . import actionlog, myrules, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, windowcmd, winfocus
 from .tools import apps, memory_tools, notes, pc, studystash, timers
 from .winproc import NO_WINDOW
 
@@ -33,6 +33,8 @@ def send_keys(combo):
     """Press a shortcut with Windows itself (no helper to start). A no-op elsewhere; tests replace it."""
     if sys.platform != "win32":
         return
+    if myrules.never_input(sight.foreground_title()):
+        return
     import ctypes
     codes = [KEYS[k] for k in combo.split("+")]
     for code in codes:
@@ -49,6 +51,8 @@ def _blocked():
         return f"Nothing was done: {health.LOCKED}."
     if health.window_is_elevated():
         return f"Nothing was done: {health.ELEVATED}."
+    if words := myrules.never_input(sight.foreground_title()):
+        return words
     why = sight.is_sensitive(sight.foreground_title())
     return f"Nothing was done: {why}." if why else None
 

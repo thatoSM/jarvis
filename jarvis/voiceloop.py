@@ -230,7 +230,7 @@ class VoiceLoop:
             ignore = f"end phrase ({text!r})"
         elif in_window and followup.looks_like_echo(text, self.last_answer):
             ignore = f"that was his own echo ({text!r})"
-        elif in_window and features.on("chess") and not chesscoach.for_him(text):
+        elif in_window and chesscoach.listening() and not chesscoach.for_him(text):
             ignore = f"talk that is not for him while the chess coach is on ({text!r})"
         if ignore:
             if in_window:

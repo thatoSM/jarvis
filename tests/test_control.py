@@ -42,6 +42,7 @@ class Control(unittest.TestCase):
         patch.start()
         for undo in (patch.stop, lambda: confirm.set_confirmer(before), lambda: features.set_on("control", False), control.keep):
             self.addCleanup(undo)
+        self.addCleanup(control._undo.clear)  # "keep it" leaves a screen mode to undo, which a later test file would find
 
     def say(self, words):
         confirm.begin_turn(words)
@@ -78,11 +79,10 @@ class Control(unittest.TestCase):
         self.say("set the refresh rate to 144")
         self.assertEqual(self.say("keep it")[1], "Kept.")
 
-    def test_no_safe_method_opens_the_page_and_says_so(self):
-        reply, said = self.say("turn on night light")
-        self.assertEqual((reply.status, self.pc.opened), ("partial", ["ms-settings:nightlight"]))
-        self.assertIn("opened the Settings page", said)
-        self.assertIn("did not touch your fans", self.say("fans to 70 percent")[1])
+    def test_no_safe_method_opens_the_page_and_hands_the_job_on(self):
+        self.assertIsNone(features.try_local("turn on night light", "turn on night light"))  # not "done": the model flips it
+        self.assertEqual(self.pc.opened, ["ms-settings:nightlight"])
+        self.assertIsNone(features.try_local("fans to 70 percent", "fans to 70 percent"))
 
     def test_off_means_nothing(self):
         features.set_on("control", False)

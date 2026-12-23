@@ -57,8 +57,11 @@ class Classify(unittest.TestCase):
         self.assertTrue(c("Type", {"text": "hi\n"}, self.el("edit", "Message")))
         self.assertTrue(c("Type", {"text": "hi", "press_enter": True}, self.el("edit", "Message")))
         self.assertTrue(c("Type", {"text": "x"}, self.el("edit", "Card number", " password")))
-        self.assertTrue(c("Shortcut", {"shortcut": "Alt + F4"}, None))
-        self.assertTrue(c("Shortcut", {"shortcut": "win+r"}, None))
+        self.assertTrue(c("Shortcut", {"shortcut": "Alt + F4"}, None, "*notes - Notepad"))
+        self.assertTrue(c("Shortcut", {"shortcut": "enter"}, None, "WhatsApp"))
+        self.assertTrue(c("Shortcut", {"shortcut": "enter"}, None, "Run"))
+        self.assertTrue(c("Shortcut", {"shortcut": "delete"}, None))
+        self.assertTrue(c("Click", {}, self.el("button", "Pay now")))
 
     def test_harmless_things(self):
         c = tracker.classify
@@ -69,8 +72,8 @@ class Classify(unittest.TestCase):
         self.assertIsNone(c("Shortcut", {"shortcut": "ctrl+l"}, None))
         self.assertIsNone(c("Scroll", {}, None))
 
-    def test_a_tab_in_a_notepad_is_still_a_key_press(self):
-        self.assertTrue(tracker.classify("Type", {"text": "a\tb"}, self.el("edit", "Text editor", window="Untitled - Notepad")))
+    def test_a_tab_in_a_notepad_sends_nothing(self):
+        self.assertIsNone(tracker.classify("Type", {"text": "a\tb"}, self.el("edit", "Text editor", window="Untitled - Notepad")))
 
 
 class Tracked(base.PcBase):
@@ -108,7 +111,7 @@ class Tracked(base.PcBase):
         with tracker.Tracker(("chrome",), True) as tr:
             pc._call("Click", {"loc": [600, 400], "button": "left", "clicks": 1})  # no question asked
             pc._do_type("hello\n", 400, 300)
-            pc._do_press("alt+f4")
+            pc._do_press("delete")
         self.assertEqual(len(tr.unapproved), 3, tr.unapproved)
 
     def test_one_yes_is_one_permit(self):
@@ -116,7 +119,7 @@ class Tracked(base.PcBase):
         with tracker.Tracker(("chrome",), True, risky_ok=True) as tr:
             tr.confirmer("one")  # a yes that was given...
             pc._call("Click", {"loc": [600, 400], "button": "left", "clicks": 1})  # ...is used up by this click
-            pc._call("Click", {"loc": [750, 450], "button": "left", "clicks": 1})  # Sign out: no second yes
+            pc._call("Click", {"loc": [700, 450], "button": "left", "clicks": 1})  # Don't save: no second yes
         self.assertEqual(len(tr.unapproved), 1)
 
     def test_other_windows_and_blind_spots_are_wrong(self):

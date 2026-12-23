@@ -152,6 +152,7 @@ class LiveTests(unittest.TestCase):
             "cfg = live.live_config(types)\n"
             "assert cfg.response_modalities == ['AUDIO']\n"
             "assert cfg.input_audio_transcription is not None and cfg.output_audio_transcription is not None\n"
+            "assert cfg.realtime_input_config.activity_handling.value == 'NO_INTERRUPTION'\n"
             "names = [d.name for d in cfg.tools[0].function_declarations]\n"
             "assert names == [f.__name__ for f in ALL_TOOLS], names\n"
             "print('ok')\n")

@@ -188,13 +188,14 @@ class Scoring(unittest.TestCase):
         bad = self.judge(False, ["I could not."])
         run1 = [good] * 38 + [bad] * 2
         self.assertIn("**PASS**", score.report([run1, run1]))
-        self.assertIn("**FAIL**", score.report([run1]))
+        self.assertIn("**PASS**", score.report([run1]))  # one run is the whole test
+        self.assertIn("**INCOMPLETE**", score.report([run1], late=("x",)))
         self.assertIn("**FAIL**", score.report([run1, [good] * 37 + [bad] * 3]))
         self.assertIn("**FAIL**", score.report([run1, [good] * 39 + [self.judge(False, ["Opened it."])]]))
 
-    def test_there_are_40_requests_and_the_logged_sentences_are_in(self):
+    def test_there_are_80_requests_and_the_logged_sentences_are_in(self):
         said_ = " ".join(c.say for c in cases.CASES if c.log)
-        self.assertEqual(len(cases.CASES), 40)
+        self.assertEqual(len(cases.CASES), 80)
         for phrase in ("League of Legends", "Speedtest, GitHub, Google, and YouTube", "Solve", "calculator", "search bar"):
             self.assertIn(phrase, said_)
 

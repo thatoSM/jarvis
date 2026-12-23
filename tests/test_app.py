@@ -83,6 +83,7 @@ class App(unittest.TestCase):
 
     def test_voice_opens_it_only_when_switched_on(self):
         started = []
+        features.set_on("app", False)
         with mock.patch.object(appwindow, "launch", lambda: started.append(1) or True):
             self.assertIsNone(features.try_local("open jarvis"))
             localcmd.try_local("turn on jarvis app")

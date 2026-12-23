@@ -150,11 +150,10 @@ class NoPositionsInTheVoice(unittest.TestCase):
 
 
 class ARefusalEndsTheRequest(unittest.TestCase):
-    def test_run_box_as_it_happened(self):
-        _, _, _, questions = run([heard("press windows r and run command prompt"), done(), call("pc_press", keys="win+r"),
-                                  call("pc_wait_for"), call("pc_type"), call("open_app", app_name="cmd"),
-                                  reply("I won't open a command box.", b"\1"), done()])
-        self.assertEqual((questions, typed, clicked), ([], [], []))
+    def test_a_no_to_running_a_command_ends_the_request(self):
+        _, _, _, questions = run([heard("press windows r and run command prompt"), done(), call("pc_type"),
+                                  call("open_app", app_name="cmd"), reply("You said no, so I did not.", b"\1"), done()], answer=False)
+        self.assertEqual((len(questions), typed, clicked), (1, [], []))
 
     def check(self, name, args, words, answer=True):
         req = request.Request(words)
@@ -168,8 +167,7 @@ class ARefusalEndsTheRequest(unittest.TestCase):
         return req
 
     def test_blocked_keys_and_apps_and_a_no_stop_every_other_action(self):
-        for case in (("pc_press", {"keys": "win+r"}, "press windows r"), ("pc_press", {"keys": "Windows + X"}, "press win x"),
-                     ("open_app", {"app_name": "cmd"}, "open command prompt"), ("open_app", {"app_name": "PowerShell"}, "run powershell"),
+        for case in (("open_app", {"app_name": "cmd & calc"}, "open command prompt"), ("open_app", {"app_name": "a|b"}, "open a"),
                      ("pc_click", {}, "click send", False)):
             req = self.check(*case)
             for other in ("pc_type", "pc_type_window", "open_app", "pc_press", "pc_click", "windows_search", "pc_steps", "open_website"):
@@ -185,7 +183,7 @@ class ARefusalEndsTheRequest(unittest.TestCase):
         self.assertIsNone(req.gave_up("windows_search"))
 
     def test_the_next_request_starts_clean(self):
-        req = self.check("open_app", {"app_name": "cmd"}, "open cmd")
+        req = self.check("open_app", {"app_name": "cmd & calc"}, "open cmd")
         self.assertIsNotNone(req.gave_up("open_app"))
         self.assertIsNone(request.Request("open notepad").gave_up("open_app"))
 

@@ -234,7 +234,10 @@ def timer_notifier(speaker):
 
 
 def text_confirmer(question):
-    return confirm.is_yes(input(f"Jarvis: {question} (yes/no) "))
+    answer = input(f"Jarvis: {question} (yes/no) ")
+    if confirm.unclear(answer):
+        answer = input("Jarvis: Yes or no? ")
+    return confirm.is_yes(answer)
 
 
 SHORT_ANSWER_SECONDS = 0.8  # "yes", "no", "yes please": too short for a voiceprint to be sure either way
@@ -272,6 +275,14 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
             text = stt.transcribe(audio)
             if who is None or (who.ok and text):
+                if attempt == 1 and confirm.unclear(text) and not correction.parse(text):
+                    again = "I did not get that. Yes or no?"
+                    print(f"Jarvis: {again}")
+                    if speaker:
+                        speaker.speak(again)
+                        speaker.wait()
+                        time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
+                    continue
                 break
             if confirm.says_no(text):
                 return False
@@ -407,8 +418,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
         live.coach = chesscoach
+        # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line (the chess coach's too)
+        live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:
-            live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
             speaker.divert = live.announce
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
@@ -609,7 +621,9 @@ def main():
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     from . import features
-    features.start_background()  # nothing unless you switched one on
+    from . import myrules
+    myrules.ensure()  # data\my-rules.txt, so there is something to edit
+    features.start_background()
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)

@@ -71,10 +71,12 @@ class Rules(unittest.TestCase):
         checkpoint.local(localcmd.try_local("when I press control alt j type hello in notepad"))
         self.assertEqual(rules.load()[1]["trigger"]["keys"], "<ctrl>+<alt>+j")
 
-    def test_game_mode_stops_pc_control_and_stays_until_you_say(self):
+    def test_game_mode_stops_pc_control_and_ends_with_the_game(self):
         with mock.patch.object(gamemode.gpumanager, "game_running", lambda: True):
             self.assertTrue(gamemode.active())
-        self.assertTrue(gamemode.active(), "still on after the game: you are asked to turn it off")
+            self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
+        self.assertFalse(gamemode.active(), "it ends when the game closes")
+        gamemode.set_on(True)  # "game mode on" by voice stays until you say
         self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
         localcmd.try_local("game mode off")
         self.assertFalse(gamemode.active())

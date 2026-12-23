@@ -25,6 +25,9 @@ def _words(text: str) -> list:
 def same(line: str, heard: str) -> bool:
     """Did he say this line? Piece names, squares, labels and numbers must be exactly the same, in the same order."""
     a, b = _words(line), _words(heard)
+    # WHY: Google's transcript sometimes drops spaces ("d5is"). The digit groups must still match, or "1.5" would pass as "15".
+    if "".join(a) == "".join(b) and re.findall(r"\d+", " ".join(a)) == re.findall(r"\d+", " ".join(b)):
+        return True
     if [w for w in a if _EXACT.fullmatch(w)] != [w for w in b if _EXACT.fullmatch(w)]:
         return False
     return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() >= 0.85
@@ -69,7 +72,8 @@ class LineReader:
                 raise
             except Exception as err:
                 await self.close()
-                raise NotSaid(f"{type(err).__name__}: {str(err)[:100]}") from err
+                if attempt == 2:
+                    raise NotSaid(f"{type(err).__name__}: {str(err)[:100]}") from err
         raise NotSaid("he read it wrong twice")
 
     async def _once(self, line, play, say) -> bool:

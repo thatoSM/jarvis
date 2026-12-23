@@ -1,4 +1,4 @@
-"""PR 1: Jarvis never types into, clears or replaces a document the user has open, and never touches .env / key / password files."""
+"""Deleting your text asks first (typing does not: it is not on the ASK FIRST list), and .env / key / password files are never touched."""
 import os
 import sys
 import unittest
@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("GEMINI_API_KEY", "test")
 
 import test_pc_control as base  # noqa: E402
-from jarvis import fileguard, sight  # noqa: E402
+from jarvis import confirm, fileguard, sight  # noqa: E402
 from jarvis.tools import pc  # noqa: E402
 
 
@@ -40,34 +40,30 @@ class FileProtection(base.PcBase):
         self.assertEqual(self.confirm.asked, [])
         self.assertEqual(len(self.typed()), 1)
 
-    def test_existing_document_asks_naming_the_file_and_no_means_nothing_typed(self):
-        self.confirm.answer = False
+    def test_typing_into_an_existing_document_does_not_ask(self):
         self.open("notes.txt - Notepad")
         pc.pc_type("hello", 400, 300)
-        self.assertIn("notes.txt", self.confirm.asked[0])
-        self.assertEqual(self.typed(), [])
-
-    def test_unsaved_text_we_did_not_write_asks_but_our_own_does_not(self):
-        self.open("*Untitled - Notepad")
-        pc.pc_type("x", 400, 300)
-        self.assertEqual(len(self.confirm.asked), 1)
-        fileguard.forget()
-        self.confirm.asked.clear()
-        self.open("Untitled - Notepad")
-        pc.pc_type("first", 400, 300)       # new empty tab: we now own it
-        self.open("*Untitled - Notepad")
-        pc.pc_type("second", 400, 300)
         self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(len(self.typed()), 1)
 
-    def test_clear_and_text_changing_keys_ask_in_an_existing_document(self):
+    def test_wiping_an_existing_document_asks_naming_it_and_no_means_nothing(self):
+        self.confirm.answer = False
         self.open("report.txt - Notepad")
         pc.pc_type("x", 400, 300, clear=True)
-        self.assertEqual(len(self.confirm.asked), 1)
-        for keys in ("ctrl+a", "backspace", "ctrl+x", "ctrl+v", "delete"):
+        self.assertIn("report.txt", self.confirm.asked[0])
+        for keys in ("backspace", "ctrl+x", "delete"):
             self.confirm.asked.clear()
+            confirm.begin_turn("again")
             pc.pc_press(keys)
             self.assertEqual(len(self.confirm.asked), 1, keys)
             self.assertIn("report.txt", self.confirm.asked[0])
+        self.assertEqual(self.typed(), [])
+
+    def test_keys_that_delete_nothing_do_not_ask(self):
+        self.open("report.txt - Notepad")
+        for keys in ("ctrl+a", "ctrl+v"):
+            pc.pc_press(keys)
+        self.assertEqual(self.confirm.asked, [])
 
     def test_keys_are_free_in_a_new_empty_tab_and_in_a_browser(self):
         self.open("Untitled - Notepad")
@@ -76,14 +72,10 @@ class FileProtection(base.PcBase):
         pc.pc_press("backspace")
         self.assertEqual(self.confirm.asked, [])
 
-    def test_batches_stop_at_an_existing_document(self):
-        self.confirm.answer = True
+    def test_batches_stop_before_deleting(self):
         self.open("notes.txt - Notepad")
-        out = pc.pc_steps(["type 400,300 hi"])
-        self.assertIn("yes/no", out)
+        self.assertIn("yes/no", pc.pc_steps(["press delete"]))
         self.assertEqual(self.typed(), [])
-        out = pc.pc_steps(["press ctrl+a"])
-        self.assertIn("yes/no", out)
 
     def test_secret_files_are_refused_even_after_a_yes(self):
         for title in (".env - Notepad", "id_rsa - Notepad", "passwords.txt - Notepad", "server.pem - Notepad", "credentials.json - Notepad"):

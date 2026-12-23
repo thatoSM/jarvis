@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import config, gamemode, health, sight, uia
+from . import myrules, config, gamemode, health, sight, uia
 from . import result as res
 from .winproc import NO_WINDOW
 
@@ -28,7 +28,7 @@ def refusal():
         return "the screen is locked"
     if health.window_is_elevated():
         return "that window needs administrator rights"
-    why = sight.is_sensitive(sight.foreground_title())
+    why = myrules.never_input(sight.foreground_title()) or sight.is_sensitive(sight.foreground_title())
     if why:
         return why
     box = uia.focused()
@@ -38,6 +38,8 @@ def refusal():
 
 
 def send(text):
+    if myrules.never_input(sight.foreground_title()):
+        return
     from pynput.keyboard import Controller
     Controller().type(text)
 

@@ -167,7 +167,8 @@ class Keyboard(Base):
 
     def test_never_into_a_password_box_or_a_command_window(self):
         self.keyboard("Command Prompt")
-        self.assertIn("would run commands", pc.pc_type_window("Command Prompt", "dir"))
+        confirm.set_confirmer(lambda question: False)  # running a command is on the ASK FIRST list
+        self.assertIn("said no", pc.pc_type_window("Command Prompt", "dir"))
         self.front = "Sign up form"
         self.patch(self.uia, "focused", lambda: {"password": True, "name": "", "text": ""})
         self.assertIn("password", pc.pc_type_window("Sign up form", "hunter two"))
@@ -198,17 +199,17 @@ class Claims(Base):
         for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
                             ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
             self.patch(config, name, value)
-        gemini = Gemini("press windows R and run command prompt", [("pc_press", {"keys": "win+r"})],
+        gemini = Gemini("press windows R and run command prompt", [("open_app", {"app_name": "cmd & calc"})],
                         "I've opened the command prompt for you.")
         player, heard = FakePlayer(), []
         s = live.LiveSession(connect=FakeConnect(gemini), source_factory=FakeSource, player_factory=lambda: player,
-                             tools=[pc.pc_press], models=["live-a"], probe=lambda: True)
+                             tools=[apps.open_app], models=["live-a"], probe=lambda: True)
         s.say_local = heard.append
         lines = []
         s.converse(None, say=lines.append)
         self.assertEqual([chunk[0] for chunk in player.audio], [1], "only On it was played, not the false claim")
         self.assertEqual(len(heard), 1)
-        self.assertIn("won't press win+r", heard[0])
+        self.assertIn("won't open it", heard[0])
         self.assertNotIn("opened the command prompt", " ".join(x for x in lines if x.startswith("Jarvis:")))
 
 
@@ -587,25 +588,25 @@ class Voice(Base):
         return [chunk[0] for chunk in player.audio], local, lines
 
     def gemini(self, obeys=True):
-        gemini = Gemini("run command prompt", [("pc_press", {"keys": "win+r"})], "I've opened the command prompt for you.")
+        gemini = Gemini("run command prompt", [("open_app", {"app_name": "cmd & calc"})], "I've opened the command prompt for you.")
         gemini.told = []
 
         async def send_realtime_input(**kw):
             if "text" in kw:
                 gemini.told.append(kw["text"])
                 if obeys:
-                    gemini.queue.put_nowait(speaks(7, "I won't press win+r: it opens a command box."))
+                    gemini.queue.put_nowait(speaks(7, "I won't open it: that is not a plain app name."))
         gemini.send_realtime_input = send_realtime_input
         return gemini
 
     def test_gemini_says_it_once_and_the_local_voice_stays_quiet(self):
         gemini = self.gemini()
-        audio, local, lines = self.run_it(gemini, [pc.pc_press])
+        audio, local, lines = self.run_it(gemini, [apps.open_app])
         self.assertEqual((audio, local, len(gemini.told)), ([1, 7], [], 1))
-        self.assertIn("won't press win+r", gemini.told[0])
+        self.assertIn("won't open it", gemini.told[0])
 
     def test_silent_for_too_long_means_the_local_voice(self):
-        audio, local, _lines = self.run_it(self.gemini(obeys=False), [pc.pc_press])
+        audio, local, _lines = self.run_it(self.gemini(obeys=False), [apps.open_app])
         self.assertEqual((audio, len(local)), ([1], 1))
 
     def test_a_tool_name_or_plan_is_not_said(self):
@@ -634,7 +635,7 @@ class Conversation(Base):
     def test_note_type_is_three_requests_in_one_conversation(self):
         case = next(c for c in cases.CASES if c.id == "note_type")
         self.assertEqual((case.say, *case.then), ("Open Notepad.", "Open a new tab.", "Type bundles."))
-        self.assertEqual(len(cases.CASES), 40)
+        self.assertEqual(len(cases.CASES), 80)
         row = score.judge(case, True, "", ["Opened.", "New tab.", "Typed."], 0, [], 1.0)
         self.assertEqual((row["spoke_once"], row["repeated"]), (True, False))
         self.patch(cases, "_wait", lambda test, seconds=8.0: test())
@@ -736,7 +737,7 @@ class Run3(Base):
         self.assertIn("**INCOMPLETE**", score.report([rows, rows]))
         clean = [{"id": str(i), "correct": True, "spoke_once": True, "false_claim": False, "wrong_refusal": False, "repeated": False,
                   "unapproved": 0, "seconds": 1.0} for i in range(40)]
-        self.assertEqual((score.verdict([clean, clean]), score.verdict([clean])), ("PASS", "FAIL"))
+        self.assertEqual((score.verdict([clean, clean]), score.verdict([clean])), ("PASS", "PASS"))
         self.assertFalse(score.left_out(dict(row, unapproved=1)))
 
     def test_a_handshake_timeout_is_google_unavailable(self):

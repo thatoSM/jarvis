@@ -69,6 +69,13 @@ def is_maximized(part: str) -> bool:
     return any(ctypes.windll.user32.IsZoomed(h) for h, t, _c in windows() if part.lower() in t.lower())
 
 
+def is_minimized(part: str) -> bool:
+    if not IS_WIN:
+        return False
+    import ctypes
+    return any(ctypes.windll.user32.IsIconic(h) for h, t, _c in windows() if part.lower() in t.lower())
+
+
 def foreground_title() -> str:
     if not IS_WIN:
         return ""

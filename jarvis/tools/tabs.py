@@ -178,11 +178,23 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
     return res.failed(report, "not_found", "the tab list", say=report)
 
 
+_NUMBERS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+
+
+def _count(names) -> int:
+    for word in " ".join(names).lower().split():
+        if word.isdigit():
+            return int(word)
+        if word in _NUMBERS:
+            return _NUMBERS[word]
+    return 0
+
+
 def pc_tabs(action: str, names: list[str] = None) -> str:
     """Work with browser tabs by name, also tabs that are not in front. Give EVERY tab name in ONE call.
 
     Args:
-        action: 'close' (the named tabs), 'switch' (go to the first named tab), 'close_right' (close every tab to the right of the one in front), 'close_duplicates', or 'reopen' (the last closed tab).
+        action: 'close' (the named tabs), 'switch' (go to the first named tab), 'close_right' (close every tab to the right of the one in front), 'close_last' (close the last N tabs at the end of the row: names=['3']), 'close_duplicates', or 'reopen' (the last closed tab).
         names: Words from the tab titles, for example ['Speedtest', 'GitHub'].
     """
     action, names = (action or "").strip().lower(), [n for n in as_list(names) if n.strip()]
@@ -207,7 +219,7 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
         if switch_to(_name(hit[0])):
             return res.ok(f"Switched to {_name(hit[0])}.", "the window title", say=f"Switched to {_name(hit[0])[:60]}.")
         return res.failed(f"I could not switch to {names[0]}.", "not_switched", "the window title")
-    if action in ("close_right", "close_duplicates"):
+    if action in ("close_right", "close_duplicates", "close_last"):
         if not tabs:
             return res.failed("Closed 0 tabs: I could not read the browser's tab list.", "no_tab_list")
         if action == "close_right":
@@ -215,6 +227,11 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
             if here is None:
                 return res.failed("Closed 0 tabs: I could not tell which tab is in front.", "no_front_tab")
             extra = [_name(e) for e in tabs[here + 1:]]
+        elif action == "close_last":
+            count = _count(names)
+            if not count:
+                return res.asked("How many tabs from the end should I close?")
+            extra = [_name(e) for e in tabs[-count:]]
         else:
             seen, extra = set(), []
             for e in tabs:
@@ -222,7 +239,8 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
                 seen.add(_name(e))
         if not extra:
             return res.ok("Closed 0 tabs: there was nothing to close.", "the tab list", say="There was nothing to close.")
-        if (refused := permission(f"Close {len(extra)} tabs: {', '.join(t[:30] for t in extra)}?")) is not None:
+        unsaved = [t for t in extra if pc._unsaved_risk(t)]  # closing a saved tab is not on the ASK FIRST list
+        if unsaved and (refused := permission(f"These may have text you have not saved: {', '.join(t[:30] for t in unsaved)}. Close {len(extra)} tabs?")) is not None:
             return refused
         closed = 0
         for title in extra:
@@ -237,4 +255,4 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
         if closed == len(extra):
             return res.ok(report, "each tab was in front when its close key was sent")
         return (res.partial if closed else res.failed)(report, "some_tabs_left")
-    return res.failed("Say close, switch, close_right, close_duplicates or reopen.", "bad_arguments")
+    return res.failed("Say close, switch, close_right, close_last, close_duplicates or reopen.", "bad_arguments")

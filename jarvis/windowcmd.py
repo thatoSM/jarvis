@@ -6,7 +6,7 @@ import re
 import sys
 import time
 
-from . import actionlog, config, confirm, health, overlay, sight, winfocus
+from . import myrules, actionlog, config, confirm, health, overlay, sight, winfocus
 from . import result as res
 
 SW_MAXIMISE, SW_MINIMISE, WM_CLOSE = 3, 6, 0x0010
@@ -118,7 +118,7 @@ def _close(window):
     if window is None:
         return _say(res.failed, "There is no window in front, so I closed nothing.", "no window", "nothing")
     handle, title = window
-    if (refused := confirm.permission(f"Close the window {title[:60]}? It may hold unsaved work.")) is not None:
+    if myrules.unsaved(title) and (refused := confirm.permission(f"Close {title[:60]}? It has work you have not saved.")) is not None:
         return refused
     if shut(handle):
         actionlog.record(f"closed {title[:40]}", cannot="Open it again yourself.")
@@ -128,8 +128,8 @@ def _close(window):
 
 
 def _alt_tab():
-    from . import localextra
-    if why := _blocked():
+    from . import myrules, localextra
+    if why := _blocked() or myrules.never_input(sight.foreground_title()):
         return why
     localextra.send_keys("alt+tab")
     return _say(res.unconfirmed, "Switched window.", "a key press is not read back", "nothing")

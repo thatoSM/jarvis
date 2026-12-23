@@ -92,6 +92,19 @@ def no_chess(text: str) -> str:
     return " ".join([*kept, NO_CHESS])
 
 
+_DENIES = re.compile(r"(?:\b(?:not|never|unable to|failed to)\b|n't\b)[^.!?]{0,30}\b(?:click|press|select|happen|work|chang)\w*|"
+                     r"\bnothing (?:happened|changed|was (?:clicked|pressed))\b|\bclick\w*\b[^.!?]{0,20}(?:\bfailed\b|\bnot\b|n't\b)", re.I)
+CLICKED = "I did that, and the screen changed."
+
+
+def no_denial(req, text: str) -> str:
+    """After a click that changed the screen, no sentence may say it did not happen."""
+    if req is None or not req.clicked or set(req.problems) - {"input"} or not _DENIES.search(text or ""):
+        return text  # (something other than a click failed too: that sentence may well be about it)
+    kept = [s for s in _SENTENCES.split(text.strip()) if not _DENIES.search(s)]
+    return " ".join([req.problem() or CLICKED, *kept])
+
+
 def _checked(req, text: str, whole: bool) -> str:
     text = no_chess(text) if text else text
     out = clean(req, text, whole)
@@ -99,6 +112,7 @@ def _checked(req, text: str, whole: bool) -> str:
         return ""
     if req is not None and req.false_claim(out):
         out = req.problem()  # it sounded like it worked and the tool says otherwise
+    out = no_denial(req, out)
     if req is not None and req.admits(out):
         req.admitted = True
     return unrepeated(out)

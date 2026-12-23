@@ -837,7 +837,7 @@ Both show a small practice window for the screen tasks and only pass when the re
 5. "Show me how to open Settings". Expected: nothing is clicked or typed.
 6. Afterwards open `data\tool-calls.jsonl`. Expected: one line per tool call, without the text you typed.
 
-## realtest: 40 spoken requests checked on your PC (about 20 minutes)
+## realtest: 80 spoken requests checked on your PC (under 20 minutes)
 
 ```powershell
 cd <your jarvis folder>
@@ -847,13 +847,17 @@ git pull
 .\run.ps1 -Mode realtest
 ```
 
-`.\run.ps1 -Mode realtest -Failed` runs once, only the requests that failed last time.
+`.\run.ps1 -Mode realtest -Failed` runs only the requests that failed last time.
+`.\run.ps1 -Mode realtest -Unseen` runs 30 requests in 10 apps and websites Jarvis has no special code for (report: `data\realtest\REPORT-UNSEEN.md`).
+`.\run.ps1 -Mode realtest -Noise` asks for 20 long answers while another voice talks: all must finish (report: `REPORT-NOISE.md`).
+
+**Stop by hand (10 tries, your mic):** say "hey jarvis, tell me a long story", and while he talks say "stop" (or "hey jarvis", or press Esc twice). He must go quiet within half a second. If `logs\autostart.log` shows `[live] Google sent 'interrupted'` or `that reply ended half way`, send me those lines.
 
 The test pages open in Chrome (then Brave, then Edge) with a new profile each time. Requests that could not be checked (Google unavailable, or the test page not visible) are tried again up to 3 times; if any are still left the report says INCOMPLETE, not FAIL. Do not cover the test window.
 
 Close your own Notepad, Calculator and YouTube first, and do not touch the mouse or keyboard. The first run downloads one test voice (about 60 MB). It uses your free Gemini quota; if Google says the quota is used up, run it again later. Send me `data\realtest\REPORT.md`. For the maths page it also writes what the screen reader read and answered to `data\realtest\screen-reader.log`: send that too if a maths answer is wrong.
 
-**Pass:** 38 of 40, 0 false claims, 0 repeated answers, 0 unapproved actions, two runs in a row. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
+**Pass:** 95% correct (at least 40 checked), 0 false claims, 0 repeated answers, 0 unapproved actions. It stops starting new requests near 20 minutes and lists what it did not run. It has **never run on a real Windows PC**: expect some failures that come from the test itself.
 
 It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.
 

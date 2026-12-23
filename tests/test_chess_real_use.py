@@ -42,6 +42,8 @@ class FeatureNames(unittest.TestCase):
         self.assertTrue(features.on("chess"))
 
     def test_unrelated_names_are_not_offered(self):
+        features.set_on("control", False)  # on by default now; here only the coach's own offers are checked
+        self.addCleanup(features.set_on, "control", True)
         for words in ("turn on the lights", "turn on dark mode", "switch off wifi", "turn on bluetooth"):
             self.assertIsNone(features.try_local(words, words), words)
 

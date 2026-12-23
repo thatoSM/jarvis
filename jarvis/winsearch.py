@@ -3,7 +3,7 @@ the top result, Enter. The backup for open_app when an app is not on the Start M
 import sys
 import time
 
-from . import names, sight, uia, winfocus
+from . import myrules, names, sight, uia, winfocus
 from . import result as res
 
 SEARCH_TITLES = ("search", "start")
@@ -17,7 +17,14 @@ def _keys():
 NOT_OPENED = "I did not press Enter or open anything."
 
 
+def refusal():
+    words = myrules.never_input(sight.foreground_title())
+    return res.refused(words, "person_game", words) if words else None
+
+
 def press(name: str) -> None:
+    if refusal():
+        return
     keyboard, Key = _keys()
     key = {"win": Key.cmd, "enter": Key.enter, "esc": Key.esc}[name]
     keyboard.press(key)
@@ -25,6 +32,8 @@ def press(name: str) -> None:
 
 
 def type_text(text: str) -> None:
+    if refusal():
+        return
     keyboard, _Key = _keys()
     keyboard.type(text)
 
@@ -58,6 +67,8 @@ def bring_up(sleep=time.sleep) -> bool:
 
 def type_only(text: str, sleep=time.sleep) -> str:
     """Put text in the Windows search box and stop there."""
+    if refused := refusal():
+        return refused
     if not bring_up(sleep):
         return res.failed("Nothing was typed: Windows search did not come up.", "no_search")
     type_text(text)
@@ -90,6 +101,8 @@ def top_result(query: str):
 
 
 def run(query: str, sleep=time.sleep) -> str:
+    if refused := refusal():
+        return refused
     before = {h for h, _t in winfocus.windows()}
     elevated = ""
     if not bring_up(sleep):
