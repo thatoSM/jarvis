@@ -158,8 +158,25 @@ def reaction(program, page, colour, word):
 
 def main():
     program = "msedge" if "edge" in browser().lower() else "chrome"
-    password_box(program)
-    results = [form(program)]
+    seen, holds, send = rules.seen, rules.holds, rules.send
+    t0 = time.monotonic()
+
+    def log_seen(trigger, memory, now, *a, **k):
+        got = seen(trigger, memory, now, *a, **k)
+        if got or memory.get("state") != memory.get("logged"):
+            print(f"  {now - t0:.2f} state {memory.get('state')} fired {got}")
+            memory["logged"] = memory.get("state")
+        return got
+
+    def log_holds(condition, **k):
+        got = holds(condition, **k)
+        print(f"  holds {got}, pixel {rules.pixel(*condition['colour']['at'])}")
+        return got
+    rules.seen, rules.holds = log_seen, log_holds
+    rules.send = lambda action: (print(f"  send {action}"), send(action), print("  sent"))
+    print(reaction(program, "list.html", [255, 0, 0], "list"))
+    return
+    results = []
     results.append(reaction(program, "list.html", [255, 0, 0], "list"))
     results.append(reaction(program, "game.html", [0, 255, 0], "game"))
     text = "\n".join(line for _, line in results)
