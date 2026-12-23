@@ -7,7 +7,7 @@
   early changed  started early, then you end the sentence differently: undo, then the other job
 
 "Seconds" = from the moment you stop talking until the job is finished (0.35 s of talking per word is assumed).
-Run:  venv\\Scripts\\python tests\\muscle_experiment.py [runs] [jobs]      (hands off the mouse and keyboard)"""
+Run:  venv\\Scripts\\python tests\\muscle_experiment.py [runs] [jobs] [first job]      (hands off the mouse and keyboard)"""
 import concurrent.futures
 import csv
 import os
@@ -29,9 +29,6 @@ def step(tool, **args):
     return {"tool": tool, "args": args}
 
 
-NEW_TAB = step("pc_press", keys="ctrl+n")
-
-
 def write(text):
     return step("pc_type_window", window="Notepad", text=text)
 
@@ -39,9 +36,9 @@ def write(text):
 TEXTS = ["milk and bread", "ring mum", "study at six", "physics test friday", "drink water", "feed the dog", "rent is due monday",
          "chapter two tonight", "charge the phone", "water the plants", "form is ready", "tidy the desk", "bed by ten", "chess practice",
          "bring the charger", "gym at five", "notes for class", "files are saved", "fix the bike", "plan the week"]
-# 20 everyday jobs: make a new page and write a line (every second one waits for the window first)
-JOBS = {f"make a note saying {t}": ([step("pc_wait_for", window="Notepad")] if i % 2 else []) + [NEW_TAB, write(t)]
-        for i, t in enumerate(TEXTS)}
+# 20 everyday jobs: wait for Notepad and write a line. No new-tab step: the GitHub machine has the old Notepad without tabs,
+# where ctrl+w closes the whole app (the first run of this experiment found that).
+JOBS = {f"make a note saying {t}": [step("pc_wait_for", window="Notepad"), write(t)] for t in TEXTS}
 
 
 def windows():
@@ -109,7 +106,9 @@ def run_one(template, way, tools):
 
 def main(argv):
     runs = int(argv[1]) if len(argv) > 1 else 10
-    jobs = dict(list(JOBS.items())[: int(argv[2]) if len(argv) > 2 else len(JOBS)])
+    first = int(argv[3]) if len(argv) > 3 else 0
+    count = int(argv[2]) if len(argv) > 2 else len(JOBS)
+    jobs = dict(list(JOBS.items())[first: first + count])
     confirm.set_confirmer(lambda question: True)
     muscle.save({t: {"steps": s, "state": "trusted", "undo_tested": True, "early_off": False} for t, s in jobs.items()})
     tools = muscle._tools()
@@ -121,8 +120,7 @@ def main(argv):
         for template in jobs:
             for way in ("normal", "replay", "replay+early", "early changed"):
                 for run in range(1, runs + 1):
-                    if run == 1 or way == "early changed":
-                        notepad = reset_notepad(notepad)
+                    notepad = reset_notepad(notepad)  # every run starts from the same empty Notepad
                     book = muscle.load()
                     book[template].update(state="trusted", undo_tested=True, early_off=False)  # each run is measured on its own
                     muscle.save(book)
