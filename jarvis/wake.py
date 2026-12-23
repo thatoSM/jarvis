@@ -163,12 +163,14 @@ class WakeListener:
         if config.WAKE_DEBUG:
             self.log(f"[wake] result: woke_by={self.woke_by} best_score={self.last_score:.2f} gain={self._gain_now():.1f}")
 
-    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None, start_detector=None) -> np.ndarray:
+    def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None, start_detector=None,
+                       boost=False) -> np.ndarray:
         """Record until you pause. Returns float32 audio, or an empty array if you said nothing.
         `prefix` = audio already captured (the words that interrupted Jarvis), kept at the start.
         `no_speech_timeout`: seconds to wait for you to start talking (default NO_SPEECH_TIMEOUT; the follow-up window passes its own).
         `start_detector` (follow-up window): the barge-in detector decides when you started talking, instead of one
         voiced frame. Same rule that makes "stop" reliable: sure voice + loud enough + several frames.
+        `boost` (yes/no answers): lift a quiet mic before the voice detector and Whisper judge it.
         `backchannel` (optional) may say "mm-hm" at a pause; only the main request passes it, never a yes/no answer."""
         self.vad.reset()  # every recording starts with a clean voice detector
         if start_detector is not None:
@@ -178,10 +180,14 @@ class WakeListener:
         speech_seconds, mute_until = 0.0, 0.0  # mute_until: our own "mm-hm" is playing, don't judge those frames
         step = VAD_BLOCK / SAMPLE_RATE
         give_up = NO_SPEECH_TIMEOUT if no_speech_timeout is None else no_speech_timeout
+        # WHY: at this mic's level (about 0.005) a quiet "yes" scores 0.3 on the voice detector and counts as silence
+        lift = AutoGain(block_seconds=step) if boost else None
         with self._listen("float32") as stream:
             while elapsed < MAX_SECONDS:
                 block, _ = stream.read(VAD_BLOCK)
                 block = np.asarray(block, dtype=np.float32).reshape(-1)
+                if lift is not None:
+                    block = lift.apply(np.clip(block * 32768.0, -32768, 32767).astype(np.int16)).astype(np.float32) / 32768.0
                 chunks.append(block)
                 elapsed += step
                 if elapsed < mute_until:
