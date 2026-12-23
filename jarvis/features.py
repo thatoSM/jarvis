@@ -12,6 +12,7 @@ from . import result as res
 FEATURES = {
     "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
     "app": ("The Jarvis app", r"(?:jarvis )?app", "jarvis.appcommands"),
+    "control": ("PC control commands", r"(?:pc|system) controls?", "jarvis.control"),
 }
 
 

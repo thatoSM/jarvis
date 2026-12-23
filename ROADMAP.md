@@ -14,7 +14,7 @@ One PR per step, in order. Nothing here is proven on the PC.
 | 1 | Reliability: every tool has a status, one checkpoint before speech, no silent endings | done (this PR). NOT TESTED on PC |
 | 2 | Honest tests: pass and fail cases, one trace per request, 5 wordings | done (this PR). Traces in data/traces.jsonl. NOT TESTED on PC |
 | 3 | Hearing me: 30 sentences into your own mic | done (this PR): `.\run.ps1 -Mode hearme`. No hearing fix made: nothing is proven without your recordings. NOT TESTED on PC |
-| 4 | Build brief: chess coach, app, control everything, usage and internet, fast engine, 9, 10, 11, phone page, comparison table (each new feature OFF) | chess coach done (OFF until "turn on chess coach"); Jarvis app first version done (OFF until "turn on jarvis app"); rest todo |
+| 4 | Build brief: chess coach, app, control everything, usage and internet, fast engine, 9, 10, 11, phone page, comparison table (each new feature OFF) | chess coach done (OFF until "turn on chess coach"); Jarvis app first version done (OFF until "turn on jarvis app"); control everything done except fans (OFF until "turn on pc control"); FANS BLOCKED: need your FanControl config file to prove the 30% floor; rest todo |
 
 ## Feature freeze
 
