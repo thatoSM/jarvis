@@ -39,6 +39,8 @@ class Transcriber:
         from faster_whisper import WhisperModel
 
         self._WhisperModel = WhisperModel
+        Transcriber.current = self  # so game mode can take the graphics card back
+        self._freed = False
         use_gpu, why = self._gpu_allowed()
         if use_gpu:
             _add_nvidia_dll_dirs()
@@ -96,6 +98,28 @@ class Transcriber:
         if free < config.WHISPER_VRAM_MB:
             return False, f"Only {free} MB of VRAM free, {config.WHISPER_MODEL} needs about {config.WHISPER_VRAM_MB} MB (close other GPU programs)"
         return True, ""
+
+    def free_gpu(self):
+        """Game mode: hear on the CPU and let go of the video memory."""
+        if self._gpu_model is None:
+            return
+        if self._cpu_model is None:
+            self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
+        self.model, self.beam, self.device, self.model_name = self._cpu_model, config.WHISPER_CPU_BEAM, "CPU", self._cpu_name()
+        self._gpu_model, self._freed = None, True  # a sentence being heard right now keeps its own reference until it ends
+        self._report("CPU fallback", f"{self.model_name} on the CPU because: game mode is on")
+
+    def take_gpu(self):
+        if not self._freed or not self._gpu_allowed()[0]:
+            return
+        try:
+            model = self._WhisperModel(WHISPER_MODEL, device="cuda", compute_type=config.WHISPER_COMPUTE)
+        except Exception as err:
+            print(f"(Whisper stays on the CPU: {err})")
+            return
+        self._gpu_model = self.model = model
+        self.beam, self.device, self.model_name, self._freed = None, "GPU", WHISPER_MODEL, False
+        self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU (game mode is off)")
 
     def _choose_model(self):
         """The model for this transcribe call. While on the GPU, re-check the temperature now and then and drop to the

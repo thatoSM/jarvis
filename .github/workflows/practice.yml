@@ -1,0 +1,25 @@
+name: Rule practice pages
+
+# The fast rules on a real Windows desktop: a form, a changing list and a random-timing game, 100 runs each.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/practice.yml"
+      - "jarvis/rules.py"
+      - "jarvis/uia.py"
+      - "jarvis/gamemode.py"
+      - "tests/practice/**"
+      - "tests/windows_rules_practice.py"
+  workflow_dispatch:
+
+jobs:
+  practice:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-ci.txt pynput
+      - run: python tests/windows_rules_practice.py

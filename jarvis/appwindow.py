@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import appdata, checkpoint, config, confirm, features, localcmd, memory, phone, trace
+from . import appdata, checkpoint, config, confirm, features, gamemode, localcmd, memory, phone, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -85,16 +85,39 @@ class Api:
     def open_page(self, name):
         appdata.use(name)
         data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
-                "settings": self.settings, "help": lambda: [],
+                "settings": self.settings, "help": lambda: [], "rules": self.rules,
                 "phone": lambda: phone.info() if features.on("phone") else [["Phone", "switched off: turn it on in Settings"]]}.get(name)
         return {"name": name, "data": data() if data else [], "parts": appdata.visible()}
 
     def settings(self):
-        return {"all": appdata.state()["all"], "switches": [[n, features.FEATURES[n][0], features.on(n)] for n in SWITCHES]}
+        switches = [[n, features.FEATURES[n][0], features.on(n)] for n in SWITCHES]
+        if features.on("rules"):
+            switches.append(["gamemode", "Game mode", gamemode.active()])
+        return {"all": appdata.state()["all"], "switches": switches}
+
+    def rules(self, problem=""):
+        return {"on": features.on("rules"), "problem": problem, "rules": [{k: r[k] for k in ("name", "app", "trigger", "do")} for r in rules.load()]}
+
+    def save_rule(self, old, rule):
+        """An edit or a new rule from the page: the same checks as by voice."""
+        try:
+            name, app, trigger, steps = str(rule["name"]).strip(), str(rule["app"]).strip(), dict(rule["trigger"]), [dict(s) for s in rule["do"]]
+            if not features.on("rules"):
+                return self.rules("Fast rules are switched off: turn them on in Settings")
+            why = rules.update(old, name, app, trigger, steps) if old else rules.add(trigger, steps, app, name)
+        except (KeyError, TypeError, ValueError):
+            why = "that rule is not complete"
+        return self.rules(why)
+
+    def delete_rule(self, name):
+        rules.remove(str(name))
+        return self.rules()
 
     def set_switch(self, name, on):
         if name == "all":
             appdata.show_all(on)
+        elif name == "gamemode":
+            gamemode.set_on(bool(on))
         elif name in features.FEATURES:
             features.set_on(name, bool(on))
         return self.settings()

@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>list 0</title>
+<!-- A list that changes on its own: the box turns red when a new line arrives, and a click on it marks the line as seen. -->
+<style>body{font:20px sans-serif;margin:40px}#box{width:240px;height:120px;background:#f0f}ul{height:200px;overflow:hidden}</style>
+<div id="box"></div><ul id="items"></ul>
+<script>
+let seen = 0, waiting = false;
+function arrive() {
+  items.insertAdjacentHTML('afterbegin', `<li>item ${seen + 1}</li>`);
+  box.style.background = '#f00';
+  waiting = true;
+}
+box.onmousedown = () => {
+  if (!waiting) return;
+  waiting = false;
+  box.style.background = '#888';
+  document.title = `list ${++seen}`;
+  if (seen < 100) setTimeout(arrive, 200 + Math.random() * 400);
+};
+onkeydown = e => { if (e.key === 'g') setTimeout(arrive, 500); };  // g = go
+</script>

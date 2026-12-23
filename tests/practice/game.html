@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>game 0</title>
+<!-- A game with random timing: click the box as soon as it turns green. The page measures how long you took. -->
+<style>body{font:20px sans-serif;margin:40px}#box{width:240px;height:120px;background:#f0f}</style>
+<div id="box"></div><p id="log"></p>
+<script>
+const times = [];
+let green = 0, early = 0;
+function next() {
+  setTimeout(() => { box.style.background = '#0f0'; green = performance.now(); }, 200 + Math.random() * 800);
+}
+box.onmousedown = () => {
+  if (!green) { early++; return; }
+  times.push(performance.now() - green);
+  green = 0;
+  box.style.background = '#888';
+  const s = [...times].sort((a, b) => a - b);
+  document.title = `game ${s.length} typical ${Math.round(s[s.length >> 1])} worst ${Math.round(s[Math.floor(s.length * 0.95)])} early ${early}`;
+  if (s.length < 100) next();
+};
+onkeydown = e => { if (e.key === 'g') next(); };
+</script>
