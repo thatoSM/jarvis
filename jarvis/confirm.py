@@ -5,6 +5,7 @@ import difflib
 import functools
 import inspect
 import re
+import threading
 import time
 
 from . import overlay, pagetext, request, result, stopflag, verify, look
@@ -14,6 +15,7 @@ _asking = False  # True while a yes/no question is open (backchannels stay quiet
 _current = request.Request()  # the request of the non-Live paths; a tool thread in Live has its own (request.bound())
 _no_reason = None  # why the last question did not get a yes, when it was not the word "no"
 _waited = 0.0  # seconds spent waiting for the human, so latency stats can exclude it
+_tool_call = threading.local()  # .given_up: set when nobody is waiting for this thread's tool any more
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "affirmative", "proceed"}
 NO = {"no", "nope", "nah", "cancel", "stop", "dont", "don't", "negative", "never"}
@@ -56,6 +58,16 @@ def disagree(one, two) -> bool:
     if [w for w in a if w.isdigit()] != [w for w in b if w.isdigit()]:
         return True
     return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() < 0.6
+
+
+def give_up_on(event) -> None:
+    """Call in the tool's own thread: once `event` is set, it may neither ask you anything nor use an answer."""
+    _tool_call.given_up = event
+
+
+def _given_up() -> bool:
+    event = getattr(_tool_call, "given_up", None)
+    return event is not None and event.is_set()
 
 
 def set_confirmer(fn) -> None:
@@ -150,7 +162,7 @@ def permission(question: str):
 
     if _confirmer is None:
         return refuse("could not ask: nothing is set up to ask with", COULD_NOT_ASK)
-    if not req.open():
+    if not req.open() or _given_up():
         return refuse("could not ask: " + ("stopped" if req.stopped else "no request is waiting for this"), COULD_NOT_ASK)
     if pagetext.recent() and not pagetext.asked_for(question, req.words):
         return refuse("not asked for by you: it came from a page or the screen",
@@ -173,7 +185,10 @@ def permission(question: str):
                 print(f"(second hearing check failed: {err})")
         if other and disagree(req.words, other):
             spoken = f'I heard two different things: "{req.words}" and "{other.strip()}". Check carefully. {question}'
-        if _confirmer(spoken):
+        yes = _confirmer(spoken)
+        if _given_up():
+            return refuse("the tool was given up while asking", COULD_NOT_ASK)
+        if yes:
             return None
         req.declined.add(question)
         if _no_reason:
