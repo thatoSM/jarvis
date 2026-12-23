@@ -886,7 +886,7 @@ With the coach on he ignores talk that is not chess, a command or a clear questi
 ```powershell
 .\venv\Scripts\python.exe tests\chess_selftest.py --standin
 ```
-It takes about an hour. Do not touch the mouse or keyboard while it runs.
+All ten in one go take about an hour; `--game 1` plays one. Do not touch the mouse or keyboard while it runs.
 
 Where it helps (fixed in code, no setting): your Spar page; Lichess or Chess.com against **their computer**; their analysis boards.
 A person, a BOT account or anything unclear is refused. It only reads the page: it never clicks or moves a piece.

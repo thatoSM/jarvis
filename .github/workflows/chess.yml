@@ -1,7 +1,7 @@
 name: Chess self-test
 
-# Ten whole games on a real Windows: a page laid out like the Spar page in real Chrome, read the way Jarvis reads it,
-# with the real Stockfish download. Your own Spar page is private and is not in this repository.
+# Ten whole games on a real Windows, one job each: a page laid out like the Spar page in real Chrome, read the way Jarvis
+# reads it, with the real Stockfish download. Your own Spar page is private and is not in this repository.
 on:
   pull_request:
     paths:
@@ -11,17 +11,27 @@ on:
       - "tests/chess_selftest.py"
   workflow_dispatch:
 
+concurrency:
+  group: chess-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  selftest:
+  game:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       GEMINI_API_KEY: "fake-key-for-ci"
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
       - name: Install the libraries
         run: python -m pip install -r requirements.txt
       - name: Download the real Stockfish
@@ -29,13 +39,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python -c "import sys; sys.path[:0] = ['tests', '.']; from windows_chess_smoke import get; from jarvis import chess_setup; sys.exit(chess_setup.main(ask=lambda q = '' :'yes', get=get))"
-      - name: Ten games
-        env:
-          PYTHONUTF8: "1"
-        run: python tests\chess_selftest.py --standin
+      - name: Game ${{ matrix.game }}
+        timeout-minutes: 16  # under the job's limit, so the results are still uploaded
+        run: python -u tests\chess_selftest.py --standin --game ${{ matrix.game }} --out game-${{ matrix.game }}.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: chess-selftest
-          path: chess_selftest.json
+          name: chess-game-${{ matrix.game }}
+          path: game-${{ matrix.game }}.json
           if-no-files-found: ignore
+
+  total:
+    needs: game
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: "fake-key-for-ci"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-ci.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chess-game-*
+          path: results
+      - name: Add up the ten games
+        run: python tests/chess_selftest.py --sum results

@@ -10,7 +10,6 @@ import argparse
 import functools
 import http.server
 import json
-import multiprocessing
 import os
 import random
 import re
@@ -19,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -259,48 +259,62 @@ def why_problem(text):
     return ""
 
 
-def play(page, number, colour, kind, picker, rng, args, records, problems, counter):
+def play(page, number, colour, kind, picker, rng, args, records, problems, save):
     page.new_game(colour, kind)
+    path, beside = chesscoach.engine_path(), ThreadPoolExecutor(1)
     for own in range(args.moves):
         board, over = page.board()
         if over or board.is_game_over():
             break
-        think(args.think)
         move = choose(picker, board, rng)
-        words, way = sentence(board, move, counter[0])
-        counter[0] += 1
-        chesscoach._last.update(at=0.0, board=None, mine=None, info=None)
+        words, way = sentence(board, move, (number - 1) * 3 + own)
+        task = {"start": board.root().fen(), "ucis": [m.uci() for m in board.move_stack], "mine": move.uci()}
+        checking = beside.submit(check, (task, path, args.check))  # the 5 s search runs while you "look at the board"
+        began = time.monotonic()
+        think(args.think)
+        time.sleep(max(0.0, args.think - (time.monotonic() - began)))
+        truth = checking.result()
+        chesscoach._last.update(at=0.0, board=None, mine=None, info=None, scores=None)
         reply, text, took = say(words)
         where = f"game {number} ({'White' if colour == 'w' else 'Black'}, {kind}) move {board.fullmove_number} {board.san(move)}: {words!r}"
-        row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False}
+        row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False,
+               **task, "fen": board.fen(), "san": board.san(move), "where": where, "text": text, "label": None,
+               "checked": truth["label"], "best": truth["best"], "check_scores": [truth["best_cp"], truth["mine_cp"]], "coach_scores": None}
         seen = chesscoach._last["board"]
         if seen is not None:
             row["position"] = seen.board_fen() == board.board_fen() and seen.turn == board.turn and \
                 seen.castling_rights == board.castling_rights
             row["move"] = chesscoach._last["mine"][0] == move
+        records.append(row)
         if not (row["position"] and row["move"]):
             problems.append(f"{where} -> {text!r} (position {board.fen()})")
-            shown = chesscoach.page()[1]
-            print("PAGE TEXT:", repr(shown[shown.rfind("Resign"):][:700]), flush=True)
         else:
-            records.append({**row, "start": board.root().fen(), "ucis": [m.uci() for m in board.move_stack], "mine": move.uci(),
-                            "label": chesscoach._last["info"], "where": where, "text": text})
+            row["label"] = chesscoach._last["info"]
+            row["coach_scores"] = [pawns(score) for score in reversed(chesscoach._last["scores"])]  # (best, yours)
             if not (reply.own_voice and text):
                 problems.append(f"{where}: not one answer in the coach's voice")
             if not row["fast"]:
                 problems.append(f"{where}: took {took:.2f}s")
             _, idea, _ = say("why?")
             wrong = why_problem(idea)
-            records[-1]["why"] = not wrong
+            row["why"] = not wrong
             if wrong:
                 problems.append(f"{where}: why -> {wrong}")
+        if row["label"] != row["checked"]:
+            print(f"label {row['label']!r} {row['coach_scores']}, {args.check:g} s says {row['checked']!r} {row['check_scores']}: {where}", flush=True)
+        save()
         page.move(move)
+    beside.shutdown()
     board, _ = page.board()
     result = board.result() if board.is_game_over() else "stopped or resigned"
     print(f"game {number}: {'White' if colour == 'w' else 'Black'} {kind}, {board.fullmove_number} moves, {result}", flush=True)
 
 
 # ---------- the labels, checked at 5 seconds ----------
+def pawns(score) -> float:
+    return score.score(mate_score=10000) / 100
+
+
 def check(task):
     """The same label rules on a 5-second search."""
     record, path, seconds = task
@@ -316,64 +330,90 @@ def check(task):
             pair = engine.analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[lines[0][0], move])
             both = {i["pv"][0]: (i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in pair}
             found, lines = both[move], [both[lines[0][0]]] + lines[1:]
-    return chesscoach.label(board, move, lines, found[1], found[2])
+    return {"label": chesscoach.label(board, move, lines, found[1], found[2]), "best": board.san(lines[0][0]),
+            "best_cp": pawns(lines[0][1]), "mine_cp": pawns(found[1])}
+
+
+# ---------- adding up ----------
+def summary(records, problems, numbers) -> bool:
+    """The table over the games in `numbers`. True = the bar is met."""
+    print("\n| game | moves | position right | move right | under 1 s | why ok | label agrees |\n|---|---|---|---|---|---|---|")
+    for number in numbers:
+        colour, kind = GAMES[number - 1]
+        rows = [r for r in records if r["game"] == number]
+        print(f"| {number} {'White' if colour == 'w' else 'Black'} {kind} | {len(rows)} | {sum(r['position'] for r in rows)} | "
+              f"{sum(r['move'] for r in rows)} | {sum(r['fast'] for r in rows)} | {sum(r['why'] for r in rows)} | "
+              f"{sum(r['label'] == r['checked'] for r in rows)} |")
+    total = len(records)
+    agreed = sum(r["label"] == r["checked"] for r in records)
+    positions, moves = sum(r["position"] for r in records), sum(r["move"] for r in records)
+    share = agreed / total if total else 0.0
+    times = sorted(r["took"] for r in records) or [0.0]
+    ways = sorted({r["way"] for r in records})
+    for line in problems:
+        print("PROBLEM", line)
+    missing = [n for n in numbers if not any(r["game"] == n for r in records)]
+    if missing:
+        print(f"PROBLEM no results for game(s) {missing}")
+    print(f"\nmoves asked: {total}, positions right: {positions}, moves right: {moves}, labels agree: {agreed} ({share:.1%}), "
+          f"slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
+    ok = bool(total) and not problems and not missing and positions == moves == total and share >= 0.95
+    print("chess self-test:", "PASS" if ok else "FAIL")
+    return ok
+
+
+def add_up(folder) -> int:
+    records, problems, finished = [], [], set()
+    for file in sorted(Path(folder).rglob("*.json")):
+        data = json.loads(file.read_text(encoding="utf-8"))
+        records += data["records"]
+        problems += data["problems"]
+        if data["finished"]:
+            finished.add(data["game"])
+    problems += [f"game {n} did not finish" for n in range(1, len(GAMES) + 1) if n not in finished]
+    return 0 if summary(records, problems, range(1, len(GAMES) + 1)) else 1
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--spar", help="folder holding a copy of the Spar page's files")
     parser.add_argument("--standin", action="store_true")
-    parser.add_argument("--games", type=int, default=10)
+    parser.add_argument("--game", type=int, choices=range(1, len(GAMES) + 1), help="play only this game (1-10)")
+    parser.add_argument("--sum", help="add up the result files in this folder")
     parser.add_argument("--moves", type=int, default=MAX_OWN_MOVES, help="most moves of yours in one game")
     parser.add_argument("--think", type=float, default=6.0, help="seconds you look at the board before speaking")
     parser.add_argument("--check", type=float, default=5.0, help="seconds of the checking search")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", default="chess_selftest.json")
     args = parser.parse_args()
+    if args.sum:
+        return add_up(args.sum)
     path = chesscoach.engine_path()
     assert path, "Stockfish is not there: run .\\run.ps1 -Mode chess-setup"
     features.set_on("chess", True)
     page = RealSpar(args.spar) if args.spar else StandIn()
     picker = chess.engine.SimpleEngine.popen_uci(path)
-    rng, records, problems, counter = random.Random(args.seed), [], [], [0]
-    random.seed(args.seed)
+    records, problems, finished = [], [], [False]
+    numbers = [args.game] if args.game else list(range(1, len(GAMES) + 1))
+
+    def save():  # after every move, so a stopped run still shows what was wrong
+        Path(args.out).write_text(json.dumps({"game": args.game, "finished": finished[0], "page": page.name,
+                                              "records": records, "problems": problems}), encoding="utf-8")
     try:
-        for number, (colour, kind) in enumerate(GAMES[:args.games], 1):
-            play(page, number, colour, kind, picker, rng, args, records, problems, counter)
+        for number in numbers:
+            colour, kind = GAMES[number - 1]
+            random.seed(args.seed * 100 + number)
+            play(page, number, colour, kind, picker, random.Random(args.seed * 100 + number), args, records, problems, save)
+        finished[0] = True
+        save()
     finally:
         page.close()
         picker.quit()
         chesscoach.close()
         features.set_on("chess", False)
-    print(f"checking {len(records)} labels at {args.check:g}s each...", flush=True)
-    with multiprocessing.Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        truth = pool.map(check, [(r, path, args.check) for r in records])
-        again = pool.map(check, [(r, path, args.check) for r in records])  # how steady the measure itself is
-    agreed = sum(r["label"] == t for r, t in zip(records, truth))
-    for r, t in zip(records, truth):
-        r["checked"] = t
-        if r["label"] != t:
-            print(f"label {r['label']!r}, 5 s says {t!r}: {r['where']}")
-    for line in problems:
-        print("PROBLEM", line)
-    total = counter[0]
-    print("\n| game | moves | position right | move right | under 1 s | why ok | label agrees |\n|---|---|---|---|---|---|---|")
-    for number, (colour, kind) in enumerate(GAMES[:args.games], 1):
-        rows = [r for r in records if r["game"] == number]
-        n = len(rows)
-        print(f"| {number} {'White' if colour == 'w' else 'Black'} {kind} | {n} | {sum(r['position'] for r in rows)} | "
-              f"{sum(r['move'] for r in rows)} | {sum(r['fast'] for r in rows)} | {sum(r['why'] for r in rows)} | "
-              f"{sum(r['label'] == r['checked'] for r in rows)} |")
-    share = agreed / len(records) if records else 0.0
-    ways = sorted({r["way"] for r in records})
-    times = sorted(r["took"] for r in records) or [0.0]
-    print(f"\npage: {page.name}\nmoves asked: {total}, position and move right: {len(records)}, labels agree: {agreed} "
-          f"({share:.1%}); the {args.check:g} s search agrees with a second run of itself on "
-          f"{sum(a == b for a, b in zip(truth, again))} ({sum(a == b for a, b in zip(truth, again)) / max(1, len(records)):.1%}), slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
-    Path(args.out).write_text(json.dumps({"records": records, "problems": problems, "share": share}), encoding="utf-8")
-    ok = not problems and len(records) == total and share >= 0.95
-    print("chess self-test:", "PASS" if ok else "FAIL")
-    return 0 if ok else 1
+    print(f"page: {page.name}")
+    ok = summary(records, problems, numbers)
+    return 0 if ok or args.game else 1  # one game alone never decides: the 95% is over all ten
 
 
 if __name__ == "__main__":
