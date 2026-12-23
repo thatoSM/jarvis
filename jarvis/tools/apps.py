@@ -91,7 +91,7 @@ def _check_app(app_name: str):
     if overlay.show_me_on():
         return res.refused(f"Show-me mode is on, so I opened nothing. Tell the user: press the Windows key, type {app_name}, press Enter.", "show_me")
     if not _PLAIN_NAME.match(app_name.strip()):
-        return res.refused(f"'{app_name}' is not a plain app name, so I won't open it.", "bad_name")
+        return res.refused(f"'{app_name}' is not a plain app name, so I won't open it.", "bad_name", say="That is not a plain app name, so I won't open it.")
 
 
 def _needs_question(app_name: str) -> bool:
@@ -110,10 +110,10 @@ def open_app(app_name: str) -> str:
     if problem := _check_app(app_name):
         return problem
     if intent.tab_only() and key in BROWSERS:
-        return res.refused(NO_NEW_TAB, "asked_tab")
+        return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
     if intent.search_type_only():
         from .. import winsearch
-        return winsearch.type_only(app_name) if _can_verify else res.refused("I did not open anything: you asked me only to type in search.", "asked_only_type")
+        return winsearch.type_only(app_name) if _can_verify else res.refused("I did not open anything: you asked me only to type in search.", "asked_only_type", say="I did not open anything: you asked me only to type in search.")
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
@@ -185,7 +185,7 @@ def windows_search(query: str) -> str:
 
 def _check_url(url: str):
     if not re.match(r"^https?://[^\s]+$", url.strip(), re.I):
-        return res.refused("I can only open web addresses that start with http:// or https://.", "bad_address")
+        return res.refused("I can only open web addresses that start with http:// or https://.", "bad_address", say="I can only open web addresses.")
 
 
 def open_website(url: str) -> str:
@@ -197,7 +197,7 @@ def open_website(url: str) -> str:
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
     if intent.tab_only():
-        return res.refused(NO_NEW_TAB, "asked_tab")
+        return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")

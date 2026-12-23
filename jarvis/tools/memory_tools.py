@@ -10,8 +10,10 @@ def remember_fact(key: str, value: str) -> str:
     key = key.strip().lower()
     if config.is_name_key(key):  # names heard by the microphone are unreliable ("Travis")
         if config.USER_NAME:
-            return res.refused(f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says.", "name")
-        return res.refused("Not saved: speech can mishear names. Put JARVIS_USER_NAME=yourname in the .env file.", "name")
+            return res.refused(f"Not saved: the user's name is always {config.USER_NAME}, whatever the transcript says.", "name",
+                               say=f"Your name is already set to {config.USER_NAME}, so I did not change it.")
+        return res.refused("Not saved: speech can mishear names. Put JARVIS_USER_NAME=yourname in the .env file.", "name",
+                           say="I did not save that: I can mishear names. Set your name in the settings file.")
     with memory.db():
         memory.db().execute(
             "INSERT INTO facts (key, value, updated) VALUES (?, ?, ?) "

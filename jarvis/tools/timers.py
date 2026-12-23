@@ -59,7 +59,7 @@ def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open
     if url:
         from .apps import _check_url
         if problem := _check_url(url):
-            return res.refused(problem + " The timer was not set.", "bad_address")
+            return res.refused(problem + " The timer was not set.", "bad_address", say=problem + " The timer was not set.")
     with _lock:
         number = _next[0]
         _next[0] += 1
