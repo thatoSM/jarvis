@@ -21,7 +21,7 @@ from .chesspage import Unclear
 MOVETIME, DEEPTIME = 0.6, 5.0  # seconds: the best lines at once, then the deeper look while you are still thinking
 CHECKTIME, PRETIME, QUICK = 0.65, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
 LIKELY = 16  # moves scored in advance besides the best lines
-DEEPLINES = 5  # the deeper look compares this many moves in one search, so their labels are the steadiest
+DEEPLINES = 2  # more lines split the search and made the labels worse in the self-test
 WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
 TIE = 20  # centipawns: a smaller gap than this is a tie
 WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
