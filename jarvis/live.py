@@ -21,8 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, reader, speakerid, status, stopflag, thinking, trace
-from . import checkpoint, chesstalk, request, stages
+from . import chesspage, config, confirm, figures, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import checkpoint, chesstalk, connectivity, request, stages
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -78,6 +78,20 @@ _IGNORE = object()
 _TURN_END = type("TurnEnd", (), {"interrupted": False, "input_transcription": None, "output_transcription": None,
                                  "model_turn": None, "generation_complete": False, "turn_complete": True})()
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
+# Google sometimes stops in the middle of a sentence. He is then told, once, to finish it.
+_FINISH = ('This is a message from the PC, not from the user. Your last answer stopped half way, after: "{tail}". Say only the rest of '
+           'that sentence, now, and nothing else. Do not start again and do not mention this message.')
+_WHOLE = re.compile(r"[.!?\u2026][\"')\]]*$")
+
+
+def half_way(text: str, interrupted: bool, generated: bool) -> bool:
+    """A reply that ends without finishing. `generated`: Google said it had written all of it."""
+    words = (text or "").strip()
+    if len(words.split()) < 3 or _WHOLE.search(words) or _PREAMBLE.match(words):
+        return False
+    return interrupted or words.endswith((",", ";", ":", "-", "\u2014")) or not generated
+
+
 # tool names and plans ("I'll use the window tool") are never for your ears
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
@@ -132,6 +146,14 @@ def is_pc_tool(name):
     return name.startswith("pc_") or name in PC_TOOL_NAMES
 
 
+def _in_front() -> str:
+    """The app and page in front when you woke him (the window's title only; never a password or bank page's)."""
+    title = sight.foreground_title().strip()
+    if not title or sight.is_sensitive(title) and not chesspage.chess_title(title):
+        return ""
+    return f"\nThe window in front when the user woke you: {title[:120]!r}. 'This', 'here' and 'the page' mean that."
+
+
 def live_config(types, tools=None, handle=None, recap="", language=None):
     """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back).
     Sessions with video are limited to 2 minutes unless context-window compression is on, and the connection itself is reset
@@ -144,12 +166,15 @@ def live_config(types, tools=None, handle=None, recap="", language=None):
         session_resumption=types.SessionResumptionConfig(handle=handle),
         media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,  # fewer tokens per picture: the free quota lasts longer
         response_modalities=["AUDIO"],
-        system_instruction=config.system_prompt() + (
+        system_instruction=config.system_prompt() + _in_front() + (
             " You are talking by voice: keep every answer to 1-3 short sentences. "
             "Never read out web addresses, symbols or lists; say the point in plain words.") + recap,
         tools=[types.Tool(function_declarations=function_declarations(tools))],
         input_audio_transcription=types.AudioTranscriptionConfig(**({"language_codes": [language]} if language else {})),
         output_audio_transcription=types.AudioTranscriptionConfig(),
+        # WHY: by default Google stops its answer at any sound it takes for speech (the TV). Only you stop him: "stop",
+        # "hey jarvis" or Esc twice, all heard on this PC.
+        realtime_input_config=types.RealtimeInputConfig(activity_handling="NO_INTERRUPTION"),
     )
 
 
@@ -256,6 +281,7 @@ class _Convo:
     def __init__(self, clock):
         self.start = clock()
         self.user_text, self.model_text = "", ""
+        self.cut_by_google = self.generated = self.finished_for_you = False
         self.request = None  # what you asked for: words, permission, tool calls, results, what was said (jarvis/request.py)
         self.acting = set()  # names of the tools called for it
         self.answered = False  # that request has had a finished turn or its results: your next words are a new one
@@ -524,7 +550,7 @@ class LiveSession:
 
     def _queue_line(self, convo, text, say):
         """On the loop: read `text` as a task of its own."""
-        task = asyncio.get_running_loop().create_task(self._line(convo, text, say))
+        task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True))  # the subtitle always shows it
         convo.tool_tasks.add(task)
         task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
 
@@ -563,8 +589,14 @@ class LiveSession:
                 try:
                     await self._reader.read(text, play, say)
                 except reader.NotSaid as err:
-                    say(f"(live: the local voice reads it: {err})")
-                    if not heard:
+                    if heard:
+                        say(f"(live: reading stopped: {err})")
+                    elif await asyncio.to_thread(connectivity.reachable):
+                        say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
+                        if self.captions is not None:
+                            self.captions.live_reply(text, 0.0)
+                    else:
+                        say(f"(live: no internet, the local voice reads it: {err})")
                         self._reading = False
                         await asyncio.to_thread(self.say_local, text)
                 while player.busy() and not stopped():
@@ -1412,6 +1444,9 @@ class LiveSession:
 
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
+            say(f"[live] Google sent 'interrupted' after: {convo.model_text.strip()[-60:]!r}")
+            interruptlog.log("interrupted", trigger="Google sent interrupted", heard=convo.model_text.strip()[-200:])
+            convo.cut_by_google = True
             # Gemini heard something while it was answering. What it already sent still plays: only YOU stopping him cuts it.
             convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
@@ -1422,6 +1457,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.got_anything = True
+            convo.finished_for_you = False  # new words from you: the next half answer may be finished once too
             convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
@@ -1475,6 +1511,8 @@ class LiveSession:
                 convo.model_text += text
             else:
                 self._on_voice(text, audio, player, convo, say)
+        if getattr(content, "generation_complete", False):
+            convo.generated = True
         if getattr(content, "generation_complete", False) and convo.screen_seen and not convo.deciding:
             # all his words are here (turn_complete only comes after the playing time): check them now, then play
             self._catch_own_question(convo, say)
@@ -1505,6 +1543,7 @@ class LiveSession:
             if convo.keep_local:  # the end of the answer you cut: Gemini's reply to "continue" is still to come
                 convo.keep_local -= 1
                 return
+            await self._finish_half(convo, say)
             convo.drop_audio = False
             convo.blocked = set()  # the answer after a reconnect is over: asking for the same thing again is allowed
             if convo.relay is not None and convo.relay["started"]:
@@ -1530,6 +1569,25 @@ class LiveSession:
             convo.turn_done, convo.quiet_since = True, None
             convo.deadline = None
             status.publish("listening")
+
+    async def _finish_half(self, convo, say):
+        """A reply that stopped half way, not by you: log it and have him finish the sentence, once."""
+        cut, generated = convo.cut_by_google, convo.generated
+        convo.cut_by_google = convo.generated = False
+        text = convo.model_text.strip()
+        req = convo.request
+        if (convo.drop_audio or convo.local_handled or convo.claimed or convo.tools_active or convo.outbox or stopflag.is_stopped()
+                or (req is not None and req.stopped) or not half_way(text, cut, generated)):
+            return
+        say(f"(live: that reply ended half way: {text[-60:]!r})")
+        interruptlog.log("unfinished", trigger="Google sent interrupted" if cut else "the reply ended without finishing", heard=text[-200:])
+        if convo.finished_for_you:
+            return
+        convo.finished_for_you = True
+        try:
+            await convo.session.send_realtime_input(text=_FINISH.format(tail=text[-80:].replace('"', "'")))
+        except Exception as err:
+            say(f"(live: could not ask him to finish it: {describe(err)})")
 
     def _on_voice(self, text, audio, player, convo, say):
         """His words and sound, as they may go on: play them, hold them to be checked whole, or drop them."""

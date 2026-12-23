@@ -193,8 +193,10 @@ def project(mode):
 
 def open_page(name, why=""):
     windows().open_uri(PAGES[name])
-    reason = why or f"There is no safe way for me to change {name}"
-    return _say(res.partial, f"{reason}, so I opened the Settings page.", "no safe method", "nothing was changed")
+    if why:  # you asked for the page itself
+        return _say(res.ok, f"Opened the {name} page.", "Windows took the command")
+    # WHY None: an opened page is not the change you asked for. The words go on to the model, which flips the switch on screen.
+    return None
 
 
 # ---------- what you can say ----------
@@ -228,9 +230,7 @@ COMMANDS = [
      lambda m: project({"extend": "extend", "duplicate": "clone", "second": "external", "pc": "internal"}[m.group(0).split()[0]])),
     (rf"(?:turn )?(?:{_SWITCH} )?(night light|do not disturb|flight mode|airplane mode)(?: {_SWITCH})?", lambda m: open_page(m.group(2))),
     (r"(?:open|show|change|manage)(?: the| my)? (speakers|microphone|startup apps|default apps|printers|clipboard)(?: settings)?",
-     lambda m: open_page(m.group(1), "That one is yours to choose")),
-    (r"(?:make (?:it|the pc) quiet(?:er)?|cool (?:the )?(?:pc|computer)|fans? (?:to |at )?\d+(?: ?%| percent)?|fans? back to automatic)",
-     lambda m: _say(res.failed, "Fan control is not set up, so I did not touch your fans.", "not built yet", "nothing was changed")),
+     lambda m: open_page(m.group(1), "you asked for it")),
 ]
 
 
@@ -241,7 +241,10 @@ def job(t: str, original: str = ""):
         if m:
             def todo(run=run, m=m):
                 try:
-                    return run(m)
+                    reply = run(m)
+                    if getattr(reply, "reason", "") == "cannot be read":
+                        return None  # this shortcut cannot do it here: the general way takes over
+                    return reply
                 except Exception as err:
                     return _say(res.failed, "Windows would not do that, and I cannot say it happened.", str(err)[:100], "nothing")
             return todo

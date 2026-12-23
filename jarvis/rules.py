@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.request
 
-from . import config, gamemode, gpumanager, sight
+from . import myrules, config, gamemode, gpumanager, sight
 from . import result as res
 
 LIMIT, EXPIRY = 100, 24 * 3600  # repeats and seconds, unless the rule says less
@@ -115,6 +115,8 @@ def input_blocked(rule, title, program, game=None, cheat=None) -> str:
         return "a game is running"
     if rule["app"] not in program.lower() and rule["app"] not in title.lower():
         return f"{rule['app']} is not the window in front"
+    if myrules.never_input(title):
+        return "that is on the never list"
     found = _words(title) | _words(program)
     if found & set(ALERT_ONLY):
         return "this is torn.com: alerts only"
@@ -128,6 +130,8 @@ def input_blocked(rule, title, program, game=None, cheat=None) -> str:
 def send(action: dict):
     """Straight to Windows (SendInput through pynput)."""
     from pynput import keyboard, mouse
+    if myrules.never_input(sight.foreground_title()):
+        return
     if action["do"] == "type":
         keyboard.Controller().type(action["value"])
     elif action["do"] == "press":

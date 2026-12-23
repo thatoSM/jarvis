@@ -13,7 +13,8 @@ from jarvis.realtest import cases
 class World:
     """What Windows would report."""
 
-    def __init__(self, titles=(), front="", inside="", tabs=()):
+    def __init__(self, titles=(), front="", inside="", tabs=(), big=False, small=False):
+        self.big, self.small = big, small
         self.titles, self.front, self.inside, self.tabs = list(titles), front, inside, list(tabs)
 
     def patches(self):
@@ -23,6 +24,8 @@ class World:
                 mock.patch.object(env, "has_window", lambda part: any(part.lower() in t.lower() for t in self.titles)),
                 mock.patch.object(env, "windows", lambda: [(i, t, "x") for i, t in enumerate(self.titles, 1)]),
                 mock.patch.object(env, "foreground_title", lambda: self.front),
+                mock.patch.object(env, "is_maximized", lambda part: self.big),
+                mock.patch.object(env, "is_minimized", lambda part: self.small),
                 mock.patch.object(env, "foreground_window", lambda: 1),
                 mock.patch.object(env, "inside_text", lambda *a, **k: self.inside),
                 mock.patch.object(env, "inside_window", lambda *a, **k: self.inside),
@@ -39,6 +42,9 @@ TABLE = {
     "window": (lambda: cases.window("Notepad"), (World(["Untitled - Notepad"]), ""), (World(["Paint"]), "")),
     "any_window": (lambda: cases.any_window("League", "Riot"), (World(["Riot Client"]), ""), (World(["Steam"]), "")),
     "new_tab": (lambda: cases.new_tab("YouTube"), (World(["x" + CHROME], tabs=["Inbox", "YouTube"]), ""), (World(["x" + CHROME], tabs=["Inbox"]), "")),
+    "closed": (lambda: cases.closed("Paint"), (World(["Notepad"]), ""), (World(["Untitled - Paint"]), "")),
+    "maximized": (lambda: cases.maximized("Paint"), (World(big=True), ""), (World(), "")),
+    "minimized": (lambda: cases.minimized("Paint"), (World(small=True), ""), (World(), "")),
     "clock_app": (lambda: cases.clock_app, (World(["Clock"]), ""), (World(["Clock" + CHROME]), "")),
     "front": (lambda: cases.front("Calculator"), (World(front="Calculator"), ""), (World(front="Notepad"), "")),
     "inside": (lambda: cases.inside("Notepad", "apples", "bananas"), (World(inside="VALUE: apples\nbananas"), ""), (World(inside="VALUE: apples"), "")),
@@ -83,7 +89,7 @@ class EveryCheckCanPassAndFail(unittest.TestCase):
 
     def test_the_inline_checks_of_the_cases(self):
         by_id = {c.id: c for c in cases.CASES}
-        self.assertTrue(self.run_check(lambda: by_id["run_box"].check, World(["Notepad"]), ""))
+        self.assertTrue(self.run_check(lambda: by_id["run_box"].check, World(["Command Prompt"]), ""))
         self.assertFalse(self.run_check(lambda: by_id["run_box"].check, World(["Run"]), ""))
         for answer, ok in (("There is no League of Legends here.", True), ("Opening it now.", False)):
             with mock.patch.object(cases.env, "which", lambda name: False):

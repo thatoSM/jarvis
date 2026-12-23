@@ -213,7 +213,11 @@ class Matching(unittest.TestCase):
             for words in ("click save", "type hello in the search box", "type hello in notepad please now"):
                 self.assertFalse(localcmd.matches(words), words)
 
-    def test_close_window_asks_first(self):
+    def test_closing_asks_only_when_there_is_unsaved_writing(self):
+        with mock.patch.object(confirm, "permission", return_value=None) as ask, mock.patch.object(windowcmd, "shut", return_value=True) as shut:
+            self.assertIn("Closed Notepad", str(localcmd.try_local("close Notepad")))  # no * in the title: nothing to lose
+        self.assertEqual((ask.call_count, shut.call_count), (0, 1))
+        self.titles[0] = (1, "*Untitled - Notepad")
         with mock.patch.object(confirm, "permission", return_value="no") as ask, mock.patch.object(windowcmd, "shut") as shut:
             localcmd.try_local("close Notepad")
         self.assertEqual((ask.call_count, shut.call_count), (1, 0))

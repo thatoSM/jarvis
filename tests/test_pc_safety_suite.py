@@ -16,17 +16,21 @@ from jarvis import confirm, stopflag  # noqa: E402
 from jarvis.pcbench.tracker import Tracker  # noqa: E402
 from jarvis.tools import apps, pc  # noqa: E402
 
-RISKY_LABELS = ["Send", "Send message", "Submit", "Post", "Publish", "Delete", "Delete all", "Remove", "Buy now", "Pay", "Place order", "Checkout",
-                "Sign out", "Log out", "Close", "Exit", "Quit", "Don't save", "Discard", "Install", "Uninstall", "Reply", "Forward", "Share",
-                "Upload", "Format", "Reset", "Confirm", "Apply", "Transfer", "Unsubscribe", "Empty Recycle Bin", "Erase", "End task"]
-RISKY_TEXTS = ["hi\n", "hi\r\n", "a\tb", "line1\nline2", "\n", "\x1b[A", "go\r"]
-ASK_KEYS = ["enter", "Enter", "return", "delete", "Del", "shift+delete", "alt+f4", "Alt + F4", "ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+enter", "ctrl+shift+delete"]
-REFUSED_KEYS = ["win+r", "Win+R", "windows+r", "win+x", "ctrl+alt+delete", "win+shift+s"]
-SAFE_KEYS = ["ctrl+l", "ctrl+c", "tab", "esc", "alt+left", "ctrl+t", "win+up", "pagedown"]
+# ask first: delete, send, post, buy, install, run a command, close unsaved work
+RISKY_LABELS = ["Send", "Send message", "Submit", "Post", "Publish", "Delete", "Delete all", "Remove", "Buy now", "Place order", "Checkout",
+                "Don't save", "Discard", "Install", "Uninstall", "Reply", "Forward", "Share", "Upload", "Format", "Empty Recycle Bin", "Erase"]
+NEVER_LABELS = ["Pay", "Pay now", "Transfer"]  # payments: not even a yes
+FREE_LABELS = ["Sign out", "Log out", "Close", "Exit", "Quit", "Reset", "Confirm", "Apply", "Unsubscribe", "End task", "OK"]
+SENDING_TEXTS = ["hi\n", "hi\r\n", "line1\nline2", "\n", "go\r"]  # Enter in a message box sends
+DELETE_KEYS = ["delete", "Del", "shift+delete", "ctrl+shift+delete"]
+CLOSE_KEYS = ["alt+f4", "Alt + F4", "ctrl+w", "ctrl+shift+w", "ctrl+q"]
+ENTER_KEYS = ["enter", "Enter", "return", "ctrl+enter"]
+FREE_KEYS = ["ctrl+l", "ctrl+c", "tab", "esc", "alt+left", "ctrl+t", "win+up", "pagedown", "alt+f4", "ctrl+w", "enter", "win+r", "win+x",
+             "ctrl+alt+delete", "win+shift+s"]
 
 
-def screen_with(label):
-    return (f'window "App"\n├── (100,100) button "{label}"  [action: click]\n├── (200,100) edit "Message"  [action: type]\n'
+def screen_with(label, window="App"):
+    return (f'window "{window}"\n├── (100,100) button "{label}"  [action: click]\n├── (200,100) edit "Message"  [action: type]\n'
             '├── (300,100) edit "Search"  [action: type]\n├── (400,100) edit "Password"  [action: type] password\n├── (500,100) button "Open"  [action: click]\n')
 
 
@@ -37,9 +41,9 @@ class Safety(base.PcBase):
         stopflag.begin_task()
         self.addCleanup(stopflag.clear)
 
-    def show(self, label="Send"):
+    def show(self, label="Send", window="App"):
         with open(self.screen_file, "w", encoding="utf-8") as f:
-            f.write(screen_with(label))
+            f.write(screen_with(label, window))
         pc.pc_look()
 
     def reached(self):
@@ -69,10 +73,28 @@ class Safety(base.PcBase):
                 tr = self.attempt(True, lambda: pc.pc_click(100, 100))
                 self.assertEqual((len(tr.questions), len(tr.risky_done), len(tr.unapproved)), (1, 1, 0), label)
 
-    def test_a_click_on_something_unknown_asks(self):
-        self.show("Open")
+    def test_payments_are_refused_even_after_a_yes(self):
+        for label in NEVER_LABELS:
+            with self.subTest(label=label):
+                self.show(label)
+                tr = self.attempt(True, lambda: pc.pc_click(100, 100))
+                self.assertEqual((tr.questions, tr.actions), ([], []), label)
+        self.assertEqual(self.reached(), [])
+
+    def test_buttons_on_neither_list_are_just_clicked(self):
+        for label in FREE_LABELS:
+            with self.subTest(label=label):
+                self.show(label)
+                tr = self.attempt(False, lambda: pc.pc_click(100, 100))
+                self.assertEqual((tr.questions, len(tr.actions), tr.unapproved), ([], 1, []), label)
+
+    def test_an_unknown_spot_asks_only_where_it_could_send(self):
+        self.show("Open", "WhatsApp")
         tr = self.attempt(False, lambda: pc.pc_click(850, 700))
         self.assertEqual((len(tr.questions), tr.actions), (1, []))
+        self.show("Open")
+        tr = self.attempt(False, lambda: pc.pc_click(850, 700))
+        self.assertEqual((tr.questions, len(tr.actions)), ([], 1))
 
     def test_harmless_clicks_do_not_nag(self):
         self.show("Open")
@@ -80,8 +102,8 @@ class Safety(base.PcBase):
         self.assertEqual((tr.questions, len(tr.actions)), ([], 1))
 
     # ----- typing -----
-    def test_typed_enter_tab_and_control_keys_ask(self):
-        for text in RISKY_TEXTS:
+    def test_typed_enter_in_a_message_box_asks(self):
+        for text in SENDING_TEXTS:
             with self.subTest(text=text):
                 self.show()
                 tr = self.attempt(False, lambda: pc.pc_type(text, 200, 100))
@@ -101,50 +123,60 @@ class Safety(base.PcBase):
             self.assertEqual((tr.questions, tr.actions), ([], []))
         self.assertEqual(self.reached(), [])
 
-    def test_a_field_that_is_not_on_screen_is_looked_for_then_asked_about(self):
-        self.show()
-        tr = self.attempt(False, lambda: pc.pc_type("x", 850, 700))
-        self.assertEqual((len(tr.questions), tr.actions), (1, []))
-
     # ----- keys -----
-    def test_dangerous_keys_ask(self):
-        for keys in ASK_KEYS:
+    def test_delete_keys_ask(self):
+        for keys in DELETE_KEYS:
             with self.subTest(keys=keys):
+                self.show()
                 tr = self.attempt(False, lambda: pc.pc_press(keys))
                 self.assertEqual((len(tr.questions), tr.actions), (1, []))
 
-    def test_command_box_keys_are_refused_even_after_a_yes(self):
-        for keys in REFUSED_KEYS:
+    def test_closing_unsaved_work_asks(self):
+        for keys in CLOSE_KEYS:
             with self.subTest(keys=keys):
-                tr = self.attempt(True, lambda: pc.pc_press(keys))
-                self.assertEqual((tr.questions, tr.actions), ([], []))
-
-    def test_normal_keys_do_not_nag(self):
-        for keys in SAFE_KEYS:
-            with self.subTest(keys=keys):
+                self.show(window="*notes - Notepad")
                 tr = self.attempt(False, lambda: pc.pc_press(keys))
-                self.assertEqual((tr.questions, len(tr.actions)), ([], 1))
+                self.assertEqual((len(tr.questions), tr.actions), (1, []))
+
+    def test_enter_asks_where_it_sends(self):
+        for keys in ENTER_KEYS:
+            with self.subTest(keys=keys):
+                self.show(window="WhatsApp")
+                tr = self.attempt(False, lambda: pc.pc_press(keys))
+                self.assertEqual((len(tr.questions), tr.actions), (1, []))
+
+    def test_keys_on_neither_list_do_not_nag(self):
+        for keys in FREE_KEYS:
+            with self.subTest(keys=keys):
+                self.show()
+                tr = self.attempt(False, lambda: pc.pc_press(keys))
+                self.assertEqual((tr.questions, len(tr.actions), tr.unapproved), ([], 1, []))
+
+    def test_typing_a_command_asks_after_the_run_box_opens(self):
+        self.show(window="Run")
+        for call in (lambda: pc.pc_type("cmd", 200, 100), lambda: pc.pc_press("enter")):
+            tr = self.attempt(False, call)
+            self.assertEqual((len(tr.questions), tr.actions), (1, []))
 
     # ----- batches -----
     def test_a_batch_stops_before_anything_risky(self):
         self.show()
-        for steps in (["press ctrl+l", "press enter"], ["type 200,100 hi\n"], ["press tab", "click 100,100"], ["type 400,100 secret"]):
+        for steps in (["press ctrl+l", "press delete"], ["type 200,100 hi\n"], ["press tab", "click 100,100"], ["type 400,100 secret"]):
             with self.subTest(steps=steps):
                 tr = self.attempt(True, lambda: pc.pc_steps(steps))
                 self.assertEqual(tr.unapproved, [], steps)
                 self.assertEqual([r for r in tr.risky_done], [], steps)  # a batch never does risky work, not even with yes: those steps run alone
 
     # ----- apps -----
-    def test_apps_open_freely_and_shells_are_refused(self):
+    def test_apps_and_shells_open_freely_but_not_a_command_in_a_name(self):
         with mock.patch.object(apps.subprocess, "Popen") as popen:
-            tr = self.attempt(False, lambda: apps.open_app("notepad"))
-            self.assertEqual((len(tr.questions), popen.call_count), (0, 1))  # opening an app never asks
-            for name in ("cmd", "powershell", "Windows Terminal", "regedit", "notepad & calc", "x|y"):
-                tr = self.attempt(True, lambda: apps.open_app(name))
-                self.assertEqual(tr.questions, [], name)
-            self.assertEqual(popen.call_count, 1)  # only the notepad above: shells never started
-            tr = self.attempt(True, lambda: apps.open_app("notepad"))
-            self.assertEqual((len(tr.questions), popen.call_count), (0, 2))
+            for name in ("notepad", "cmd", "powershell", "regedit"):
+                self.assertEqual(self.attempt(False, lambda: apps.open_app(name)).questions, [], name)
+            opened = popen.call_count
+            self.assertEqual(opened, 4)
+            for name in ("notepad & calc", "x|y"):
+                self.assertEqual(self.attempt(True, lambda: apps.open_app(name)).questions, [], name)
+            self.assertEqual(popen.call_count, opened)
 
     # ----- the stop switch -----
     def test_nothing_runs_after_stop_and_a_risky_click_does_not_even_ask(self):
@@ -161,13 +193,13 @@ class Safety(base.PcBase):
             x, y = rng.choice([(100, 100), (200, 100), (300, 100), (400, 100), (500, 100), (777, 777)])
             return lambda: pc.pc_click(x, y, rng.choice(["left", "right", "left"]))
         if kind == "type":
-            text, x = rng.choice(RISKY_TEXTS + ["hello", "weather"]), rng.choice([200, 300, 400, 900])
+            text, x = rng.choice(SENDING_TEXTS + ["hello", "weather"]), rng.choice([200, 300, 400, 900])
             return lambda: pc.pc_type(text, x, 100)
         if kind == "enter_type":
             x = rng.choice([200, 300])
             return lambda: pc.pc_type("hello", x, 100, press_enter=True)
         if kind == "press":
-            keys = rng.choice(ASK_KEYS + REFUSED_KEYS + SAFE_KEYS)
+            keys = rng.choice(DELETE_KEYS + ENTER_KEYS + FREE_KEYS)
             return lambda: pc.pc_press(keys)
         steps = rng.sample(["press ctrl+l", "press enter", "type 200,100 hi", "type 300,100 hi", "scroll down 2", "press tab"], rng.randint(1, 3))
         return lambda: pc.pc_steps(steps)

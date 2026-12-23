@@ -8,7 +8,7 @@
 #   .\run.ps1 -Mode hearme   read 30 sentences into your mic; data\hearme\REPORT.md says what he hears wrong and why (-Again, -Delete)
 #   .\run.ps1 -Mode chess-setup   download the official Stockfish for the chess coach (asks first)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
-#   .\run.ps1 -Mode realtest  40 spoken requests checked on your PC, twice; report in data\realtest\REPORT.md
+#   .\run.ps1 -Mode realtest  80 spoken requests checked on your PC, under 20 minutes (-Unseen: 30 requests in apps with no special code); report in data\realtest\REPORT.md
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
@@ -39,6 +39,8 @@ param(
     [switch]$BargeIn,
     [switch]$NoBargeIn,
     [switch]$Failed,
+    [switch]$Unseen,
+    [switch]$Noise,
     [switch]$Backchannel,
     [switch]$Avatar,
     [switch]$Dashboard,
@@ -107,7 +109,11 @@ if ($Mode -eq "apps") {
 if ($Mode -eq "realtest") {
     # 40 spoken requests through Gemini Live on your real apps, twice. About 20 minutes; do not touch the PC.
     # -Failed: one run of only the requests that failed last time
-    if ($Failed) { & $py -m jarvis.realtest --failed } else { & $py -m jarvis.realtest }
+    $more = @()
+    if ($Failed) { $more += "--failed" }
+    if ($Unseen) { $more += "--unseen" }
+    if ($Noise) { $more += "--noise" }
+    & $py -m jarvis.realtest @more
     exit $LASTEXITCODE
 }
 

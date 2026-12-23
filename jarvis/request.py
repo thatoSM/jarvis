@@ -21,7 +21,7 @@ PRIVATE_ARGS = ("text", "content", "note", "fact", "value", "steps", "instructio
 PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search")
 # One failed action is made good only by a later action of the same kind that works.
 _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
-           "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_press": "input"}
+           "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_use": "input", "pc_press": "input"}
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait"}
@@ -29,8 +29,12 @@ READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes",
 LOOKS = READS | {"pc_wait_for"}
 # Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.
 FINAL_REFUSALS = {"blocked_key", "blocked_app", "bad_name", "command_window", "password", "protected", "money_page", "sensitive",
-                  "user_no", "no_yes"}
+                  "user_no", "no_yes", "person_game"}
+_OPENERS = {"open_app": "app_name", "windows_search": "query", "pc_type_window": "window"}
 _ADMITTED = re.compile(r"\b(no|not|nothing|won't|refused|only|stopped|never)\b|n't\b", re.I)
+
+
+CLICK_CHANGED = ("the screen changed", "the screen picture changed")  # what tools/pc.py's check says it saw
 
 
 def failed(value) -> bool:
@@ -79,6 +83,8 @@ class Request:
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
         self.traced = False  # its line in data/traces.jsonl has been written
         self.fails = {}  # (tool, reason) -> how often
+        self.clicked = False  # a click or key of this request changed the screen
+        self.target = ""  # the app this request opened or switched to: keys go there and nowhere else
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
@@ -149,11 +155,24 @@ class Request:
         family = None if name in READS else _FAMILY.get(name, name)
         if family and bad:
             self.problems.pop(family, None)  # the newest one goes last
-            self.problems[family] = result.say
+            # WHY: "the screen changed, so I did not click" after a click that worked sounded as if nothing had happened
+            self.problems[family] = "I clicked and the screen changed, but I could not do the step after that." \
+                if self.clicked and family == "input" and result.reason != "person_game" else result.say
         elif family and result.status == res.OK:
             self.problems.pop(family, None)
             if family == "type":
                 self.problems.pop("input", None)
+        if result.status == res.OK:
+            if name in ("pc_click", "pc_use", "pc_steps", "pc_press", "pc_type") and result.checked in CLICK_CHANGED:
+                self.clicked = True
+            if name in _OPENERS:
+                self.target = str((args or {}).get(_OPENERS[name], ""))
+                if self.target.lower() in ("chrome", "google chrome", "edge", "microsoft edge", "brave", "firefox", "search"):
+                    self.target = "" if self.target.lower() == "search" else "browser"
+            elif name in ("open_website", "pc_tabs"):
+                self.target = "browser"
+            elif name in ("pc_click", "pc_use"):
+                self.target = ""  # the click chose its own window
         if bad:
             key = (name, reason_of(result))
             self.fails[key] = self.fails.get(key, 0) + 1

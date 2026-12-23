@@ -61,11 +61,12 @@ class Switch(unittest.TestCase):
         self.addCleanup(lambda: (config.DATA_DIR / "features.json").unlink(missing_ok=True))
         (config.DATA_DIR / "features.json").unlink(missing_ok=True)
 
-    def test_off_until_turned_on(self):
+    def test_on_by_default_and_can_be_turned_off(self):
         patch = mock.patch.object(chesscoach, "engine_path", lambda: "stockfish")
         patch.start()
         self.addCleanup(patch.stop)
-        self.assertFalse(features.on("chess"))
+        self.assertTrue(features.on("chess"))
+        localcmd.try_local("turn the chess coach off")
         for phrase in ("why", "hint", "why is the sky blue"):
             self.assertIsNone(features.try_local(phrase, phrase), phrase)
         self.assertEqual(str(localcmd.try_local("Jarvis, turn on chess coach")), "Chess coach is on.")

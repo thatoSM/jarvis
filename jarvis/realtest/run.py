@@ -1,4 +1,4 @@
-"""Runs the 40 requests. Each is spoken by a second Piper voice straight into Gemini Live (the real path: transcripts, tool
+"""Runs the 80 requests. Each is spoken by a second Piper voice straight into Gemini Live (the real path: transcripts, tool
 calls, yes/no permission, one answer), with the real tools on real apps. Then the PC is checked and tidied."""
 import os
 import re
@@ -19,6 +19,8 @@ from ..winproc import NO_WINDOW
 from . import cases as case_list
 from . import score
 from .cases import CASES, maths_page
+from .noise import NOISE_CASES, TV
+from .unseen import UNSEEN
 
 CHUNK = 2048  # samples per message, as the real microphone sends them
 _OUTAGE = re.compile(r"\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN|opening handshake", re.I)
@@ -32,6 +34,7 @@ MATHS = ("<!doctype html><title>Jarvis test maths jarvis-test</title><body style
          "domain [-4, 0] and range [1, 6].</p><p>g(x) = -3 f(x + 3) + 3</p><p>Find the domain and the range of g.</p></body>")
 
 
+NOISE_AFTER = 1.2  # seconds of quiet before the noise: Google has to know you have finished
 TURN_GAP, TURN_WAIT = 2.0, 30.0  # quiet after his answer before the next request; the longest to wait for one
 
 
@@ -39,7 +42,8 @@ class SpokenSource:
     """Stands in for the microphone: plays the clip in real time, then room silence. Waits while he is talking.
     With several clips, the next one is spoken when answered(n) says request n has had its answer."""
 
-    def __init__(self, clip, muted, clock=time.monotonic, answered=lambda n: None):
+    def __init__(self, clip, muted, clock=time.monotonic, answered=lambda n: None, noise=None):
+        self.noise = noise  # other people talking after your words are over (run.ps1 -Noise)
         self.clips = list(clip) if isinstance(clip, list) else [clip]
         self.clip, self.muted, self.clock, self.answered = self.clips[0], muted, clock, answered
         self.ended_at = None
@@ -63,7 +67,12 @@ class SpokenSource:
                         if (heard and self.clock() - heard >= TURN_GAP) or self.clock() - over >= TURN_WAIT:
                             self.clip, at, over, self.ended_at = self.clips[n], 0, None, None
                             n += 1
-                    block = np.concatenate([block, np.zeros(CHUNK - len(block), np.int16)])
+                    rest = np.zeros(CHUNK - len(block), np.int16)
+                    late = self.clock() - over - NOISE_AFTER
+                    if self.noise is not None and len(self.noise) >= CHUNK and late >= 0:
+                        start = int(late * 16000) % (len(self.noise) - CHUNK + 1)
+                        rest = self.noise[start:start + len(rest)]
+                    block = np.concatenate([block, rest])
                 on_chunk(block.tobytes())
         self._thread = threading.Thread(target=run, daemon=True, name="realtest-mic")
         self._thread.start()
@@ -160,6 +169,20 @@ class World:
                                                "--disable-sync", "--new-window", *files], creationflags=NO_WINDOW))
         time.sleep(3.0)
 
+    def site(self, url):
+        """A real website in the throw-away profile: never your own browser, tabs or sign-ins."""
+        self._show([url])
+        from .. import winfocus
+        host = url.split("//", 1)[1].split("/")[0].removeprefix("www.").removeprefix("docs.").removeprefix("developer.").split(".")[0]
+        words = {"python": "python", "mozilla": "mdn", "duckduckgo": "duckduckgo", "timeanddate": "timeanddate", "openstreetmap": "openstreetmap"}
+        want = words.get(host, host)
+        deadline = time.monotonic() + FRONT_WAIT
+        while env.IS_WIN and not winfocus.focus(lambda t: want in t.lower().replace(" ", ""), wait=1.0):
+            if time.monotonic() >= deadline:
+                raise CouldNotCheck(f"{url} did not come to the front (no internet?), so nothing was done")
+            time.sleep(1.0)
+        self.window = None  # not one of our own test pages
+
     def browser(self, names):
         files = []
         for name in names:
@@ -254,7 +277,7 @@ class World:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-def run_case(case, clip, world, make_session):
+def run_case(case, clip, world, make_session, noise=None):
     """One request. make_session(source_factory, player_factory) -> a LiveSession wired like the real one."""
     lines, spoken_local, last = [], [], [None]
     source = []
@@ -263,7 +286,7 @@ def run_case(case, clip, world, make_session):
         return last[0] if len(score.answers(lines)) >= n else None
 
     def source_factory(mic, muted):
-        source.append(SpokenSource(clip, muted, answered=answered))
+        source.append(SpokenSource(clip, muted, answered=answered, noise=noise))
         return source[0]
 
     outage = []
@@ -369,11 +392,11 @@ def run_case(case, clip, world, make_session):
     return row
 
 
-def retry_outages(rows, cases, again, sleep=time.sleep):
+def retry_outages(rows, cases, again, sleep=time.sleep, room=lambda seconds: True):
     """What could not be checked (Google unavailable, page not visible) is tried again at the end of the run, up to 3 times."""
     for wait in RETRY_WAITS:
         waiting = [i for i, row in enumerate(rows) if score.left_out(row)]
-        if not waiting:
+        if not waiting or not room(wait + 20 * len(waiting)):
             return
         print(f"\n{len(waiting)} could not be checked: trying those again in {wait:g} s")
         sleep(wait)
@@ -457,13 +480,19 @@ def clips(cases):
 
 def main(argv=None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="40 spoken requests on your real PC, checked on the PC")
-    ap.add_argument("--runs", type=int, default=2)
+    ap = argparse.ArgumentParser(description="80 spoken requests on your real PC, checked on the PC")
+    ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--minutes", type=float, default=20.0, help="stop starting new requests so the run ends within this")
     ap.add_argument("--only", default="", help="comma list of case ids")
     ap.add_argument("--failed", action="store_true", help="one run of only the requests that failed in the last report")
+    ap.add_argument("--unseen", action="store_true", help="10 apps and websites with no special code, 3 tasks each")
+    ap.add_argument("--noise", action="store_true", help="20 long answers with a TV talking behind them")
     args = ap.parse_args(argv)
+    every, name, need = (UNSEEN, "REPORT-UNSEEN.md", 25) if args.unseen else (CASES, "REPORT.md", 40)
+    if args.noise:
+        every, name, need = NOISE_CASES, "REPORT-NOISE.md", 19
     if args.failed:
-        last = config.DATA_DIR / "realtest" / "REPORT.md"
+        last = config.DATA_DIR / "realtest" / name
         ids = score.failed_ids(last.read_text(encoding="utf-8")) if last.exists() else []
         if not ids:
             print("Nothing to re-run: there is no report, or nothing failed in it. Run  .\\run.ps1 -Mode realtest")
@@ -475,40 +504,52 @@ def main(argv=None) -> int:
     if not config.GEMINI_API_KEY:
         print("GEMINI_API_KEY is empty in .env: realtest talks to the real Gemini Live.")
         return 2
-    chosen = [c for c in CASES if not args.only or c.id in args.only.split(",")]
+    chosen = [c for c in every if not args.only or c.id in args.only.split(",")]
     skipped = [c.id for c in chosen if any(not env.which(n) for n in c.needs)]
     chosen = [c for c in chosen if c.id not in skipped]
     print(f"{len(chosen)} requests, {args.runs} runs. Do not touch the mouse or keyboard. Close your own Notepad and Calculator first.")
     spoken = clips(chosen)
+    noise = None
+    if args.noise:
+        heard = clips([case_list.Case("tv", " ".join(TV), None)])["tv"]
+        noise = (heard * 0.5).astype(np.int16)  # a TV across the room, not someone at the microphone
     from ..stt import Transcriber
     stt = Transcriber()
     make = real_session(stt.transcribe)
     speakerid.current = lambda *_a, **_k: None  # the test voice is not yours: the speaker lock would ignore every request
-    config.FOLLOWUP_SECONDS = 6.0  # the line closes 6 s after his answer, so the next request starts clean
+    config.FOLLOWUP_SECONDS = 4.0  # the line closes 4 s after his answer, so the next request starts clean
     out = config.DATA_DIR / "realtest"
     out.mkdir(parents=True, exist_ok=True)
-    report = out / "REPORT.md"
-    world, runs = World(), []
+    report = out / name
+    world, runs, late = World(), [], []
+    began = time.monotonic()
+
+    def room(seconds):
+        return time.monotonic() - began + seconds < args.minutes * 60
     try:
         for n in range(args.runs):
             rows = []
             runs.append(rows)
             for i, case in enumerate(chosen, 1):
+                if not room(30):
+                    late += [c.id for c in chosen[i - 1:]]
+                    print(f"\nThe {args.minutes:g} minute limit is reached: {len(chosen) - i + 1} requests were not run.")
+                    break
                 print(f"\n[run {n + 1}, {i}/{len(chosen)}] {case.say}")
-                row = run_case(case, spoken[case.id], world, make)
+                row = run_case(case, spoken[case.id], world, make, noise)
                 rows.append(row)
                 print(f"   -> {'ok' if row['correct'] else 'FAILED'} ({row['evidence']})")
-                report.write_text(score.report(runs, skipped), encoding="utf-8")  # saved after every request
-            retry_outages(rows, chosen, lambda case: run_case(case, spoken[case.id], world, make))
-            report.write_text(score.report(runs, skipped), encoding="utf-8")
+                report.write_text(score.report(runs, skipped, late, need), encoding="utf-8")  # saved after every request
+            retry_outages(rows, chosen, lambda case: run_case(case, spoken[case.id], world, make, noise), room=room)
+            report.write_text(score.report(runs, skipped, late, need), encoding="utf-8")
     except KeyboardInterrupt:
         print("Stopped.")
     finally:
         world.close()
         confirm.set_confirmer(None)
-    print("\n" + score.report(runs, skipped).split("\n| id")[0])
+    print("\n" + score.report(runs, skipped, late, need).split("\n| id")[0])
     print(f"Report: {report}")
-    return 0 if score.verdict(runs) == "PASS" else 1
+    return 0 if not late and score.verdict(runs, need) == "PASS" else 1
 
 
 if __name__ == "__main__":

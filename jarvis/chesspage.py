@@ -74,6 +74,23 @@ def kind(title: str) -> str:
     return "blocked" if _CHESS_SITE.search(name) else "other"
 
 
+PERSON_PAGE = ("That chess page may be a game against a person, so I will not click, press or type anything there, "
+               "even if you say yes.")
+
+
+# chess-site pages where no game against a person can be going on
+_NO_GAME = re.compile(r"^(?:lichess\.org\s*[•·|-]\s*free online chess|.*\b(?:puzzles?|training|study|studies|learn|lessons?|practice|"
+                      r"preferences|settings|profile|forum|blog|videos?|news|openings?)\b\s*[•·|-]\s*(?:lichess\.org|chess\.com))$", re.I)
+
+
+def input_refusal(*titles) -> str:
+    """Why no click, key or typing may go to these windows: "" when it may. Checked right before every input."""
+    for title in titles:
+        if title and kind(title) == "blocked" and not _NO_GAME.match(page_title(title)):
+            return PERSON_PAGE
+    return ""
+
+
 def why_blocked(title: str, text: str) -> str:
     """The one sentence for a chess-site page where help is refused."""
     if _BOT.search(text or ""):

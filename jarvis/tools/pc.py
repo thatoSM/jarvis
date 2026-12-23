@@ -11,13 +11,14 @@ file-system and process tools of Windows-MCP are NOT passed on. Rules, decided i
 Speed: every action answers with the new screen list (so no extra pc_look round trip to the model), pc_steps runs several
 SAFE steps in one call, pc_wait_for waits for something to appear instead of sleeping, and every action's time is logged."""
 import csv
+import difflib
 import json
 import re
 import sys
 import threading
 import time
 
-from .. import chesspage, config, confirm, fileguard, figures, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import result as res
 from ..confirm import destructive
@@ -33,13 +34,6 @@ _last_dom = False  # how the last pc_look was asked, so a quiet re-look sees the
 # real line (from the Windows CI): ├── (309,744) split button "New Tab"  [action: click]  [toggle:off]
 _ELEMENT = re.compile(r'\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s+([a-z][a-z ]*?)\s+"(.*)"\s+\[action:[^\]]*\](.*)$')
 
-# A click or Enter on an element with one of these words can't be undone (or sends something to other people)
-RISKY_WORDS = (
-    "send", "submit", "post", "publish", "tweet", "buy", "purchase", "pay", "checkout", "check out", "place order", "order",
-    "delete", "remove", "discard", "erase", "empty", "uninstall", "unsubscribe", "sign out", "log out", "logout",
-    "transfer", "confirm", "apply", "save as", "don't save", "dont save", "do not save", "close", "exit", "quit", "reply",
-    "forward", "share", "upload", "install", "format", "reset", "terminate", "end task",
-)
 SECRET_WORDS = ("password", "passcode", "passphrase", "pin code", "cvv", "cvc", "security code", "card number", "one-time code", "otp")
 # Windows-MCP turns "\n" into {Enter} and "\t" into {Tab} when typing, so they are key presses, not text.
 # A plain newline is only fine inside a text editor, where Enter just starts a new line.
@@ -165,11 +159,10 @@ def _has_word(text: str, words) -> bool:
 
 
 def _money_page(el=None):
-    """Banking, payment and sign-in pages: Jarvis stops and the user does it (never a yes/no for these)."""
+    """Payments are on the NEVER list: a pay button, or anything that confirms on a bank or payment page."""
     title = front_window(el)
-    why = sight.is_sensitive(title) if title else None
-    if why and not why.startswith("a secret file"):
-        return res.refused(f"This looks like a banking, payment or sign-in page ({why}). I stop here: please do this part yourself, then tell me to carry on.", "money_page")
+    if el is not None and myrules.payment(el[3], title):
+        return res.refused(f"'{el[3]}' makes a payment, and I never do payments. Please press it yourself.", "money_page")
     return None
 
 
@@ -192,7 +185,7 @@ _spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # second
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
 _NO_SCREEN = ("stopped", "cancelled", "paused", "show_me")  # reasons after which nothing more is read from the screen
-_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode")
+_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode", "person_game", "wrong_window")
 
 
 def _blocked(text: str) -> bool:
@@ -230,6 +223,45 @@ def _point_instead(name: str, args: dict) -> str:
                        "then wait until they say they are done, then pc_look.", "show_me", "I pointed at it for you, and did not do it myself.")
 
 
+def _person_game(el=None):
+    """The NEVER list (a game against a person, an online game, your own never windows) for the window in front and the one
+    aimed at. A refusal, else None."""
+    words = myrules.never_input(front_window(), front_window(el) if el is not None else "")
+    return res.refused(words, "person_game", words) if words else None
+
+
+_SHELL_WINDOWS = ("", "taskbar", "desktop", "program manager", "search", "start")
+
+
+def _is_named(wanted: str):
+    """Does a window title belong to what was asked for? "browser" = any browser."""
+    wanted = wanted.lower().replace("\u200b", "").strip()
+    if wanted == "browser":
+        return winfocus.is_browser
+    return lambda title: bool(re.search(r"(?<![a-z0-9])" + re.escape(wanted) + r"(?![a-z0-9])", (title or "").lower().replace("\u200b", "")))
+
+
+def _right_window(name: str, args: dict, el=None):
+    """The window meant must be in front before every click, key and word. Brings it forward; a refusal when it will not come.
+    Meant = the window of the thing aimed at; for keys, the app this request just opened or switched to."""
+    if el is not None:
+        wanted = el[5] if len(el) > 5 else ""
+    else:
+        keys = str(args.get("shortcut", "")).lower()
+        if name != "Shortcut" or "win" in keys or keys in ("alt+tab", "esc"):
+            return None
+        wanted = confirm.current().target
+    if wanted.strip().lower() in _SHELL_WINDOWS:
+        return None
+    match = _is_named(wanted)
+    if match(sight.foreground_title()) or not any(match(t) for _h, t in winfocus.windows()):
+        return None  # already in front, or no window goes by that name (a menu, a popup): nothing to bring forward
+    if winfocus.focus(match):
+        return None
+    return res.failed(f"I did not do it: {wanted!r} is not in front and Windows would not bring it forward.", "wrong_window",
+                      say="I stopped, because the right window was not in front.")
+
+
 def _call(name: str, args: dict, timeout=None) -> str:
     if name in _ACTIONS or name in ("Screenshot",) or args.get("use_vision"):
         from .. import gamemode
@@ -246,6 +278,13 @@ def _call(name: str, args: dict, timeout=None) -> str:
         if health.window_is_elevated():
             return res.failed(f"PC control failed: {health.ELEVATED}", "elevated",
                               say="I could not do it: the window in front runs as administrator.")
+    if name in ("Click", "Type", "Shortcut"):  # last thing before the input: no yes, retry or batch gets past it
+        loc = args.get("loc")
+        el = element_at(*loc) if loc else None
+        if refusal := _person_game(el):
+            return refusal
+        if wrong := _right_window(name, args, el):
+            return wrong
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
@@ -388,7 +427,7 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
                     verify.record(True)
                 outcome = verdict
             trouble = _app_trouble(windows_before)
-            if ok and res.of(trouble).reason == "hung":
+            if ok and res.of(trouble).reason == "hung" and not (label == "click" and res.of(verdict).status == res.OK):
                 outcome = trouble
             verdict += trouble
             text += ("\n" + verdict.lstrip("\n") if verdict else "") + "\n\nScreen now (read right after this step):\n" + state
@@ -405,12 +444,14 @@ _judged = {}  # (x, y) -> (element name, time) of the element the last click che
 def _click_precheck(x, y, button="left", double=False):
     """Look again and make sure the thing we are about to click is still there. Returns a refusal text or None."""
     seen = element_at(x, y)  # what the brain saw at the last pc_look
+    if refusal := _person_game(seen):  # never ask about a click that will be refused
+        return refusal
+    if refusal := _money_page(seen):
+        return refusal
     if _in_calculator(seen):
         return USE_KEYBOARD
     if intent.search_type_only():
         return res.refused("I did not click: you asked me only to type in search.", "asked_only_type")
-    if err := _money_page():
-        return err
     if err := look_again():
         return res.failed(err + " I did not click.", "no_screen")
     now = element_at(x, y)
@@ -448,14 +489,15 @@ def _app_trouble(windows_before):
 
 
 def _click_risk(x, y, button="left", double=False):
-    """None = safe, or the reason we ask. Unknown elements ask."""
+    """None = just click. Otherwise why we ask: only what is on the ASK FIRST list."""
     el = element_at(x, y)
     if el is None:
-        return "I'm not sure what is at that spot"
+        # an unnamed spot in a chat or mail window can be the send arrow
+        return "that may be the send button" if myrules.talk_window(front_window()) else None
     if button == "right":
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
-    if _has_word(el[3], RISKY_WORDS):
-        return f"that is the '{el[3]}' button"
+    if category := myrules.asks_for(el[3]):
+        return f"that is the '{el[3]}' button, which would {category}"
     return None
 
 
@@ -540,11 +582,15 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
         if err := look_again():
             return res.failed(err + " I did not type.", "no_screen")
     el = element_at(x, y)
+    if refusal := _person_game(el):
+        return refusal
     if _in_calculator(el) and el[2] == "button":
         return USE_KEYBOARD
     if _is_secret_field(el):
         return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password")
-    return _no(fileguard.refusal_for_secret(front_window(el))) or _money_page(el)
+    if (press_enter or "\n" in text) and myrules.bank_page(front_window(el)):
+        return res.refused("I did not type: Enter on a bank or payment page can pay, and I never do payments.", "money_page")
+    return _no(fileguard.refusal_for_secret(front_window(el)))
 
 
 # (window, when) of the last text typed into a search box, address bar or Calculator: Enter right after it sends nothing
@@ -568,24 +614,17 @@ def _is_safe_field(el) -> bool:
 
 
 def _type_reason(text, x, y, press_enter=False, clear=False):
-    """Why typing needs a yes/no, or None."""
+    """Why typing needs a yes/no, or None: only run a command, send, or delete (wiping your text)."""
     el = element_at(x, y)
-    if _is_safe_field(el):
-        other = _control_chars(text.replace("\r\n", "\n")) - {"\n"}  # a new line only runs the search; Tab or Esc leave the box
-        return ("Tab" if "\t" in other else "a control key") if other else None
-    if el is not None and el[2] in EDITOR_KINDS and (why := fileguard.change_reason(front_window(el))):
-        return why  # an existing document: never typed into or cleared unasked
-    keys = _control_chars(text.replace("\r\n", "\n"))
-    if keys == {"\n"} and _in_editor(el):
-        keys = set()  # a new line in Notepad is just a new line
-    if keys:
-        return "Enter" if "\n" in keys or "\r" in keys else "Tab" if "\t" in keys else "a control key"
-    if clear and el is not None and el[2] in EDITOR_KINDS and fileguard.is_editor(front_window(el)) and not fileguard.ours(front_window(el)):
-        return "clear: " + front_window(el) + " did not write"  # wiping a field that holds text we did not write
-    if press_enter and not (el and _has_word(el[3], SAFE_ENTER_WORDS)):
-        return "Enter"  # Enter in a chat or form field sends it
-    if el is None:
-        return "unknown field"
+    title = front_window(el)
+    if myrules.command_window(title):
+        return "run a command"
+    enters = press_enter or bool(_control_chars(text.replace("\r\n", "\n")) & {"\n", "\r"})
+    if enters and not _is_safe_field(el) and not _in_editor(el) and myrules.enter_category(title, el[3] if el else ""):
+        return "Enter"
+    if clear and el is not None and el[2] in EDITOR_KINDS and fileguard.is_editor(title) and not fileguard.ours(title) \
+            and not fileguard.new_and_empty(title):
+        return "clear: " + title + " did not write"  # wiping a field that holds text we did not write
     return None
 
 
@@ -599,8 +638,8 @@ def _type_question(text, x, y, press_enter=False, clear=False):
     shown = text if len(text) <= 60 else text[:57] + "..."
     shown = shown.replace("\r\n", " Enter ").replace("\n", " Enter ").replace("\r", " Enter ").replace("\t", " Tab ")
     reason = _type_reason(text, x, y, press_enter, clear)
-    if reason == "unknown field":
-        return f'Type "{shown}" into a field I cannot identify?'
+    if reason == "run a command":
+        return f'Run a command: type "{shown}" there?'
     if reason and reason.endswith("did not write"):
         return f'Change {reason}: type "{shown}" there?'
     return f'Type "{shown}" and press {reason} (this may send or submit it)?'
@@ -644,10 +683,10 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
 
 
 # ---------- keys ----------
-_ASK_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q", "delete", "del", "shift+delete", "shift+del",
-             "ctrl+shift+delete", "ctrl+shift+del", "enter", "return", "ctrl+enter", "ctrl+return", "shift+enter", "ctrl+shift+enter",
-             "alt+enter", "ctrl+shift+n", "ctrl+backspace"}
-_REFUSED_KEYS = {"win+r", "win+x", "ctrl+alt+delete", "ctrl+alt+del", "win+shift+s"}
+_DELETE_KEYS = {"delete", "del", "shift+delete", "shift+del", "ctrl+shift+delete", "ctrl+shift+del"}
+_ERASE_KEYS = {"backspace", "ctrl+backspace", "ctrl+x"}  # these delete only inside a document
+_CLOSE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q"}
+_ENTER_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return", "shift+enter", "ctrl+shift+enter", "alt+enter"}
 
 
 def _norm_keys(keys: str) -> str:
@@ -655,38 +694,45 @@ def _norm_keys(keys: str) -> str:
 
 
 def _key_refusal(keys: str):
+    if refusal := _person_game():
+        return refusal
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n", "ctrl+shift+n") and intent.tab_only():
         return res.refused("I did not press it: you asked to close or switch a tab, not to open one.", "asked_tab")
     if _norm_keys(keys) in ("enter", "return") and intent.search_type_only():
         return res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type")
-    if _norm_keys(keys) in _REFUSED_KEYS:
-        return res.refused(f"I won't press {keys}: it opens a command box or a system screen.", "blocked_key")
+    if _norm_keys(keys) in _ENTER_KEYS and myrules.bank_page(front_window()):
+        return res.refused("I did not press Enter: on a bank or payment page it can pay, and I never do payments.", "money_page")
     if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:
         return _no(fileguard.refusal_for_secret(front_window()))
 
 
+def _key_reason(keys: str):
+    """The ASK FIRST category this key falls under here, or None."""
+    k, title = _norm_keys(keys), front_window()
+    if k in _ENTER_KEYS:
+        if _is_tool_window(title) or _just_typed_safely(title) or _is_notepad(title):
+            return None  # Enter in a search box, address bar, Calculator or Notepad sends nothing
+        box = uia.focused() or {}
+        return myrules.enter_category(title, box.get("name", ""))
+    if k in _DELETE_KEYS:
+        if _is_tool_window(title) or (fileguard.is_editor(title) and (fileguard.new_and_empty(title) or fileguard.ours(title))):
+            return None
+        return "delete"
+    if k in _ERASE_KEYS:
+        return "delete text you wrote" if fileguard.change_reason(title) else None
+    if k in _CLOSE_KEYS:
+        return "close unsaved work" if myrules.unsaved(title) else None
+    return None
+
+
 def _key_needs_question(keys: str) -> bool:
-    if overlay.show_me_on():
-        return False
-    k = _norm_keys(keys)
-    title = front_window()
-    if k in ("enter", "return") and (_is_tool_window(title) or _just_typed_safely(title)):
-        return False  # Enter in a search box, address bar or Calculator sends nothing
-    if k in ("delete", "del") and _is_tool_window(title):
-        return False
-    if k in ("enter", "return", "shift+enter") and _is_notepad(title):
-        return False  # a new line in Notepad sends nothing
-    return k in _ASK_KEYS or (k in fileguard.TEXT_CHANGING_KEYS and _key_text_reason() is not None)
-
-
-def _key_text_reason():
-    return fileguard.change_reason(front_window())
+    return not overlay.show_me_on() and _key_reason(keys) is not None
 
 
 def _key_question(keys: str) -> str:
-    if (why := _key_text_reason()) and _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS:
-        return f"Press {keys} in {why}?"
-    return f"Press {keys}? (it can send, delete or close something)"
+    title = front_window()
+    where = f' in "{title}"' if fileguard.is_editor(title) else ""
+    return f"Press {keys}{where}? (it would {_key_reason(keys)})"
 
 
 @destructive(_key_question, precheck=_key_refusal, ask_if=_key_needs_question)
@@ -749,8 +795,6 @@ def _type_in_notepad(text: str) -> str:
 
 USE_KEYBOARD = ("I did not click: Calculator is typed on the keyboard, not clicked. Call pc_type_window with window 'Calculator' and "
                 "the whole sum, like '6*7='.")
-# typing here would be running commands
-COMMAND_WINDOWS = ("command prompt", "powershell", "terminal", "cmd.exe", "registry editor", "windows security")
 
 
 def _is_notepad(title: str) -> bool:
@@ -794,13 +838,11 @@ def _front_window_refusal(window: str, text: str):
     if not winfocus.focus(_named(window)):
         return res.failed(f"I did not type: there is no window called {window!r} that I could bring to the front.", "no_window")
     title = sight.foreground_title()
+    if words := myrules.never_input(title):
+        return res.refused(words, "person_game", words)
     if health.window_is_elevated():
         return res.failed(f"PC control failed: {health.ELEVATED}", "elevated", say="I could not type: that window runs as administrator.")
     low = title.strip().lower()
-    if low == "run" or any(word in low for word in COMMAND_WINDOWS):
-        return res.refused("I won't type there: it would run commands.", "command_window")
-    if why := sight.is_sensitive(title):
-        return res.refused(f"I did not type: {why}.", "sensitive")
     if low == "calculator" and calculator_keys(text) is None:
         return res.failed("I did not type: give the Calculator the sum as keys, like '12+30='.", "bad_arguments")
     box = uia.focused()
@@ -813,14 +855,14 @@ def _window_type_reason(window: str, text: str):
     title = sight.foreground_title()
     if window.strip().lower() in ("search", "windows search") or title.strip().lower() == "calculator":
         return None
+    if myrules.command_window(title):
+        return "run a command"
     keys = _control_chars(text.replace("\r\n", "\n"))
-    if _is_notepad(title):
-        if keys - {"\n"}:
-            return "Tab or a control key"
-        return fileguard.change_reason(title)
-    if keys:
-        return "Enter or Tab (this may send it)"
-    return "I cannot tell which box has the cursor" if uia.focused() is None else None
+    if keys & {"\n", "\r"} and not _is_notepad(title):
+        box = uia.focused() or {}
+        if category := myrules.enter_category(title, box.get("name", "")):
+            return f"Enter would {category}"
+    return None
 
 
 @destructive(lambda window, text: f'Type "{text[:60]}" into {window}? ({_window_type_reason(window, text)})', precheck=_front_window_refusal,
@@ -866,17 +908,15 @@ def pc_type_window(window: str, text: str) -> str:
 
 
 # ---------- closing a browser tab ----------
-UNSAVED_WORDS = ("compose", "new message", "draft", "unsaved", "editing", "untitled", "new post", "write")
-
-
 def _unsaved_risk(title: str) -> bool:
-    low = title.lower()
-    return low.startswith("*") or any(w in low for w in UNSAVED_WORDS)
+    return myrules.unsaved(title) or any(w in title.lower() for w in ("editing", "new post"))
 
 
 def _tab_refusal(title_contains: str):
     if not title_contains.strip():
         return res.asked("Tell me which tab to close, for example 'Gmail'.")
+    if _front_match(title_contains) and (refusal := _person_game()):
+        return refusal
     if not sight.foreground_title():
         return res.failed("I cannot read the window title here, so I did not close anything.", "no_title")
     return None
@@ -1162,8 +1202,59 @@ def pc_show_me_how(on: bool = True) -> str:
                   else "Show-me mode OFF: you act on the PC again.", "mode switched")
 
 
+# ---------- one general way: find a control by its name, use it, check ----------
+_TEXT_KINDS = ("edit", "document", "text", "combo box")
+
+
+def _find_control(wanted: str, typing: bool):
+    """The element on the last screen list that best fits the name. The window in front wins; None when nothing fits."""
+    want = " ".join(wanted.lower().split())
+    front = sight.foreground_title().lower()
+    best = None
+    for el in _elements:
+        name = " ".join(el[3].lower().split())
+        if not name or (typing and el[2] not in _TEXT_KINDS):
+            continue
+        if name == want:
+            score = 4.0
+        elif re.search(r"(?<![a-z0-9])" + re.escape(want) + r"(?![a-z0-9])", name):
+            score = 3.0 + len(want) / len(name) / 2
+        else:
+            score = 2.0 * difflib.SequenceMatcher(None, want, name).ratio()
+            if score < 1.5:
+                continue
+        if front and el[5] and el[5].lower() in front:
+            score += 0.2
+        if best is None or score > best[0]:
+            best = (score, el)
+    return best[1] if best else None
+
+
+def pc_use(control: str, text: str = "") -> str:
+    """Use a button, box, switch, link or menu item BY ITS NAME in any app or website: it finds it (the window, then the web page, then further down), clicks it or types into it, and checks the screen changed. Try this first when you know what the control is called.
+
+    Args:
+        control: The name shown on the control, for example 'Night light' or 'Search'.
+        text: Leave empty to click it. Give words to type them into it.
+    """
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    for step, dom in enumerate((False, True, False, False)):
+        if step >= 2:
+            if _blocked(moved := res.of(_do_scroll("down", 5))):
+                return moved
+        state = _read_screen(dom, LOOK_CHARS)
+        if _blocked(state):
+            return state
+        if found := _find_control(control, bool(text)):
+            return pc_type(text, found[0], found[1]) if text else pc_click(found[0], found[1])
+    seen = sorted({e[3] for e in _elements if e[3]})[:25]
+    return res.failed(f"I found no control called {control!r}, also after looking in the page and scrolling down. I can see: {', '.join(seen)}. "
+                      "Pick one of those, or try another way (a menu, a keyboard shortcut, search).", "not_found", say=f"I could not find {control}.")
+
+
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
 
-PC_TOOLS = [pc_look, pc_read_screen, pc_click, pc_type, pc_type_window, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
+PC_TOOLS = [pc_look, pc_read_screen, pc_use, pc_click, pc_type, pc_type_window, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

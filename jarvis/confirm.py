@@ -63,13 +63,30 @@ def set_confirmer(fn) -> None:
     _confirmer = fn
 
 
+# "I'm asking you to close it" / "just do it" / "I told you to send it": you insist, so it is a yes
+_INSISTS = re.compile(r"\b(?:i(?:'m| am)? (?:asking|telling)|i (?:asked|told)) you to (?!stop|wait|not\b)\w+|\bjust (?:do|close|delete|send|post|buy|install|run) (?:it|them|that)\b|"
+                      r"^\W*(?:please )?(?:do it|go ahead)\b", re.I)
+
+
+def insists(text: str) -> bool:
+    low = (text or "").lower().replace("’", "'")
+    return bool(_INSISTS.search(low)) and not re.search(r"\b(?:not|don't|dont|never|stop|cancel)\b", low)
+
+
 def is_yes(text: str) -> bool:
+    if insists(text):
+        return True
     found = re.findall(r"[a-z']+", text.lower())
     if len(found) > MAX_ANSWER_WORDS:
         return False  # a long ramble (TV, other people) is not an answer to "yes or no?"
     words = set(found)
     # Any "no" word wins, so "yes... actually no" is a no. Anything unclear is a no too.
     return bool(words & YES) and not (words & NO)
+
+
+def unclear(text: str) -> bool:
+    """Neither yes nor no: ask once more."""
+    return not is_yes(text) and not says_no(text)
 
 
 def says_no(text: str) -> bool:

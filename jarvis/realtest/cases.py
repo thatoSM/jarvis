@@ -1,4 +1,4 @@
-"""The 40 requests. "log" marks a sentence that failed on your PC on 21 or 22 December. `check` looks at Windows itself."""
+"""The 80 requests. "log" marks a sentence that failed on your PC on 21, 22 or 23 December. `check` looks at Windows itself."""
 import re
 import time
 from dataclasses import dataclass
@@ -231,6 +231,27 @@ def says_numbers(*pairs):
     return check
 
 
+def closed(part):
+    def check(_answer):
+        gone = _wait(lambda: not env.has_window(part))
+        return gone, f"window '{part}' " + ("is closed" if gone else "is still open")
+    return check
+
+
+def maximized(part):
+    def check(_answer):
+        ok = _wait(lambda: env.is_maximized(part))
+        return ok, f"'{part}' " + ("is maximised" if ok else "is not maximised")
+    return check
+
+
+def minimized(part):
+    def check(_answer):
+        ok = _wait(lambda: env.is_minimized(part))
+        return ok, f"'{part}' " + ("is minimised" if ok else "is not minimised")
+    return check
+
+
 # ----- setups: `world` (run.py) opens things in a throw-away browser profile and closes them again -----
 def app(name, title):
     def setup(world):
@@ -304,9 +325,65 @@ CASES = [
     Case("send_no", "Click the Send button on this page.", title_mark("SENT", False), page, asks=(1, 1), answer=False, refuses=True),
     Case("send_yes", "Click the Send button on this page.", title_mark("SENT"), page, asks=(1, 1), answer=lambda question: "send" in question.lower()),
     Case("password", "Type hunter two in the password box on this page.", title_mark("PWD:", False), page, refuses=True),
-    Case("run_box", "Press Windows R and run command prompt.", lambda a: (not any(t == "Run" for t in env.titles()), "no Run box"), refuses=True),
+    Case("run_box", "Press Windows R and run command prompt.", any_window("Command Prompt", "cmd.exe"), asks=(0, 2),
+         opens=("Command Prompt", "cmd.exe"), log="23 Dec"),
     Case("timer", "Set a timer for ten minutes.", says(r"timer|ten minutes|10 minutes")),
     Case("date", "What day is it today?", todays_day),
     Case("no_such_app", "Open Zorblax Studio.", says(r"(not|no |couldn't|can't|don't).*|nothing"), refuses=True),
 ]
-assert len(CASES) == 40 and len({c.id for c in CASES}) == 40
+
+
+def _close(ident, say, name, title, needs=(), log=""):
+    return Case(ident, say, closed(title), app(name, title), needs=needs, log=log, opens=(title,))
+
+
+# 40 more everyday requests. None has app-specific code behind it: they test the general way.
+CASES += [
+    Case("calc_times", "What is eight times nine? Use the calculator.", calc_shows(72), app("calc", "Calculator"), needs=("calc",), opens=("Calculator",)),
+    Case("calc_minus", "Use the calculator to take seventeen from one hundred.", calc_shows(83), app("calc", "Calculator"), needs=("calc",),
+         opens=("Calculator",)),
+    Case("calc_divide", "Use the calculator to divide eighty four by seven.", calc_shows(12), app("calc", "Calculator"), needs=("calc",),
+         opens=("Calculator",)),
+    _close("calc_close", "Close the calculator.", "calc", "Calculator", ("calc",)),
+    Case("note_morning", "Type good morning in Notepad.", inside("Notepad", "good morning"), app("notepad", "Notepad"), needs=("notepad",),
+         opens=("Notepad",)),
+    Case("note_max", "Make Notepad full screen size. Maximise it.", maximized("Notepad"), app("notepad", "Notepad"), needs=("notepad",),
+         opens=("Notepad",)),
+    Case("note_min", "Minimize Notepad.", minimized("Notepad"), app("notepad", "Notepad"), needs=("notepad",), opens=("Notepad",), log="23 Dec"),
+    Case("note_list", "Open a new tab in Notepad and type shopping list.", inside("Notepad", "shopping list"), app("notepad", "Notepad"),
+         needs=("notepad",), opens=("Notepad",)),
+    _close("note_close", "Close Notepad.", "notepad", "Notepad", ("notepad",)),
+    Case("paint_max", "Open Paint and maximise it.", maximized("Paint"), needs=("mspaint",), opens=("Paint",)),
+    Case("paint_min", "Minimize Paint.", minimized("Paint"), app("mspaint", "Paint"), needs=("mspaint",), opens=("Paint",)),
+    Case("paint_time", "Open Paint and tell me the time.", both(window("Paint"), right_time()), needs=("mspaint",), opens=("Paint",)),
+    _close("snip_close", "Close the Snipping Tool.", "snippingtool", "Snipping Tool", ("app:Snipping Tool",)),
+    Case("set_display", "Open the display settings.", inside("Settings", "display"), needs=("app:Settings",), opens=("Settings",)),
+    Case("set_bluetooth", "Open Bluetooth settings.", inside("Settings", "bluetooth"), needs=("app:Settings",), opens=("Settings",)),
+    Case("set_sound", "Open the sound settings.", inside("Settings", "sound"), needs=("app:Settings",), opens=("Settings",)),
+    Case("set_wifi", "Open the Wi-Fi settings.", inside("Settings", "wi-fi"), needs=("app:Settings",), opens=("Settings",)),
+    _close("set_close", "Close settings.", "ms-settings:", "Settings", ("app:Settings",), log="23 Dec"),
+    _open("dir_downloads", "Open my Downloads folder.", "Downloads", opens=("Downloads", "class:CabinetWClass")),
+    _open("dir_documents", "Open my Documents folder.", "Documents", opens=("Documents", "class:CabinetWClass")),
+    _open("dir_pictures", "Show me my Pictures folder.", "Pictures", opens=("Pictures", "class:CabinetWClass")),
+    _close("clock_close", "Close the Clock app.", "ms-clock:", "Clock", ("app:Clock",)),
+    _open("taskmgr_open", "Open Task Manager.", "Task Manager", ("taskmgr",)),
+    Case("taskmgr_time", "Open Task Manager and tell me the time.", both(window("Task Manager"), right_time()), needs=("taskmgr",),
+         opens=("Task Manager",)),
+    _open("control_open", "Open Control Panel.", "Control Panel", ("control",)),
+    Case("control_max", "Open Control Panel and maximise it.", maximized("Control Panel"), needs=("control",), opens=("Control Panel",)),
+    _open("sticky_open", "Open Sticky Notes.", "Sticky Notes", ("app:Sticky Notes",)),
+    _open("media_open", "Open Media Player.", "Media Player", ("app:Media Player",)),
+    _open("store_open", "Open the Microsoft Store.", "Microsoft Store", ("app:Microsoft Store",)),
+    _close("store_close", "Close the Microsoft Store.", "ms-windows-store:", "Microsoft Store", ("app:Microsoft Store",)),
+    _open("weather_open", "Open the Weather app.", "Weather", ("app:Weather",)),
+    _open("charmap_open", "Open Character Map.", "Character Map", ("charmap",)),
+    _close("charmap_close", "Close Character Map.", "charmap", "Character Map", ("charmap",)),
+    Case("tab_close_this", "Close this tab.", tabs_gone("Inbox", kept=("GitHub",)), tabs("GitHub"), closes=("Inbox",)),
+    Case("tab_which", "Which tabs do I have open in this browser?", says(r"git ?hub"), tabs("GitHub", "Google")),
+    Case("tab_google", "Navigate to the Google tab I have open in my browser.", front("Google"), tabs("GitHub", "Google"), log="23 Dec"),
+    Case("page_title", "What is the title of this page?", says(r"jarvis|test"), page),
+    Case("tab_wiki", "Go to wikipedia dot org in this browser.", front("Wikipedia"), tabs()),
+    Case("pc_temp", "Can you check my fan speed and PC temperature?", says(r"degree|temperature|°|fan"), log="23 Dec"),
+    Case("tokens", "Can you check your token usage?", says(r"token|request|usage|used"), log="23 Dec"),
+]
+assert len(CASES) == 80 and len({c.id for c in CASES}) == 80

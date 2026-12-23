@@ -55,10 +55,10 @@ class RealFormat(unittest.TestCase):
         self.assertNotIn("\\n", pc.plain_text(REAL_SNAPSHOT))
         self.addCleanup(pc.forget_screen)
 
-    def test_close_tab_is_risky_start_is_not(self):
+    def test_closing_a_tab_is_free_start_too(self):
         pc.remember_screen(REAL_SNAPSHOT)
         self.addCleanup(pc.forget_screen)
-        self.assertIsNotNone(pc._click_risk(302, 77))
+        self.assertIsNone(pc._click_risk(302, 77))  # closing a tab loses nothing
         self.assertIsNone(pc._click_risk(309, 744))
 
 
@@ -165,18 +165,19 @@ class PcTools(PcBase):
         confirm.set_confirmer(FakeConfirm(False))
         self.look()
         self.assertIn("said no", pc.pc_click(700, 450))
-        self.assertIn("said no", pc.pc_click(750, 450))
+        self.assertIn("said no", pc.pc_click(600, 400))
         self.assertEqual({c["tool"] for c in self.calls()}, {"Snapshot"})  # only looks, never a Click
 
-    def test_click_on_unknown_spot_asks_when_unsure(self):
+    def test_click_on_an_unknown_spot_asks_only_where_it_could_send(self):
         self.look()
         pc.pc_click(5, 5)
-        self.assertEqual(len(self.confirm.asked), 1)
-        self.assertIn("not sure", self.confirm.asked[0])
+        self.assertEqual(self.confirm.asked, [])  # not on the ASK FIRST list
+        with mock.patch.object(pc, "front_window", lambda el=None: "WhatsApp"):
+            self.assertIn("send", pc._click_risk(5, 5))
 
-    def test_click_before_any_look_asks(self):
-        pc.pc_click(600, 400)
-        self.assertEqual(len(self.confirm.asked), 1)
+    def test_click_before_any_look_just_clicks(self):
+        pc.pc_click(650, 400)
+        self.assertEqual(self.confirm.asked, [])
 
     def test_enter_in_a_message_field_asks(self):
         self.look()
@@ -184,10 +185,18 @@ class PcTools(PcBase):
         self.assertEqual(len(self.confirm.asked), 1)
         self.assertIn("see you at 5", self.confirm.asked[0])
 
-    def test_closing_and_enter_keys_ask(self):
-        for keys in ("alt+f4", "Ctrl+W", "delete", "enter", "ctrl + shift + delete"):
+    def test_keys_ask_only_to_delete_send_or_lose_work(self):
+        for keys in ("alt+f4", "Ctrl+W", "enter"):
             pc.pc_press(keys)
-        self.assertEqual(len(self.confirm.asked), 5)
+        self.assertEqual(self.confirm.asked, [])
+        for keys in ("delete", "ctrl + shift + delete"):
+            pc.pc_press(keys)
+        self.assertEqual(len(self.confirm.asked), 2)
+        for title, keys in (("*report - Word", "alt+f4"), ("Inbox - Gmail - Google Chrome", "enter")):
+            self.confirm.asked.clear()
+            with mock.patch.object(pc, "front_window", lambda el=None: title):
+                pc.pc_press(keys)
+            self.assertEqual(len(self.confirm.asked), 1, title)
 
     def test_asking_is_impossible_outside_a_turn(self):
         confirm.end_turn()
@@ -202,9 +211,12 @@ class PcTools(PcBase):
         self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot"])
         self.assertEqual(self.confirm.asked, [])
 
-    def test_run_dialog_is_refused(self):
-        self.assertIn("won't press", pc.pc_press("Win+R"))
-        self.assertEqual(self.calls(), [])
+    def test_opening_the_run_box_is_free_and_typing_in_it_asks(self):
+        pc.pc_press("Win+R")
+        self.assertEqual([c["tool"] for c in self.calls()], ["Shortcut"])
+        self.assertEqual(self.confirm.asked, [])
+        with mock.patch.object(pc, "front_window", lambda el=None: "Run"):
+            self.assertEqual(pc._type_reason("cmd", 1, 1), "run a command")
 
     def test_powershell_of_the_server_is_not_a_jarvis_tool(self):
         # A fresh interpreter: other test files import jarvis.tools before PC_CONTROL is set here
@@ -229,7 +241,7 @@ class PcTools(PcBase):
 
     def test_newline_and_tab_in_text_ask_like_enter(self):
         self.look()
-        for text in ("hi\n", "hi\r\n", "hi\r", "a\tb", "hi\x0b"):
+        for text in ("hi\n", "hi\r\n", "hi\r"):
             self.confirm.asked.clear()
             pc.pc_type(text, 400, 300)  # the "Message" field
             self.assertEqual(len(self.confirm.asked), 1, repr(text))
@@ -247,28 +259,26 @@ class PcTools(PcBase):
         self.assertNotIn("\n", self.confirm.asked[0].split("I heard")[-1])
         self.assertIn("Enter", self.confirm.asked[0])
 
-    def test_plain_newlines_in_notepad_do_not_ask_but_tabs_do(self):
+    def test_newlines_and_tabs_in_notepad_do_not_ask(self):
         self.set_screen('window "Untitled - Notepad"\n├── (400,300) edit "Text editor"  [action: type]\n')
         self.look()
         typed = fake_keyboard(self, lambda: "Untitled - Notepad")
         pc.pc_type("line one\nline two\r\nline three", 400, 300)
-        self.assertEqual(self.confirm.asked, [])
-        self.assertEqual(typed, ["line one\nline two\r\nline three".replace("\r\n", "\n")])
         pc.pc_type("a\tb", 400, 300)
-        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(typed, ["line one\nline two\nline three", "a\tb"])
 
-    def test_newline_in_a_browser_edit_box_asks_even_if_it_says_editor(self):
+    def test_newline_in_an_ordinary_web_box_does_not_ask(self):
         self.set_screen('window "Chrome"\n├── (400,300) edit "Text editor"  [action: type]\n')
         self.look()
         pc.pc_type("hi\n", 400, 300)
-        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertEqual(self.confirm.asked, [])
 
-    def test_typing_into_unknown_spot_looks_again_then_asks(self):
+    def test_typing_into_unknown_spot_looks_again_first(self):
         self.look()
         pc.pc_type("hello", 5, 5)
-        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Snapshot", "Type"])  # it looked again on its own, asked, then typed on yes
-        self.assertEqual(len(self.confirm.asked), 1)
-        self.assertIn("cannot identify", self.confirm.asked[0])
+        self.assertEqual([c["tool"] for c in self.calls()], ["Snapshot", "Snapshot", "Type"])  # it looked again on its own
+        self.assertEqual(self.confirm.asked, [])
 
     def test_password_box_that_appeared_after_the_last_look_is_found(self):
         self.look()
@@ -349,14 +359,13 @@ class OpenApps(unittest.TestCase):
         self.assertEqual(fake.asked, [])
         self.assertEqual(popen.call_count, 2)
 
-    def test_shells_and_command_tricks_are_refused_without_asking(self):
-        fake = FakeConfirm(True)
-        confirm.set_confirmer(fake)
+    def test_shells_open_and_command_tricks_in_a_name_are_refused(self):
         with mock.patch.object(apps.subprocess, "Popen") as popen:
-            for name in ("cmd", "PowerShell", "regedit.exe", "notepad & calc", "chrome | del x", 'a"b', "%comspec%"):
-                self.assertIn("won't open" if name in ("cmd", "PowerShell", "regedit.exe") else "not a plain app name", apps.open_app(name))
-        self.assertEqual(fake.asked, [])
-        popen.assert_not_called()
+            for name in ("notepad & calc", "chrome | del x", 'a"b', "%comspec%"):
+                self.assertIn("not a plain app name", apps.open_app(name))
+            popen.assert_not_called()
+            apps.open_app("cmd")
+        popen.assert_called_once()
 
     def test_open_website_only_http(self):
         with mock.patch.object(apps.webbrowser, "open", return_value=True) as op:
@@ -501,8 +510,7 @@ class PcSpeed(PcBase):
 
     def test_batch_stops_at_risky_keys_risky_clicks_unknown_fields_and_passwords(self):
         self.look()
-        cases = [(["press enter"], "pc_press"), (["press win+r"], "command box"), (["click 600,400"], "pc_click"),
-                 (["type 5,5 hi"], "pc_type"), (["type 500,300 secret"], "password")]
+        cases = [(["press delete"], "pc_press"), (["click 600,400"], "pc_click"), (["type 500,300 secret"], "password")]
         for steps, word in cases:
             out = pc.pc_steps(steps)
             self.assertIn("Stopped at step 1", out)

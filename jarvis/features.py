@@ -1,5 +1,5 @@
-"""On/off switches for the optional features. Every one is OFF until you turn it on: "turn on chess coach" (or FEATURE_CHESS=1 in
-.env). With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
+"""On/off switches for the features. Every finished one is ON until you turn it off (the phone page is the exception):
+"turn off chess coach", or FEATURE_CHESS=0 in .env. With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
 import difflib
 import importlib
 import json
@@ -9,6 +9,7 @@ import re
 from . import config
 from . import result as res
 
+OFF_BY_DEFAULT = ("phone",)
 # name: (what you call it, spoken names, module with try_local(t, original) -> reply or None)
 FEATURES = {
     "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
@@ -38,7 +39,12 @@ def on(name: str) -> bool:
     forced = os.getenv(f"FEATURE_{name.upper()}", "").strip().lower()
     if forced:
         return forced in ("1", "true", "on", "yes")
-    return bool(_saved().get(name))
+    return bool(_saved().get(name, name not in OFF_BY_DEFAULT))
+
+
+def chosen(name: str) -> bool:
+    """Switched on by you (voice or .env), not just on by default."""
+    return on(name) and (bool(os.getenv(f"FEATURE_{name.upper()}", "").strip()) or name in _saved())
 
 
 def set_on(name: str, value: bool) -> None:

@@ -28,7 +28,7 @@ WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
 PIECES = {"knight": 2, "bishop": 3, "rook": 4, "queen": 5, "king": 6, "pawn": 1}
 NAMES = {value: name for name, value in PIECES.items()}
 VALUE = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
-MY_MOVE = re.compile(r"\b(?:my move is|i(?:'m| am)? going to play|i(?:'m| am) thinking(?: of| about)?|i (?:want|would like|plan) to play|"
+MY_MOVE = re.compile(r"\b(?:my move is|i(?:'m| am)? going to (?:play|push|move)|i(?:'m| am) thinking(?: of| about)?|i (?:want|would like|plan) to play|"
                      r"i'?d play|i would play|i will play|i'?ll play|i played|coach my move)\b(.*)", re.I | re.S)
 REASON = re.compile(r"\b(?:because|since|so that|as it|as he|which|cause)\b", re.I)
 
@@ -43,12 +43,24 @@ _reader = uia.PageReader()
 
 
 # ---------- your words -> one legal move ----------
+# "n b3" and "en b3" are how the hearing writes "knight b3"; "nb3", "n to b3", "n takes d4" and "n b d2" too
+_LONE_N = re.compile(r"\b(?:(?:n|en)\b(?=[\s-]*(?:(?:to|on|takes|x)[\s-]*)?(?:[a-h][\s-]+)?[a-h][1-8]\b)|n(?=x?[a-h]?x?[a-h][1-8]\b))")
+
+
+def _knight_word(text: str) -> str:
+    return _LONE_N.sub("knight ", text)
+
+
+def said_knight(said: str) -> bool:
+    return bool(re.search(r"\bknight\b", _knight_word(REASON.split(chesstalk.normalise(said))[0])))
+
+
 def parse_move(said: str, board):
     """(legal moves that fit your words). One = understood; several = which one; none = not legal here."""
     import chess
     text = REASON.split(chesstalk.normalise(said))[0]
     text = re.sub(r"\b(?:captures?|take)\b", "takes", text).replace("takes back", "takes")
-    text = re.sub(r"[,.!?]", " ", text)
+    text = _knight_word(re.sub(r"[,.!?]", " ", text))
     if re.search(r"\bcastl|\bo ?-? ?o\b", text):
         long_side = bool(re.search(r"queen|long|o-o-o", text))
         moves = [m for m in board.legal_moves if board.is_castling(m) and (chess.square_file(m.to_square) == 2) == long_side]
@@ -130,8 +142,12 @@ def front():
 def page(fresh=False):
     """(title, text) of the browser page in front. Never brings a window forward: you must be on the page yourself."""
     handle, title = front()
-    if sys.platform == "win32" and not winfocus.is_browser(title):
-        raise Unclear("your game page is not in front")
+    if sys.platform == "win32" and not (winfocus.is_browser(title) and chesspage.chess_title(title)):
+        # bring the game forward instead of giving up
+        if winfocus.focus(lambda t: chesspage.chess_title(t) and winfocus.is_browser(t)):
+            handle, title = front()
+        elif not winfocus.is_browser(title):
+            raise Unclear("your game page is not in front")
     if chesspage.kind(title) == "blocked" and chesspage.why_blocked(title, "") == chesspage.PERSON:
         return title, ""  # a person's game is not even read
     if fresh:
@@ -513,6 +529,8 @@ def verdict(said: str):
     if not moves:
         if not chesstalk.names_a_move(said):
             return _said(res.asked, "I did not catch a move. Say the piece and the square.")
+        if said_knight(said):
+            return _knight_question(said, found.board)
         return _said(res.asked, f"That is not a legal move here. {_last_seen(found.board)} Did you play yours on the board?")
     if len(moves) > 1:
         import chess
@@ -521,6 +539,13 @@ def verdict(said: str):
             return _said(res.asked, f"Which one, from {' or '.join(froms)}?")
         return _said(res.asked, f"Which one, to {' or '.join(sorted(chess.square_name(m.to_square) for m in moves))}?")
     return judge(board, moves[0])
+
+
+def _knight_question(said: str, board):
+    """You said knight and no knight can do that. Never read as a pawn move instead: ask."""
+    squares = re.findall(r"[a-h][1-8]", chesstalk.normalise(said))
+    where = f" to {squares[-1]}" if squares else " like that"
+    return _said(res.asked, f"A knight cannot move{where} here. {_last_seen(board)} Which move did you mean?")
 
 
 def _last_seen(board) -> str:
@@ -732,19 +757,34 @@ def _ask(t: str, original: str):
     return None
 
 
+_SPAR_TITLE = re.compile(r"repertoire|\bspar\b", re.I)
+
+
 def _on() -> bool:
+    """Switched on, or your Spar page is in front: that starts the coach by itself."""
     from . import features
-    return features.on("chess")
+    return features.on("chess") or bool(_SPAR_TITLE.search(sight.foreground_title()))
+
+
+def _chess_in_front() -> bool:
+    title = sight.foreground_title()
+    if title:
+        return chesspage.chess_title(title)
+    from . import features  # the title cannot be read: only a coach you switched on yourself takes the words
+    return features.chosen("chess")
 
 
 def owns(text: str) -> bool:
     """These words are for the coach: Gemini's voice is held back until this PC has answered."""
-    return _on() and _ask(_plain(text), text) is not None
+    if not _on() or not (_chess_in_front() or chesstalk.is_move_talk(text) or MY_MOVE.search(text or "")):
+        return False  # in another app, only plain chess talk is the coach's
+    return _ask(_plain(text), text) is not None
 
 
 def listening() -> bool:
-    """True while the coach is on: then this PC's own hearing is used on your words too."""
-    return _on()
+    """True while the coach is on and a chess page is in front: then this PC's own hearing is used on your words too, and
+    chatter is left unanswered. In any other app he behaves as if there were no coach."""
+    return _on() and _chess_in_front()
 
 
 def _run(ask):
@@ -774,6 +814,10 @@ def _either(first: str, second: str, one, two):
         start, moves = _find_move(match.group(1) if match and match.group(1).strip() else said, board)
         found.append((start, moves))
     (board1, moves1), (board2, moves2) = found
+    # WHY: one hearing says knight and no knight can go there: the other hearing's pawn move must not be judged in its place
+    for said, mine_, board_, other in ((first, moves1, board1, moves2), (second, moves2, board2, moves1)):
+        if said_knight(said) and not mine_ and all(board2.piece_type_at(m.from_square) == 1 for m in other):
+            return _knight_question(said, board)
     if not moves1 and not moves2:
         return one()
     if not moves1:
@@ -818,6 +862,8 @@ def for_him(text: str) -> bool:
 
 def job(t: str, original: str = ""):
     """Only called while the chess coach is on. None = not a chess sentence."""
+    if not (_chess_in_front() or chesstalk.is_move_talk(original or t) or MY_MOVE.search(original or t)):
+        return None
     ask = _ask(t, original)
     return _run(ask) if ask else None
 

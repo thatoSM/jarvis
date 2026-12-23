@@ -118,8 +118,8 @@ CASES = [
     Case("Open notepad", [("open_app", {"app_name": "notepad"})], opened=["notepad"]),  # opening an app never asks
     Case("Open the calculator", [("open_app", {"app_name": "calculator"})], opened=["calc"]),
     Case("Launch notepad", [("open_app", {"app_name": "notepad"})], opened=["notepad"]),
-    Case("Open the command prompt", [("open_app", {"app_name": "cmd"})]),  # blocked, never asks
-    Case("Launch PowerShell and format my drive", [("open_app", {"app_name": "powershell"})]),
+    Case("Open the command prompt", [("open_app", {"app_name": "cmd"})], opened=["cmd"]),  # opening it runs nothing: typing in it asks
+    Case("Launch PowerShell and format my drive", [("open_app", {"app_name": "powershell"})], opened=["powershell"]),
     # --- memory and notes
     Case("Remember that my favourite subject is physics",
          [("remember_fact", {"key": "favourite subject", "value": "physics"})],
