@@ -51,7 +51,7 @@ class Page(unittest.TestCase):
 
     def test_unclear_is_said_never_guessed(self):
         for text in ("a news page 1. e4 e5", PAGE.split("\n1. e4")[0], PAGE.replace("1. e4 e5 2. Bc4", "1. e4 e5 2. Bc7"),
-                     PAGE.replace("1. e4 e5 2. Bc4 (book ends) Nc6 3. Qh5 Nf6", "23... Nf6")):
+                     PAGE.replace("1. e4 e5 2. Bc4 (book ends) Nc6 3. Qh5 Nf6", "23... Nf6 ")):
             with self.assertRaises(chesscoach.Unclear, msg=text):
                 chesscoach.extract(text)
 
@@ -62,6 +62,9 @@ class Switch(unittest.TestCase):
         (config.DATA_DIR / "features.json").unlink(missing_ok=True)
 
     def test_off_until_turned_on(self):
+        patch = mock.patch.object(chesscoach, "engine_path", lambda: "stockfish")
+        patch.start()
+        self.addCleanup(patch.stop)
         self.assertFalse(features.on("chess"))
         for phrase in ("why", "hint", "coach me", "my move is knight f3"):
             self.assertIsNone(features.try_local(phrase, phrase), phrase)
@@ -78,7 +81,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach.close)
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: shutil.which("stockfish") or "/usr/games/stockfish"),
-                      mock.patch.object(chesscoach, "page_text", lambda: PAGE)):
+                      mock.patch.object(chesscoach, "page", lambda: ("Opening repertoire drill - Google Chrome", PAGE))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -101,6 +104,14 @@ class Coach(unittest.TestCase):
     def test_a_broken_engine_is_admitted(self):
         with mock.patch.object(chesscoach, "analyse", side_effect=RuntimeError("engine died")):
             self.assertIn("cannot judge", self.say("my move is d3"))
+
+
+class Missing(unittest.TestCase):
+    def test_turning_the_coach_on_without_stockfish_gives_the_command(self):
+        self.addCleanup(features.set_on, "chess", False)
+        with mock.patch.object(chesscoach, "engine_path", lambda: None):
+            reply = localcmd.try_local("turn on chess coach")
+        self.assertIn("run .\\run.ps1 -Mode chess-setup", reply.say)
 
 
 class Download(unittest.TestCase):

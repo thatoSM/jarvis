@@ -19,6 +19,7 @@ on:
       - "tests/windows_page_smoke.py"
       - "tests/windows_checks_smoke.py"
       - "tests/windows_window_smoke.py"
+      - "tests/windows_chess_smoke.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"
@@ -91,6 +92,11 @@ jobs:
       - name: The window that is read - a page titled "Jarvis ..." in front of a smaller window
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_window_smoke.py
+      - name: Chess coach - the real Stockfish download, then a real verdict from a page in a real browser
+        shell: cmd
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .\venv\Scripts\python.exe tests\windows_chess_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

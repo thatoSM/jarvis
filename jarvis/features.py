@@ -60,9 +60,14 @@ def _set(name, label, value):
     set_on(name, value)
     if on(name) != value:
         return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
+    module = importlib.import_module(FEATURES[name][2])
     if value:
         start_background()
-    return res.ok(f"{label} is {'on' if value else 'off'}.", "read the setting back")
+    elif stop := getattr(module, "stop", None):
+        stop()
+    note = getattr(module, "missing", lambda: "")() if value else ""
+    line = f"{label} is {'on' if value else 'off'}."
+    return res.ok(f"{line} {note}".strip(), "read the setting back", say=f"{line} {note}" if note else "")
 
 
 def _switch_job(t: str):

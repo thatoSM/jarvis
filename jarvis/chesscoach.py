@@ -1,19 +1,25 @@
-"""Live chess coach for the Spar page. You say your move and why; Stockfish (on this PC) judges it in three short sentences.
+"""Live chess coach: on your Spar page, and on Lichess or Chess.com against their computer or on their analysis boards
+(chesspage.py decides; a person or a BOT is always refused). You say your move and why; Stockfish on this PC judges it.
 
-It reads the move list as text from the browser, rebuilds the board with python-chess and never touches the page. Every
-evaluation and line comes from Stockfish. It only reads the Spar drill page, never a live game against a person."""
+It reads the move list as text from the browser, rebuilds the board with python-chess and never clicks, types or moves a
+piece. While the coach is on and your game page is in front, Stockfish gets the answers ready before you ask. Nothing it
+finds is shown or said until you have said your move or asked for a hint."""
 import json
 import random
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
-from . import config
+from . import chesspage, config, sight, uia, winfocus
 from . import result as res
+from .chesspage import Unclear
 
-MOVETIME, CHECKTIME = 0.7, 0.35  # seconds: the whole answer has to reach your ears in under 2 s
+MOVETIME, CHECKTIME = 0.7, 0.2  # seconds: the best lines, and one move you named that was not ready
+LIKELY = 16  # moves scored in advance besides the best lines
+WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
 WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
 PIECES = {"knight": 2, "bishop": 3, "rook": 4, "queen": 5, "king": 6, "pawn": 1}
 NAMES = {value: name for name, value in PIECES.items()}
@@ -25,10 +31,11 @@ REASON = re.compile(r"\b(?:because|since|so that|as it|as he|which|cause)\b", re
 _last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None}
 _hints = {"fen": None, "step": 0}
 _engine = {"it": None}
-
-
-class Unclear(Exception):
-    """The board cannot be trusted; the message says why."""
+_cache = {}  # fen -> {"lines": [...], "moves": {uci: (score, line)}}: only for the position it was worked out for
+_lock = threading.RLock()  # one Stockfish, one question at a time
+_asking = threading.Event()  # you are waiting for an answer: the background stands back
+_watch = {"thread": None, "stop": None}
+_reader = uia.PageReader()
 
 
 # ---------- your words -> one legal move ----------
@@ -96,48 +103,38 @@ def speak(board, move) -> str:
 # ---------- the page -> a board ----------
 def extract(text: str):
     """The board and moves from the Spar page's text. Raises Unclear."""
-    import chess
-    if "Spar" not in text or "Resign" not in text:
-        raise Unclear("I do not see your Spar page in the browser")
-    part = text[text.rfind("Resign") + len("Resign"):]
-    part = re.split(r"Game check|How the mentor|Final position", part)[0].replace("(book ends)", " ")
-    start = re.search(r"(?<![\d.])(\d+)\.(\.\.)?", part)
-    if not start:
-        raise Unclear("I see no moves yet, so I cannot be sure of the position")
-    if start.group(1) != "1" or start.group(2):
-        raise Unclear("this game starts from a set position, which the move list alone does not describe")
-    board, sans = chess.Board(), []
-    for token in re.sub(r"\d+\.(\.\.)?", " ", part[start.start():]).split():
-        if not re.fullmatch(r"(O-O(-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=[QRBN])?)[+#]?", token):
-            break  # the plan text under the list
-        try:
-            board.push_san(token)
-        except ValueError:
-            raise Unclear(f"the move list does not add up at move {board.fullmove_number}")
-        sans.append(token)
-    if not sans:
-        raise Unclear("I could not read the move list")
-    return board, sans
+    found = chesspage.read("", text)
+    return found.board, found.sans
 
 
-def page_text():
-    """The text of the browser page in front, or None."""
-    from . import sight, uia, winfocus
-    from .tools import tabs
-    handle = tabs._browser()
-    if handle is None and sys.platform == "win32":
-        return None
-    title = (sight.foreground_title() or "").lower()
-    if "lichess" in title or "chess.com" in title:
-        raise Unclear("that is a chess site with real opponents, and I only coach on your Spar page")
-    return uia.page_text(handle or winfocus.front())
+def front():
+    """(handle, title) of the window in front."""
+    return winfocus.front(), sight.foreground_title()
 
 
-def read_board():
-    text = page_text()
+def page():
+    """(title, text) of the browser page in front. Never brings a window forward: you must be on the page yourself."""
+    handle, title = front()
+    if sys.platform == "win32" and not winfocus.is_browser(title):
+        raise Unclear("your game page is not in front")
+    if chesspage.kind(title) == "blocked" and chesspage.why_blocked(title, "") == chesspage.PERSON:
+        return title, ""  # a person's game is not even read
+    text = _reader.read(handle) or uia.page_text(handle)
+    if front()[1] != title:
+        raise Unclear("the page changed while I was reading it")
     if not text:
         raise Unclear("I could not read the browser page")
-    return extract(text)
+    return title, text
+
+
+def read_page():
+    """The position in front, after the check that help is allowed there. Runs again for every question and every move."""
+    title, text = page()
+    try:
+        return chesspage.read(title, text)
+    except chesspage.Refused:
+        _forget()
+        raise
 
 
 # ---------- Stockfish ----------
@@ -164,12 +161,21 @@ def engine():
 
 
 def close():
-    it, _engine["it"] = _engine["it"], None
+    with _lock:
+        it, _engine["it"] = _engine["it"], None
+        _cache.clear()
     if it is not None:
         try:
             it.quit()
         except Exception:
             pass
+
+
+def _forget():
+    """Help is not allowed here: end Stockfish and drop everything it worked out."""
+    close()
+    _last.update(at=0.0, board=None, best=None, mine=None, info=None)
+    _hints.update(fen=None, step=0)
 
 
 def analyse(board):
@@ -183,6 +189,115 @@ def analyse_move(board, move):
     import chess.engine
     info = engine().analyse(board, chess.engine.Limit(time=CHECKTIME), root_moves=[move])
     return info["score"].pov(board.turn), info["pv"]
+
+
+def lines_for(board):
+    with _lock:
+        fen = board.fen()
+        if fen not in _cache:
+            _cache[fen] = {"lines": analyse(board), "moves": {}}
+        return _cache[fen]["lines"]
+
+
+def score_for(board, move):
+    """(score, line) for one move: already known from the best lines or worked out in advance, else checked now."""
+    with _lock:
+        for first, score, line in lines_for(board):
+            if first == move:
+                return score, line
+        known = _cache[board.fen()]["moves"]
+        if move.uci() not in known:
+            known[move.uci()] = analyse_move(board, move)
+        return known[move.uci()]
+
+
+def likely(board):
+    """The moves a person is most likely to say, most likely first."""
+    import chess
+
+    def rank(move):
+        piece = board.piece_type_at(move.from_square)
+        return (4 * board.gives_check(move) + 4 * board.is_capture(move) + 3 * board.is_castling(move)
+                + 3 * (piece in (chess.KNIGHT, chess.BISHOP)) + 2 * (chess.square_file(move.to_square) in (2, 3, 4, 5))
+                + (piece == chess.PAWN))
+    return sorted(board.legal_moves, key=rank, reverse=True)[:LIKELY]
+
+
+# ---------- getting ready in the background ----------
+def step() -> bool:
+    """One small piece of work for the position in front. True = there is more to do now."""
+    handle, title = front()
+    if (sys.platform == "win32" and not winfocus.is_browser(title)) or not WATCH_TITLES.search(title or ""):
+        if _engine["it"] is not None:
+            close()  # you left the page
+        return False
+    try:
+        found = read_page()
+    except Unclear:
+        return False
+    if found.over or found.board.is_game_over():
+        return False
+    board = found.board
+    with _lock:
+        for fen in [f for f in _cache if f not in _recent(board)]:
+            del _cache[fen]  # an old position's results are thrown away
+        if board.fen() not in _cache:
+            lines_for(board)
+            return True
+        known = {first.uci() for first, _, _ in lines_for(board)} | set(_cache[board.fen()]["moves"])
+        for move in likely(board):
+            if move.uci() not in known:
+                score_for(board, move)
+                return True
+    return False
+
+
+def _recent(board):
+    """This position and the two before it: you may name the move you have just played."""
+    earlier, fens = board.copy(), {board.fen()}
+    for _ in range(2):
+        if earlier.move_stack:
+            earlier.pop()
+            fens.add(earlier.fen())
+    return fens
+
+
+def _watching(stop):
+    from . import features
+    try:
+        while not stop.is_set() and features.on("chess"):
+            busy = False
+            if not _asking.is_set() and engine_path():
+                try:
+                    busy = step()
+                except Exception as err:  # a crashed engine is started afresh next time
+                    print(f"[chess] {err}"[:160])
+                    close()
+                    stop.wait(5.0)
+            stop.wait(0.05 if busy else 0.5)
+    finally:
+        _reader.close()
+        close()
+
+
+def start():
+    """Watch for your game page (called while the coach is on)."""
+    if sys.platform != "win32" or config.UNDER_TEST or (_watch["thread"] and _watch["thread"].is_alive() and not _watch["stop"].is_set()):
+        return
+    _watch["stop"] = threading.Event()
+    _watch["thread"] = threading.Thread(target=_watching, args=(_watch["stop"],), daemon=True, name="chess-watch")
+    _watch["thread"].start()
+
+
+def stop():
+    if _watch["stop"] is not None:
+        _watch["stop"].set()
+    close()
+
+
+def missing() -> str:
+    """What to say when the coach is turned on and cannot work yet, else ""."""
+    return "" if engine_path() else "Stockfish is not downloaded yet. In PowerShell run .\\run.ps1 -Mode chess-setup"
 
 
 def chance(score) -> float:
@@ -226,8 +341,10 @@ def label(board, move, lines, my_score, my_line) -> str:
 
 
 def _said(word, text, more=()):
-    """A result whose words are exactly what you hear."""
-    return word(text, *more, say=text)
+    """A result whose words are exactly what you hear, in this PC's own voice: Gemini never rewords a chess answer."""
+    reply = word(text, *more, say=text)
+    reply.own_voice = True
+    return reply
 
 
 def with_idea(board, move, start: str) -> str:
@@ -297,24 +414,35 @@ def _count(fen, found):
     (config.DATA_DIR / "chess_stats.json").write_text(json.dumps(stats), encoding="utf-8")
 
 
-def verdict(said: str):
-    board, sans = read_board()
+def _find_move(said, board):
+    """(board, moves) your words fit: this position, else the move you have just played (before or after the reply)."""
     moves = parse_move(said, board)
-    if not moves and sans:  # you may have played it already
-        earlier = board.copy()
-        played = earlier.pop()
-        if played in parse_move(said, earlier):
-            board, moves = earlier, [played]
+    earlier = board.copy()
+    played = []
+    while not moves and earlier.move_stack and len(played) < 2:
+        played.append(earlier.pop())
+        if played[-1] in parse_move(said, earlier):
+            return earlier.copy(), [played[-1]]
+    return board, moves
+
+
+def verdict(said: str):
+    found = read_page()
+    board, sans = found.board, found.sans
+    where_now = f" after {sans[-1]}" if sans else " here"
+    board, moves = _find_move(said, board)
+    if found.over and board.fen() == found.board.fen():
+        return _said(res.asked, "That game is over, so there is no move to judge.")
     if not moves:
-        return _said(res.asked, f"I cannot find that legal move after {sans[-1]}. Say the piece and the square.")
+        return _said(res.asked, f"I cannot find that legal move{where_now}. Say the piece and the square.")
     if len(moves) > 1:
         import chess
         where = " or ".join(chess.square_name(m.from_square) for m in moves)
         return _said(res.asked, f"Which one, from {where}?")
     move = moves[0]
-    lines = analyse(board)
+    lines = lines_for(board)
     best_move, best_score, _ = lines[0]
-    my_score, my_line = (best_score, lines[0][2]) if move == best_move else analyse_move(board, move)
+    my_score, my_line = score_for(board, move)
     what = label(board, move, lines, my_score, my_line)
     _count(board.fen(), move == best_move)
     _last.update(at=time.monotonic(), board=board, best=lines[0][2], mine=my_line, info=what)
@@ -330,10 +458,15 @@ def verdict(said: str):
     return _said(res.ok, text, ("Stockfish",))
 
 
+def _fresh_verdict():
+    return _last["board"] is not None and time.monotonic() - _last["at"] <= WHY_WINDOW
+
+
 def why():
-    board, line = _last["board"], _last["best"]
-    if board is None or time.monotonic() - _last["at"] > WHY_WINDOW:
+    if not _fresh_verdict():
         return None
+    read_page()  # still a page where help is allowed
+    board, line = _last["board"], _last["best"]
     walk, said = board.copy(), []
     for move in line[:5]:
         said.append(speak(walk, move))
@@ -342,10 +475,12 @@ def why():
 
 
 def hint():
-    board, _ = read_board()
+    board = read_page().board
+    if board.is_game_over():
+        return _said(res.asked, "That game is over, so there is nothing to hint at.")
     if _hints["fen"] != board.fen():
-        _hints.update(fen=board.fen(), step=0, lines=analyse(board))
-    lines = _hints["lines"]
+        _hints.update(fen=board.fen(), step=0)
+    lines = lines_for(board)
     best = lines[0][0]
     _hints["step"] = min(3, _hints["step"] + 1)
     if _hints["step"] == 1:
@@ -358,11 +493,14 @@ def hint():
 
 
 def look():
-    board, sans = read_board()
-    lines = analyse(board)
+    found = read_page()
+    board, sans = found.board, found.sans
+    if board.is_game_over():
+        return _said(res.asked, "That game is over.")
+    lines = lines_for(board)
     critical = len(lines) > 1 and chance(lines[0][1]) - chance(lines[1][1]) >= 10
     deeper = critical or random.random() < 0.15  # in quiet positions too, so the words give nothing away
-    return _said(res.asked, ("Look deeper here. " if deeper else "") + f"I see the board after {sans[-1]}. What is your move, and why?")
+    return _said(res.asked, ("Look deeper here. " if deeper else "") + f"I see the board{f' after {sans[-1]}' if sans else ''}. What is your move, and why?")
 
 
 def score():
@@ -376,14 +514,21 @@ def _ask(t: str, original: str):
     if m:
         return lambda: verdict(m.group(1))
     if re.fullmatch(r"why( is that| not)?", t):
-        return why
-    if re.fullmatch(r"(give me )?(a |another |the next )?hint|next hint", t):
+        return why if _fresh_verdict() else None  # any other "why" is Gemini's
+    # asking for the best move IS asking for a hint: Gemini must never guess it
+    if re.fullmatch(r"(give me )?(a |another |the next )?hint|next hint|what(s| is|'s) the best move( here)?|what should i (play|do)( here)?", t):
         return hint
     if re.fullmatch(r"coach me|look at (the|this|my) (board|position|game)", t):
         return look
     if re.fullmatch(r"how many (moves|best moves) (have i|did i) f(ind|ound)|my chess score", t):
         return score
     return None
+
+
+def owns(text: str) -> bool:
+    """These words are for the coach: Gemini's voice is held back until this PC has answered."""
+    from . import features
+    return features.on("chess") and _ask(" ".join(re.sub(r"[^a-z' ]", " ", text.lower()).replace("jarvis", " ").split()), text) is not None
 
 
 def job(t: str, original: str = ""):
@@ -393,13 +538,19 @@ def job(t: str, original: str = ""):
         return None
 
     def todo():
+        _asking.set()
         try:
             return ask()
+        except chesspage.Refused as err:
+            return _said(res.failed, str(err), ("the page in front",))
         except Unclear as err:
-            return _said(res.failed, f"I cannot judge that: {err}.", (str(err), "the Spar page and Stockfish"))
+            text = str(err)
+            return _said(res.failed, f"I cannot judge that: {text}.", (text, "the page and Stockfish"))
         except Exception as err:  # engine crashed or was not a chess engine
             close()
             return _said(res.failed, "Stockfish or the board failed, so I cannot judge that.", (str(err)[:100], "Stockfish"))
+        finally:
+            _asking.clear()
     return todo
 
 
