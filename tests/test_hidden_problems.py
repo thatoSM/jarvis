@@ -129,6 +129,7 @@ class PagesAreNotMe(unittest.TestCase):
         read()
         self.assertEqual(confirm.permission("Delete the Downloads folder?").reason, "page_order")
         self.assertEqual(asked, [])
+        self.assertIsNone(confirm.permission("Send the message?"))  # the page says nothing about sending: just ask you
 
     def test_what_you_ask_for_still_works_after_reading(self):
         read, press = self.tools("read the page and press enter")

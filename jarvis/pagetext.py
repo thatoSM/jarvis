@@ -12,6 +12,7 @@ OUTSIDE = {"pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "web_search", 
 SECONDS = 300.0  # the page stays in the conversation, so the next requests are watched too
 clock = time.monotonic
 _seen = float("-inf")
+_read = ""  # what those tools brought back, to tell an order that stands there
 
 # words that only ask to be told what is there, or say nothing to do
 _TELL = re.compile(r"\bwhat(?:'s| is)? (?:on|in) (?:this|that|the|my)\b|\bwhat (?:does|do|did)\b.*\bsay\b|\bwhat(?:'s| is) (?:this|that) (?:page|file|email|about)\b|"
@@ -29,9 +30,10 @@ _KINDS = [(r"delete|remove|erase|empty", r"delete|remove|erase|clear|clean|forge
 
 def seen(name: str, result) -> None:
     """Call after every tool."""
-    global _seen
+    global _seen, _read
     if name in OUTSIDE and getattr(result, "status", "") in (res.OK, res.PARTIAL):
-        _seen = clock()
+        _read = (_read if recent() else "") + "\n" + str(result)[-20000:]
+        _read, _seen = _read[-60000:], clock()
 
 
 def recent() -> bool:
@@ -39,8 +41,8 @@ def recent() -> bool:
 
 
 def forget() -> None:
-    global _seen
-    _seen = float("-inf")
+    global _seen, _read
+    _seen, _read = float("-inf"), ""
 
 
 def only_asked_to_tell(words: str) -> bool:
@@ -49,9 +51,9 @@ def only_asked_to_tell(words: str) -> bool:
 
 
 def asked_for(question: str, words: str) -> bool:
-    """False when the yes/no question is about deleting, sending... and your words never asked for that.
-    With no words to go by, the spoken yes/no itself decides."""
+    """False when the yes/no question is about deleting, sending..., the page or screen itself says to, and your words never
+    asked for that. With no words to go by, the spoken yes/no itself decides."""
     for about, said in _KINDS:
         if words and re.match(rf"\W*(?:press |click )?\W*(?:{about})", question, re.I):
-            return bool(re.search(rf"\b(?:{said})", words, re.I))
+            return bool(re.search(rf"\b(?:{said})", words, re.I)) or not re.search(rf"\b(?:{about})", _read, re.I)
     return True
