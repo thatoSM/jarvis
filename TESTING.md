@@ -903,3 +903,12 @@ Time each from the end of your words: target under 1 second (Wi-Fi and Bluetooth
 Say "turn on usage and internet". Use the PC for ten minutes, then: "my usage today", "limit chrome to 1 minutes" (a balloon should appear once),
 "pc care", "my biggest files", "clean up my downloads" (it must list and ask; say no first), "why is the internet slow", unplug the internet for a minute
 (one "internet is down" balloon), "speed test", "delete my usage".
+
+## Fast rules and game mode (NOT TESTED on a real PC)
+
+Say "turn on fast rules". Then:
+1. "every 1 minute say drink water" (a balloon each minute), then "stop all rules".
+2. Open Notepad. "when I press control alt j type hello in notepad". Press Ctrl+Alt+J in Notepad (it types), then in Chrome (it must refuse).
+3. "how fast are my rules": send me the two numbers. Target under 10 milliseconds; not measured on a PC yet.
+4. "game mode on", then ask him to click something: he must refuse. "game mode off".
+Rules with window, file, colour or web-value triggers that click live in data\\rules.json.
