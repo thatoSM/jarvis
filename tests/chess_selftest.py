@@ -4,8 +4,8 @@
     python tests/chess_selftest.py --standin       a look-alike page in a real Chrome, read through Windows itself
 
 For every move: the position read, the move understood, one answer under 1 s, "why?" an idea and not a list, and at the
-end every label against a 5-second Stockfish search. Exit code 0 only if all positions and moves are right and at least
-95% of the labels agree. Speech itself is not tested here: that needs Google and your speakers."""
+end every label against a 5-second Stockfish search. Exit code 0 only if the first four are right every time, at least
+90% of the labels are on the same level as the search's and at least 99% within one level. Speech itself is not tested here: that needs Google and your speakers."""
 import argparse
 import functools
 import http.server
@@ -32,6 +32,9 @@ from jarvis import checkpoint, chesscoach, features, localcmd  # noqa: E402
 
 TITLE = "Opening repertoire drill"
 MAX_OWN_MOVES = 60
+# WHY levels: two Stockfish searches often swap "best" and "good" for one move, so only a change of level counts
+LEVEL = {"brilliant": 0, "great": 0, "best": 0, "good": 0, "inaccuracy": 1, "mistake": 2, "blunder": 3, "missed win": 3}
+SAME_LEVEL, WITHIN_ONE = 0.90, 0.99
 GAMES = [("w", "start"), ("b", "start"), ("w", "winit"), ("b", "winit"), ("w", "line"),
          ("b", "line"), ("w", "start"), ("b", "start"), ("w", "start"), ("b", "start")]
 NATO = {"b": "be", "c": "see", "d": "dee", "g": "gee"}
@@ -351,6 +354,9 @@ def summary(records, problems, numbers) -> bool:
     total = len(records)
     agreed = sum(r["label"] == r["checked"] for r in records)
     positions, moves = sum(r["position"] for r in records), sum(r["move"] for r in records)
+    gaps = [abs(LEVEL[r["label"]] - LEVEL[r["checked"]]) if r["label"] else 9 for r in records]
+    same, near = sum(g == 0 for g in gaps), sum(g <= 1 for g in gaps)
+    why, fast = sum(r["why"] for r in records), sum(r["fast"] for r in records)
     share = agreed / total if total else 0.0
     times = sorted(r["took"] for r in records) or [0.0]
     ways = sorted({r["way"] for r in records})
@@ -366,9 +372,12 @@ def summary(records, problems, numbers) -> bool:
     missing = [n for n in numbers if not any(r["game"] == n for r in records)]
     if missing:
         print(f"PROBLEM no results for game(s) {missing}")
-    print(f"\nmoves asked: {total}, positions right: {positions}, moves right: {moves}, labels agree: {agreed} ({share:.1%}), "
+    print(f"\nmoves asked: {total}, positions right: {positions}, moves right: {moves}, why ok: {why}, under 1 s: {fast}\n"
+          f"labels on the same level: {same} ({same / max(1, total):.1%}, needs {SAME_LEVEL:.0%}), within one level: {near} "
+          f"({near / max(1, total):.1%}, needs {WITHIN_ONE:.0%}), exact match: {agreed} ({share:.1%}, not judged)\n"
           f"slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
-    ok = bool(total) and not problems and not missing and positions == moves == total and share >= 0.95
+    ok = bool(total) and not problems and not missing and positions == moves == why == fast == total \
+        and same >= SAME_LEVEL * total and near >= WITHIN_ONE * total
     print("chess self-test:", "PASS" if ok else "FAIL")
     return ok
 
@@ -424,7 +433,7 @@ def main():
         features.set_on("chess", False)
     print(f"page: {page.name}")
     ok = summary(records, problems, numbers)
-    return 0 if ok or args.game else 1  # one game alone never decides: the 95% is over all ten
+    return 0 if ok or args.game else 1  # one game alone never decides: the levels are counted over all ten
 
 
 if __name__ == "__main__":

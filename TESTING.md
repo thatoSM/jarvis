@@ -881,7 +881,7 @@ git pull
 With the coach on he ignores talk that is not chess, a command or a clear question.
 
 **The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, "why?" and every label against a
-5-second Stockfish search. It runs on the Windows check with a look-alike page. Speech itself is not in it.
+5-second Stockfish search (90% on the same level, 99% within one level). It runs on the Windows check with a look-alike page. Speech itself is not in it.
 
 ```powershell
 .\venv\Scripts\python.exe tests\chess_selftest.py --standin
