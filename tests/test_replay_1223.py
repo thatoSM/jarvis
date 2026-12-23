@@ -292,6 +292,34 @@ class SlowYes(unittest.TestCase):
         self.assertEqual(r.speaker.said, [])
 
 
+class ClaimedWithNoTool(unittest.TestCase):
+    """17:49:35: "I have initiated the close sequence again." No tool had been called."""
+    SAID = "The application itself will prompt you to save or discard changes, so I have initiated the close sequence again."
+
+    def test_the_claim_is_not_said(self):
+        r = replay.Replay(self)
+        r.hears("Yes, bro, I said yes three times.")
+        self.assertFalse(r.says(self.SAID))
+        r.relay()
+        self.assertIn("nothing was run", r.heard_by_you())
+        self.assertNotIn("initiated", r.heard_by_you())
+
+    def test_17_25_a_tab_that_was_never_opened(self):
+        r = replay.Replay(self)
+        r.hears("Chaque traine everyday au reveil perfect.")
+        self.assertFalse(r.says("I have opened a new tab in Notepad for you."))
+
+    def test_what_a_tool_did_and_what_you_ask_about_the_past_may_be_said(self):
+        r = replay.Replay(self)
+        r.hears("Did you close it?")
+        self.assertTrue(r.says("Yes, I closed it."))
+        r.finish()
+        r.fake("open_app", "Opened notepad.")
+        r.hears("Open Notepad.")
+        r.calls("open_app", app_name="notepad")
+        self.assertTrue(r.says("I've opened Notepad."))
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()
