@@ -255,6 +255,43 @@ class QuietLateYes(unittest.TestCase):
         self.assertTrue(main.voice_confirmer(main.answer_recorder(listener), stt, None)("Press alt+f4?"))
 
 
+class SlowYes(unittest.TestCase):
+    """17:50:11 and 15:48:05: "did not finish in 25 seconds" while the yes/no question was still open."""
+
+    def test_the_time_you_take_to_answer_does_not_count(self):
+        r = replay.Replay(self)
+        r.fake("pc_press", "Pressed alt+f4.", question="Press alt+f4?")
+        listen = r._listen
+
+        def think_it_over(prefix=(), *a, **k):
+            time.sleep(0.1)
+            r.t += 40.0
+            time.sleep(0.1)
+            return listen(prefix)
+        confirm.set_confirmer(main.voice_confirmer(think_it_over, r, r.speaker))
+        r.hears("Alt + F4, then don't save.")
+        r.answers = ["Yes"]
+        self.assertEqual(r.calls("pc_press", keys="alt+f4"), "Pressed alt+f4.")
+
+    def test_a_tool_that_was_given_up_asks_nothing(self):
+        r = replay.Replay(self)
+        finished = threading.Event()
+
+        def pc_click() -> str:
+            time.sleep(0.1)
+            r.t += 30.0  # stuck reading the screen before it gets as far as asking
+            time.sleep(0.2)
+            try:
+                return "no question" if confirm.permission("Click 'Don't save'?") else "clicked"
+            finally:
+                finished.set()
+        r.tool(pc_click)
+        r.hears("Don't save.")
+        self.assertIn("did not finish", r.calls("pc_click"))
+        self.assertTrue(finished.wait(5))
+        self.assertEqual(r.speaker.said, [])
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()

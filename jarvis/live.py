@@ -2082,8 +2082,10 @@ class LiveSession:
             return stopped  # queued call, stop came first: never started
         loop = asyncio.get_running_loop()
         task = loop.create_future()
+        given_up = threading.Event()
 
         def work():  # our own daemon thread (not to_thread): a stuck tool must never keep asyncio.run, or the program, from ending
+            confirm.give_up_on(given_up)
             try:
                 result = self._run_tool(fc.name, dict(fc.args or {}), req)
             except BaseException as err:  # _run_tool catches everything itself; this is the last safety net
@@ -2094,13 +2096,19 @@ class LiveSession:
                 pass
         threading.Thread(target=work, daemon=True, name=f"live-tool-{fc.name}").start()
         began, warned = self.clock(), False
+        seen = began
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)
-            took = self.clock() - began
+            now = self.clock()
+            if confirm.is_asking():
+                began += now - seen  # WHY: the time you take to answer is not the tool being stuck
+            seen = now
+            took = now - began
             if not warned and took > config.TOOL_STILL_WORKING:
                 warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
                 self.soft_cue()  # one voice: a soft tick, not the local voice saying a sentence
             if took > config.TOOL_GIVE_UP:
+                given_up.set()  # nobody waits for it now: it must not ask you, or act on an answer
                 return res.unconfirmed(f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
                                        "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.",
                                        "timeout", say="That took too long, so I stopped waiting; it may not be finished.")
