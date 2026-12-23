@@ -1,0 +1,16 @@
+Play Stockfish level 3 • lichess.org - Google Chrome
+Casual • Correspondence
+You play the white pieces
+thatochess
+Stockfish level 3
+1
+e4
+e5
+2
+Nf3
+Nc6
+3
+Bc4
+Nf6
+10:00
+9:41

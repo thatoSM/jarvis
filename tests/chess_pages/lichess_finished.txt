@@ -1,0 +1,9 @@
+Play Stockfish level 2 • lichess.org - Google Chrome
+Stockfish level 2
+thatochess
+1. f3 e5 2. g4 Qh4#
+0-1
+Black is victorious
+Rematch
+New opponent
+Analysis board

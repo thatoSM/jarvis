@@ -2,9 +2,11 @@
 has the cursor. Off Windows, and under tests, every question answers None ("I cannot tell")."""
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 
 from . import config
 from .winproc import NO_WINDOW
@@ -27,7 +29,22 @@ if ($Ask -eq 'focused') {
   ConvertTo-Json -Compress @{ password = [bool]$e.Current.IsPassword; name = "$($e.Current.Name)"; text = "$text" }
   exit 0
 }
-$window = $A::FromHandle([IntPtr]$Handle)
+if ($Ask -ne 'serve') { $window = $A::FromHandle([IntPtr]$Handle) }
+if ($Ask -eq 'serve') {
+  # stays running for the chess coach: one window handle in per line, that page's text out. Starting PowerShell costs ~1 s.
+  while (($line = [Console]::In.ReadLine()) -ne $null) {
+    $text = ''
+    try {
+      $window = $A::FromHandle([IntPtr][long]$line)
+      $doc = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)))
+      $p = $null
+      if ($doc -and $doc.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$p)) { $text = "$($p.DocumentRange.GetText(100000))" }
+    } catch {}
+    [Console]::Out.WriteLine((ConvertTo-Json -Compress @{ text = $text }))
+    [Console]::Out.Flush()
+  }
+  exit 0
+}
 if ($Ask -eq 'textarea') {
   # the editor on screen (a hidden tab's editor is off screen): put the cursor in it and read it
   foreach ($type in @([System.Windows.Automation.ControlType]::Document, [System.Windows.Automation.ControlType]::Edit)) {
@@ -111,6 +128,56 @@ def display(handle):
 def page_text(handle):
     """All the text of the web page in the browser window, or None."""
     return (_ask("page", handle) or {}).get("text")
+
+
+class PageReader:
+    """One PowerShell kept running that reads page text fast. read() answers None when it cannot; close() ends it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._run = self._folder = self._lines = None
+
+    def _start(self):
+        self._folder = tempfile.TemporaryDirectory()
+        script = os.path.join(self._folder.name, "uia.ps1")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(_SCRIPT)
+        low = NO_WINDOW | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        self._run = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Ask", "serve"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                     encoding="utf-8", errors="replace", creationflags=low)
+        lines, out = queue.Queue(), self._run.stdout
+        self._lines = lines
+        threading.Thread(target=lambda: [lines.put(line) for line in out], daemon=True).start()
+
+    def read(self, handle, timeout=5.0):
+        if sys.platform != "win32" or config.UNDER_TEST or not handle:
+            return None
+        with self._lock:
+            try:
+                if self._run is None or self._run.poll() is not None:
+                    self._close()
+                    self._start()
+                    timeout = 20.0  # the first answer waits for PowerShell to start
+                self._run.stdin.write(f"{int(handle)}\n")
+                self._run.stdin.flush()
+                return json.loads(self._lines.get(timeout=timeout)).get("text") or None
+            except (OSError, ValueError, queue.Empty):
+                self._close()  # a late answer must never be taken for the next question's
+                return None
+
+    def _close(self):
+        run, self._run = self._run, None
+        if run is not None:
+            run.kill()
+            run.wait()
+        if self._folder is not None:
+            self._folder.cleanup()
+            self._folder = None
+
+    def close(self):
+        with self._lock:
+            self._close()
 
 
 def text_area(handle):

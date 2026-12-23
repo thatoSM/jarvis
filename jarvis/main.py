@@ -397,9 +397,11 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     if live:
+        from . import chesscoach
         from .live import LiveVoiceLoop
         live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
         live.local_matcher, live.local_reads_only = localcmd.matches, localcmd.reads_only
+        live.local_owns = chesscoach.owns
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
         from silero_vad_lite import SileroVAD

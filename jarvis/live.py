@@ -449,6 +449,7 @@ class LiveSession:
         self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
         self.local_matcher = None  # main.py sets it (localcmd.matches): would the PC do these words? Looks only
         self.local_reads_only = lambda text: False  # main.py sets it: time and date change nothing
+        self.local_owns = None  # main.py sets it: words whose answer only this PC may give (chess)
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
@@ -943,6 +944,7 @@ class LiveSession:
 
     def _local_finish(self, convo, text, answer, took, kind, say):
         bad = isinstance(answer, res.Result) and failed(answer)
+        own_voice = getattr(answer, "own_voice", False)  # chess: never reworded by Gemini
         answer = checkpoint.local(answer) if answer else ""
         convo.local_answer = answer
         self.local_log.append(took)
@@ -957,7 +959,7 @@ class LiveSession:
             pass
         if not answer:
             return None
-        if self.local_speak is None or self.local_matcher is None or config.LOCAL_ANSWER_VOICE == "gemini":
+        if self.local_speak is None or self.local_matcher is None or (config.LOCAL_ANSWER_VOICE == "gemini" and not own_voice):
             self._have_said(convo, answer, recorded=True)
             return None
         if convo.user_text.strip():
@@ -1409,6 +1411,8 @@ class LiveSession:
             return "hold"  # the line we asked him to say: checked whole before it is played
         if convo.nudged:
             return "drop"  # prompted for a tool: words instead of one are not an answer
+        if convo.local_due is not None and self.local_owns is not None and self.local_owns(self._utterance(convo)):
+            return "hold"  # the PC answers these words itself: not one word of his first
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it

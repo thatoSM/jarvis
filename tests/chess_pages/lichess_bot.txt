@@ -1,0 +1,7 @@
+Play maia1 (1420) • lichess.org - Google Chrome
+3+2 • Casual • Blitz
+BOT
+maia1
+1420
+thatochess
+1 e4 e5 2 Nf3 Nc6

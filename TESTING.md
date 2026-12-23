@@ -867,11 +867,31 @@ git pull
 .\run.ps1
 ```
 1. Say "turn on chess coach".
-2. Open your drill page in Chrome, on Spar, and play a few moves.
-3. Say "my move is knight f3 because it develops". Time it: the answer should start within 2 seconds.
+2. **Spar.** Open your drill page in Chrome, on Spar, and play a few moves.
+3. Say "my move is knight f3 because it develops". The label and best move should appear on the subtitle bar and be spoken.
 4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
+5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
+6. **Refusals.** Open any game between two people (for example on lichess.org/tv) and say "hint": Jarvis must refuse. Do the same on a BOT's game.
+7. **Leaving.** Switch to another window and say "hint": it must say your game page is not in front.
 
-It reads the move list only; it never clicks. It refuses games that start from a set position, and any page that is not Spar.
+Where it helps (fixed in code, no setting): your Spar page; Lichess or Chess.com against **their computer**; their analysis boards.
+A person, a BOT account or anything unclear is refused. It only reads the page: it never clicks or moves a piece.
+
+- It works while the game page is the window in front. It no longer brings the browser forward for you.
+- On Chess.com set Settings > Board and Pieces > Piece Notation to **Text**, or Jarvis may say it cannot read the icons.
+- The Lichess and Chess.com page layouts it was built against are my best knowledge, **not saved from the real sites**. If it says
+  "I cannot tell that this is a computer game" on a computer game, send me the browser tab's exact title.
+- On an analysis board, go to the last move of the list (or the board must show its FEN).
+
+**Spar games from a set position** ("Win it") need one line changed in the Spar page, in `spMovesDraw`:
+
+```js
+$('spMoves').innerHTML=s;
+```
+becomes
+```js
+$('spMoves').innerHTML=(sp.startFen?'<span class="small">Start position: '+sp.startFen+'</span><br>':'')+s;
+```
 
 ## The Jarvis app (NOT TESTED on a real PC)
 
