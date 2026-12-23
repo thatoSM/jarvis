@@ -37,7 +37,7 @@ GAMES = [("w", "start"), ("b", "start"), ("w", "winit"), ("b", "winit"), ("w", "
 NATO = {"b": "be", "c": "see", "d": "dee", "g": "gee"}
 NUMBERS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"]
 # endgames for the stand-in page's "Win it" games (the real page brings its own)
-WINIT_FENS = {"w": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 30", "b": "3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 30"}
+WINIT_FENS = {"w": "6k1/pp3ppp/8/8/8/2N5/PP3PPP/3B2K1 w - - 0 30", "b": "3b2k1/pp3ppp/2n5/8/8/8/PP3PPP/6K1 b - - 0 30"}
 
 
 # ---------- how you say it ----------
@@ -74,6 +74,9 @@ def sentence(board, move, index: int):
                 and board.piece_type_at(m.from_square) == chess.PAWN) == 1:
         ways.append(("push the pawn", f"I'm going to push the {start[0]} pawn"))
     name, words = ways[-1] if len(ways) > 8 and index % 3 == 0 else ways[index % len(ways)]
+    if move.promotion and move.promotion != chess.QUEEN:  # a queen goes without saying
+        extra = f" making a {chess.piece_name(move.promotion)}"
+        words = words.replace(" because", extra + " because") if " because" in words else words + extra
     return words, name
 
 
@@ -345,6 +348,7 @@ def main():
     print(f"checking {len(records)} labels at {args.check:g}s each...", flush=True)
     with multiprocessing.Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
         truth = pool.map(check, [(r, path, args.check) for r in records])
+        again = pool.map(check, [(r, path, args.check) for r in records])  # how steady the measure itself is
     agreed = sum(r["label"] == t for r, t in zip(records, truth))
     for r, t in zip(records, truth):
         r["checked"] = t
@@ -364,7 +368,8 @@ def main():
     ways = sorted({r["way"] for r in records})
     times = sorted(r["took"] for r in records) or [0.0]
     print(f"\npage: {page.name}\nmoves asked: {total}, position and move right: {len(records)}, labels agree: {agreed} "
-          f"({share:.1%}), slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
+          f"({share:.1%}); the {args.check:g} s search agrees with a second run of itself on "
+          f"{sum(a == b for a, b in zip(truth, again))} ({sum(a == b for a, b in zip(truth, again)) / max(1, len(records)):.1%}), slowest answer {times[-1]:.2f}s, typical {times[len(times) // 2]:.2f}s\nways of saying it ({len(ways)}): {', '.join(ways)}")
     Path(args.out).write_text(json.dumps({"records": records, "problems": problems, "share": share}), encoding="utf-8")
     ok = not problems and len(records) == total and share >= 0.95
     print("chess self-test:", "PASS" if ok else "FAIL")

@@ -83,6 +83,22 @@ class NoModelAdvice(unittest.TestCase):
         self.assertIn('button "Resign"', out)
 
 
+class FileTakes(unittest.TestCase):
+    def test_c_takes_is_the_c_pawn(self):
+        board = chess.Board("r1bk3r/1p3p2/pR1Pp1pp/8/2B2P2/3p3N/P1P3PP/2B1K2R w K - 0 21")
+        self.assertEqual(chesscoach.parse_move("c takes d3", board), [chess.Move.from_uci("c2d3")])
+
+    def test_a_rook_promotion_when_you_say_so(self):
+        board = chess.Board("8/6P1/8/8/8/8/k7/4K3 w - - 0 1")
+        self.assertEqual(chesscoach.parse_move("pawn to g8", board), [chess.Move.from_uci("g7g8q")])
+        self.assertEqual(chesscoach.parse_move("pawn to g8 making a rook", board), [chess.Move.from_uci("g7g8r")])
+
+    def test_the_spar_list_ends_before_the_opponent_box(self):
+        below = "\nOPPONENT\nStockfish 1320 (1333)\nItalian vs 3...Bc5\nyou were +6.3 here on move 10. "
+        self.assertEqual(chesspage.read("", HEAD + below).board.fen(), chess.STARTING_FEN)
+        self.assertEqual(chesspage.read("", HEAD + f"Start position: {FEN}{below}").board.fen(), FEN)
+
+
 class FirstMove(unittest.TestCase):
     def test_a_started_game_with_no_moves_is_the_normal_start(self):
         self.assertEqual(chesspage.read("", HEAD + "Plan").board.fen(), chess.STARTING_FEN)

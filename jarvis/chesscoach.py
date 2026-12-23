@@ -74,14 +74,20 @@ def parse_move(said: str, board):
     moves = [m for m in board.legal_moves if m.to_square == to and (piece is None or board.piece_type_at(m.from_square) == piece)]
     if takes:
         moves = [m for m in moves if board.is_capture(m)]
+        file = re.search(r"\b([a-h]) takes\b", text)  # "c takes d3" is the c pawn, never the bishop on c4
+        if file and piece is None:
+            moves = [m for m in moves if board.piece_type_at(m.from_square) == chess.PAWN
+                     and chess.square_name(m.from_square)[0] == file[1]] or moves
     if len(moves) > 1:  # "rook a d1", "the knight on b1 to d2"
         before = text[: text.rfind(squares[-1])]
         hint = re.findall(r"\b([a-h])([1-8])?\b", before)
         if hint:
             file, rank = hint[-1]
             moves = [m for m in moves if chess.square_name(m.from_square).startswith(file + rank)] or moves
-    queens = [m for m in moves if m.promotion in (None, chess.QUEEN)]
-    return queens or moves
+    wanted = re.search(r"\b(?:mak\w+|promot\w+)\b.*\b(knight|bishop|rook|queen)\b", text)  # "making a rook"
+    promotion = PIECES[wanted[1]] if wanted else chess.QUEEN
+    chosen = [m for m in moves if m.promotion in (None, promotion)]
+    return chosen or moves
 
 
 def recapture(board, move) -> bool:
