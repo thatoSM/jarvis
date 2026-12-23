@@ -20,6 +20,7 @@ on:
       - "tests/windows_checks_smoke.py"
       - "tests/windows_window_smoke.py"
       - "tests/windows_chess_smoke.py"
+      - "tests/windows_speed.py"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"
@@ -74,6 +75,10 @@ jobs:
           if (-not $r.pythonw) { throw "the test did not run under pythonw.exe" }
           if (-not $r.ok) { throw "handshake did not complete: $($r.error)" }
           if ($r.command -join " " -match "pythonw") { throw "the helper was started through pythonw: $($r.command -join ' ')" }
+      - name: Speed - click, key, window wait and search, the old way against the quick way
+        shell: cmd
+        timeout-minutes: 8
+        run: .\venv\Scripts\python.exe tests\windows_speed.py
       - name: Daily 30 practice window - can it be shown and read
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_practice_smoke.py

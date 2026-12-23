@@ -288,6 +288,7 @@ PC_STATE_IN_REPLY = _flag("PC_STATE_IN_REPLY", True)  # every PC action answers 
 PC_STATE_CHARS = int(os.getenv("PC_STATE_CHARS", "4000"))  # how much of that list an action reply carries (pc_look still gives 7000)
 OFFLINE_SCREEN = _flag("OFFLINE_SCREEN", True)  # offline "what is on my screen": Windows window text, then Windows OCR
 SCREEN_STREAM = _flag("SCREEN_STREAM", True)  # plain screen questions (not maths) are spoken as the answer arrives (Whisper/text path; Live already streams)
+PC_FAST = sys.platform == "win32" and not UNDER_TEST  # check one point and compare a picture, not the whole desktop (jarvis/fastpc.py)
 PC_SETTLE = float(os.getenv("PC_SETTLE", "0.25"))  # seconds the screen gets to react before the reply's screen list is read
 PC_FRESH_SECONDS = float(os.getenv("PC_FRESH_SECONDS", "1.0"))  # a click re-reads the screen unless the list is younger than this (batches)
 PC_VERIFY = _flag("PC_VERIFY", True)  # after a click / typing / key, say whether the screen really changed (needs PC_STATE_IN_REPLY)
