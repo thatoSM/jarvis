@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, confirm, figures, geminilog, intent, look, memory, mistakes, speakerid, status, stopflag, thinking, trace
-from . import checkpoint, request
+from . import checkpoint, request, stages
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -68,6 +68,12 @@ ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
+# tools a local command can stand in for: only these wait a moment when Gemini calls them before your words have arrived
+LOCAL_TOOLS = {"get_time", "open_app", "open_website", "pc_press", "pc_tabs", "pc_close_tab", "pc_type_window", "set_timer", "windows_search"}
+WORDS_WAIT = 0.4  # seconds such a call waits for the transcript
+QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
+STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
+ALREADY_DONE = "Already done by the PC. Say nothing."
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
 # tool names and plans ("I'll use the window tool") are never for your ears
 # tools after which the answer is checked whole before you hear it, although they change nothing
@@ -302,6 +308,10 @@ class _Convo:
         self.local_due = None  # when the transcript has settled and may be tried as a local command
         self.local_from = 0  # user_text[local_from:] is the utterance not yet handled locally
         self.local_handled = False  # this turn was done by us: Gemini's own answer and tool calls are dropped
+        self.claimed = False  # the PC took these words: until you say something new, nothing of Gemini's runs or is heard
+        self.claimed_at = float("-inf")
+        self.local_running = False
+        self.stage = None  # timings of the request in hand (jarvis/stages.py)
         self.local_answer = ""
         self.closing = False  # you said "that's all": close as soon as the answer has been played
         self.answer = _Answer()  # the answer arriving now
@@ -437,6 +447,8 @@ class LiveSession:
         self._cut = None  # (answer, seconds heard, when) of the last answer you stopped
         self._spoken_text, self._spoken_until = "", float("-inf")  # his last finished answer, kept until 3 s after it has played
         self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
+        self.local_matcher = None  # main.py sets it (localcmd.matches): would the PC do these words? Looks only
+        self.local_reads_only = lambda text: False  # main.py sets it: time and date change nothing
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
         self.model = None  # the model that last worked
         self._last_audio_end = 0.0
@@ -712,6 +724,8 @@ class LiveSession:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self._finish_turn(convo, say)
+            stages.write(convo.stage)
+            convo.stage = None
             if convo.truth and convo.error is None and not stopflag.is_stopped():
                 line, convo.truth = convo.truth, None
                 await asyncio.to_thread(self.say_local, line)
@@ -823,33 +837,109 @@ class LiveSession:
         say("[live] saying the cut sentence again")
         return True
 
+    def _local_ready(self, convo, now):
+        """Have your words settled? Not while you are still making sound; sooner when the mic has clearly gone quiet."""
+        quiet, still = now - convo.last_voice_at, now - (convo.last_user_text_at or now)
+        if quiet < STILL_TALKING and still < 1.5:
+            return False
+        if now >= convo.local_due:
+            return True
+        heard = convo.last_voice_at > float("-inf")
+        return self.local_matcher is not None and heard and quiet >= QUIET_EARLY and still >= TEXT_EARLY
+
     def _local_due(self, convo, player, now, say):
-        """Your words have settled: a simple command is done here at once (no model, no internet) and Gemini's own answer and
-        tool calls for this turn are dropped, so nothing runs or is said twice. Questions always stay with Live, and an answer
-        that has already started is never taken over."""
-        if convo.local_due is None or now < convo.local_due or convo.local_handled or stopflag.is_stopped():
+        """Your words have settled: a command the PC knows is done here (no model) and Gemini's own tool call and answer for
+        these words are dropped, so nothing runs or is said twice. Words that do not fully match stay with Gemini, and so does
+        everything once Gemini has already run a tool for them."""
+        if convo.local_due is None or convo.local_handled or stopflag.is_stopped() or not self._local_ready(convo, now):
             return
         convo.local_due = None
         text = self._utterance(convo)
-        if not text or convo.tool_running:
+        if not text or convo.request is not None or convo.tools_active:
             return
         if self._try_resume(convo, player, say):
             return
-        if convo.answer.started is not None and not convo.drop_audio:
-            return  # he is already answering this: never cut it
+        talking = convo.answer.started is not None and not convo.drop_audio and not _PREAMBLE.match(convo.model_text)
+        if self.local_matcher is None:
+            if self.local_handler is None or (convo.answer.started is not None and not convo.drop_audio):
+                return  # without a way to look first, an answer that has started is never taken over
+        elif not self.local_matcher(text) or (talking and self.local_reads_only(text)):
+            return
         spoke_at = convo.last_user_text_at or now
-        answer = None
+        before = convo.drop_audio
+        convo.claimed = convo.local_handled = convo.drop_audio = True
+        convo.claimed_at = self.clock()
+        convo.local_from = len(convo.user_text)
+        convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
+        convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
+        if self.local_matcher is not None and convo.answer.started is not None:
+            player.clear()  # his "On it." stops here: the PC's answer is the only one
+            convo.play_end = convo.last_chunk_start = float("-inf")
+        if convo.stage is None:
+            convo.stage = stages.new(spoke_at)
+        convo.stage.update(route="local", call=self.clock(), done=None, spoken=None, tool="")
         try:
-            if self.local_handler is not None:
-                answer = self.local_handler(text)
+            loop = asyncio.get_running_loop() if self.local_matcher is not None else None
+        except RuntimeError:
+            loop = None
+        if loop is None:
+            line = self._local_done(convo, player, text, self._call_local(text, say), spoke_at, before, say)
+            if line:
+                self.say_local(line)
+            return
+        # WHY a task: a command may ask you yes or no or wait for a window; the line must keep being read meanwhile
+        convo.local_running = convo.tool_running = True
+        convo.tools_active += 1
+        convo.deadline = None
+        task = loop.create_task(self._local_task(convo, player, text, spoke_at, before, say))
+        convo.tool_tasks.add(task)
+        task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
+
+    async def _local_task(self, convo, player, text, spoke_at, before, say):
+        try:
+            answer = await asyncio.to_thread(self._call_local, text, say)
+            line = self._local_done(convo, player, text, answer, spoke_at, before, say)
+        finally:
+            convo.tools_active -= 1
+            convo.tool_running = convo.tools_active > 0
+            convo.local_running = False
+            convo.last_tool_end = self._last_audio_end = self.clock()
+        if line and not stopflag.is_stopped():
+            await asyncio.to_thread(self.say_local, line)
+        if convo.claimed:
+            convo.turn_done, convo.quiet_since, convo.deadline = True, None, None  # the follow-up countdown starts now
+
+    def _call_local(self, text, say):
+        """Run the command as one request of its own, so that a yes/no it asks can be asked and answered."""
+        req = Request(text)
+        req.turn_open = True
+        intent.set_user_text(text)
+        confirm.set_second_opinion(self._local_hearing)
+        confirm.new_request_reset()
+        stopflag.begin_task()
+        try:
+            with req.tool():
+                return self.local_handler(text)
         except Exception as err:
             say(f"(live: local command failed: {err})")
-        if answer is None:
-            return
-        convo.local_handled = True
-        convo.drop_audio = True
-        convo.local_from = len(convo.user_text)
-        self._local_finish(convo, text, answer, self.clock() - spoke_at, "command", say)
+            # not handed to Gemini: it may have half happened, and it must not be done twice
+            return res.failed(f"local command failed: {err}", "error", say="That did not work, so please check.")
+        finally:
+            intent.set_user_text(None)
+            confirm.set_second_opinion(None)
+
+    def _local_done(self, convo, player, text, answer, spoke_at, before, say):
+        """Record what the PC did. Returns the sentence the local voice should say now, or None."""
+        if answer is None:  # not ours after all (nothing was done): Gemini has these words again
+            convo.claimed = convo.local_handled = False
+            convo.drop_audio = before
+            convo.local_from = 0
+            if convo.stage is not None:
+                convo.stage.update(route="gemini", call=None)
+            return None
+        if convo.stage is not None:
+            convo.stage["done"] = self.clock()
+        return self._local_finish(convo, text, answer, self.clock() - spoke_at, "command", say)
 
     def _local_finish(self, convo, text, answer, took, kind, say):
         bad = isinstance(answer, res.Result) and failed(answer)
@@ -865,8 +955,53 @@ class LiveSession:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')},{kind},{took:.3f}\n")
         except Exception:
             pass
-        if answer:
+        if not answer:
+            return None
+        if self.local_speak is None or self.local_matcher is None or config.LOCAL_ANSWER_VOICE == "gemini":
             self._have_said(convo, answer, recorded=True)
+            return None
+        if convo.user_text.strip():
+            convo.model_text = answer
+        else:  # Google had already closed the turn: save the exchange here
+            say(f"Jarvis: {answer}")
+            memory.save_message("user", text, False)
+            memory.save_message("model", answer, False)
+            self._history.append((text, answer))
+        self._spoken_text, self._spoken_until = answer, self.clock() + 6.0
+        if self.captions is not None:
+            self.captions.live_reply(answer, 0.0)
+        if convo.stage is not None:
+            convo.stage["spoken"] = self.clock()
+        return answer
+
+    async def _local_first(self, convo, player, calls, say):
+        """Gemini wants a tool. True when the PC does these words itself (the call is then dropped). Words that do not match
+        go straight through; only a full match waits, until your words have settled."""
+        began = time.monotonic()
+        while True:
+            if convo.claimed or convo.local_handled:
+                while convo.local_running:
+                    await asyncio.sleep(0.02)
+                if convo.claimed or convo.local_handled:
+                    return True
+                return False
+            if self.local_handler is None or self.local_matcher is None or convo.request is not None or stopflag.is_stopped():
+                return False
+            text = self._utterance(convo)
+            waited = time.monotonic() - began
+            if not text:
+                if not {fc.name for fc in calls} <= LOCAL_TOOLS or waited >= WORDS_WAIT:
+                    return False
+            elif convo.local_due is None or not self.local_matcher(text):
+                return False
+            elif self._local_ready(convo, self.clock()):
+                self._local_due(convo, player, self.clock(), say)
+                if not convo.claimed:
+                    return False
+                continue
+            if waited > config.LIVE_LOCAL_SETTLE + 1.5:
+                return False
+            await asyncio.sleep(0.03)
 
     def _captions_due(self, convo, now):
         """Hand the subtitle bar the words whose time has come (the newest due text replaces the older ones)."""
@@ -1036,6 +1171,7 @@ class LiveSession:
             if convo.tools_active == 0:
                 self._finish_turn(convo, say)  # the old server turn will never end
             convo.drop_audio, convo.local_handled, convo.local_answer, convo.local_due, convo.keep_local = False, False, "", None, 0
+            convo.claimed = False
             convo.audio_seen = False
         if convo.tools_active == 0:
             convo.turn_done, convo.quiet_since, convo.deadline = True, None, None  # the countdown starts again
@@ -1059,6 +1195,19 @@ class LiveSession:
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
             convo.asked_himself = convo.prompted = False
+            now = self.clock()
+            # WHY not on every late scrap of transcript: it would let Gemini run what the PC has just done
+            if (convo.claimed and not convo.local_running and re.search(r"[a-z0-9]", it.text, re.I)
+                    and (convo.turn_done or convo.last_voice_at > convo.claimed_at or now - convo.claimed_at > 1.5)):
+                convo.claimed = convo.local_handled = False
+            if convo.stage is not None and (convo.stage["spoken"] is not None or convo.stage["done"] is not None):
+                stages.write(convo.stage)
+                convo.stage = None
+            end = convo.last_voice_at if now - convo.last_voice_at < 3.0 else now
+            if convo.stage is None:
+                convo.stage = stages.new(end)
+            elif convo.stage["call"] is None:
+                convo.stage["end"] = end
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
             convo.user_text += it.text
             if convo.request is not None:
@@ -1089,7 +1238,7 @@ class LiveSession:
         text = ot.text if ot is not None and ot.text else ""
         if text or audio:
             text, audio = convo.gate.feed(text, audio, self.clock())
-            if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled):
+            if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled or convo.claimed):
                 for data in audio:  # its first half is already out: never stop in the middle
                     self._play(data, player, convo, say)
                 convo.model_text += text
@@ -1100,6 +1249,8 @@ class LiveSession:
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
         if getattr(content, "turn_complete", False):
+            if convo.local_due is not None and self.local_matcher is not None:  # Google says you have finished: no need to wait
+                self._local_due(convo, player, max(self.clock(), convo.local_due), say)
             self._on_voice(*convo.gate.end_turn(), player, convo, say)
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
@@ -1126,7 +1277,7 @@ class LiveSession:
                 if convo.relay["recorded"]:
                     convo.model_text = ""  # already in the log: this was only the voice
                 convo.relay = None
-            if not convo.local_handled and convo.relay is None:
+            if not convo.local_handled and not convo.claimed and convo.relay is None:
                 if convo.asked_himself:
                     convo.promise_due = self.clock()  # prompt for the tool now
                 else:
@@ -1148,7 +1299,7 @@ class LiveSession:
 
     def _on_voice(self, text, audio, player, convo, say):
         """His words and sound, as they may go on: play them, hold them to be checked whole, or drop them."""
-        if not text and not audio:
+        if (not text and not audio) or (convo.claimed and convo.relay is None):
             return
         new_words = False
         if text and not convo.local_handled:
@@ -1234,6 +1385,9 @@ class LiveSession:
         convo.deadline = None
         convo.turn_done = False
         convo.silent_due = None
+        stage = convo.stage
+        if stage is not None and stage["spoken"] is None and (stage["call"] is None or stage["done"] is not None):
+            stage["spoken"] = self.clock()  # "On it." before the tool is done is not the answer
         status.publish("speaking")
         start = max(self.clock(), convo.play_end)
         convo.last_chunk_start, convo.play_end = start, start + len(data) / (2.0 * RECV_RATE)  # 16-bit mono
@@ -1428,6 +1582,12 @@ class LiveSession:
         return req
 
     async def _on_tool_call(self, session, types, call, convo):
+        if convo.stage is not None and convo.stage["call"] is None:
+            convo.stage.update(call=self.clock(), tool=call.function_calls[0].name)
+        if await self._local_first(convo, self._player, call.function_calls, print):
+            await (convo.session or session).send_tool_response(function_responses=[
+                types.FunctionResponse(name=fc.name, id=fc.id, response={"result": ALREADY_DONE}) for fc in call.function_calls])
+            return
         convo.tools_active += 1
         convo.tool_running = True
         pc = any(is_pc_tool(fc.name) for fc in call.function_calls)
@@ -1435,10 +1595,6 @@ class LiveSession:
         convo.deadline = None
         generation = convo.generation
         try:
-            if convo.local_handled:  # we already did it: Gemini must not do it again
-                await (convo.session or session).send_tool_response(function_responses=[
-                    types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "Already done by the PC. Say nothing."}) for fc in call.function_calls])
-                return
             req = self._request_for_call(convo)
             if not req.calls and self.transcribe is not None and any(fc.name not in REPEATABLE for fc in call.function_calls):
                 threading.Thread(target=self._check_hearing, args=(req,), daemon=True, name="second-hearing").start()
@@ -1477,6 +1633,8 @@ class LiveSession:
             return  # another call of this request is still running: its task hands everything back
         responses, convo.outbox = convo.outbox, []
         req.handed_back = True
+        if convo.stage is not None:
+            convo.stage["done"] = self.clock()
         if convo.generation != generation and convo.handle is None:
             return  # a fresh session never asked for this: it has the recap instead
         try:

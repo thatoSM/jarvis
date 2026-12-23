@@ -72,17 +72,23 @@ def delete(name):
     return _say(res.ok, f"Deleted the {name} routine.", "saved the file")
 
 
-def try_local(t: str, original: str = ""):
+def job(t: str, original: str = ""):
     m = re.match(r"\W*(?:hey )?(?:jarvis\W+)?(?:create|make|save)(?: a)? routine (?:called )?([\w ]+?)\s*:\s*(.+)$", original.strip(), re.I)
     if m:
-        return create(m.group(1).lower().strip(), m.group(2).lower().rstrip("."))
+        return lambda: create(m.group(1).lower().strip(), m.group(2).lower().rstrip("."))
     m = re.fullmatch(r"(?:run|start|do)(?: the| my)? ([\w ]+?) routine", t)
     if m:
-        return run(m.group(1))
+        return lambda: run(m.group(1))
     m = re.fullmatch(r"delete(?: the| my)? ([\w ]+?) routine", t)
     if m:
-        return delete(m.group(1))
+        return lambda: delete(m.group(1))
     if re.fullmatch(r"(?:list|what are)(?: my)? routines", t):
         names = ", ".join(load()) or "none"
-        return _say(res.ok, f"Your routines: {names}.", "the routines file")
+        return lambda: _say(res.ok, f"Your routines: {names}.", "the routines file")
     return None
+
+
+def try_local(t: str, original: str = ""):
+    """Do it, or None when the words are not for this feature."""
+    todo = job(t, original)
+    return todo() if todo else None

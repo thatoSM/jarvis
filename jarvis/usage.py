@@ -353,13 +353,22 @@ COMMANDS = [
 ]
 
 
-def try_local(t: str, original: str = ""):
-    """Only called while "usage" is on."""
+def job(t: str, original: str = ""):
+    """Only called while "usage" is on. None = not one of ours."""
     for pattern, run in COMMANDS:
         m = re.fullmatch(pattern, t)
         if m:
-            try:
-                return run(m)
-            except Exception as err:
-                return _say(res.failed, "I could not read that on this PC.", str(err)[:100], "nothing")
+            def todo(run=run, m=m):
+                try:
+                    return run(m)
+                except Exception as err:
+                    return _say(res.failed, "I could not read that on this PC.", str(err)[:100], "nothing")
+            return todo
     return None
+
+
+def try_local(t: str, original: str = ""):
+    """What "usage" answers, or None."""
+    todo = job(t, original)
+    return todo() if todo else None
+

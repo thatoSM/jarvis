@@ -8,18 +8,32 @@ PAGES = {"pc": "pc", "p c": "pc", "computer": "pc", "history": "history", "logs"
          "settings": "settings", "help": "help", "phone": "phone"}
 
 
-def try_local(t: str, original: str = ""):
+def _open_page(m):
     from . import appwindow
+    page = m.group(1) if m.groups() else None
+    if page:
+        appdata.use(PAGES[page])
+    said = f"The {PAGES[page]} page is in the app now." if page else "Opening Jarvis."
+    return res.ok(said, "started the app", say=said) if appwindow.launch() else res.failed("I could not start the app.", "it did not start", "the app program")
+
+
+def _show_all(everything):
+    appdata.show_all(everything)
+    said = "The app shows everything now." if appdata.state()["all"] else "The app shows only what you have used."
+    return res.ok(said, "read the setting back", say=said)
+
+
+def job(t: str, original: str = ""):
     m = re.fullmatch(r"(?:open|show) (?:the )?(?:jarvis(?: app)?|your app|the app)", t) or \
         re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|phone|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
     if m:
-        if m.groups() and m.group(1):
-            appdata.use(PAGES[m.group(1)])
-        said = "Opening Jarvis." if not (m.groups() and m.group(1)) else f"The {PAGES[m.group(1)]} page is in the app now."
-        return res.ok(said, "started the app", say=said) if appwindow.launch() else res.failed("I could not start the app.", "it did not start", "the app program")
+        return lambda: _open_page(m)
     m = re.fullmatch(r"(show everything|hide unused parts) in (?:the )?(?:app|jarvis)", t)
     if m:
-        appdata.show_all(m.group(1) == "show everything")
-        said = "The app shows everything now." if appdata.state()["all"] else "The app shows only what you have used."
-        return res.ok(said, "read the setting back", say=said)
+        return lambda: _show_all(m.group(1) == "show everything")
     return None
+
+
+def try_local(t: str, original: str = ""):
+    todo = job(t, original)
+    return todo() if todo else None

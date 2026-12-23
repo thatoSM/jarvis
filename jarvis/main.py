@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from . import cancel, checkpoint, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, status, stopflag, trace
+from . import cancel, checkpoint, config, confirm, correction, health, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -399,6 +399,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     if live:
         from .live import LiveVoiceLoop
         live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
+        live.local_matcher, live.local_reads_only = localcmd.matches, localcmd.reads_only
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a), speaker.wait())) if speaker else None
         from silero_vad_lite import SileroVAD
@@ -569,6 +570,7 @@ def main():
         sys.exit(f"Unknown option: {' '.join(unknown)}\nValid options: {' '.join(sorted(KNOWN_FLAGS))}")
     if "--latency" in sys.argv:  # no Gemini key needed just to read the log
         print(latency.summary())
+        print(stages.report())
         return
     for flag in ("--barge-in", "--backchannel"):
         if flag in sys.argv and "--wake" not in sys.argv:

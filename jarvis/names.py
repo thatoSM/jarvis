@@ -124,6 +124,19 @@ def forget_question():
     _pending = None
 
 
+def would_answer(text) -> bool:
+    """True when `text` answers the open question. Changes nothing."""
+    global _pending
+    before = _pending
+    if before is None:
+        return False
+    choices, _action, expires = before
+    try:
+        return answer_with(text, choices, lambda _choice: True, expires) is not None
+    finally:
+        _pending = before
+
+
 def answer(text):
     """The reply when `text` answers the open question, else None (the question is then dropped)."""
     global _pending
@@ -131,6 +144,10 @@ def answer(text):
         return None
     choices, action, expires = _pending
     _pending = None
+    return answer_with(text, choices, action, expires)
+
+
+def answer_with(text, choices, action, expires):
     if time.monotonic() > expires:
         return None
     words = [w for w in "".join(c if c.isalnum() else " " for c in text.lower()).split() if w not in ("the", "please", "one", "i", "said", "meant")]

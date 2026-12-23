@@ -102,6 +102,7 @@ FOLLOWUP_DEFAULT = 8.0
 TOOL_STILL_WORKING = float(os.getenv("TOOL_STILL_WORKING", "5"))  # Live: a tool running longer than this makes Jarvis say "Still working on it."
 TOOL_GIVE_UP = float(os.getenv("TOOL_GIVE_UP", "25"))  # ...and past this he gives up and says why
 LIVE_LOCAL_SETTLE = float(os.getenv("LIVE_LOCAL_SETTLE", "0.5"))  # Live: a simple command runs locally this long after the transcript stops changing (0 = off is not supported; set LOCAL_COMMANDS=0)
+LOCAL_ANSWER_VOICE = os.getenv("LOCAL_ANSWER_VOICE", "local").strip().lower()  # who says a local command's result in Live: "local" (fast) or "gemini" (his voice, about a second later)
 LIVE_FOLLOWUP_SECONDS = float(os.getenv("LIVE_FOLLOWUP_SECONDS", "30"))  # a Live conversation stays open this long after he STOPS TALKING (playback end) or after your last spoken sound
 LIVE_VOICE_LEVEL = float(os.getenv("LIVE_VOICE_LEVEL", "0.02"))  # a mic block louder than this (0-1) is "you are speaking": restarts the countdown before any transcript arrives
 FOLLOWUP_MIN_LEVEL = float(os.getenv("FOLLOWUP_MIN_LEVEL", "0.003"))  # a follow-up recording whose loudest moment is quieter than this is room noise or his echo, not you
