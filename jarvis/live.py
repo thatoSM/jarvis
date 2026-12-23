@@ -11,6 +11,7 @@ and VoiceLoop falls back to the normal Whisper + Gemini-text/Ollama path for tha
 Privacy: the mic audio of a conversation goes to Google. On the free tier Google may use it to improve its products
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
+import concurrent.futures
 from collections import deque
 import json
 import queue
@@ -24,7 +25,7 @@ import numpy as np
 from . import chesspage, config, confirm, figures, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import checkpoint, chesstalk, connectivity, request, stages
 from . import claims as claims_check
-from . import hearing, names
+from . import hearing, muscle, names
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -358,6 +359,7 @@ class _Convo:
         self.pc_hold = False  # sound is held until we know whether these words are for this PC
         self.deciding = False  # the chess coach is on: this PC's own hearing is being asked too
         self.turn_waiting = False  # Google's turn ended while we were still deciding
+        self.early = None  # (job, future): a learned job started before you finished talking
         self.redo = ""  # this PC's words for a sentence Google wrote in another language: sent to him instead
         self.lines = 0  # lines of ours waiting to be read or being read
         self.stage = None  # timings of the request in hand (jarvis/stages.py)
@@ -1014,7 +1016,7 @@ class LiveSession:
 
     def _maybe_pc(self, convo):
         """Might this PC be about to answer these words itself? Then not one sound of Gemini's is played yet."""
-        if convo.deciding:
+        if convo.deciding or convo.early:
             return True
         if convo.local_handled or convo.request is not None or convo.relay is not None or self.local_matcher is None:
             return False
@@ -1034,6 +1036,10 @@ class LiveSession:
             return
         convo.local_due = None
         text = hearing.fix(self._utterance(convo))
+        if convo.early is not None and text:
+            (template, running), convo.early = convo.early, None
+            self._take(convo, player, text, say, lambda words: muscle.settle(template, running, words, self.local_handler))
+            return
         if not text or convo.request is not None or convo.tools_active:
             return
         if self._try_resume(convo, player, say):
@@ -1053,6 +1059,19 @@ class LiveSession:
         elif not self.local_matcher(text) or (talking and self.local_reads_only(text)):
             return
         self._take(convo, player, text, say, self.local_handler)
+
+    def _maybe_early(self, convo, say):
+        """Your words so far can only mean one learned job with a tested undo: start it now."""
+        if (convo.early is not None or self.local_handler is None or convo.request is not None or convo.local_handled
+                or convo.tools_active or stopflag.is_stopped()):
+            return
+        template = muscle.early(self._utterance(convo))
+        if template is None:
+            return
+        say(f"(live: starting {template!r} before you finish)")
+        running = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        convo.early = (template, running.submit(self._call_local, template, say, lambda _words: muscle.replay(template)))
+        running.shutdown(wait=False)
 
     def _wants_ears(self, text):
         """A command (or words in another language) is checked against this PC's own hearing before anything is done."""
@@ -1300,7 +1319,7 @@ class LiveSession:
                 wait = WORDS_WAIT * 4 if self._coach_on() else WORDS_WAIT  # his call can beat your words
                 if not (self._coach_on() or {fc.name for fc in calls} <= LOCAL_TOOLS) or waited >= wait:
                     return False
-            elif convo.local_due is None or not (self.local_matcher(hearing.fix(text)) or self._wants_ears(text)):
+            elif convo.local_due is None or not (convo.early or self.local_matcher(hearing.fix(text)) or self._wants_ears(text)):
                 return False
             elif self._local_ready(convo, self.clock()):
                 self._local_due(convo, player, self.clock(), say)
@@ -1541,6 +1560,7 @@ class LiveSession:
                 self._clear_stop_if_new_instruction(convo)
             convo.deadline = None
             convo.last_user_text_at = self.clock()
+            self._maybe_early(convo, say)
             if not convo.local_handled and (self.local_handler or self._cut):
                 convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
