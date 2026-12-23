@@ -91,9 +91,9 @@ class Race(unittest.TestCase):
         self.assertEqual((self.done, self.tools_run), (["open notepad"], []))
         self.assertEqual(self.said, ["Opened Notepad."])
         self.assertEqual(self.session.responses[0].response["result"], live.ALREADY_DONE)
-        self.assertEqual(self.p.cleared, 1, "his 'On it.' stops")
+        self.assertEqual((self.p.written, self.p.cleared), ([], 0), "his 'On it.' is dropped before it starts: no half word")
         self.gemini("Notepad is open.", b"\0\0" * 2400)
-        self.assertEqual(len(self.p.written), 1, "nothing of Gemini's after it")
+        self.assertEqual(self.p.written, [], "nothing of Gemini's after it")
         self.gemini(turn_complete=True)
         self.call()  # a late call for the same words
         self.assertEqual((self.done, self.tools_run), (["open notepad"], []))
@@ -149,7 +149,7 @@ class Race(unittest.TestCase):
         self.gemini("It is noon.", b"\0\0" * 2400)
         self.t += 1.0
         self.s._local_due(self.c, self.p, self.t, lambda *_: None)
-        self.assertEqual((self.done, self.p.cleared), ([], 0))
+        self.assertEqual((self.done, self.p.written, self.p.cleared), (["what time is it"], [], 0), "held, so never half said")
 
     def test_stages_are_written(self):
         path = config.DATA_DIR / stages.FILE
@@ -181,11 +181,12 @@ class Matching(unittest.TestCase):
     def test_full_matches_only(self):
         for words in ("Open Notepad.", "open youtube", "what time is it", "switch to Chrome", "minimise", "maximise Notepad",
                       "close window", "close Notepad", "new tab", "close tab", "play", "pause the music", "next song",
-                      "type Hello there in Notepad.", "turn on chess coach"):
+                      "type Hello there in Notepad.", "turn on chess coach",
+                      "turn on chess code", "coach me"):  # off: he says so and offers to turn it on
             self.assertTrue(localcmd.matches(words), words)
         for words in ("open youtube and search cats", "open you", "open youtube and search", "close it", "close the deal",
                       "close youtube", "minimise that", "switch to light mode", "play me a song about cats", "tell me a joke",
-                      "coach me", "hint"):
+                      "hint"):
             self.assertFalse(localcmd.matches(words), words)
 
     def test_features_match_only_while_on(self):

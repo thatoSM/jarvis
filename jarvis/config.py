@@ -228,12 +228,17 @@ LOCAL_PC_PROMPT = (" You have no tools to look at the screen, click or type: tha
                    "and never write a tool name in your reply.")
 
 
+CHESS_PROMPT = (" Chess: you are not a chess engine. Never say you use Stockfish, and never judge, praise, suggest or predict a chess move, "
+                "also not from a picture or a move list. Moves are judged only by the chess coach on this PC; if asked, say to turn on "
+                "the chess coach.")
+
+
 def system_prompt(local: bool = False) -> str:
     """Base prompt plus saved facts, so Jarvis knows the user from the first message.
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, offline  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
-    base = SYSTEM_PROMPT + pc + offline.prompt_extra()  # tells the small local model what it cannot do without internet
+    base = SYSTEM_PROMPT + pc + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if not facts:
         return base

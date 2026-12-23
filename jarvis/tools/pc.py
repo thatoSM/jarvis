@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from .. import config, confirm, fileguard, figures, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import chesspage, config, confirm, fileguard, figures, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import result as res
 from ..confirm import destructive
@@ -303,7 +303,10 @@ def _read_screen(dom: bool, cap: int) -> str:
         if image:
             watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
     _spent["ours"] += time.perf_counter() - after
-    return res.ok(_cap(plain_text(text), cap), "the screen was read")
+    plain = plain_text(text)
+    if chesspage.chess_title(front_window()):
+        plain = "(Chess page: the moves are hidden from you. Never suggest or judge a chess move.)\n" + chesspage.without_moves(plain)
+    return res.ok(_cap(plain, cap), "the screen was read")
 
 
 _NO_VISIBLE_CHANGE = {"ctrl+c", "ctrl+a", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+s", "shift", "ctrl", "alt"}  # keys that often change nothing we can see

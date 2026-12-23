@@ -1,5 +1,6 @@
 """On/off switches for the optional features. Every one is OFF until you turn it on: "turn on chess coach" (or FEATURE_CHESS=1 in
 .env). With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
+import difflib
 import importlib
 import json
 import os
@@ -79,6 +80,34 @@ def _switch_job(t: str):
     return None
 
 
+# what a feature sounds like, for a name that was misheard ("chess code")
+_SOUNDS = {"chess": ("chess coach",), "app": ("jarvis app",), "control": ("pc control", "system control"),
+           "usage": ("usage tracking",), "rules": ("fast rules", "rules engine"), "projects": ("project check",),
+           "typing": ("voice typing", "voice typing feature"), "routines": ("routines",), "phone": ("phone control", "phone page")}
+_CLOSE, _MARGIN = 0.72, 0.08
+
+
+def _sounds_like(t: str):
+    """"turn on chess code": when one feature is clearly closest, ask "Turn on the chess coach?" and take a yes."""
+    m = re.fullmatch(r"(?:turn|switch) (on|off) (?:the )?([a-z ]+)|(?:turn|switch) (?:the )?([a-z ]+?) (on|off)", t)
+    if not m:
+        return None
+    word, spoken = m.group(1) or m.group(4), m.group(2) or m.group(3)
+    scores = sorted(((max(difflib.SequenceMatcher(None, spoken, s).ratio() for s in sounds), name)
+                     for name, sounds in _SOUNDS.items()), reverse=True)
+    if scores[0][0] < _CLOSE or scores[0][0] - scores[1][0] < _MARGIN:
+        return None
+    name = scores[0][1]
+    label, value, called = FEATURES[name][0], word == "on", _SOUNDS[name][0]
+
+    def ask():
+        from . import names
+        names.ask([called], lambda _choice: _set(name, label, value))
+        question = f"Turn {word} the {called}?"
+        return res.asked(question, say=question)
+    return ask
+
+
 def jobs(t: str, original: str = ""):
     """A switch command, or what a feature that is on would do with `t`: functions not yet called."""
     from . import voicetyping
@@ -86,12 +115,16 @@ def jobs(t: str, original: str = ""):
     if voicetyping._mode["on"] and on("typing"):  # while you dictate, your words are text, not commands
         if job := voicetyping.job(t, original):
             yield job
-    if job := _switch_job(t):
+    if job := _switch_job(t) or _sounds_like(t):
         yield job
     for name, (_, _, module) in FEATURES.items():
         if on(name):
             if job := importlib.import_module(module).job(t, original):
                 yield job
+    if not on("chess"):
+        from . import chesscoach
+        if job := chesscoach.off_job(t, original):
+            yield job
 
 
 def try_local(t: str, original: str = ""):
