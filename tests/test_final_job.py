@@ -277,12 +277,18 @@ class HalfReplies(unittest.TestCase):
             s._player_factory = lambda: player
             asked_at = []
 
+            talking = threading.Event()
+            write = player.write
+            player.write = lambda pcm: (write(pcm), talking.set())
+
             def watcher(on_stop):
-                def fire():
-                    asked_at.append(time.monotonic())
-                    on_stop("Esc twice")
-                timer = threading.Timer(0.3, fire)
-                return types.SimpleNamespace(start=timer.start, stop=timer.cancel)
+                def fire():  # WHY wait for his voice: "stop" only means something once he is talking
+                    if talking.wait(10.0):
+                        time.sleep(0.05)
+                        asked_at.append(time.monotonic())
+                        on_stop("Esc twice")
+                thread = threading.Thread(target=fire, daemon=True)
+                return types.SimpleNamespace(start=thread.start, stop=lambda: thread.join(2.0))
             s.input_watcher_factory = watcher
             with mock.patch.object(config, "LIVE_INTERRUPT", True), mock.patch.object(config, "FOLLOWUP_SECONDS", 1.0), \
                     mock.patch.object(config, "GEMINI_API_KEY", "fake"), mock.patch.object(live.memory, "save_message"), \
