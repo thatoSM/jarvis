@@ -1,6 +1,6 @@
 """On a real Windows machine: the fast rules work three practice pages in a real browser, 100 times each.
 
-A form (hotkey, typing, the real password check), a list that changes (colour trigger, click) and a game with random timing.
+A password box that must stay empty, a form (hotkey, typing), a list that changes (colour trigger, click) and a game with random timing.
 The pages count for themselves; the times printed are from this GitHub machine, not from your PC."""
 import os
 import re
@@ -17,6 +17,11 @@ os.environ["FEATURE_RULES"] = "1"
 
 from PIL import Image, ImageChops, ImageGrab  # noqa: E402
 from pynput import keyboard  # noqa: E402
+
+# pynput ignores keys that a program sent, so a rule cannot set off another rule. These test keys are sent by a program,
+# so for this script only the hotkey listener takes them as yours.
+keyboard.GlobalHotKeys._on_press = lambda self, key, injected: [h.press(self.canonical(key)) for h in self._hotkeys]
+keyboard.GlobalHotKeys._on_release = lambda self, key, injected: [h.release(self.canonical(key)) for h in self._hotkeys]
 
 from jarvis import config, rules, sight, usage  # noqa: E402
 
@@ -84,12 +89,6 @@ def typical(found):
     return f"typical {found[len(found) // 2]:.0f} ms, worst 5% {found[int(len(found) * 0.95)]:.0f} ms" if found else "no times"
 
 
-def look(label):
-    for wait_for in (0, 0.3, 1, 2):
-        time.sleep(wait_for)
-        print(f"  focused ({label}, +{wait_for}s): {rules.focus()}")
-
-
 def form(program):
     run = show("form.html")
     try:
@@ -110,6 +109,8 @@ def form(program):
             except AssertionError:
                 print(f"  form run {i + 1}: nothing arrived, title {sight.foreground_title()!r}, alerts {ALERTS[-1:]}")
             time.sleep(0.05)
+            if i == 4 and not took:
+                raise AssertionError(f"the first five runs sent nothing (alerts {ALERTS[-1:]}): stopping early")
         ok = int(re.search(r"ok (\d+)", sight.foreground_title()).group(1))
         line = f"form: {ok}/{RUNS} filled and sent correctly; hotkey to sent: {typical(took)}; hotkey to first key: {typical(rules._state['timings'])}"
         rules.stop_all()
@@ -121,7 +122,6 @@ def form(program):
 def password_box(program):
     run = show("form.html", "#pw")
     try:
-        look("password box")
         assert not rules.add({"on": "manual"}, [{"do": "type", "value": "hello"}], program, "secret")
         done = rules.fire(rules.find("secret"), time.perf_counter(), print)
         time.sleep(1)
@@ -158,16 +158,8 @@ def reaction(program, page, colour, word):
 
 def main():
     program = "msedge" if "edge" in browser().lower() else "chrome"
-    run = show("form.html", "#pw")
-    look("fresh browser, password box")
-    close(run)
-    run = show("form.html")
-    look("text box")
-    close(run)
-    if os.getenv("PRACTICE_LOOK_ONLY"):
-        return
-    results = [form(program)]
     password_box(program)
+    results = [form(program)]
     results.append(reaction(program, "list.html", [255, 0, 0], "list"))
     results.append(reaction(program, "game.html", [0, 255, 0], "game"))
     text = "\n".join(line for _, line in results)

@@ -32,7 +32,7 @@ def refusal():
     if why:
         return why
     box = uia.focused()
-    if box is None:
+    if box is None or box.get("password", False) is None:
         return "I cannot tell which box has the cursor"
     return "that is a password field" if box.get("password") else ""
 

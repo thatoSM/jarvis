@@ -23,5 +23,3 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-ci.txt pynput
       - run: python tests/windows_rules_practice.py
-        env:
-          PRACTICE_LOOK_ONLY: "1"
