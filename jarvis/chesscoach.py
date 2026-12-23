@@ -18,9 +18,10 @@ from . import chesspage, chesstalk, config, names, sight, uia, winfocus
 from . import result as res
 from .chesspage import Unclear
 
-MOVETIME, DEEPTIME = 0.6, 4.0  # seconds: the best lines at once, then the deeper look while you are still thinking
-CHECKTIME, PRETIME, QUICK = 0.45, 0.3, 0.15  # one move you named; one scored in advance; one when nothing was ready
+MOVETIME, DEEPTIME = 0.6, 5.0  # seconds: the best lines at once, then the deeper look while you are still thinking
+CHECKTIME, PRETIME, QUICK = 0.65, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
 LIKELY = 16  # moves scored in advance besides the best lines
+DEEPLINES = 5  # the deeper look compares this many moves in one search, so their labels are the steadiest
 WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
 TIE = 20  # centipawns: a smaller gap than this is a tie
 WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
@@ -218,13 +219,13 @@ def deepen(board):
     import chess.engine
     with _lock:
         shallow = lines_for(board)
-        with engine().analysis(board, chess.engine.Limit(time=DEEPTIME), multipv=2) as search:
+        with engine().analysis(board, chess.engine.Limit(time=DEEPTIME), multipv=DEEPLINES) as search:
             for _ in search:
                 if _asking.is_set():
                     break
             infos = [i for i in search.multipv if i.get("pv") and "score" in i]
         entry = _cache[board.fen()]
-        if len(infos) == len(shallow) and not _asking.is_set():
+        if len(infos) >= len(shallow) and not _asking.is_set():
             entry.update(lines=[(i["pv"][0], i["score"].pov(board.turn), i["pv"]) for i in infos], moves={}, deep=True)
 
 
