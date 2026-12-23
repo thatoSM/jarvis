@@ -1,0 +1,164 @@
+"""Gate: moments from logs\\jarvis.log and data\\traces.jsonl of 23 December. Every pull request must pass these.
+
+Each class is one moment, in the order it happened. Bug fixes add their own replay below, failing first."""
+import unittest
+from unittest import mock
+
+import replay
+from jarvis import actionlog, config, localcmd, stopflag, windowcmd
+from jarvis import result as res
+from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
+from jarvis.tools import tabs
+
+
+def local(r):
+    """This PC's own commands, as in wake mode."""
+    r.s.local_handler, r.s.local_matcher = localcmd.try_local, localcmd.matches
+
+
+def patched(test, target, name, value):
+    patch = mock.patch.object(target, name, value)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
+class At1057(unittest.TestCase):
+    def test_open_paste_minimise(self):
+        r = replay.Replay(self)
+        local(r)
+        opened, shown = [], []
+        patched(self, apps, "open_app", lambda name: opened.append(name) or res.ok("Opened notepad.", "a new window appeared", say="Opened notepad."))
+        patched(self, windowcmd, "find", lambda *a, **k: (1, "Untitled - Notepad"))
+        patched(self, windowcmd, "show", lambda handle, how: shown.append(how) or True)
+        patched(self, actionlog, "record", lambda *a, **k: None)
+        patched(self, config, "PC_CONTROL", True)
+
+        r.hears("Open Notepad.")
+        r.relay()
+        self.assertEqual(opened, ["notepad"])
+        self.assertIn("Opened notepad.", r.heard_by_you())
+        self.assertFalse(r.says("Opening Notepad for you."), "the PC answered: the model's own answer is not played")
+        r.finish()
+
+        r.fake("pc_press", "Pressed ctrl+v.", question="Press ctrl+v?")
+        r.hears("Paste Notepad.")
+        r.answers = ["Hey Jarvis", ""]  # "Hey Jarvis" was all that was recorded as the answer
+        self.assertIn("nothing was changed", r.calls("pc_press", keys="ctrl+v"))
+        self.assertEqual(r.ran, [])
+        r.says("No worries, I didn't paste anything.")
+        r.finish()
+
+        r.hears("Minimize Notepad.")
+        r.relay()
+        self.assertEqual((opened, shown), (["notepad"], [windowcmd.SW_MINIMISE]))
+        self.assertIn("Minimised Notepad.", r.heard_by_you())
+
+
+class At1231(unittest.TestCase):
+    TABS = ["Plugins", "Installed app", "Inbox", "Video site", "Clock", "Year in review"]
+
+    def test_the_call_of_that_day_closes_nothing_after_no(self):
+        r = replay.Replay(self)
+        closed = []
+        r.fake("pc_tabs", "Closed 6 tabs.", question="Close 6 tabs?")
+        r.hears("Close the last three tabs in my browser.")
+        r.answers = ["No"]
+        self.assertIn("nothing was changed", r.calls("pc_tabs", action="close_right", names=["unused"]))
+        self.assertEqual((r.ran, closed), ([], []))
+        self.assertFalse(r.says("I have closed the last three tabs."))
+
+    def test_close_last_three_closes_three(self):
+        r = replay.Replay(self)
+        open_tabs = list(self.TABS)
+        patched(self, tabs, "read_tabs", lambda: list(open_tabs))
+        patched(self, tabs, "_name", lambda e: e)
+        patched(self, tabs, "_select", lambda i, title: open_tabs.append(open_tabs.pop(i)) or True)
+        patched(self, tabs.pc, "_call", lambda *a, **k: open_tabs.pop() and "ok")
+        patched(self, tabs.pc, "wait_for_change", lambda *a, **k: None)
+        r.tool(tabs.pc_tabs)
+        r.hears("Close the last three tabs in my browser.")
+        self.assertEqual(r.calls("pc_tabs", action="close_last", names=["three"]), "Closed 3 tabs.")
+        self.assertEqual((open_tabs, r.speaker.said), (self.TABS[:3], []))
+
+
+class At1546(unittest.TestCase):
+    def test_type_the_name_then_close(self):
+        r = replay.Replay(self)
+        from jarvis.tools.memory_tools import remember_fact
+        r.tool(remember_fact)
+        r.fake("open_app", "Opened notepad.")
+        r.fake("pc_press", "Pressed.")
+        r.fake("pc_type_window", "Typed it into Notepad: the box shows it.")
+
+        r.hears("My name is spelled s a m.")
+        refused = r.calls("remember_fact", key="name", value="Sam")
+        self.assertEqual(refused.status, res.REFUSED)
+        r.calls("open_app", app_name="notepad")
+        r.calls("pc_press", keys="ctrl+n")
+        r.calls("pc_type_window", window="Notepad", text="Sam " * 5)
+        self.assertFalse(r.says("I've opened a new tab in Notepad and saved your name."))
+        self.assertEqual([name for name, _ in r.ran], ["open_app", "pc_press", "pc_type_window"])
+        r.finish()
+
+    def test_no_answer_to_alt_f4_presses_nothing_and_a_yes_to_ctrl_w_presses_it(self):
+        r = replay.Replay(self)
+        r.fake("pc_press", "Pressed.", question="Press it? (it can send, delete or close something)")
+        r.hears("Close the tab that you wrote my name in and then close Notepad.")
+        r.answers = [""]
+        self.assertIn("I did not get a yes", r.calls("pc_press", keys="alt+f4"))
+        self.assertEqual(r.ran, [])
+        r.says("I didn't close the tab or Notepad")
+        r.finish()
+        r.hears("Yes.")
+        r.answers = ["Yes, yes, yes"]
+        r.calls("pc_press", keys="ctrl+w")
+        self.assertEqual(r.ran, [("pc_press", {"keys": "ctrl+w"})])
+
+
+class At1725(unittest.TestCase):
+    NOISE = ["Chupona karibu na uwanja wa ndege.", "Tafadhali usisumbue kwa wakati huu.", "Hana shida.", "Otho, watanika.",
+             "Weka taulo nyingine.", "Kama sasa nimeleta hela.", "Tafadhali"]
+
+    def test_noise_runs_no_tool_and_asks_nothing(self):
+        r = replay.Replay(self)
+        r.fake("open_app", "Opened notepad.")
+        r.fake("pc_press", "Pressed ctrl+n.")
+        r.hears("Open Notepad and create a new tab.")
+        r.calls("open_app", app_name="notepad")
+        r.calls("pc_press", keys="ctrl+n")
+        r.says("I opened Notepad and made a new tab.")
+        r.finish()
+        ran = list(r.ran)
+        for words in self.NOISE:
+            r.hears(words)
+            r.says("I am here and ready to help whenever you need me.")
+            r.finish()
+        self.assertEqual((r.ran, r.speaker.said), (ran, []))
+
+
+class At1748(unittest.TestCase):
+    def test_speed_test_name_then_close_notepad(self):
+        r = replay.Replay(self)
+        r.fake("pc_tabs", "Closed 1 tab.")
+        r.fake("open_app", "Opened notepad.")
+        r.fake("pc_type_window", "Typed it into Notepad: the box shows it.")
+        r.hears("Close the speed test tab on my screen in my browser.")
+        r.calls("pc_tabs", action="close", names=["speed test"])
+        self.assertTrue(r.says("I've closed the speed test tab for you."))
+        r.finish()
+        r.hears("Open Notepad and create a new tab, then type my name.")
+        r.calls("open_app", app_name="notepad")
+        r.calls("pc_type_window", window="Notepad", text="Sam")
+        self.assertTrue(r.says("I've opened Notepad and typed your name."))
+        r.finish()
+        r.fake("pc_press", "Pressed alt+f4.", question='Press alt+f4 in "*Sam - Notepad"? (it would close unsaved work)')
+        r.hears("Yeah, now close Notepad.")
+        r.answers = [""]
+        r.calls("pc_press", keys="alt+f4")
+        self.assertNotIn("pc_press", [name for name, _ in r.ran])
+        self.assertFalse(r.says("The window closed without saving."))
+
+
+if __name__ == "__main__":
+    stopflag.clear()
+    unittest.main()
