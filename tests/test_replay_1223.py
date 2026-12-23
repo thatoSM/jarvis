@@ -362,6 +362,20 @@ class RefusalText(unittest.TestCase):
         self.assertEqual(res.refused("Not saved: whatever the transcript says.", "name").say, "I did not do that.")
 
 
+class WaitWithAnotherWindowInFront(unittest.TestCase):
+    """17:50:29: "Timed out after 5.00s waiting for 'active_window': active window was 'Check Jarvis - Claude'"."""
+
+    def test_notepad_is_found_although_another_window_is_in_front(self):
+        from jarvis import fastpc, sight, winfocus
+        patched(self, fastpc, "on", lambda: True)
+        patched(self, winfocus, "windows", lambda: [(1, "Check Jarvis - Claude"), (2, "*Sam - Notepad")])
+        patched(self, winfocus, "focus", lambda match, wait=0.3: False)  # Windows kept the other window in front
+        patched(self, sight, "foreground_title", lambda: "Check Jarvis - Claude")
+        done = pc._do_wait_for(window="Notepad", seconds=3)
+        self.assertEqual(done.status, res.OK, done)
+        self.assertIn("Another window is in front", done)
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()
