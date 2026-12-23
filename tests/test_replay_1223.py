@@ -1,11 +1,16 @@
 """Gate: moments from logs\\jarvis.log and data\\traces.jsonl of 23 December. Every pull request must pass these.
 
 Each class is one moment, in the order it happened. Bug fixes add their own replay below, failing first."""
+import concurrent.futures
+import threading
+import time
 import unittest
 from unittest import mock
 
+import numpy as np
+
 import replay
-from jarvis import actionlog, config, localcmd, stopflag, windowcmd
+from jarvis import actionlog, bargein, config, confirm, localcmd, main, stopflag, tts, windowcmd
 from jarvis import result as res
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
 from jarvis.tools import tabs
@@ -158,6 +163,67 @@ class At1748(unittest.TestCase):
         r.calls("pc_press", keys="alt+f4")
         self.assertNotIn("pc_press", [name for name, _ in r.ran])
         self.assertFalse(r.says("The window closed without saving."))
+
+
+class YesWhileHeReads(unittest.TestCase):
+    """17:48-17:50 and 12:31: you answered while the question was still being read, and nothing heard it."""
+    QUESTION = 'Press alt+f4 in "*Sam - Notepad"? (it would close unsaved work)'
+
+    def ask(self, you_at, heard):
+        """His reading comes back through the mic; from frame `you_at` on you are talking over it, much louder."""
+        patched(self, config, "SPEAK_COOLDOWN", 0.0)
+        patched(self, config, "FOLLOWUP_SETTLE", 0.0)
+        patched(self, confirm, "_asking", True)  # permission() sets this while the question is open
+        frames = [0]
+
+        class Mic:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                time.sleep(0.005)
+                frames[0] += 1
+                loud = you_at is not None and you_at <= frames[0] < you_at + 15
+                return np.full((n, 1), 0.3 if loud else 0.02, dtype=np.float32), False
+
+        class Voice:  # sure that every frame is speech: his voice is speech too
+            def process(self, frame):
+                return 0.99
+
+            def reset(self):
+                pass
+
+        reading = concurrent.futures.Future()
+
+        def read_aloud(text):
+            done = threading.Timer(1.5, lambda: reading.done() or reading.set_result(None))
+            done.start()
+            self.addCleanup(done.cancel)
+            return reading
+
+        speaker = tts.Speaker(voice=object(), engine="piper")
+        speaker.divert, speaker.divert_level, speaker.divert_stop = read_aloud, lambda: 0.2, lambda: None
+        barge = bargein.MicBarge(vad=Voice(), open_stream=Mic, mode="wake")
+        stt = mock.Mock(transcribe=lambda audio: heard)
+        listen = lambda prefix=(): np.concatenate(prefix) if len(prefix) else np.zeros(0, dtype=np.float32)
+        answer = main.voice_confirmer(listen, stt, speaker, barge)(self.QUESTION)
+        return answer, reading.cancelled()
+
+    def test_your_yes_is_taken_and_he_stops_reading(self):
+        self.assertEqual(self.ask(you_at=40, heard="Yes."), (True, True))
+
+    def test_your_no_is_taken_too(self):
+        self.assertEqual(self.ask(you_at=40, heard="No."), (False, True))
+
+    def test_his_own_voice_is_never_the_answer(self):
+        self.assertEqual(self.ask(you_at=None, heard="Yes."), (False, False), "his echo alone started an answer")
+        self.assertEqual(self.ask(you_at=40, heard="it would close unsaved work")[0], False)
+        for echo in ("Shall I?", "unsaved work, yes", "Okay.", "Sure."):
+            self.assertFalse(main.early_answer(echo, self.QUESTION + " Shall I?"), echo)
+        self.assertFalse(main.early_answer("Yes.", 'I heard: "Yes.". Press ctrl+w? Shall I?'))
 
 
 if __name__ == "__main__":

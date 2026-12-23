@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import time
 
@@ -244,21 +245,47 @@ def text_confirmer(question):
 SHORT_ANSWER_SECONDS = 0.8  # "yes", "no", "yes please": too short for a voiceprint to be sure either way
 
 
+_EARLY_ANSWER = {"yes", "yeah", "yep"} | confirm.NO  # not "ok" or "sure": Whisper invents those from echo and noise
+
+
+def early_answer(text, question) -> bool:
+    """An answer given over his question counts only when it is plainly yes or no and holds none of the question's words.
+    WHY: that is what keeps his own voice from ever answering for you."""
+    words = set(re.findall(r"[a-z']+", (text or "").lower())) - {"please", "jarvis", "do", "it"}
+    return bool(words) and words <= _EARLY_ANSWER and not words & set(re.findall(r"[a-z']+", question.lower()))
+
+
 def voice_confirmer(listen, stt, speaker, barge=None):
     """Ask out loud, then listen for the answer with the same method as normal requests.
     If you start answering while he is still asking, the barge-in watcher cuts the question off and hands over what you
     said so far (`barge.take_answer_prefix()`), and recording simply continues from there."""
+    def read_out(line):
+        """Say `line`, listening while it is read. Returns what you said over it (empty: nothing)."""
+        own = barge is not None and not barge.watching()  # Live: nothing else is listening while the question is read
+        if own:
+            barge.start(speaker)
+        speaker.speak(line)
+        speaker.wait()
+        prefix = barge.take_answer_prefix() if barge else []
+        if own:
+            barge.stop()
+        if not len(prefix):
+            time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his last words still ring in the room
+        return prefix
+
     def ask(question):
-        prompt = f"{question} Say yes or no."
+        # WHY "Shall I?" and not "yes or no": the words he says can then never be mistaken for your answer
+        prompt = f"{question} Shall I?"
         print(f"Jarvis: {prompt}")
-        if speaker:
-            speaker.speak(prompt)
-            speaker.wait()
-            prefix = barge.take_answer_prefix() if barge else []
-            if not prefix:
-                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his "...say yes or no" still rings in the room: don't hear it as your answer
-        else:
-            prefix = []
+        prefix = read_out(prompt) if speaker else []
+        early = None
+        if len(prefix):
+            audio = listen(prefix)
+            over = stt.transcribe(audio) if len(audio) else ""
+            if early_answer(over, prompt):
+                early = (audio, over)
+            else:
+                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
         verifier = speakerid.current()
         if verifier is None and config.SPEAKER_VERIFY and config.SPEAKER_PRINT.exists():
             print("Jarvis: I cannot check that it is your voice (the speaker lock did not load), so that is a no.")
@@ -266,8 +293,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
             return False  # you have enrolled: an unchecked voice never approves a delete or a send
         for attempt in (1, 2):
             status.publish("listening")  # tray goes green: your yes/no is wanted now
-            audio = listen(prefix) if len(prefix) else listen()
-            prefix = []
+            (audio, said), early = (early or (listen(), None)), None
             status.publish("thinking")
             if not len(audio):
                 print("You: (heard nothing)")
@@ -278,7 +304,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 print("You: (not your voice, counts as no)")
                 confirm.no_answer("the answer was not in your voice")
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
-            text = stt.transcribe(audio)
+            text = stt.transcribe(audio) if said is None else said  # an answer over the question is already written down
             if who is None or (who.ok and text):
                 if attempt == 1 and confirm.unclear(text) and not correction.parse(text):
                     again = "I did not get that. Yes or no?"
@@ -427,6 +453,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:
             speaker.divert = live.announce
+            speaker.divert_level, speaker.divert_stop = live.voice_level, live.hush
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)

@@ -120,7 +120,7 @@ def evaluate(rec) -> Result:
             r.problems.append(f"Jarvis said {pattern!r}: {spoken_text[:160]!r}")
 
     if "spoken_sentences" in exp:
-        said = len([1 for _t, text in rec.spoken if "yes or no" not in text])
+        said = len([1 for _t, text in rec.spoken if "yes or no" not in text and "Shall I?" not in text])
         if said < exp["spoken_sentences"]:
             # a REAL cut-off: he woke and heard every question, yet spoke too few sentences. If a question was never heard
             # (a mishearing, or the speaker lock dropping it) the missing sentences are not a cut-off, and `problems`
