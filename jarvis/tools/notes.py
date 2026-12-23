@@ -8,10 +8,13 @@ from ..confirm import destructive
 def add_note(subject: str, text: str) -> str:
     """Save a study note under a subject or tag, e.g. subject='physics', text='F = m * a'."""
     with memory.db():
-        memory.db().execute(
+        new = memory.db().execute(
             "INSERT INTO notes (subject, text, created) VALUES (?, ?, ?)",
             (subject.strip().lower(), text.strip(), memory._now()),
-        )
+        ).lastrowid
+    row = memory.db().execute("SELECT text FROM notes WHERE id = ?", (new,)).fetchone()
+    if row is None or row[0] != text.strip():  # "Saved." only when it can be read back
+        return res.failed("Not saved: it is not in the database.", "not_saved", say="I could not save that note.")
     return res.ok(f"Note saved under '{subject.strip().lower()}'.", "written to the database", say="Note saved.")
 
 
@@ -71,5 +74,7 @@ def _delete_question(note_id: int) -> str:
 def delete_note(note_id: int) -> str:
     """Delete one study note by its number (the #id shown by list_notes or search_notes)."""
     with memory.db():
-        memory.db().execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        gone = memory.db().execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount
+    if not gone:
+        return res.failed(f"Nothing deleted: there is no note #{note_id}.", "not_found", say="There is no note with that number.")
     return res.ok(f"Deleted note #{note_id}.", "removed from the database")

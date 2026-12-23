@@ -54,6 +54,15 @@ def peak_level(audio, frame=512):
 _JARVIS = re.compile(r"\b(?:jarvis|jarvas|jervis|javis)\b|\bhey[\s,]+chavis\b", re.I)
 
 
+def from_name(text):
+    """`text` from "(hey) jarvis" on. WHY: words said before the name are private and are never written down."""
+    match = _JARVIS.search(text or "")
+    if not match:
+        return ""
+    hey = re.search(r"\b(?:hey|hi|ok|okay|hello)[\s,.!?]*$", text[:match.start()], re.I)
+    return text[hey.start() if hey else match.start():]
+
+
 def mentions_wake(text):
     """True when Whisper wrote "jarvis" (or a near spelling) anywhere in a short phrase: the second way to wake him."""
     return bool(_JARVIS.search(text or ""))

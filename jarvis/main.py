@@ -259,6 +259,10 @@ def voice_confirmer(listen, stt, speaker, barge=None):
         else:
             prefix = []
         verifier = speakerid.current()
+        if verifier is None and config.SPEAKER_VERIFY and config.SPEAKER_PRINT.exists():
+            print("Jarvis: I cannot check that it is your voice (the speaker lock did not load), so that is a no.")
+            confirm.no_answer("I could not check that the answer was you")
+            return False  # you have enrolled: an unchecked voice never approves a delete or a send
         for attempt in (1, 2):
             status.publish("listening")  # tray goes green: your yes/no is wanted now
             audio = listen(prefix) if len(prefix) else listen()
@@ -606,6 +610,8 @@ def main():
         from . import selftest
         sys.exit(selftest.main(sys.argv))
     dashboard = start_dashboard_scan() if "--dashboard" in sys.argv else None
+    from . import backup
+    backup.start()  # before anything reads the database or your settings: a broken one is put back first
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     from . import connectivity
     config.FORCE_OFFLINE = "--offline" in sys.argv

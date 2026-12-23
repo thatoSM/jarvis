@@ -140,7 +140,7 @@ class Transcriber:
     def transcribe_plain(self, audio: np.ndarray) -> str:
         """For "did they say Jarvis?" checks. WHY no "Jarvis" hotword: it makes Whisper write "Hey Jarvis" for "Hey Travis"."""
         others = ", ".join(w.strip() for w in config.WHISPER_HOTWORDS.split(",") if w.strip().lower() != "jarvis")
-        heard = self._hear(audio, others)
+        heard = self._hear(audio, others, quiet=True)  # not yet meant for him: never printed or logged
         return heard.text if heard.ok else ""
 
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
@@ -148,7 +148,7 @@ class Transcriber:
         compression numbers Whisper gives each segment decide whether to believe it."""
         return self._hear(audio, config.WHISPER_HOTWORDS)
 
-    def _hear(self, audio, hotwords) -> guard.Heard:
+    def _hear(self, audio, hotwords, quiet=False) -> guard.Heard:
         peak = followup.peak_level(audio) if len(audio) else 0.0
         if len(audio) == 0 or peak < config.MIN_PEAK_LEVEL:
             self.last = guard.Heard(reason="too_quiet" if len(audio) else "empty")
@@ -182,7 +182,7 @@ class Transcriber:
                  "compression_ratio": s.compression_ratio} for s in segments]
         voiced = getattr(info, "duration_after_vad", None)
         self.last = guard.judge(segs, speech_seconds=voiced, peak_level=peak)
-        if not self.last.ok and self.last.reason not in ("empty", "too_quiet"):
+        if not quiet and not self.last.ok and self.last.reason not in ("empty", "too_quiet"):
             print(f"[hear] dropped ({self.last.reason}): {self.last.text!r}")  # visible so you can see what the filter caught
         return self.last
 
