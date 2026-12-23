@@ -117,6 +117,11 @@ class Missing(unittest.TestCase):
 class Download(unittest.TestCase):
     ASSETS = [{"name": f"stockfish-windows-x86-64{x}.zip", "size": 10, "browser_download_url": chess_setup.FROM + "v/x.zip"} for x in ("", "-avx2")]
 
+    def test_picks_the_universal_build_of_stockfish_19(self):
+        names = ("stockfish-windows-arm64-universal", "stockfish-windows-x86-64-universal", "stockfish-ubuntu-x86-64-universal")
+        assets = [{"name": f"{n}.zip", "size": 10, "browser_download_url": chess_setup.FROM + f"sf_19/{n}.zip"} for n in names]
+        self.assertEqual(chess_setup.pick(assets)["name"], "stockfish-windows-x86-64-universal.zip")
+
     def test_picks_avx2_and_asks_first(self):
         self.assertIn("avx2", chess_setup.pick(self.ASSETS)["name"])
         asked = []

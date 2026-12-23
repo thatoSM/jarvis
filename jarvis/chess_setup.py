@@ -15,9 +15,9 @@ KEEP_FREE = 8 * 1024 ** 3
 
 
 def pick(assets):
-    """The Windows build for this PC: AVX2 when there is one (Ryzen 3600 has it), else plain 64-bit."""
+    """The Windows build for this PC: the "universal" one (Stockfish 19 on, it picks AVX2 itself), else AVX2, else plain 64-bit."""
     windows = [a for a in assets if "windows" in a["name"].lower() and a["name"].lower().endswith(".zip")]
-    for wanted in ("x86-64-avx2", "x86-64"):
+    for wanted in ("x86-64-universal", "x86-64-avx2", "x86-64"):
         for asset in windows:
             if asset["name"].lower().removesuffix(".zip").endswith(wanted) and asset["browser_download_url"].startswith(FROM):
                 return asset
@@ -29,9 +29,11 @@ def _get(url):
 
 
 def main(ask=input, get=_get, free=None) -> int:
-    asset = pick(json.loads(get(LATEST))["assets"])
+    assets = json.loads(get(LATEST))["assets"]
+    asset = pick(assets)
     if asset is None:
         print("I could not find a Windows build in the latest official release, so nothing was downloaded.")
+        print("It has: " + ", ".join(a["name"] for a in assets))
         return 1
     size = asset["size"]
     free = shutil.disk_usage(config.ROOT).free if free is None else free
