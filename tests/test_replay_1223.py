@@ -226,6 +226,35 @@ class YesWhileHeReads(unittest.TestCase):
         self.assertFalse(main.early_answer("Yes.", 'I heard: "Yes.". Press ctrl+w? Shall I?'))
 
 
+class QuietLateYes(unittest.TestCase):
+    """17:49:05 "(heard nothing)", then 17:49:35 "I said yes three times": the window was 5 s and the mic is quiet."""
+
+    def test_a_quiet_yes_after_seven_seconds_is_heard(self):
+        from jarvis.wake import WakeListener
+        patched(self, config, "SPEAK_COOLDOWN", 0.0)
+        patched(self, config, "FOLLOWUP_SETTLE", 0.0)
+        frames = [0]
+
+        class Stream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                frames[0] += 1
+                yes = 220 <= frames[0] < 232  # seven seconds in
+                return np.full((n, 1), 0.006 if yes else 0.0001, dtype=np.float32), False
+
+        listener = WakeListener.__new__(WakeListener)
+        listener.mic = mock.Mock(listen=lambda dtype: Stream())
+        # as measured on silero with a synthetic "yes": 0.33 at a peak of 0.005, sure from about 0.03
+        listener.vad = mock.Mock(process=lambda block: 0.99 if np.abs(block).max() > 0.02 else 0.3)
+        stt = mock.Mock(transcribe=lambda audio: "Yes." if np.abs(audio).max() > 0.02 else "")
+        self.assertTrue(main.voice_confirmer(main.answer_recorder(listener), stt, None)("Press alt+f4?"))
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()

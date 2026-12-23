@@ -1,3 +1,4 @@
+import functools
 import os
 import re
 import sys
@@ -255,6 +256,14 @@ def early_answer(text, question) -> bool:
     return bool(words) and words <= _EARLY_ANSWER and not words & set(re.findall(r"[a-z']+", question.lower()))
 
 
+ANSWER_SECONDS = 10.0  # how long he waits for your yes or no to start
+
+
+def answer_recorder(listener):
+    """How a yes/no answer is recorded: longer to start than a request, and a quiet voice lifted."""
+    return functools.partial(listener.record_request, no_speech_timeout=ANSWER_SECONDS, boost=True)
+
+
 def voice_confirmer(listen, stt, speaker, barge=None):
     """Ask out loud, then listen for the answer with the same method as normal requests.
     If you start answering while he is still asking, the barge-in watcher cuts the question off and hands over what you
@@ -436,7 +445,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
-    confirm.set_confirmer(voice_confirmer(listener.record_request, stt, speaker, barge))
+    confirm.set_confirmer(voice_confirmer(answer_recorder(listener), stt, speaker, barge))
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
