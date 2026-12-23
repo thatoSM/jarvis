@@ -175,6 +175,20 @@ class MicBarge:
         self._thread = threading.Thread(target=self._watch, args=(speaker,), daemon=True)
         self._thread.start()
 
+    def watching(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _answer_vad(self):
+        """Wake mode has no voice detector of its own; hearing your answer over his question needs one. None = none."""
+        if self.vad is None:
+            try:
+                from silero_vad_lite import SileroVAD
+                self.vad = SileroVAD(SAMPLE_RATE)
+            except Exception as err:
+                print(f"(an answer over the question will not be heard: {err})")
+                self.vad = False
+        return self.vad or None
+
     def _word_hit(self, reason):
         """Whisper heard "stop" / "jarvis": same effect as the wake model firing (but there are no frames to keep)."""
         if confirm.is_asking() or self.interrupted:
@@ -245,7 +259,9 @@ class MicBarge:
                     onset, check_in = None, None
                     continue
                 recent.append(frame)
-                if self.mode == "wake":
+                # WHY not while asking: "yes" is not the wake word. Your answer is judged by the voice rule, above his echo.
+                by_wake = self.mode == "wake" and not (asking and self._answer_vad())
+                if by_wake:
                     wi = self.interrupt_detector
                     fired = wi is not None and wi.feed(frame)
                     if self.debug and wi is not None and wi.streak:
@@ -272,7 +288,7 @@ class MicBarge:
                     onset = self.clock()  # first frame of a possible interruption
                 if fired:
                     self.stop_seconds = self.clock() - (onset or self.clock())
-                    if self.mode == "wake":
+                    if by_wake:
                         wi = self.interrupt_detector
                         self.last_trigger = {"kind": "wake-word", "mic_level": rms(frame), "wake_score": wi.best, "streak": wi.streak,
                                              "playback_level": speaker.playback_rms()}
@@ -282,13 +298,13 @@ class MicBarge:
                                              "needed_level": d.get("need"), "playback_level": d.get("play"), "run": d.get("run")}
                     self.last_trigger["seconds_into_reply"] = self.clock() - getattr(self, "started_at", self.clock())
                     self.last_trigger["while_asking"] = bool(asking)
-                    if self.mode == "wake":
+                    if by_wake:
                         captured = []  # the wake word is not part of your request: you say that next
                     else:
                         # WHY trim: the older frames are only his own echo, which Whisper would write down as part of your request
                         keep = self.detector.frames_since_onset + PRE_ROLL_FRAMES
                         captured = list(recent)[-keep:]
-                    if self.interrupt_detector is not None and self.mode == "wake":
+                    if self.interrupt_detector is not None and by_wake:
                         from . import wakelog
                         wakelog.log_trigger("interrupt", self.interrupt_detector.best, self.interrupt_detector.threshold,
                                             self.interrupt_detector.streak)
