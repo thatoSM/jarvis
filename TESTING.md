@@ -872,3 +872,19 @@ git pull
 4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
 
 It reads the move list only; it never clicks. It refuses games that start from a set position, and any page that is not Spar.
+
+## The Jarvis app (NOT TESTED on a real PC)
+
+```powershell
+cd "C:\Users\Ryzen 5 PC\projects\jarvis"
+git pull
+.\setup.ps1
+.\run.ps1
+```
+1. Say "turn on jarvis app", then "open Jarvis".
+2. It starts almost empty. Type "how busy is my processor" anywhere. The air coils, then the answer appears, and PC and History appear.
+3. Open PC: check every value against Task Manager. Temperatures and fans need LibreHardwareMonitor running; without it they must say "not available".
+4. Press Ctrl+K. Say "show everything in the app".
+5. Close the window: Jarvis must keep listening.
+
+Not done yet: Whisper speed and video memory with the app open and closed are not measured.

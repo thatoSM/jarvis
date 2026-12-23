@@ -1,0 +1,177 @@
+"""The Jarvis app: one window ("open Jarvis" or the tray). It runs as its own program, so closing it leaves Jarvis running.
+pywebview + WebView2; the page is handed over as text, so no network port is opened and it works offline."""
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import appdata, checkpoint, config, confirm, features, localcmd, memory, trace
+from .winproc import NO_WINDOW
+
+PAGE = Path(__file__).resolve().parent / "app"
+QUESTION_WAIT = 60.0  # no click on yes/no for this long counts as no
+SWITCHES = [name for name in features.FEATURES]
+
+
+def page() -> str:
+    html = (PAGE / "index.html").read_text(encoding="utf-8")
+    return html.replace("/*THREE*/", (PAGE / "three.min.js").read_text(encoding="utf-8"), 1)
+
+
+class Api:
+    """What the page can call. It asks the same Jarvis code as the voice does, with the same yes/no checks."""
+
+    def __init__(self, brain_factory=None):
+        self._factory, self._brain = brain_factory, None
+        self._job = {"state": "idle", "answer": "", "question": "", "proof": []}
+        self._reply = threading.Event()
+        self._yes = False
+        self._lock = threading.Lock()
+        confirm.set_confirmer(self._confirm)
+
+    def _confirm(self, question):
+        self._reply.clear()
+        self._yes = False
+        self._job.update(state="asking", question=question)
+        self._reply.wait(QUESTION_WAIT)
+        self._job.update(state="working", question="")
+        return self._yes
+
+    def confirm(self, yes):
+        self._yes = bool(yes)
+        self._reply.set()
+
+    def ask(self, text):
+        text = (text or "").strip()
+        with self._lock:
+            if not text or self._job["state"] != "idle" and self._job["state"] != "done":
+                return False
+            self._job = {"state": "working", "answer": "", "question": "", "proof": []}
+        appdata.use("history")
+        if re.search(appdata.PC_WORDS, text, re.I):
+            appdata.use("pc")
+        threading.Thread(target=self._work, args=(text,), daemon=True, name="app-ask").start()
+        return True
+
+    def _work(self, text):
+        try:
+            confirm.begin_turn(text)
+            local = localcmd.try_local(text)
+            if local is not None:
+                answer = checkpoint.local(local)
+            else:
+                if self._brain is None:
+                    self._brain = self._factory() if self._factory else _brain()
+                answer = self._brain.ask(text)
+            answer = answer if (answer or "").strip() else checkpoint.NO_ANSWER
+            entry = trace.write(None if local is not None else confirm.current(), text, answer, "app") or {}
+            if entry.get("ending") == "failed":
+                appdata.use("logs")
+        except Exception as err:
+            appdata.use("logs")
+            answer, entry = f"That failed: {str(err)[:200]}", {}
+        finally:
+            confirm.end_turn()
+        self._job = {"state": "done", "answer": answer, "question": "", "proof": entry.get("tools", [])}
+
+    def poll(self):
+        return dict(self._job)
+
+    def boot(self):
+        return {"parts": appdata.visible(), "all": appdata.state()["all"]}
+
+    def open_page(self, name):
+        appdata.use(name)
+        data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
+                "settings": self.settings, "help": lambda: []}.get(name)
+        return {"name": name, "data": data() if data else [], "parts": appdata.visible()}
+
+    def settings(self):
+        return {"all": appdata.state()["all"], "switches": [[n, features.FEATURES[n][0], features.on(n)] for n in SWITCHES]}
+
+    def set_switch(self, name, on):
+        if name == "all":
+            appdata.show_all(on)
+        elif name in features.FEATURES:
+            features.set_on(name, bool(on))
+        return self.settings()
+
+    def live(self):
+        reading = appdata.live()
+        appdata.sample(time.time(), reading)
+        return reading
+
+    def timeline(self):
+        now = time.time()
+        events = []
+        for e in appdata.history(100):
+            try:
+                at = time.mktime(time.strptime(e["time"], "%Y-%m-%d %H:%M:%S"))
+            except (KeyError, ValueError):
+                continue
+            events.append([at, e.get("heard", ""), e.get("ending") == "failed"])
+        return {"now": now, "samples": appdata.samples(now), "events": events}
+
+    def forget(self, key):
+        """Your own click on Forget is the yes: the page asks "sure?" first."""
+        with memory.db():
+            memory.db().execute("DELETE FROM facts WHERE key = ?", (str(key),))
+        return appdata.facts()
+
+    def last_problem(self):
+        return appdata.last_problem()
+
+    def delete_history(self):
+        return appdata.delete_history()
+
+
+def _brain():
+    from .brain import Brain
+    return Brain()
+
+
+def launch() -> bool:
+    """Start the app as its own program. False when it could not start."""
+    if config.UNDER_TEST:
+        return False
+    python = Path(sys.executable)
+    quiet = python.with_name("pythonw.exe")
+    try:
+        subprocess.Popen([str(quiet if quiet.exists() else python), "-m", "jarvis.appwindow"], cwd=str(config.ROOT), creationflags=NO_WINDOW)
+        return True
+    except OSError:
+        return False
+
+
+def _only_one():
+    """A named mutex: a second "open Jarvis" does not open a second window."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    _only_one.handle = ctypes.windll.kernel32.CreateMutexW(None, False, "JarvisAppWindow")
+    if ctypes.windll.kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+        return True
+    window = ctypes.windll.user32.FindWindowW(None, "Jarvis")
+    if window:
+        ctypes.windll.user32.ShowWindow(window, 9)
+        ctypes.windll.user32.SetForegroundWindow(window)
+    return False
+
+
+def main() -> int:
+    if not _only_one():
+        return 0
+    try:
+        import webview
+    except ImportError:
+        print("pywebview is not installed. Run .\\setup.ps1")
+        return 1
+    webview.create_window("Jarvis", html=page(), js_api=Api(), width=1100, height=720, min_size=(420, 520), background_color="#0b1214")
+    webview.start()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

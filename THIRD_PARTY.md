@@ -30,6 +30,8 @@ So Jarvis as set up by default is for personal, non-commercial use.
 |---|---|
 | google-genai, sherpa-onnx | Apache-2.0 |
 | python-chess (`chess`, chess coach) | GPL-3.0 |
+| pywebview (the Jarvis app window) | BSD-3-Clause |
+| three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
 | Stockfish (program, downloaded only if you run `-Mode chess-setup`) | GPL-3.0 |
 | piper-tts | GPL-3.0-or-later |
 | pynput, pystray | LGPL-3.0 |

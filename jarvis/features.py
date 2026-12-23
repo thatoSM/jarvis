@@ -11,6 +11,7 @@ from . import result as res
 # name: (what you call it, spoken names, module with try_local(t, original) -> reply or None)
 FEATURES = {
     "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
+    "app": ("The Jarvis app", r"(?:jarvis )?app", "jarvis.appcommands"),
 }
 
 
