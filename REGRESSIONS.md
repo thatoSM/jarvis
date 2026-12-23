@@ -41,6 +41,7 @@ Rules:
 | 22 Dec 16:19, on PC: Notepad typing clicked a position first and failed; the offline voice finished a cut answer; a tool plan was said aloud; a finished search logged as FAILED | test_realtest_run1 |
 | 22 Dec, realtest on PC: Edge sync notice over the test page; wrong time said; mspaint not found; screen coordinates and plans said aloud; YouTube opened in silence; a handshake timeout and an outage made a pass impossible | test_realtest_run1 |
 | realtest on #104: the Google tab counted as still open in Chrome's window title; "Google" heard as "Bugle"; a wrong range said aloud | test_realtest_104 |
+| realtest on #117: asked permission in words and never clicked; screen positions in the answer; tried other ways after win+r was refused; PC helper not up after a cold start; a dropped connection could lose what was already heard | test_permission_and_refusal, test_voice_scenarios |
 | Success judged from the wording of a tool's sentence; typed and offline answers never checked; a finished turn with nothing in it was silence | test_result_status |
 
 Whole conversations of 10 or more turns: `tests/test_conversations.py`. The model in them is scripted.

@@ -127,7 +127,9 @@ def permission(question: str):
 
     def refuse(why, text, reason="could_not_ask", say="I could not ask you, so I changed nothing."):
         request.log_refusal(question, why)
-        return result.refused(text, reason, say)
+        refusal = result.refused(text, reason, say)
+        req.end(refusal)  # a "no" (or no clear yes) ends the request, also when the tool asked on the way
+        return refusal
 
     if _confirmer is None:
         return refuse("could not ask: nothing is set up to ask with", COULD_NOT_ASK)

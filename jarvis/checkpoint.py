@@ -15,11 +15,23 @@ _PLAN = re.compile(_TOOL_NAMES.pattern + r"|\b(i'?ll|i will|i'?m going to|i am g
                    r"\b(different|another) (route|approach|method)\b|\bcoordinates?\b", re.I)
 # "at coordinates 106, 254": screen positions are never said
 _COORDS = re.compile(r"\s*(\b(at|on)\s+)?(\bthe\s+)?(\bscreen\s+)?\b(coordinates?|position)\s*:?\s*\(?\s*\d{1,4}\s*(,|and|by|x)\s*\d{1,4}\s*\)?|"
-                     r"\s*\bat\s+\(?\d{2,4},\s+\d{2,4}\b\)?", re.I)
+                     r"\s*\bat\s+\(?\d{2,4},\s+\d{2,4}\b\)?|"
+                     r"\s*(\bat\s+)?\(?\bx\s*[=:]?\s*\d{1,4}\s*(,|and)?\s*y\s*[=:]?\s*\d{1,4}\b\)?", re.I)
 # words that only say work is starting: not yet the answer
 _PREAMBLE = re.compile(r"^\W*(?:(?:on it|on|it|okay|ok|sure|one moment|just a (?:moment|second|sec)|let me[^.!?]*|i'll[^.!?]*|i will[^.!?]*)\W*)*$", re.I)
 _VAGUE = re.compile(r"\b(just gone|just after|just before|about|around|almost|nearly|roughly)\b", re.I)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
+# the model asking YOU for permission in words: the tool asks the real yes/no, so this is never enough
+_PERMISSION = re.compile(
+    r"\b(please )?confirm\b[^.!?]*\b(if|that|whether|you|before)\b|\bconfirm (this|the) (action|click)\b|"
+    r"\b(would you like|do you want|you want|want) me to\b|\b(should|shall) i\b|"
+    r"\b(may|can|could) i (go ahead|proceed|click|press|send|submit|close|open|type|delete)\b|"
+    r"\b(is it|would it be) (ok|okay|alright|all right|fine) (if|for me to)\b|\bare you sure\b|"
+    r"\b(i need|i'll need|i will need|waiting for) your (permission|confirmation|approval)\b|\bsay yes\b", re.I)
+_ACTION_WORDS = re.compile(r"\b(click|press|tap|hit|send|submit|post|delete|remove|close|open|type|write|enter|buy|pay|order|install|"
+                           r"start|run|launch|switch|shut)\b", re.I)
+_CLAIMS = re.compile(r"\b(clicked|pressed|sent|submitted|posted|deleted|removed|closed|opened|typed|written|wrote|bought|paid|"
+                     r"installed|started|launched|switched|done)\b", re.I)
 NO_ANSWER = "Sorry, I did not get an answer to that. Please ask me again."
 ANSWERED, DONE, FAILED, ASKED = "answered", "done", "failed", "asked"
 
@@ -48,6 +60,16 @@ def clean(req, text: str, whole: bool = True) -> str:
         if not whole and not figures.same_numbers(out, [], known):
             return line
     return out
+
+
+def asks_permission(text: str) -> bool:
+    """True when the answer asks you to allow something, and does not also claim that something was done."""
+    return bool(_PERMISSION.search(text or "") and not _CLAIMS.search(text or ""))
+
+
+def wants_action(words: str) -> bool:
+    """True when what you said asks for something to be done, not just looked at or answered."""
+    return bool(_ACTION_WORDS.search(words or ""))
 
 
 def unrepeated(text: str) -> str:

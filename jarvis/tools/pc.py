@@ -18,6 +18,7 @@ import threading
 import time
 
 from .. import config, confirm, fileguard, figures, health, intent, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import request
 from .. import result as res
 from ..confirm import destructive
 from ..tool_schema import as_list
@@ -1075,7 +1076,8 @@ def pc_steps(steps: list[str]) -> str:
 
     def stop(i, why, screen=True):
         text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
-        kind = res.partial if done else (res.failed if not isinstance(why, res.Result) else None)
+        refused = isinstance(why, res.Result) and why.reason in request.FINAL_REFUSALS  # keeps its reason: the request is over
+        kind = None if refused else res.partial if done else (res.failed if not isinstance(why, res.Result) else None)
         outcome = kind(text, "stopped_early") if kind else res.Result(text, why.status, why.reason, why.checked)
         if not screen:
             _log_step("batch stopped", False)
