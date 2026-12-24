@@ -296,6 +296,9 @@ def _call(name: str, args: dict, timeout=None) -> str:
             return refusal
         if wrong := _right_window(name, args, el):
             return wrong
+    global _actions_sent
+    if name in _ACTIONS:
+        _actions_sent += 1  # a screen read ahead of time is from before this: it is not used any more
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
@@ -337,12 +340,64 @@ def _log_step(label: str, ok: bool = True) -> None:
         pass  # a log that cannot be written must never stop a task
 
 
-def _read_screen(dom: bool, cap: int) -> str:
+# ---------- reading the front window before it is asked for ----------
+_actions_sent = 0
+_pre = None  # {"thread", "text", "at", "title", "actions"}: one screen list read while you were still being answered
+_pre_lock = threading.Lock()
+
+
+def preread() -> bool:
+    """Start reading the front window in the background. Never starts the helper, never looks at a private page."""
+    global _pre
+    from .. import gamemode
+    title = sight.foreground_title()
+    if (gamemode.why() is not None or stopflag.is_stopped() or overlay.show_me_on() or not pcmcp.running() or sight.wants_screenshot()
+            or sight.is_sensitive(title) or fileguard.refusal_for_secret(title)):
+        return False
+    with _pre_lock:
+        if _pre is not None and (_pre["thread"].is_alive() or time.monotonic() - _pre["at"] <= config.PC_FRESH_SECONDS):
+            return False
+        job = {"text": None, "at": 0.0, "title": title, "actions": _actions_sent}
+
+        def read():
+            began = time.perf_counter()
+            try:
+                job["text"] = pcmcp.client().call("Snapshot", {"use_dom": False, "use_vision": False})
+                print(f"[pc] read ahead: {time.perf_counter() - began:.2f} s")
+            except Exception as err:
+                print(f"(reading ahead failed: {err})")
+            job["at"] = time.monotonic()
+        job["thread"] = threading.Thread(target=read, daemon=True, name="pc-preread")
+        _pre = job
+        job["thread"].start()
+    return True
+
+
+def _preread_text():
+    """The read-ahead list, once: None when there is none, it is too old, or anything has changed since."""
+    global _pre
+    with _pre_lock:
+        job, _pre = _pre, None
+    if job is None:
+        return None
+    job["thread"].join(config.PC_STEP_TIMEOUT)
+    if (job["text"] is None or time.monotonic() - job["at"] > config.PC_FRESH_SECONDS or job["actions"] != _actions_sent
+            or job["title"] != sight.foreground_title()):
+        return None
+    return res.ok(job["text"], "Windows took the command")
+
+
+def _read_screen(dom: bool, cap: int, ahead: bool = False) -> str:
     """Take a snapshot, remember its elements, and return the text (or an error / stop text). The one place that reads the screen."""
     global _last_dom
     _last_dom = bool(dom)
     shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
-    text = _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
+    text = None
+    if ahead and not dom and not shot and stopflag.refusal() is None:
+        if (text := _preread_text()) is not None:
+            print("[pc] look: from the read-ahead")
+    if text is None:
+        text = _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
     _spent["picture"] = _spent["picture"] or shot
     after = time.perf_counter()
     if _blocked(text):
@@ -1035,7 +1090,7 @@ def pc_look(web_page_only: bool = False) -> str:
     if screenread.is_screen_question(intent.heard()):
         # a screen question never starts the helper (that took 90 s and opened a terminal): the sharp one-shot reader answers it
         return pc_read_screen(intent.heard())
-    text = _read_screen(bool(web_page_only), LOOK_CHARS)
+    text = _read_screen(bool(web_page_only), LOOK_CHARS, ahead=True)
     if secret := fileguard.refusal_for_secret(front_window()):
         forget_screen()
         return res.refused("PAUSED: " + secret, "sensitive", "I did not look: that page looks private.")
@@ -1129,9 +1184,9 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
 # ---------- several safe steps in one call ----------
 MAX_BATCH = 8
 _COORDS = re.compile(r"\s*(-?\d+)\s*,\s*(-?\d+)\s?(.*)$", re.S)
-_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window)\b)"  # WHY the look-ahead: "type 300,200 hi" keeps its comma
+_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window|open|website|window)\b)"  # WHY the look-ahead: "type 300,200 hi" keeps its comma
 _STEP_HELP = ("Steps look like: 'press ctrl+l', 'type 300,200 hello', 'scroll down 3', 'wait_for Inbox', 'wait_window Notepad', "
-              "'wait 2', and, only as the LAST step, 'click 400,300'.")
+              "'wait 2', 'open notepad', 'website https://youtube.com', 'window Notepad: text', and, only as the LAST step, 'click 400,300'.")
 
 
 def _parse_step(line) -> tuple:
@@ -1139,6 +1194,15 @@ def _parse_step(line) -> tuple:
     line = str(line).strip()
     kind, _, rest = line.partition(" ")
     kind = kind.lower()
+    if kind == "open" and rest.strip():
+        return kind, {"app": rest.strip()}
+    if kind == "website" and rest.strip():
+        return kind, {"url": rest.strip()}
+    if kind == "window":
+        window, colon, text = rest.partition(":")
+        if not colon or not window.strip() or not text.strip():
+            raise ValueError("'window' needs a name, a colon and the text")
+        return kind, {"window": window.strip(), "text": text.removeprefix(" ")}
     if kind == "press" and rest.strip():
         return kind, {"keys": rest.strip()}
     if kind in ("type", "click"):
@@ -1168,7 +1232,7 @@ def _parse_step(line) -> tuple:
 
 
 def pc_steps(steps: list[str]) -> str:
-    """Run up to 8 SAFE steps in one call instead of one call each (much faster). Allowed steps: 'press ctrl+l', 'type 300,200 hello' (x,y from the screen list), 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2', and 'click 400,300' only as the LAST step (a click changes the screen, so later coordinates would be guesses). Anything that needs the user's yes/no (Enter, Delete, a Send or Close button, an unknown field, a password) is NOT done: the batch stops there and says which step to do alone. The reply lists what ran and ends with the new screen.
+    """Run up to 8 SAFE steps in one call instead of one call each (much faster). Allowed steps: 'press ctrl+l', 'type 300,200 hello' (x,y from the screen list), 'open notepad', 'website https://youtube.com', 'window Notepad: hello' (no x,y needed), 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2', and 'click 400,300' only as the LAST step (a click changes the screen, so later coordinates would be guesses). Anything that needs the user's yes/no (Enter, Delete, a Send or Close button, an unknown field, a password) is NOT done: the batch stops there and says which step to do alone. The reply lists what ran and ends with the new screen.
 
     Args:
         steps: The steps, in order, as short text lines.
@@ -1236,6 +1300,10 @@ def pc_steps(steps: list[str]) -> str:
             result = _do_press(a["keys"])
         elif kind == "scroll":
             result = _do_scroll(a["direction"], a["amount"])
+        elif kind in ("open", "website", "window"):
+            result = _batch_other(kind, a)
+            if res.bad(result):  # the next steps would land in the wrong place
+                return stop(i, result, screen=result.reason not in _NO_SCREEN)
         elif kind == "wait":
             result = _call("Wait", {"duration": max(1, min(a["seconds"], 10))}, timeout=15)
         else:
@@ -1250,6 +1318,23 @@ def pc_steps(steps: list[str]) -> str:
     retry = _safe_retry(last_click["x"], last_click["y"], last_click["button"], False, element_at(last_click["x"], last_click["y"])) if last_click else None
     return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
                    before=before_batch, typed=typed, retry=retry, check=bool(changing))
+
+
+def _batch_other(kind: str, a: dict):
+    """The steps of a batch that need no x, y: the same tools, with the same checks, as when called one by one."""
+    from . import apps
+    if kind == "window":
+        if problem := _front_window_refusal(a["window"], a["text"]):
+            return problem
+        if reason := _window_type_reason(a["window"], a["text"]):
+            return res.refused(f"It needs the user's yes/no ({reason}). Do this step alone with pc_type_window.", "needs_question")
+        return pc_type_window(a["window"], a["text"])
+    name = a["app"] if kind == "open" else "browser"
+    result = res.of(apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"]))
+    if not res.bad(result) and (request_now := confirm.current()) is not None:  # keys after this go to what was just opened
+        low = name.lower()
+        request_now.target = "browser" if low in ("chrome", "google chrome", "edge", "microsoft edge", "brave", "firefox", "browser") else name
+    return result
 
 
 def pc_point(x: int, y: int, instruction: str) -> str:

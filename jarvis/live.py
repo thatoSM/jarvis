@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from . import chesspage, config, confirm, figures, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
-from . import checkpoint, chesstalk, connectivity, request, stages
+from . import ack, checkpoint, chesstalk, connectivity, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, muscle, names
 from . import result as res
@@ -31,7 +31,7 @@ from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
-from .tools import ALL_TOOLS
+from .tools import ALL_TOOLS, pc
 from .voiceloop import State, VoiceLoop
 
 SEND_RATE = 16000  # Live API input: 16-bit PCM, 16 kHz, mono
@@ -77,6 +77,7 @@ WORDS_WAIT = 0.4  # seconds such a call waits for the transcript
 QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
 STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
 ALREADY_DONE = "Already done by the PC. Say nothing."
+PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a TV must not hold it for ever)
 _IGNORE = object()
 IGNORE_HOLDS = 5.0  # seconds an ignored turn stays ignored if Google never ends it
 CHECK_AFTER, CHECK_ANYWAY = 0.5, 3.0  # words are checked on this PC once they stop, or after this long if they do not
@@ -180,8 +181,27 @@ def live_config(types, tools=None, handle=None, recap="", language=None):
         output_audio_transcription=types.AudioTranscriptionConfig(),
         # WHY: by default Google stops its answer at any sound it takes for speech (the TV). Only you stop him: "stop",
         # "hey jarvis" or Esc twice, all heard on this PC.
-        realtime_input_config=types.RealtimeInputConfig(activity_handling="NO_INTERRUPTION"),
+        realtime_input_config=types.RealtimeInputConfig(activity_handling="NO_INTERRUPTION", **_end_of_speech(types)),
     )
+
+
+def _end_of_speech(types) -> dict:
+    """How soon Google calls your turn finished (LIVE_END_SENSITIVITY, LIVE_SILENCE_MS in .env)."""
+    wanted = {}
+    if config.LIVE_END_SENSITIVITY in ("HIGH", "LOW"):
+        wanted["end_of_speech_sensitivity"] = "END_SENSITIVITY_" + config.LIVE_END_SENSITIVITY
+    if config.LIVE_SILENCE_MS > 0:
+        wanted["silence_duration_ms"] = config.LIVE_SILENCE_MS
+    detection = getattr(types, "AutomaticActivityDetection", None)
+    return {"automatic_activity_detection": detection(**wanted)} if wanted and detection else {}
+
+
+def thinking_setting(types, model: str):
+    """The least thinking this model takes: 2.5 counts a budget, newer Live models a level. None = send nothing."""
+    make = getattr(types, "ThinkingConfig", None)
+    if config.LIVE_THINKING != "minimal" or make is None:
+        return None
+    return make(thinking_budget=0) if "2.5" in model else make(thinking_level="MINIMAL")
 
 
 def reader_config(types):
@@ -386,6 +406,10 @@ class _Convo:
         self.playing_real = None
         self.phrase_ok = False  # this PC heard words in the sentence Google never answered
         self.closing = False  # you said "that's all": close as soon as the answer has been played
+        self.waiting = []  # sound held because you may only have paused
+        self.waiting_since = 0.0
+        self.waiting_turn = 0
+        self.acked_clip = False  # the recorded "On it." has been played for the request in hand
         self.answer = _Answer()  # the answer arriving now
         self.keep_local = 0  # turn_complete messages still to come from a cut answer while we are replaying it
 
@@ -509,6 +533,9 @@ class LiveSession:
         self.language = config.LIVE_LANGUAGE
         self._history = deque(maxlen=4)  # (you, him): the recap for a fresh session
         self._down_until = 0.0
+        self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
+        self._no_thinking = set()  # models that refused the thinking setting
+        self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
         self._bad = {}  # model -> time until which it is skipped (it said not found / no quota / no permission)
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
@@ -618,8 +645,12 @@ class LiveSession:
                 def play(data):
                     if stopped():
                         return
+                    if not heard:
+                        self._heard_sound(convo, say)
                     heard.append(data)
                     player.write(data)
+                    if self._turn is not None:
+                        self._turn["end"] = max(self._turn["end"] or 0.0, self.clock())
                     self._last_audio_end = self.clock()
                 try:
                     await self._reader.read(text, play, say)
@@ -725,18 +756,32 @@ class LiveSession:
         for name in ([self.model] if self.model else []) + [m for m in self.models if m != self.model]:
             if self._bad.get(name, 0) > self.clock():
                 continue
-            cm = connector(model=name, config=cfg_factory(self.language))
+            types = self._types()
+            thought = thinking_setting(types, name) if name not in self._no_thinking else None
+
+            def build():
+                cfg = cfg_factory(self.language)
+                if thought is not None:
+                    cfg.thinking_config = thought
+                return connector(model=name, config=cfg)
             try:
-                try:
-                    session = await cm.__aenter__()
-                except Exception as err:
-                    # WHY: a model that does not take the language hint must not cost us Live
-                    if not self.language or not any(w in str(err).lower() for w in ("language", "invalid argument")):
-                        raise
-                    say(f"(live: the language hint was not accepted, connecting without it: {str(err)[:100]})")
-                    self.language = ""
-                    cm = connector(model=name, config=cfg_factory(self.language))
-                    session = await cm.__aenter__()
+                while True:
+                    cm = build()
+                    try:
+                        session = await cm.__aenter__()
+                        break
+                    except Exception as err:
+                        # WHY: a model that does not take a hint must not cost us Live
+                        low = str(err).lower()
+                        if thought is not None and ("thinking" in low or "invalid argument" in low):
+                            say(f"(live: the thinking setting was not accepted, connecting without it: {str(err)[:100]})")
+                            thought = None
+                            self._no_thinking.add(name)
+                        elif self.language and any(w in low for w in ("language", "invalid argument")):
+                            say(f"(live: the language hint was not accepted, connecting without it: {str(err)[:100]})")
+                            self.language = ""
+                        else:
+                            raise
             except Exception as err:
                 last = err
                 text = str(err).lower()
@@ -749,6 +794,7 @@ class LiveSession:
                     continue
                 raise LiveUnavailable(f"could not connect: {str(err)[:200]}") from err
             self.model = name
+            say(f"[live] thinking: {'minimal (the model took the setting)' if thought is not None else 'not set'}")
             return cm, session
         raise LiveUnavailable(f"no Live model worked: {str(last)[:200]}")
 
@@ -773,6 +819,9 @@ class LiveSession:
             async def warm_up():
                 try:
                     await self._reader.open()  # ready before the first line, so it starts at once
+                    if not self.ack_clip and config.LIVE_ACK_TEXT:
+                        async with self._line_lock:
+                            self.ack_clip = ack.load(self.model) or await ack.record(self._reader, self.model, say)
                 except Exception as err:
                     say(f"(live: the line reader could not connect yet: {describe(err)})")
             warm = asyncio.create_task(warm_up())
@@ -878,6 +927,7 @@ class LiveSession:
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
                 convo.gate.due(now)
+                self._flush_waiting(convo, player, say)
                 if convo.pc_hold and not self._maybe_pc(convo):
                     self._release(player, convo, say)
                 await self._promise_overdue(convo, player, now, say)
@@ -899,6 +949,7 @@ class LiveSession:
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
                         and not waiting_for_google and not self._owes_answer(convo) and not convo.lines and not convo.deciding
+                        and not convo.waiting
                         and not convo.confirming):
                     break
                 self._handle_stop(convo, player, say)
@@ -924,6 +975,8 @@ class LiveSession:
             self._finish_turn(convo, say)
             stages.write(convo.stage)
             convo.stage = None
+            turnlog.write(self._turn, say)
+            self._turn = None
             deadline = self.clock() + 120
             while player.busy() and not stopflag.is_stopped() and self.clock() < deadline:  # let the last words finish
                 await asyncio.sleep(0.05)
@@ -1263,11 +1316,21 @@ class LiveSession:
         convo.tool_running = True
         convo.deadline = None
 
+        quick = (not self._coach_on() and config.LOCAL_EARS_WAIT > 0 and intent.harmless(text) and not self._doubtful(convo, text)
+                 and not hearing.foreign(text) and bool(self.local_matcher and self.local_matcher(text)))
+
         async def run():
             job = None
             try:
                 try:
-                    mine = await asyncio.to_thread(self._hear, audio)  # "" = no words in it, None = could not listen
+                    listening = asyncio.ensure_future(asyncio.to_thread(self._hear, audio))  # "" = no words, None = could not listen
+                    done, _ = await asyncio.wait({listening}, timeout=config.LOCAL_EARS_WAIT if quick else None)
+                    if done:
+                        mine = listening.result()
+                    else:  # WHY: opening something is harmless, so it does not wait for a slow second hearing
+                        say(f"(live: not waiting for the second hearing of {text[:40]!r})")
+                        listening.add_done_callback(lambda t: t.cancelled() or t.exception())
+                        mine = None
                 except Exception as err:
                     say(f"(live: the second hearing failed: {err})")
                     mine = None
@@ -1380,6 +1443,8 @@ class LiveSession:
 
     def _local_done(self, convo, player, text, answer, spoke_at, before, say):
         """Record what the PC did. Returns the sentence the local voice should say now, or None."""
+        if answer is not None and self._turn is not None:
+            self._turn["route"] = "local"
         if answer is None:  # not ours after all (nothing was done): Gemini has these words again
             convo.claimed = convo.local_handled = False
             convo.drop_audio = before
@@ -1495,6 +1560,7 @@ class LiveSession:
             self._cut = (last, max(0.0, at - last.started), at)  # "continue" will start this sentence again
         player.clear()
         convo.drop_audio = True
+        convo.waiting = []
         convo.gate.clear()
         self._end_request(convo)
         convo.caption_queue = []
@@ -1664,6 +1730,8 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.got_anything = True
+            self._not_finished(convo, say)
+            self._meter(convo, say)
             convo.finished_for_you = False  # new words from you: the next half answer may be finished once too
             convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
@@ -1711,6 +1779,7 @@ class LiveSession:
             convo.last_user_text_at = self.clock()
             if not convo.ignored:
                 self._maybe_early(convo, say)
+                self._read_ahead(convo)
             if not convo.local_handled and (self.local_handler or self._cut):
                 convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
@@ -1755,6 +1824,8 @@ class LiveSession:
                     convo.acked = True
                 convo.answered = True
             convo.answer.complete = True
+            if self._turn is not None:
+                self._turn["closed"] = True
             if convo.keep_local:  # the end of the answer you cut: Gemini's reply to "continue" is still to come
                 convo.keep_local -= 1
                 return
@@ -1792,6 +1863,27 @@ class LiveSession:
             convo.turn_done, convo.quiet_since = True, None
             convo.deadline = None
             status.publish("listening")
+
+    def _meter(self, convo, say):
+        """New words from you: time this turn from them (data/live-turns.csv)."""
+        turn = self._turn
+        if turn is not None and (turn["closed"] or turn["route"] == "local") and (turn["first"] is not None or turn["trips"]):
+            turnlog.write(turn, say)
+            turn = self._turn = None
+            convo.acked_clip = False
+        if turn is None:
+            turn = self._turn = turnlog.new(self.clock())
+            convo.acked_clip = False
+        if turn["first"] is None:
+            turn["words"], turn["closed"] = self.clock(), False
+
+    def _read_ahead(self, convo):
+        """What you are saying looks like a PC task: read the front window now, so the first look is ready."""
+        if not config.PC_CONTROL or convo.local_handled:
+            return
+        words = self._utterance(convo)
+        if intent.looks_pc_task(words) and not screenread.is_screen_question(words):
+            pc.preread()
 
     async def _finish_half(self, convo, say):
         """A reply that stopped half way, not by you: log it and have him finish the sentence, once."""
@@ -1915,14 +2007,65 @@ class LiveSession:
         convo.turn_actions = 0
 
     # --- one request, one answer ---
-    def _play(self, data, player, convo, say):
+    def _still_pausing(self, convo):
+        """True while his first words of a chat answer must wait: you were speaking a moment ago and may only have paused."""
+        now = self.clock()
+        if config.LIVE_PAUSE_GRACE <= 0 or convo.request is not None or convo.relay is not None:
+            return False
+        if convo.waiting:
+            return True  # keep the order: it all goes out together
+        return not convo.audio_seen and now - convo.last_voice_at < config.LIVE_PAUSE_GRACE
+
+    def _flush_waiting(self, convo, player, say):
+        now = self.clock()
+        if not convo.waiting or (now - convo.last_voice_at < config.LIVE_PAUSE_GRACE and now - convo.waiting_since < PAUSE_HOLD_MAX):
+            return
+        held, convo.waiting = convo.waiting, []
+        for data in held:
+            self._play(data, player, convo, say, waited=True)
+
+    def _not_finished(self, convo, say):
+        """New words while his answer was waiting: you had only paused, so that half answer is not played."""
+        if not convo.waiting or convo.last_voice_at <= convo.waiting_since:
+            return  # late words for what he is already answering
+        say("(live: you had not finished: that half answer is not played)")
+        convo.waiting, convo.caption_queue = [], []
+        convo.drop_audio = convo.drop_audio or convo.waiting_turn == convo.turn_no
+
+    def _ack(self, convo, player, calls, say):
+        """A PC tool was called and nothing has been said: "On it." at once, in the Live voice (never the local one)."""
+        if (not self.ack_clip or not any(is_pc_tool(fc.name) or fc.name == "windows_search" for fc in calls) or convo.acked_clip
+                or convo.claimed or convo.local_handled or convo.ignored or convo.answer.started is not None or player.busy()
+                or self._reading or self._local_talking or stopflag.is_stopped() or confirm.is_asking()
+                or (convo.request is not None and convo.request.spoken and not convo.answered)):
+            return
+        convo.acked_clip = True
+        now = self.clock()
+        convo.play_end = now + len(self.ack_clip) / (2.0 * RECV_RATE)
+        self._said.append((now, _norm(config.LIVE_ACK_TEXT)))
+        player.write(self.ack_clip)
+        self._last_audio_end = now
+        self._heard_sound(convo, say)
+
+    def _heard_sound(self, convo, say):
+        """The first sound of a turn has been handed to the speaker."""
+        turn = self._turn
+        if turn is not None and turn["first"] is None:
+            turn["first"] = self.clock()
+            say(f"[live] first sound {turn['first'] - turn['words']:.2f}s after your last transcribed word")
+
+    def _play(self, data, player, convo, say, waited=False):
         if self._reading or self._local_talking:
             return  # one voice at a time
+        if not waited and self._still_pausing(convo):
+            if not convo.waiting:
+                convo.waiting_since, convo.waiting_turn = self.clock(), convo.turn_no
+            convo.waiting.append(data)
+            convo.deadline, convo.silent_due = None, None
+            return
         if not convo.audio_seen:
             convo.audio_seen = convo.got_anything = True
             convo.first_audio_at = self.clock()
-            if convo.last_user_text_at:
-                say(f"[live] first sound {convo.first_audio_at - convo.last_user_text_at:.2f}s after your last transcribed word")
         convo.deadline = None
         convo.turn_done = False
         convo.silent_due = None
@@ -1934,6 +2077,9 @@ class LiveSession:
         convo.last_chunk_start, convo.play_end = start, start + len(data) / (2.0 * RECV_RATE)  # 16-bit mono
         player.write(data)
         self._last_audio_end = self.clock()
+        self._heard_sound(convo, say)
+        if self._turn is not None:
+            self._turn["end"] = convo.play_end
         if convo.answer.started is None:
             convo.answer.started = start
         convo.answer.ends, self._last_answer = convo.play_end, convo.answer
@@ -2040,7 +2186,7 @@ class LiveSession:
     def _check_silent(self, convo):
         """A turn with your words ended and nothing at all came back: never leave you with silence."""
         words = convo.user_text.strip()
-        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.closing or convo.drop_audio
+        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.waiting or convo.closing or convo.drop_audio
                 or convo.request is not None or convo.truth or convo.keep_local or convo.tools_active
                 or is_end_phrase(words) or stopflag.is_stop_phrase(words)):
             return
@@ -2138,7 +2284,7 @@ class LiveSession:
             confirm.new_request_reset()
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
             convo.answered = False
-        if convo.answer.started is not None or req.spoken:
+        if convo.answer.started is not None or req.spoken or convo.acked_clip:
             convo.acked = True  # he has already said "On it."
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
         convo.releasing = convo.repeat = False
@@ -2148,6 +2294,11 @@ class LiveSession:
         return req
 
     async def _on_tool_call(self, session, types, call, convo):
+        if self._turn is not None:
+            self._turn["trips"] += 1
+            self._turn["tools"] += [fc.name for fc in call.function_calls]
+        if self._player is not None:
+            self._ack(convo, self._player, call.function_calls, print)
         if convo.stage is not None and convo.stage["call"] is None:
             convo.stage.update(call=self.clock(), tool=call.function_calls[0].name)
         if await self._local_first(convo, self._player, call.function_calls, print):

@@ -19,6 +19,13 @@ GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
 LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live,gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order. The last two are free on the Gemini API pricing page; gemini-4-live is NOT on that page (a third-party site says free): if your key may not use it, Live skips it (quota/permission/not found) and falls to the next, never to a paid call
 LIVE_VOICE = os.getenv("LIVE_VOICE", "").strip()  # a Gemini Live voice name, e.g. Kore or Puck. Empty = Gemini's default voice (unchanged). Hear them: run.ps1 -Mode voices
+# Google decides when you have finished speaking. HIGH + a short silence = a faster answer, but a pause can end your turn.
+LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()  # HIGH, LOW, or empty = Google's default
+LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "400").strip() or 0)  # 0 = Google's default
+LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is not started until you have been quiet this long (0 = off)
+LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting
+LIVE_ACK_TEXT = os.getenv("LIVE_ACK_TEXT", "On it.").strip()  # said at once, in the Live voice, when a PC tool is called; empty = off
+LOCAL_EARS_WAIT = float(os.getenv("LOCAL_EARS_WAIT", "0.4"))  # an "open ..." command waits this long for this PC's second hearing, then goes
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
 LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)
 LIVE_TASK_GRACE = float(os.getenv("LIVE_TASK_GRACE", "60"))  # LIVE_MAX_SECONDS never ends a running PC task: the clock only counts once no tool has run for this long
@@ -213,7 +220,11 @@ PC_PROMPT = (
     "(press, type, scroll, wait_for, and a final click). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
     "If the user asks you to SHOW them how (\"show me how\", \"where is it\", \"walk me through\"), call pc_show_me_how(True) first: then you only POINT (pc_point with one short instruction, or the normal pc_* tools, which point and do nothing), never act; say what to do in one sentence, wait for them to say done, then pc_look. Call pc_show_me_how(False) when they ask you to do it yourself. "
     "When done, say only what the screen shows: tell the user the result, give the result in one or two spoken sentences (read the answer out if they asked for it). "
-    "For anything that needs more than one step, say \"On it.\" first, then work. "
+    "Before the first call of a tool that touches the PC, say only \"On it.\", then work. "
+    "PLAN THE WHOLE JOB FIRST. A job with two or more actions goes in ONE pc_steps call, not one tool call per action: for example "
+    "pc_steps(['open notepad', 'wait_window Notepad', 'window Notepad: buy milk']) or "
+    "pc_steps(['website https://youtube.com', 'wait_for Search', 'press /']). Call single tools one at a time only when the next "
+    "step depends on what the screen shows. "
     "Click and type without asking. Never type a password or make a payment: tell the user to do that. "
     "Do only what was asked: if the user said type, do not press Enter. Do not clear or replace a document the user already has open "
     "unless they asked: open a NEW empty tab or document first (ctrl+n in Notepad) and type there. "
