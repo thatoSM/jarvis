@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .browser import why
-from . import appdata, checkpoint, config, confirm, features, gamemode, localcmd, memory, phone, rules, trace
+from . import appdata, checkpoint, config, confirm, features, gamemode, identity, localcmd, memory, persona, phone, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -18,7 +18,7 @@ SWITCHES = [name for name in features.FEATURES]
 
 def page() -> str:
     html = (PAGE / "index.html").read_text(encoding="utf-8")
-    return html.replace("/*THREE*/", (PAGE / "three.min.js").read_text(encoding="utf-8"), 1)
+    return identity.show(html).replace("/*THREE*/", (PAGE / "three.min.js").read_text(encoding="utf-8"), 1)
 
 
 class Api:
@@ -28,6 +28,7 @@ class Api:
         self._factory, self._brain = brain_factory, None
         self._job = {"state": "idle", "answer": "", "question": "", "proof": []}
         self._reply = threading.Event()
+        self._test, self.on_change, self.first = None, None, ""
         self._yes = False
         self._lock = threading.Lock()
         confirm.set_confirmer(self._confirm)
@@ -45,7 +46,7 @@ class Api:
         self._reply.set()
 
     def ask(self, text):
-        text = (text or "").strip()
+        text = identity.heard((text or "").strip())
         with self._lock:
             if not text or self._job["state"] != "idle" and self._job["state"] != "done":
                 return False
@@ -81,7 +82,45 @@ class Api:
         return dict(self._job)
 
     def boot(self):
-        return {"parts": appdata.visible(), "all": appdata.state()["all"]}
+        return {"parts": appdata.visible(), "all": appdata.state()["all"], "open": self.first}
+
+    # ---------- Settings > Assistant ----------
+    def assistant(self):
+        return persona.info()
+
+    def check_name(self, name):
+        return persona.check(name)
+
+    def hear_name(self, name, voice=""):
+        return persona.say(name, voice)
+
+    def test_name(self, name):
+        wanted = persona.check(name)["name"]
+        if not wanted or (self._test is not None and self._test.state["running"]):
+            return False
+        self._test = persona.NameTest(wanted).start()
+        return True
+
+    def test_state(self):
+        return dict(self._test.state) if self._test is not None else {}
+
+    def save_name(self, name):
+        wanted = persona.check(name)["name"]
+        aliases = self._test.state["aliases"] if self._test is not None and self._test.name == wanted else []
+        return self._changed(persona.save_name(name, aliases))
+
+    def save_voice(self, voice):
+        return self._changed(persona.choose_voice(voice))
+
+    def reset_assistant(self):
+        identity.reset()
+        return self._changed("")
+
+    def _changed(self, problem):
+        """The running assistant sees the file and restarts itself; this window just takes the new name."""
+        if not problem and self.on_change:
+            self.on_change()
+        return {"problem": problem, **persona.info()}
 
     def open_page(self, name):
         appdata.use(name)
@@ -157,14 +196,14 @@ def _brain():
     return Brain()
 
 
-def launch() -> bool:
+def launch(open_on: str = "") -> bool:
     """Start the app as its own program. False when it could not start."""
     if config.UNDER_TEST:
         return False
     python = Path(sys.executable)
     quiet = python.with_name("pythonw.exe")
     try:
-        subprocess.Popen([str(quiet if quiet.exists() else python), "-m", "jarvis.appwindow"], cwd=str(config.ROOT), creationflags=NO_WINDOW)
+        subprocess.Popen([str(quiet if quiet.exists() else python), "-m", "jarvis.appwindow", *([open_on] if open_on else [])], cwd=str(config.ROOT), creationflags=NO_WINDOW)
         return True
     except OSError:
         return False
@@ -178,7 +217,7 @@ def _only_one():
     _only_one.handle = ctypes.windll.kernel32.CreateMutexW(None, False, "JarvisAppWindow")
     if ctypes.windll.kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
         return True
-    window = ctypes.windll.user32.FindWindowW(None, "Jarvis")
+    window = ctypes.windll.user32.FindWindowW(None, identity.name())
     if window:
         ctypes.windll.user32.ShowWindow(window, 9)
         ctypes.windll.user32.SetForegroundWindow(window)
@@ -193,7 +232,12 @@ def main() -> int:
     except ImportError:
         print("pywebview is not installed. Run .\\setup.ps1")
         return 1
-    webview.create_window("Jarvis", html=page(), js_api=Api(), width=1100, height=720, min_size=(420, 520), background_color="#0b1214")
+    api = Api()
+    api.first = next((a for a in sys.argv[1:] if a == "settings"), "")
+    if api.first:
+        appdata.use("settings")
+    window = webview.create_window(identity.name(), html=page(), js_api=api, width=1100, height=720, min_size=(420, 520), background_color="#0b1214")
+    api.on_change = lambda: window.set_title(identity.name())
     webview.start()
     return 0
 

@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from . import health
+from . import health, identity
 
 DB_PATH = Path(os.getenv("JARVIS_DB") or Path(__file__).resolve().parent.parent / "data" / "jarvis.db")
 
@@ -108,6 +108,7 @@ def recent_messages(limit: int = 20) -> list[tuple[str, str]]:
     rows = db().execute("SELECT role, text, action FROM messages WHERE id > ? AND created >= ? ORDER BY id DESC LIMIT ?",
                         (_floor_id, _floor_created or "", limit)).fetchall()
     rows.reverse()
+    rows = [(role, identity.show(text), action) for role, text, action in rows]
     kept, skip_reply = [], False
     for role, text, action in rows:
         if role == "user":

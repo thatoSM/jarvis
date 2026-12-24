@@ -13,7 +13,7 @@ import wave
 
 import numpy as np
 
-from . import config, confirm
+from . import followup, identity, config, confirm
 
 RATE = 16000
 SENTENCES = [
@@ -229,6 +229,7 @@ def run(numbers, wake, whisper, google, say=print):
 
 
 def main(argv=None, ask=input) -> int:
+    identity.filter_console()
     ap = argparse.ArgumentParser(description="Read 30 sentences; see what Jarvis hears wrong and why")
     ap.add_argument("--again", action="store_true", help="check the saved recordings again, without reading")
     ap.add_argument("--delete", action="store_true", help="delete the recordings and the report")
@@ -254,7 +255,8 @@ def main(argv=None, ask=input) -> int:
     print("Checking the recordings. This takes a few minutes.")
     from .stt import Transcriber
     stt = Transcriber()
-    print(run(numbers, real_wake(), stt.transcribe, real_google() if use_google else None))
+    wake = (lambda audio: (followup.mentions_wake(stt.transcribe(audio)), 0.0)) if identity.is_custom() else real_wake()  # other names wake by words
+    print(run(numbers, wake, stt.transcribe, real_google() if use_google else None))
     print(f"Report: {folder() / 'REPORT.md'}\nYour recordings are in {folder()}. Delete them with  .\\run.ps1 -Mode hearme -Delete")
     return 0
 

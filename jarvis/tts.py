@@ -8,7 +8,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from . import look, status, voices
+from . import identity, look, status, voices
 
 BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -59,6 +59,7 @@ class Speaker:
 
     def speak(self, text, local=False):
         """Returns immediately; audio plays in the background. local=True: this voice, even during a Live conversation."""
+        text = identity.show(text)
         if not local and self.divert is not None and (reading := self.divert(text)) is not None:
             self._diverted.append(reading)
             return
@@ -69,6 +70,7 @@ class Speaker:
 
     def speak_part(self, text):
         """Queue one piece of a reply that is still being written; timing starts at the first piece."""
+        text = identity.show(text)
         if not self._streaming:
             self._begin()
             self._streaming = True

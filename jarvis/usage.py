@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, confirm, gpu
+from . import config, confirm, gpu, identity
 from . import result as res
 from .winproc import NO_WINDOW
 
@@ -115,10 +115,10 @@ def _popup(text):
     print(f"[alert] {text}")
     if sys.platform == "win32" and not config.UNDER_TEST:
         script = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $n=New-Object System.Windows.Forms.NotifyIcon; "
-                  "$n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(8000,'Jarvis',$env:JARVIS_ALERT,'Info'); "
+                  "$n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(8000,$env:JARVIS_NAME,$env:JARVIS_ALERT,'Info'); "
                   "Start-Sleep 9; $n.Dispose()")
         import os
-        subprocess.Popen(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "JARVIS_ALERT": text}, creationflags=NO_WINDOW)
+        subprocess.Popen(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "JARVIS_ALERT": identity.show(text), "JARVIS_NAME": identity.name()}, creationflags=NO_WINDOW)
 
 
 def ping(host="1.1.1.1", port=443, timeout=2.0):

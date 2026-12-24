@@ -6,6 +6,8 @@ import importlib.util
 import os
 import shutil
 import sys
+
+from . import identity
 from pathlib import Path
 
 try:
@@ -347,6 +349,7 @@ def _python():
 
 
 def run() -> int:
+    identity.filter_console()
     problems = {"FAIL": 0, "WARN": 0}
     for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _live, _live_voice, _speaker, _pc_control, _ollama, _gpu, _audio):
         for level, what, fix in check():

@@ -6,7 +6,7 @@ import re
 import sys
 import time
 
-from . import myrules, actionlog, config, confirm, health, overlay, sight, winfocus
+from . import myrules, actionlog, config, confirm, health, identity, overlay, sight, winfocus
 from . import result as res
 
 SW_MAXIMISE, SW_MINIMISE, WM_CLOSE = 3, 6, 0x0010
@@ -23,7 +23,7 @@ def find(name, anywhere=False):
         return None
     wanted = re.compile(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])")
     found = [(h, t, t.lower().replace("\u200b", "")) for h, t in winfocus.windows()]
-    found = [f for f in found if not f[2].startswith("jarvis") and f[2] != "program manager"]
+    found = [f for f in found if not identity.own_window(f[2]) and f[2] != "program manager"]
     for handle, title, low in found:
         if wanted.search(re.split(r" [-\u2013\u2014] ", low)[-1]):
             return handle, title
@@ -78,7 +78,7 @@ def _blocked():
 def _front():
     title = sight.foreground_title()
     handle = winfocus.front()
-    if handle is None or title.strip().lower() in ("", "program manager") or title.lower().startswith("jarvis"):
+    if handle is None or title.strip().lower() in ("", "program manager") or identity.own_window(title):
         return None
     return handle, title
 

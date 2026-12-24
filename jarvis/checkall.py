@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config
+from . import identity, config
 
 RATE = 16000
 OUT = config.DATA_DIR / "CHECK.md"
@@ -193,6 +193,8 @@ def check_mic(state, say):
 def check_wake(state, say):
     if not state.get("mic"):
         return Result("Wake word through the microphone", SKIP, "the microphone did not hear the test tone, so a wake test would prove nothing")
+    if identity.is_custom():
+        return Result("Wake word through the microphone", SKIP, "another name wakes by words: use Test in the app's Settings")
     clip = synth("Hey Jarvis.")
     if clip is None:
         return Result("Wake word through the microphone", SKIP, "no Piper voice installed to say 'hey jarvis' (run setup.ps1)")
@@ -450,6 +452,7 @@ def run_all(say=print, checks=CHECKS):
 
 
 def main(argv=None, say=print):
+    identity.filter_console()
     argv = sys.argv[1:] if argv is None else argv
     if "--when-idle" in argv:
         idle = idle_seconds()

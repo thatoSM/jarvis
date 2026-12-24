@@ -7,7 +7,7 @@ import asyncio
 import difflib
 import re
 
-from . import chesstalk
+from . import chesstalk, identity
 
 _ASK = 'Read this line aloud exactly as written, and say nothing else: "{line}"'
 SYSTEM = "You read lines aloud. Say exactly the line you are given, word for word, adding and leaving out nothing."
@@ -64,6 +64,7 @@ class LineReader:
 
     async def read(self, line: str, play, say=print):
         """Read `line`, handing its sound to play(bytes). Raises NotSaid; nothing wrong is ever played."""
+        line = identity.show(line)
         for attempt in (1, 2):
             try:
                 if await self._once(line, play, say):
