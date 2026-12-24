@@ -12,7 +12,7 @@ import time
 
 from .. import config, confirm, stopflag
 from .. import result as res
-from . import engine, guard, scripts, tools, why
+from . import engine, guard, lookup, scripts, tools, why
 
 SYSTEM = (
     "You work a web browser for the user. Do exactly the job given, nothing more. Loop: LOOK (the list of controls and text), ACT "
@@ -73,9 +73,9 @@ def client():
 
 
 def chain() -> list:
-    """Strongest free model first. One that refused your key or ran out of quota is skipped for a while."""
+    """Strongest free model first. One that refused your key, is overloaded or ran out of quota is skipped for a while."""
     live = [m for m in config.AGENT_MODELS if _dead.get(m, 0) <= time.monotonic()]
-    return live or list(config.AGENT_MODELS[-1:])
+    return live  # WHY nothing when all failed: a model that just said 429 or 503 is not asked again
 
 
 def _unusable(err) -> bool:
@@ -234,7 +234,7 @@ def work(task: str, seconds: float = None):
     if answer is None:
         if state.late():
             return False, f"I did not get it within {seconds or config.AGENT_SECONDS:.0f} seconds", model, steps
-        return False, f"the model failed: {str(last)[:150]}", model, steps
+        return False, f"the model failed: {str(last)[:150]}" if last else "every model is busy or out of free quota, so try again later", model, steps
     done = answer.upper().startswith("DONE:") and not state.last_bad
     sentence = answer.split(":", 1)[1].strip() if answer.upper().startswith(("DONE:", "FAILED:")) else answer
     if done and not state.calls and is_lookup(task):
@@ -272,8 +272,8 @@ def _rehearse(task: str, began: float):
 
 @tools.browser_tool
 def web_task(task: str) -> str:
-    """Do a whole job of SEVERAL steps on websites (find something, compare, read through pages, fill something in, play a web
-    game) with the strongest free model, in Jarvis's own browser. For one quick action use the other tools instead.
+    """Do a whole job that needs CLICKING on websites (click through pages, compare, fill something in, play a web game; to only
+    find something out use web_lookup) with the strongest free model, in Jarvis's own browser. For one quick action use the other tools instead.
 
     Args:
         task: The whole job, in the user's own words
@@ -284,6 +284,10 @@ def web_task(task: str) -> str:
     req, began = confirm.current(), time.monotonic()
     words = req.words or task
     why.set_task(words)
+    if found := lookup.lookup_job(words):  # only reading: plain code, no model at every step
+        value = lookup.web_lookup(*found, question=words)
+        log(words, "none (plain lookup)", value.status == res.OK, time.monotonic() - began, "lookup", value.say)
+        return value
     if found := scripts.match(words) or scripts.match(task):
         value = scripts.replay(*found)
         if value is not None:
@@ -293,9 +297,9 @@ def web_task(task: str) -> str:
     if reads and config.BROWSER_REHEARSE and not engine.is_hidden():
         if (value := _rehearse(task, began)) is not None:
             return value
-    lookup = is_lookup(words)
-    ok, sentence, model, steps = work(task, config.AGENT_LOOKUP_SECONDS if lookup else None)
-    if ok and lookup and steps:
+    quick = is_lookup(words)
+    ok, sentence, model, steps = work(task, config.AGENT_LOOKUP_SECONDS if quick else None)
+    if ok and quick and steps:
         sentence = _with_source(sentence)
     log(words, model, ok, time.monotonic() - began, "model", sentence)
     if not ok:
@@ -307,4 +311,4 @@ def web_task(task: str) -> str:
 
 
 web_task.give_up_seconds = float(config.AGENT_SECONDS) * 2 + 20
-BROWSER_TOOLS = [web_task, *STEP_TOOLS]
+BROWSER_TOOLS = [lookup.web_lookup, web_task, *STEP_TOOLS]

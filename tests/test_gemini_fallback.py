@@ -49,6 +49,10 @@ def gemini(script):
     return g
 
 
+class ServerError(Exception):
+    code = 500  # a passing error that is not "busy": still worth another try
+
+
 class RetryTests(unittest.TestCase):
     def setUp(self):
         self._r, config.GEMINI_RETRIES = config.GEMINI_RETRIES, 2  # the 3-tries behaviour, still available through .env
@@ -60,24 +64,24 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(g.ask("hi", on_sentence=lambda s: None), "From lite.")
         self.assertEqual((g.sleeps, g.model, len(g.calls)), ([], config.GEMINI_FALLBACK_MODEL, 2))
 
-    def test_two_503_then_success_on_the_same_model(self):
-        g = gemini([Overloaded("503"), Overloaded("503"), "Hello there."])
+    def test_two_500_then_success_on_the_same_model(self):
+        g = gemini([ServerError("500"), ServerError("500"), "Hello there."])
         self.assertEqual(g.ask("hi", on_sentence=lambda s: None), "Hello there.")
         self.assertEqual(g.sleeps, [1, 2])  # backoff
         self.assertEqual(g.model, config.GEMINI_MODEL)
 
     def test_main_model_down_goes_to_flash_lite_then_stays_there_a_minute(self):
-        g = gemini([Overloaded("503")] * 3 + ["From lite.", "Again lite."])
+        g = gemini([Overloaded("503"), "From lite.", "Again lite."])
         self.assertEqual(g.ask("hi", on_sentence=lambda s: None), "From lite.")
         self.assertEqual(g.model, config.GEMINI_FALLBACK_MODEL)
         self.assertEqual(g.ask("again", on_sentence=lambda s: None), "Again lite.")  # no retries on the broken model
-        self.assertEqual(len(g.calls), 5)
+        self.assertEqual(len(g.calls), 3)
 
     def test_everything_down_raises_so_brain_can_use_ollama(self):
-        g = gemini([Overloaded("503 UNAVAILABLE")] * 6)
+        g = gemini([Overloaded("503 UNAVAILABLE")] * 2)
         with self.assertRaises(Overloaded):
             g.ask("hi", on_sentence=lambda s: None)
-        self.assertEqual(len(g.calls), 6)  # 3 tries on each of the two models
+        self.assertEqual(len(g.calls), 2)  # one try on each of the two models, even with retries switched on
         self.assertEqual(g.model, config.GEMINI_MODEL)  # next question starts on the main model again
 
     def test_a_bad_key_is_not_retried(self):

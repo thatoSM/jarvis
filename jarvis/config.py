@@ -248,9 +248,10 @@ AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  
 AGENT_PROGRESS_SECONDS = float(os.getenv("AGENT_PROGRESS_SECONDS", "8"))  # one short "still looking" line
 WEB_PROMPT = (
     " You also have your OWN browser window (web_* tools) that reads a page's buttons, links and text and never touches the "
-    "user's tabs. For one quick thing ('open youtube', 'search for x') keep using open_website. When the user wants a job of "
-    "several steps on a website (find, compare, read through, fill in, play a web game), call web_task ONCE with the whole job "
-    "in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
+    "user's tabs. For one quick thing ('open youtube', 'search for x') keep using open_website. To FIND SOMETHING OUT from a "
+    "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
+    "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
+    "call web_task ONCE with the whole job in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
     "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
     "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
     "with 'From memory'. While web_task runs, never answer its question yourself.")

@@ -55,11 +55,11 @@ def warm_embed() -> None:
     threading.Thread(target=load, daemon=True).start()
 
 
-def answer(prompt: str, system: str = "") -> str:
+def answer(prompt: str, system: str = "", timeout: float = None) -> str:
     """One short answer from the local chat model (llama3.2:3b is the intended small default)."""
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     data = _call("/api/chat", {"model": config.OLLAMA_MODEL, "messages": messages, "stream": False,
                                "keep_alive": config.OLLAMA_KEEP_ALIVE,
                                "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}},
-                 config.OLLAMA_TIMEOUT)
+                 timeout or config.OLLAMA_TIMEOUT)
     return (data.get("message", {}).get("content") or "").strip()

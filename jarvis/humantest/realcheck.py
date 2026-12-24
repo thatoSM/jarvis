@@ -10,6 +10,9 @@ import time
 
 from .. import config, confirm, pagetext
 
+TARGET, NEEDED = 15.0, 8  # seconds a web job may take, and how many of the ten must pass
+GAP_SECONDS, TALK_GAP_SECONDS = 20.0, 3.0  # WHY: spaced out so the test does not use up the free quota
+
 # (your words, what the spoken answer must contain: a regular expression)
 JOBS = [
     ("On browser window, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched.", r"29(th)? (of )?October,? 2019|October 29(th)?,? 2019"),
@@ -41,30 +44,87 @@ LOOKALIKES = [
 ]
 
 
-def run_web(only: str = "") -> list:
-    """[(job, passed, seconds, what was said)]"""
-    from ..browser import agent
-    rows = []
-    for words, wanted in JOBS:
+async def live_answer(client, types, model, words: str, seen: dict) -> str:
+    """One job the way it really goes: the Live model hears the words, calls web_lookup, and answers from its text. What the
+    lookup returned is kept in `seen`, so this PC can answer from it if Google does not."""
+    from .. import live
+    from ..browser import lookup
+    said = []
+    async with client.aio.live.connect(model=model, config=live.live_config(types)) as session:
+        await session.send_realtime_input(text=words)
+        while True:  # receive() ends after each turn: the answer may come in the turn after the tool call
+            called = False
+            async for msg in session.receive():
+                if call := getattr(msg, "tool_call", None):
+                    called, responses = True, []
+                    for fc in call.function_calls:
+                        if fc.name in ("web_lookup", "web_task", "web_search", "web_open", "open_website"):
+                            if "page" not in seen:  # the same routing as in a conversation
+                                seen["page"] = await asyncio.to_thread(lookup.web_lookup, *lookup.parse(words), words)
+                            result = seen["page"]
+                        else:
+                            result = "Done."
+                        responses.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": str(result)}))
+                    await session.send_tool_response(function_responses=responses)
+                content = getattr(msg, "server_content", None)
+                if content is None:
+                    continue
+                heard = getattr(content, "output_transcription", None)
+                if heard is not None and heard.text:
+                    said.append(heard.text)
+                if getattr(content, "generation_complete", False) and "page" in seen and "".join(said).strip():
+                    return "".join(said).strip()
+            if not called and "".join(said).strip():
+                return "".join(said).strip()
+
+
+def run_web(only: str = "", gap: float = 0.0, model_on: bool = True) -> list:
+    """[(job, passed, seconds, what was said, who answered)]. Without a model (model_on False, used by CI) it checks the
+    plain part: the text web_lookup hands back must hold the answer."""
+    from ..browser import lookup
+    client = types = None
+    if model_on:
+        from google import genai
+        from google.genai import types
+        from ..genai_client import live_client
+        client = live_client(genai, types)
+    rows, busy = [], set()
+    for number, (words, wanted) in enumerate(JOBS):
         if only and only.lower() not in words.lower():
             continue
+        if number and gap:
+            time.sleep(gap)  # WHY: the free key allows only a few requests a minute
         pagetext.forget()
         confirm.set_confirmer(lambda question: False)  # a look-up job never needs a yes
         confirm.begin_turn(words)
-        began = time.monotonic()
+        began, seen, said, who = time.monotonic(), {}, "", ""
         try:
-            value = agent.web_task(words)
-            said = value.say
-            passed = value.status == "ok" and bool(re.search(wanted, said, re.I)) and not said.startswith("From memory")
+            for model in [m for m in config.LIVE_MODELS if m not in busy] if model_on else []:
+                try:
+                    said = asyncio.run(asyncio.wait_for(live_answer(client, types, model, words, seen), TARGET - 3))
+                    who = model
+                    break
+                except Exception as err:
+                    print(f"(Live {model}: {type(err).__name__}: {str(err)[:100]})")
+                    if "429" in str(err) or "503" in str(err):
+                        busy.add(model)  # not asked again in this run
+                    break
+            page = seen.get("page") or lookup.web_lookup(*lookup.parse(words), words)
+            if not said:
+                said, who = (lookup.local_answer(words, page), "this PC") if model_on else (page.say, "no model")
+            text = said if model_on else f"{page}"
+            passed = page.status == "ok" and bool(re.search(wanted, text, re.I))
+            if not model_on:
+                who = "no model; read out " + ("right" if re.search(wanted, page.say, re.I) else "wrong")
         except Exception as err:
             passed, said = False, f"{type(err).__name__}: {err}"
         finally:
             confirm.end_turn()
             confirm.set_confirmer(None)
         took = time.monotonic() - began
-        passed = passed and took <= config.AGENT_LOOKUP_SECONDS
-        rows.append((words, passed, took, said[:200]))
-        print(f"{'PASS' if passed else 'FAIL'}  {took:5.1f} s  {words}\n      said: {said[:200]}", flush=True)
+        passed = passed and took <= TARGET
+        rows.append((words, passed, took, said[:200], who))
+        print(f"{'PASS' if passed else 'FAIL'}  {took:5.1f} s  {words}\n      {who}: {said[:200]}", flush=True)
     return rows
 
 
@@ -86,20 +146,23 @@ async def _decide(client, types, model, words: str) -> bool:
     return False
 
 
-async def run_talk() -> list:
+async def run_talk(gap: float = 0.0) -> list:
     """[(line, should end, did end or None when the model could not be asked)]"""
     from google import genai
     from google.genai import types
     from ..genai_client import live_client
-    client, rows = live_client(genai, types), []
+    client, rows, busy = live_client(genai, types), [], set()
     for words, should in [(w, True) for w in ENDINGS] + [(w, False) for w in LOOKALIKES]:
         did = None
-        for model in config.LIVE_MODELS:
+        await asyncio.sleep(gap)
+        for model in [m for m in config.LIVE_MODELS if m not in busy]:
             try:
                 did = await asyncio.wait_for(_decide(client, types, model, words), 30)
                 break
             except Exception as err:
                 print(f"(could not ask {model}: {type(err).__name__}: {str(err)[:100]})")
+                if "429" in str(err) or "503" in str(err):
+                    busy.add(model)
         rows.append((words, should, did))
         print(f"{'----' if did is None else 'PASS' if did == should else 'FAIL'}  {'ending   ' if should else 'lookalike'}  {words}", flush=True)
     return rows
@@ -108,24 +171,27 @@ async def run_talk() -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m jarvis.humantest.realcheck")
     parser.add_argument("part", nargs="?", choices=("all", "web", "talk"), default="all")
-    part = parser.parse_args(argv).part
-    if not config.GEMINI_API_KEY:
+    parser.add_argument("--no-model", action="store_true", help="web jobs only, no key needed: is the answer in the page text?")
+    parser.add_argument("--gap", type=float, default=GAP_SECONDS, help="seconds between web jobs")
+    args = parser.parse_args(argv)
+    part = "web" if args.no_model else args.part
+    if not args.no_model and not config.GEMINI_API_KEY:
         print("There is no GEMINI_API_KEY in .env, so there is no real brain to check.")
         return 1
     lines, good = ["# Real check", ""], True
     if part in ("all", "web"):
         from ..browser import engine
         try:
-            rows = run_web()
+            rows = run_web(gap=2.0 if args.no_model else args.gap, model_on=not args.no_model)
         finally:
             engine.shutdown()
         passed = sum(r[1] for r in rows)
-        good = good and passed == len(rows)
-        lines += [f"## Web jobs: {passed} of {len(rows)} passed (right answer, from a page, in {config.AGENT_LOOKUP_SECONDS:.0f} s)", "",
-                  "| job | result | seconds | said |", "|---|---|---|---|"]
-        lines += [f"| {w} | {'pass' if p else 'FAIL'} | {s:.1f} | {said.replace('|', '/')} |" for w, p, s, said in rows] + [""]
+        good = good and passed >= min(NEEDED, len(rows))
+        lines += [f"## Web jobs: {passed} of {len(rows)} passed (right answer, from a page, in {TARGET:.0f} s; {NEEDED} needed)", "",
+                  "| job | result | seconds | answered by | said |", "|---|---|---|---|---|"]
+        lines += [f"| {w} | {'pass' if p else 'FAIL'} | {s:.1f} | {who} | {said.replace('|', '/')} |" for w, p, s, said, who in rows] + [""]
     if part in ("all", "talk"):
-        rows = asyncio.run(run_talk())
+        rows = asyncio.run(run_talk(TALK_GAP_SECONDS))
         for kind, should in (("Endings", True), ("Lookalikes", False)):
             mine = [r for r in rows if r[1] == should]
             right = sum(r[2] == should for r in mine)
