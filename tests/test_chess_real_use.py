@@ -122,6 +122,11 @@ class FirstMove(unittest.TestCase):
 
 
 class Sentences(unittest.TestCase):
+    def setUp(self):  # the coach only does anything over a chess page
+        patch = mock.patch.object(sight, "foreground_title", lambda: "Analysis board • lichess.org - Google Chrome")
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_all_chess_talk_is_the_coachs_while_on(self):
         features.set_on("chess", True)
         self.addCleanup(features.set_on, "chess", False)

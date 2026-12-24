@@ -767,17 +767,15 @@ def _on() -> bool:
 
 
 def _chess_in_front() -> bool:
-    from . import features
-    if features.chosen("chess"):
-        return True  # you switched the coach on yourself: all chess talk is its own, as before
+    """A chess page is really in front. The only time the coach does anything, also when you switched it on by hand."""
     title = sight.foreground_title()
-    return bool(title) and chesspage.chess_title(title)  # on by default: only over a chess page
+    return bool(title) and chesspage.chess_title(title)
 
 
 def owns(text: str) -> bool:
     """These words are for the coach: Gemini's voice is held back until this PC has answered."""
-    if not _on() or not (_chess_in_front() or chesstalk.is_move_talk(text) or MY_MOVE.search(text or "")):
-        return False  # in another app, only plain chess talk is the coach's
+    if not _on() or not _chess_in_front():
+        return False
     return _ask(_plain(text), text) is not None
 
 
@@ -861,8 +859,8 @@ def for_him(text: str) -> bool:
 
 
 def job(t: str, original: str = ""):
-    """Only called while the chess coach is on. None = not a chess sentence."""
-    if not (_chess_in_front() or chesstalk.is_move_talk(original or t) or MY_MOVE.search(original or t)):
+    """Only called while the chess coach is on. None = no chess page in front, or not a chess sentence."""
+    if not _chess_in_front():
         return None
     ask = _ask(t, original)
     return _run(ask) if ask else None

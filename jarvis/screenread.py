@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import chesspage, chesstalk, config, winhide, figures, look, request, sight
+from . import chesspage, chesstalk, config, winhide, figures, gamemode, look, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -270,6 +270,8 @@ def scale_box(box, screen, img_size):
 
 def _grab_helper():
     """The fast Screenshot tool of the PC helper (no element list). None when the helper cannot do it."""
+    if gamemode.active():
+        return None
     try:
         from . import pcmcp
         client = pcmcp._client  # only a helper that is ALREADY running: starting it takes seconds, and a screenshot needs no helper
@@ -282,6 +284,8 @@ def _grab_helper():
 
 
 def _grab_local():
+    if gamemode.active():
+        raise ScreenReadError("I did not look: game mode is on.")
     from PIL import ImageGrab
     try:
         import ctypes
@@ -527,6 +531,10 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
     """Speak the answer sentence by sentence as it arrives. None = nothing was said, so use the normal path."""
     from .cancel import GaveUp, Stopped
     from .streaming import Interrupted, SentenceStreamer
+    if game := gamemode.why():
+        refusal = f"Nothing was looked at: {game}."
+        on_sentence(refusal)
+        return refusal
     front = (title or sight.foreground_title)()
     if chess := chess_refusal(question, front):
         on_sentence(chess)
@@ -607,6 +615,8 @@ def from_text(question: str, text=None, ask=_ask_text):
 
 def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     """The whole job. grab() -> raw screenshot bytes (injectable), title() -> front window title."""
+    if game := gamemode.why():
+        return res.refused(f"Nothing was looked at: {game}.", "game_mode", f"Nothing was looked at: {game}.")
     front = (title or sight.foreground_title)()
     if chess := chess_refusal(question, front):
         return res.refused(chess, "sensitive", chess)

@@ -5,7 +5,7 @@ import re
 import sys
 import time
 
-from .. import config, overlay, sight, stopflag, uia, winfocus
+from .. import config, confirm, overlay, sight, stopflag, uia, winfocus
 from ..confirm import permission
 from .. import result as res
 from ..tool_schema import as_list
@@ -67,7 +67,9 @@ def _closeness(said: str, words: str):
     a, b = _sound(said), _sound(words)
     sounded = difflib.SequenceMatcher(None, a, b).ratio()
     same_sound = a == b and len(a) >= 3 and spelled >= 0.4
-    clear = max(spelled if spelled >= 0.8 else 0.0, 0.9 if same_sound else 0.0)
+    # WHY: a longer name that sounds almost the same ("half a song" for "Hafiz song") is the same words misheard
+    near_sound = min(len(a), len(b)) >= 5 and sounded >= 0.9 and spelled >= 0.6
+    clear = max(spelled if spelled >= 0.8 else 0.0, 0.9 if same_sound or near_sound else 0.0)
     return clear, max(clear, spelled if spelled >= 0.65 else 0.0, sounded * 0.8 if sounded >= 0.75 and spelled >= 0.4 else 0.0)
 
 
@@ -76,10 +78,12 @@ def closest(tabs, wanted: str):
     size = len(wanted.split()) or 1
     scores = {}
     for title in dict.fromkeys(_name(e) for e in tabs):
-        words = title.split()
-        grams = [" ".join(words[i:i + size]) for i in range(max(1, len(words) - size + 1))]
+        words, last = title.split(), re.split(r"\s[-\u2013\u2014|]\s", title)[-1].split()
+        # misheard words do not split the same way ("half a song" is two words), so one word more or less is tried too
+        sizes = (size,) if size == 1 else (size - 1, size, size + 1)
+        grams = [" ".join(words[i:i + n]) for n in sizes for i in range(max(1, len(words) - n + 1))]
         # the site's name is at the start of a title or after its last dash: only there can a match be a clear one
-        ends = {grams[0], " ".join(re.split(r"\s[-\u2013\u2014|]\s", title)[-1].split()[:size])}
+        ends = {" ".join(part[:n]) for part in (words, last) for n in sizes}
         clear = max(_closeness(wanted, g)[0] for g in ends)
         maybe = max(_closeness(wanted, g)[1] for g in [*grams, *ends])
         if maybe:
@@ -88,6 +92,28 @@ def closest(tabs, wanted: str):
     if ranked and scores[ranked[0]][0] and all(scores[ranked[0]][0] - scores[t][1] >= 0.15 for t in ranked[1:]):
         return ranked[0], []
     return None, ranked[:3]
+
+
+def nearest(tabs, wanted: str) -> str:
+    """The tab title that sounds most like `wanted`, however far off: it is only ever named in a question."""
+    said = re.sub(r"[^a-z0-9]", "", wanted.lower())
+
+    def score(title):
+        words, size = title.split(), len(wanted.split()) or 1
+        grams = [re.sub(r"[^a-z0-9]", "", " ".join(words[i:i + size]).lower()) for i in range(max(1, len(words) - size + 1))]
+        return max(difflib.SequenceMatcher(None, _sound(said), _sound(g)).ratio() + difflib.SequenceMatcher(None, said, g).ratio()
+                   for g in grams)
+    return max(dict.fromkeys(_name(e) for e in tabs), key=score, default="")
+
+
+def _not_found(wanted: str, tabs, maybe=()) -> str:
+    """Name the closest tab and ask. No web search for something that was meant to be an open tab."""
+    confirm.current().tab_missed = wanted
+    named = " or ".join(t[:60] for t in maybe) or nearest(tabs, wanted)[:60]
+    if not named:
+        return res.failed(f"I could not find a tab called {wanted}.", "not_found", "the tab list")
+    question = f"I could not find a tab called {wanted}. The closest is {named}. Do you mean that one?"
+    return res.asked(question + " Ask the user this. Do not open a search or a new page for it.", say=question)
 
 
 def _in_front(name: str) -> bool:
@@ -219,7 +245,12 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
         report += " " + " ".join(meant)
     if missing:
         report += " I could not find " + " or ".join(missing) + "."
-        report += " " + (" ".join(unclear) or "Which tab did you mean?")
+        closest_left = nearest([e for e in tabs if _name(e) not in targets], missing[0])
+        ask = f"The closest is {closest_left[:60]}. Do you mean that one?" if closest_left else "Which tab did you mean?"
+        unclear = unclear or [ask]
+        report += " " + " ".join(unclear)
+    if missing:
+        confirm.current().tab_missed = missing[0]
     if stuck:
         report += " I could not switch to " + ", ".join(stuck) + ", so I left it open."
     if not missing and not stuck:
@@ -266,11 +297,14 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
         return close(names)
     tabs = read_tabs()
     if action == "switch":
-        hit = matches(tabs, names[0])
+        hit, heard_as = matches(tabs, names[0]), ""
         if not hit:
-            return res.failed(f"I could not find a tab called {names[0]}.", "not_found", "the tab list")
+            title, maybe = closest(tabs, names[0])
+            if not title:
+                return _not_found(names[0], tabs, maybe)
+            hit, heard_as = [title], f"I heard {names[0]} and took it to mean {title[:40]}. "
         if switch_to(_name(hit[0])):
-            return res.ok(f"Switched to {_name(hit[0])}.", "the window title", say=f"Switched to {_name(hit[0])[:60]}.")
+            return res.ok(f"{heard_as}Switched to {_name(hit[0])}.", "the window title", say=f"Switched to {_name(hit[0])[:60]}.")
         return res.failed(f"I could not switch to {names[0]}.", "not_switched", "the window title")
     if action in ("close_right", "close_duplicates", "close_last"):
         if not tabs:

@@ -5,7 +5,7 @@ import sys
 import time
 import webbrowser
 
-from .. import actionlog, config, intent, names, overlay, winfocus
+from .. import actionlog, config, confirm, intent, names, overlay, winfocus
 from .. import result as res
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
@@ -209,6 +209,10 @@ def open_website(url: str) -> str:
     """
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
+    missed, words = confirm.current().tab_missed, confirm.current().words.lower()
+    if missed and re.search(r"[/.]search\b|[?&](q|query|search_query)=", url) and not re.search(r"\b(search|google|look up)\b", words):
+        text = f"You asked for an open tab called {missed}, so I did not search the web for it. Which tab do you mean?"
+        return res.refused(f"{text} Ask the user this and wait.", "tab_missed", say=text)
     if intent.tab_only():
         return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
     if (app := _app_asked_for(url)):

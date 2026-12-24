@@ -870,7 +870,7 @@ git pull
 .\run.ps1 -Mode chess-setup
 .\run.ps1
 ```
-1. Say "turn on chess coach".
+1. Say "turn on chess coach". It only acts while a chess page is in front: switch to another tab and talk about a move, and he answers as usual.
 2. **Spar.** Open your drill page in Chrome, on Spar, and play a few moves.
 3. Say "my move is knight f3 because it develops". The label and best move should appear on the subtitle bar and be spoken.
 4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
@@ -952,7 +952,7 @@ Say "turn on fast rules". Then:
 5. "watch me do this in notepad", click in the text, type two words, say "stop watching", then "run steps 1". It must repeat them. Watching in a password box must save nothing.
 6. Put your mouse on some text and say "when the text here says ready say it is ready". Type ready there. It checks about once a second.
 7. Say "show the rules page". Change a box and press Save; try Delete.
-8. Start a full-screen game, close it: one balloon asks you. PC control stays off until "game mode off" (also in the tray and the app's Settings). Whisper moves to the processor while game mode is on.
+8. Start a full-screen game: PC control and screen pictures go off, voice chat still works, and Whisper moves to the processor. Alt+Tab out: still off. Close the game: within a few seconds it all comes back, with nothing to say.
 
 ## Project check, voice typing, routines (NOT TESTED on a real PC)
 
