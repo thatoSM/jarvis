@@ -4,7 +4,8 @@
   --brain stub|real  stub = a pretend model that needs no key (default); real = Gemini, then Ollama, judged by the same
   --out FOLDER       where the audio cache and report go (default data/humantest; safe to delete)
   --only TEXT        run only scenarios whose name contains TEXT
-  --minutes N        (roomtest) how long to play, default 10"""
+  --minutes N        (roomtest) how long to play, default 10
+  --browser          ten browser jobs on practice pages instead (run.ps1 -Mode browsertest; see jarvis/humantest/browser.py)"""
 import argparse
 import json
 import os
@@ -21,6 +22,7 @@ def parse(argv):
     p = argparse.ArgumentParser(prog="jarvis.humantest")
     p.add_argument("mode", nargs="?", default="humantest", choices=["humantest", "roomtest"])
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--browser", action="store_true")
     p.add_argument("--noise-minutes", type=float, default=10.0)
     p.add_argument("--noise-speed", type=float, default=2.0)
     p.add_argument("--brain", choices=["stub", "real"], default="stub")
@@ -253,6 +255,14 @@ def describe_setup(args, room, parts, noise, started, judged, rig_beds=()):
 
 def main(argv=None):
     args = parse(argv if argv is not None else sys.argv[1:])
+    if args.browser:
+        out = Path(args.out)
+        os.environ["JARVIS_DATA_DIR"] = str(out / "browser-data")  # its own scripts, logs and browser profile
+        prepare_env(out)
+        from .browser import run
+        rows = run(args.brain, out, only=args.only)
+        print(f"{sum(r[1] for r in rows)} of {len(rows)} passed. Report: {out / 'BROWSER.md'}")
+        return 0 if all(r[1] for r in rows) else 1
     if args.mode == "roomtest":
         from .roomtest import roomtest
         prepare_env(Path(args.out))

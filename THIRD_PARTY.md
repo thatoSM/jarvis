@@ -29,6 +29,7 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Package | Licence |
 |---|---|
 | google-genai, sherpa-onnx | Apache-2.0 |
+| playwright (browser agent) | Apache-2.0 |
 | python-chess (`chess`, chess coach) | GPL-3.0 |
 | pywebview (the Jarvis app window) | BSD-3-Clause |
 | pycaw, comtypes (volume control) | MIT |

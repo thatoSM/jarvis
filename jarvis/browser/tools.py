@@ -25,7 +25,7 @@ def browser_tool(fn):
     def run(*args, **kwargs):
         if not features.on("agent"):
             return res.refused("The browser agent is switched off (say turn on browser agent).", "off")
-        if not engine.is_hidden() and (game := gamemode.why()):
+        if game := gamemode.why():  # also the hidden windows: no pictures, clicks or typing of any kind in game mode
             return res.refused(f"Not done: {game}.", "game_mode", "Game mode is on, so I left the browser alone.")
         if (stopped := stopflag.refusal()) is not None:
             return stopped
@@ -160,6 +160,10 @@ def web_open(address: str) -> str:
     url, refusal = guard.web_address(address)
     if refusal:
         return refusal
+    missed = confirm.current().tab_missed
+    if missed and re.search(r"[/.]search\b|[?&](q|query|search_query)=", url) and not re.search(r"\b(search|google|look up)\b", confirm.current().words.lower()):
+        text = f"You asked for an open tab called {missed}, so I did not search the web for it. Which tab do you mean?"
+        return res.refused(f"{text} Ask the user this and wait.", "tab_missed", say=text)
 
     def go(page):
         response = page.goto(url, wait_until="domcontentloaded", timeout=20000)

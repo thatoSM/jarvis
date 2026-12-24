@@ -329,6 +329,19 @@ Everything that is not on these two lists, he just does.
 For a command, Google's words and Whisper's words are compared. He uses the one the PC can do, and asks "X or Y?" once when both fit but differ.
 Words in a language you did not speak are never answered. "No, I said ..." is remembered for next time (never for delete or send).
 
+## Browser agent
+
+Jarvis has his own Chrome window with its own profile (`data\chrome-profile`), so your tabs are never touched. He reads a page's buttons, links and text before he clicks, checks the page reacted, and says plainly when it did not.
+
+- **Jobs:** "find the price of X on that site and compare it". A job of several steps goes to the strongest free Gemini model; each one is logged with its model and result in `data\agent-tasks.jsonl`.
+- **Saved scripts:** a job that worked is replayed next time with the same words, with no model call. If the page changed, the model does it again.
+- **Teach once:** say "watch me and call it check my marks", do the steps in his window, say "done". Password boxes are never read.
+- **Safety:** submitting, sending, buying and deleting ask you yes or no, also in saved scripts. Payments and passwords are never done.
+- **Hidden window:** rehearsals, research and overnight retries run signed out, and everything that would send data is cut off.
+- **Offers:** at most one small notification every 45 minutes, never during games. "No more offers" stops them.
+- **Why:** the app's Why page shows what he saw and chose.
+- **Off:** "turn off browser agent".
+
 ## Muscle memory
 A job of two steps or more that worked is saved in `data\muscle.json` by app and control name, never by screen position.
 Next time it runs with no Google call; the first replay is its check. Say "undo that" to reverse it. He starts it before you finish talking

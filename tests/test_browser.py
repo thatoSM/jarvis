@@ -1,4 +1,5 @@
 """The browser agent against local practice pages, in a real headless browser. No model and no internet."""
+import datetime
 import functools
 import http.server
 import sys
@@ -11,7 +12,8 @@ from pathlib import Path
 
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))  # CI has no audio library
 from jarvis import config, confirm, pagetext, stopflag  # noqa: E402
-from jarvis.browser import agent, engine, guard, scripts, tools  # noqa: E402
+from jarvis.browser import agent, engine, feature, guard, overnight, proactive, scripts, tools, watchme, why  # noqa: E402
+from jarvis.humantest import browser as browsertest  # noqa: E402
 from jarvis.browser.agent import log_path  # noqa: E402
 
 SITE = Path(__file__).resolve().parent.parent / "jarvis" / "humantest" / "site"
@@ -208,6 +210,84 @@ class Browser(unittest.TestCase):
             value = agent.web_task("find the kettle price in the practice shop")
         self.assertEqual((value.status, value.say), ("ok", "the kettle is R250."))
         self.assertIn("prices.html", engine.on_page(lambda page: page.url))
+
+    def test_watch_me_once_records_only_between_the_words_and_never_the_password(self):
+        self.open("index.html")
+        self.assertEqual(feature.job("watch me and call it send my shop note")().status, "ok")
+        page_do = engine.on_page
+        page_do(lambda page: page.click("text=Contact"))
+        page_do(lambda page: page.wait_for_load_state())
+        page_do(lambda page: (page.fill("textarea", "hello from me"), page.press("textarea", "Tab"), page.fill("input[type=password]", "hunter2"),
+                              page.press("input[type=password]", "Tab"), page.click("text=Send message"), page.wait_for_timeout(500)))
+        value = feature.job("done")()
+        self.assertEqual(value.status, "ok", value)
+        saved = scripts.path().read_text(encoding="utf-8")
+        self.assertIn("hello from me", saved)
+        self.assertNotIn("hunter2", saved)
+        self.assertIsNone(feature.job("done"))  # not watching any more: "done" is an ordinary word
+        posted.clear()
+        self.say("send my shop note")
+        self.assertEqual(scripts.replay(*scripts.match("send my shop note")).status, "refused")  # replay still asks
+        self.assertEqual((len(self.asked), posted), (1, []))
+
+    def test_overnight_retries_only_reading_jobs_hidden_and_reports_one_line(self):
+        for task in ("what is on the news page of the shop", "send the shop a message", "open the shop price list and buy it"):
+            agent.log(task, "m", False)
+
+        def fake(task, model, state):
+            self.assertTrue(engine.is_hidden())
+            wrapped = {f.__name__: agent._wrap(f, state) for f in agent.STEP_TOOLS}
+            wrapped["web_open"](address=self.url + "news.html")
+            return "DONE: kettles."
+
+        now = datetime.datetime.now().replace(hour=3)
+        overnight.path().unlink(missing_ok=True)
+        self.assertTrue(overnight.due(now))
+        with unittest.mock.patch.object(agent, "ask_model", fake):
+            line = overnight.run(now)
+        self.assertEqual(line, "Overnight I retried 1 failed browser job and fixed 1.")
+        self.assertFalse(overnight.due(now))
+        self.assertEqual(overnight.morning_report(now), "")  # not before six
+        self.assertEqual(overnight.morning_report(now.replace(hour=7)), line)
+        self.assertEqual(overnight.morning_report(now.replace(hour=8)), "")
+        self.assertIsNotNone(scripts.match("what is on the news page of the shop"))
+
+    def test_the_why_record_keeps_what_was_seen_and_chosen(self):
+        self.open()
+        newest = why.recent(1)[0]
+        self.assertIn("Practice Shop", newest["saw"])
+        self.assertIn("open", newest["chose"])
+
+    def test_nothing_in_the_browser_during_game_mode(self):
+        with unittest.mock.patch("jarvis.gamemode.why", return_value="a game is running"):
+            self.assertEqual(tools.web_open(self.url).reason, "game_mode")
+            with engine.hidden():
+                self.assertEqual(tools.web_look().reason, "game_mode")
+
+    def test_the_ten_humantest_jobs_pass_with_the_fixed_plan(self):
+        rows = browsertest.run("stub", play_seconds=2)
+        self.assertEqual([(name, note) for name, passed, _s, note in rows if not passed], [])
+        self.assertEqual(len(rows), 10)
+
+
+class OffersAreQuiet(unittest.TestCase):
+    def test_one_offer_after_a_while_and_never_on_private_pages(self):
+        offers = proactive.Offers()
+        title = "Kettle - Wikipedia - Google Chrome"
+        self.assertEqual(offers.look(title, 0), "")
+        self.assertIn("summarise", offers.look(title, 40))
+        self.assertEqual(offers.look(title, 80), "")
+        for quiet in ("My Bank - error - Google Chrome", "Untitled - Notepad"):
+            offers = proactive.Offers()
+            offers.look(quiet, 0)
+            self.assertEqual(offers.look(quiet, 40), "", quiet)
+
+    def test_offers_can_be_turned_off_by_voice(self):
+        with unittest.mock.patch.object(config, "DATA_DIR", Path(tempfile.mkdtemp())):
+            self.assertEqual(feature.job("no more offers")().status, "ok")
+            self.assertTrue(proactive.muted())
+            feature.job("turn on offers")()
+            self.assertFalse(proactive.muted())
 
 
 if __name__ == "__main__":

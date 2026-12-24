@@ -47,4 +47,4 @@ def mute(off: bool) -> None:
 
 
 def gaming() -> bool:
-    return gamemode.active() or bool(gpumanager.game_running())
+    return gamemode.active() or gamemode.game_running() or bool(gpumanager.game_running())
