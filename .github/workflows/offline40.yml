@@ -40,7 +40,9 @@ jobs:
           OLLAMA_KEEP_ALIVE: "30m"
         run: |
           python=$(which python)
-          sudo -E unshare -n bash -c '
+          # named one by one: sudo drops variables it does not know, even with -E
+          sudo env "PATH=$PATH" "OLLAMA_MODEL=$OLLAMA_MODEL" "OLLAMA_FALLBACK_MODEL=$OLLAMA_FALLBACK_MODEL" \
+            "OLLAMA_TIMEOUT=$OLLAMA_TIMEOUT" "OLLAMA_KEEP_ALIVE=$OLLAMA_KEEP_ALIVE" unshare -n bash -c '
             ip link set lo up
             if curl -s -m 5 https://example.com >/dev/null; then echo "the network is NOT blocked"; exit 9; fi
             export OLLAMA_MODELS=/tmp/models
