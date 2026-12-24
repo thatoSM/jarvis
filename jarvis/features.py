@@ -21,6 +21,7 @@ FEATURES = {
     "typing": ("Voice typing", r"voice typing feature", "jarvis.voicetyping"),
     "routines": ("Routines", r"routines", "jarvis.routines"),
     "phone": ("Phone", r"phone(?: page| control)?", "jarvis.phone"),
+    "agent": ("Browser agent", r"browser agent", "jarvis.browser.feature"),
 }
 
 

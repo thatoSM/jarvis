@@ -2284,6 +2284,7 @@ class LiveSession:
         if req is None or req.stopped:
             trace.finish(req, "live")
             req = convo.request = Request(convo.user_text.strip() or convo.last_words)
+            req.model = self.model or ""
             req.strict = True
             confirm.new_request_reset()
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
@@ -2401,6 +2402,7 @@ class LiveSession:
         threading.Thread(target=work, daemon=True, name=f"live-tool-{fc.name}").start()
         began, warned = self.clock(), False
         seen = began
+        limit = max(config.TOOL_GIVE_UP, getattr(self.tools.get(fc.name), "give_up_seconds", 0))  # a browser job takes minutes
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)
             now = self.clock()
@@ -2411,9 +2413,9 @@ class LiveSession:
             if not warned and took > config.TOOL_STILL_WORKING:
                 warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
                 self.soft_cue()  # one voice: a soft tick, not the local voice saying a sentence
-            if took > config.TOOL_GIVE_UP:
+            if took > limit:
                 given_up.set()  # nobody waits for it now: it must not ask you, or act on an answer
-                return res.unconfirmed(f"{fc.name} did not finish in {config.TOOL_GIVE_UP:g} seconds and I gave up. Tell the user in ONE sentence what you were "
+                return res.unconfirmed(f"{fc.name} did not finish in {limit:g} seconds and I gave up. Tell the user in ONE sentence what you were "
                                        "doing and that it did not finish, and offer one fix (try again, or do it themselves). Do not claim it worked.",
                                        "timeout", say="That took too long, so I stopped waiting; it may not be finished.")
             if stopflag.is_stopped():

@@ -127,6 +127,7 @@ class GeminiBrain:
         cfg = self._request_config(text)
         extra = {"config": cfg} if cfg is not None else {}
         screenread.mark("model start")
+        confirm.current().model = self.model or config.GEMINI_MODEL
         if on_sentence is None:  # typed chat with no voice: no reason to stream
             return self.chat.send_message(text, **extra).text or "(no reply)"
         # Streamed so the voice can start on the first sentence. Tool calls still run inside

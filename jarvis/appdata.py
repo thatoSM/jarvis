@@ -9,7 +9,7 @@ import time
 from . import config, failures, gpumanager, memory, trace
 from .winproc import NO_WINDOW
 
-PARTS = ("pc", "history", "logs", "memory", "rules", "phone", "settings", "help")
+PARTS = ("pc", "history", "why", "logs", "memory", "rules", "phone", "settings", "help")
 SAMPLE_EVERY = 60  # one line a minute in the timeline
 KEEP_DAYS = 7
 PC_WORDS = r"\b(pc|computer|processor|cpu|graphics|gpu|ram|memory|disk|drive|storage|fan|temperature|hot|battery|screen|network|driver|bios)\b"

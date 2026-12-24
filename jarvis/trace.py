@@ -35,10 +35,19 @@ def write(req, heard: str, said: str, path: str):
                 now.replace(old)
             with open(now, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        _log_model(req, entry)
         return entry
     except Exception as err:
         print(f"(could not write the request trace: {err})")
         return None
+
+
+def _log_model(req, entry) -> None:
+    """Which model handled a job and whether it worked (web_task writes its own line, with its own model)."""
+    tools = [t["tool"] for t in entry["tools"]]
+    if tools and "web_task" not in tools:
+        from .browser import agent
+        agent.log(entry["heard"], getattr(req, "model", "") or "local", not req.problem(), how=entry["path"], said=entry["said"])
 
 
 def finish(req, path: str):
@@ -47,5 +56,7 @@ def finish(req, path: str):
         return None
     req.traced = True
     from . import muscle
+    from .browser import scripts
     muscle.learn(req)  # a multi-step job that worked is remembered
+    scripts.learn(req)
     return write(req, req.words, " ".join(req.spoken), path)

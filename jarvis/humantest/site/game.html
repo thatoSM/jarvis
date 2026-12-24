@@ -1,0 +1,7 @@
+<!doctype html><title>Dot game - Practice Shop</title><h1>Dot game</h1><p id="score">Score: 0</p>
+<canvas width="300" height="200" style="border:1px solid"></canvas><p><a href="index.html">Home</a></p>
+<script>const c = document.querySelector('canvas'), x = c.getContext('2d'); let px = 150, py = 100, score = 0;
+const draw = () => { x.clearRect(0, 0, 300, 200); x.fillRect(px, py, 10, 10); };
+addEventListener('keydown', e => { const d = {ArrowUp: [0,-10], ArrowDown: [0,10], ArrowLeft: [-10,0], ArrowRight: [10,0]}[e.key]; if (!d) return;
+  e.preventDefault(); px = (px + d[0] + 300) % 300; py = (py + d[1] + 200) % 200; document.getElementById('score').textContent = 'Score: ' + (++score); draw(); });
+draw();</script>
