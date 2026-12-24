@@ -97,11 +97,16 @@ READ = r"""() => {
 const clean = s => (s || '').replace(/\[[^\]]{0,12}\]/g, '').replace(/\s+/g, ' ').trim();
 const root = [...document.querySelectorAll('#mw-content-text,main,[role=main],article')].find(e => e.innerText.length > 200) || document.body;
 const lines = [], seen = new Set();
-for (const part of [root, document.body]) for (const line of (part?.innerText || '').split('\n')) {
+// WHY shadow roots: some sites (MDN's search results) draw their list inside one, which innerText and querySelectorAll skip
+const shadows = [];
+const walk = node => { for (const e of node.querySelectorAll('*')) if (e.shadowRoot) { shadows.push(e.shadowRoot); walk(e.shadowRoot); } };
+walk(document);
+const drawn = shadows.flatMap(s => [...s.children].filter(e => e.tagName !== 'STYLE'));
+for (const part of [root, document.body, ...drawn]) for (const line of (part?.innerText || '').split('\n')) {
   const text = clean(line);
   if (text && !line.includes('\t') && !seen.has(text) && lines.length < 800) { seen.add(text); lines.push(text.slice(0, 1500)); }
 }
-const links = [...root.querySelectorAll('a[href]')].slice(0, 600).map(a => ({ text: clean(a.innerText).slice(0, 120),
+const links = [root, ...shadows].flatMap(n => [...n.querySelectorAll('a[href]')]).slice(0, 800).map(a => ({ text: clean(a.innerText).slice(0, 120),
   title: clean(a.getAttribute('title')).slice(0, 120), href: a.href, result: !!a.closest('.mw-search-result-heading,h2,h3') }));
 return { heading: clean(document.querySelector('h1')?.innerText), lines, links };
 }"""

@@ -2,6 +2,7 @@
 matching sentences and table rows with the page's address. No model is called in here, so a busy or used-up model cannot
 stop a lookup: the model in the conversation reads the text once, and if every model is down the best sentence is read out."""
 import re
+import time
 from urllib.parse import quote, quote_plus, urlparse
 
 from .. import confirm, ollama_api
@@ -180,13 +181,22 @@ def read_site(host: str, search: str):
     url, refusal = guard.web_address(address)
     if refusal:
         return None, str(refusal)
-    if (status := _open(url)) >= 400:
+    status = _open(url)
+    if status == 429:  # the WEBSITE (not a model) asks to slow down: Wikipedia does this to a first visit now and then
+        time.sleep(2.0)
+        status = _open(url)
+    if status >= 400:
         return None, f"the site answered {status}"
     if search and address == (host if host.startswith("http") else f"https://{host}/"):
         _search_box(search)
     page = _read()
     if search:
         results = _results_page(page["url"])
+        for _ in range(8):  # a results page filled in by script: give the list a few seconds to appear
+            if not results or best_link(page["links"], search, bare, results):
+                break
+            time.sleep(0.5)
+            page = _read()
         heading = set(re.findall(r"[a-z0-9]+", page["heading"].lower()))
         if results or not all(_has(w, heading) for w in _words(search)):
             if target := best_link(page["links"], search, bare, results):
