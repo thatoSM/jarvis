@@ -102,6 +102,8 @@ def rank(question: str, search: str, rows: list, lines: list) -> list:
             score = 2.0 * sum(_has(w, have) for w in asked) + 1.0 * sum(_has(w, have) for w in others)
             for names, shape in kinds:
                 score += 2.0 * any(_has(w, have) for w in names) + (4.0 if shape.search(text) else 0.0)
+            label = set(re.findall(r"[a-z0-9]+", text.split("|")[0].lower())) if "|" in text else set()
+            score += 4.0 * any(_has(w, label) for names, _shape in kinds for w in names)  # a table row labelled "Elevation"
             if score:
                 out.append((score - min(index, 300) * 0.005, text.strip()))  # WHY: of two equal lines, the one higher up
     return sorted(out, key=lambda item: -item[0])
@@ -121,6 +123,8 @@ def best_link(links: list, search: str, host: str, results_page: bool):
             first = url
         have = set(re.findall(r"[a-z0-9]+", name.lower()))
         share = sum(_has(w, have) for w in wanted) / len(wanted) if wanted else 0.0
+        if any(w.isdigit() and w not in have for w in wanted):
+            share = 0.0  # "HTTP" is not the page about "HTTP 404"
         if share >= (0.5 if results_page else 1.0):
             scored.append((share, bool(link.get("result")), -len(have - wanted), -index, url))
     return max(scored)[-1] if scored else (first if results_page else None)

@@ -115,7 +115,10 @@ def run_web(only: str = "", gap: float = 0.0, model_on: bool = True) -> list:
             text = said if model_on else f"{page}"
             passed = page.status == "ok" and bool(re.search(wanted, text, re.I))
             if not model_on:
-                who = "no model; read out " + ("right" if re.search(wanted, page.say, re.I) else "wrong")
+                right = bool(re.search(wanted, page.say, re.I))
+                who = "no model; read out " + ("right" if right else "wrong")
+                if not right:
+                    print(f"      what the lookup returned:\n{str(page)[:2500]}")
         except Exception as err:
             passed, said = False, f"{type(err).__name__}: {err}"
         finally:
