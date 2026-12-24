@@ -28,6 +28,8 @@ Rules:
 | Screen and task tests passed on any reply; checkall hid the reason | test_honest_checks |
 | Screen answers were slow; mic judged before the gain | test_screen_speed_and_mic |
 | He heard his own voice as a new request | test_live_own_voice |
+| 24 Dec 21:45, 21:47: a lookup was silent for over 6 s | test_replay_1224c |
+| 24 Dec 21:48: two sites opened in another window and he said they were alongside the page | test_replay_1224c |
 | Barge-in and self-test failures from real logs | test_real_barge_log, test_real_selftest_log |
 | An old action was replayed from history | test_replayed_history |
 | Gemini failed and he stayed silent or pretended | test_gemini_fallback, test_gemini_failure_honesty |

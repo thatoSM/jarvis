@@ -120,7 +120,7 @@ class LogReplay(unittest.TestCase):
         return gemini
 
     def answers(self):
-        """Which spoken pieces reached the speaker: 1 is "On it.", every other number is one answer."""
+        """Which spoken pieces reached the speaker: each number is one answer. His own "On it." (1) is never played."""
         return [chunk[0] for chunk in self.player.audio]
 
     def test_type_1_plus_1_in_calculator_is_typed_without_a_false_refusal(self):
@@ -154,7 +154,7 @@ class LogReplay(unittest.TestCase):
         gemini = self.run_it(words, calls, "I have closed those four tabs for you.", desk)
         self.assertEqual(desk.tabs, ["Inbox"], gemini.responses)
         self.assertEqual(len(gemini.responses), 1, "the four results go back together")
-        self.assertEqual(self.answers(), [1, 11], "On it, then one answer")
+        self.assertEqual(self.answers(), [11], "one answer")
 
     def test_a_repeated_answer_is_not_said_twice(self):
         desk = FakePC("Inbox - Google Chrome", tabs=["Inbox"])
@@ -166,7 +166,7 @@ class LogReplay(unittest.TestCase):
             fake.queue.put_nowait(speaks(3, "I could not close that tab!"))
         self.patch(Gemini, "send_tool_response", twice)
         self.run_it("close the YouTube tab", [("pc_close_tab", {"title_contains": "YouTube"})], "I could not close that tab.", desk)
-        self.assertEqual(self.answers(), [1, 11])
+        self.assertEqual(self.answers(), [11])
 
     def test_open_league_of_legends_game_finds_the_app_and_is_never_silent(self):
         self.patch(names, "_installed", ["League of Legends", "Calculator", "Notepad"])

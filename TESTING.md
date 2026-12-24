@@ -1005,3 +1005,10 @@ A command's result is now said by the PC's own voice (faster). `LOCAL_ANSWER_VOI
 4. Say "watch me and call it open the news". In his Chrome window open a news site and click one story. Say "done", close the page, then say "open the news".
 5. Ask him to send a form or delete something in his window: he must ask yes or no first.
 6. Open the app: the Why page lists what he saw and did.
+
+## "On it", updates and "next to" (5 min, NOT TESTED on a real PC)
+1. "Hey Jarvis, go to Wikipedia, search for Table Mountain and tell me how high it is." You hear "On it" within about 1.5 s, then the answer.
+2. "Open Notepad." and "How are you?" No "On it".
+3. A job longer than 10 s gives one "Still ..." line, never two.
+4. After step 1: "Open YouTube and TikTok next to the Table Mountain page." Both open as tabs in Jarvis's own window.
+The first conversation after this update records the four "Still ..." clips, which takes a few seconds in the background.

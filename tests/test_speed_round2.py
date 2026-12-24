@@ -21,17 +21,17 @@ def patch(test, obj, name, value):
 
 
 class Ack(unittest.TestCase):
-    def test_on_it_plays_as_the_pc_tool_is_called(self):
+    def test_on_it_plays_as_a_slow_tool_is_called(self):
         r = replay.Replay(self)
         r.s.ack_clip = CLIP
-        r.fake("pc_look", "Window 'Desktop'")
+        r.fake("pc_read_screen", "A desktop.")
         r.recv(said="Check what is on my screen")
         r.t += 1.1
-        r.calls("pc_look")
+        r.calls("pc_read_screen")
         self.assertEqual(r.p.queue[0], CLIP)
         self.assertAlmostEqual(r.s._turn["first"] - r.s._turn["words"], 1.1)
         self.assertEqual(r.s._turn["trips"], 1)
-        r.calls("pc_look")
+        r.calls("pc_read_screen")
         self.assertEqual(r.p.queue.count(CLIP), 1, "once per request")
 
     def test_no_ack_without_a_pc_tool_or_after_he_spoke(self):
@@ -58,7 +58,7 @@ class Ack(unittest.TestCase):
         r.c.last_voice_at = r.t
         r.recv(text="On it.", data=b"\1\1" * 100)
         r.calls("open_app", app_name="notepad")
-        self.assertEqual(r.p.queue, [b"\1\1" * 100])
+        self.assertEqual(r.p.queue, [], "opening an app is quick: no On it, not even his own")
 
 
 class Pause(unittest.TestCase):

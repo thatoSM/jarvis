@@ -24,7 +24,7 @@ LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()
 LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "400").strip() or 0)  # 0 = Google's default
 LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is not started until you have been quiet this long (0 = off)
 LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting
-LIVE_ACK_TEXT = os.getenv("LIVE_ACK_TEXT", "On it.").strip()  # said at once, in the Live voice, when a PC tool is called; empty = off
+LIVE_ACK_TEXT = os.getenv("LIVE_ACK_TEXT", "On it.").strip()  # said in the Live voice when a job will take longer than about 1.5 s; empty = off
 LOCAL_EARS_WAIT = float(os.getenv("LOCAL_EARS_WAIT", "0.4"))  # an "open ..." command waits this long for this PC's second hearing, then goes
 END_LINGER_SECONDS = float(os.getenv("END_LINGER_SECONDS", "5"))  # after the goodbye: this long to carry on before the line closes
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
@@ -221,7 +221,7 @@ PC_PROMPT = (
     "(press, type, scroll, wait_for, and a final click). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
     "If the user asks you to SHOW them how (\"show me how\", \"where is it\", \"walk me through\"), call pc_show_me_how(True) first: then you only POINT (pc_point with one short instruction, or the normal pc_* tools, which point and do nothing), never act; say what to do in one sentence, wait for them to say done, then pc_look. Call pc_show_me_how(False) when they ask you to do it yourself. "
     "When done, say only what the screen shows: tell the user the result, give the result in one or two spoken sentences (read the answer out if they asked for it). "
-    "Before the first call of a tool that touches the PC, say only \"On it.\", then work. "
+    "Never say \"On it\" or announce that you are starting: call the tool at once (the PC says \"On it\" itself when a job is slow). "
     "PLAN THE WHOLE JOB FIRST. A job with two or more actions goes in ONE pc_steps call, not one tool call per action: for example "
     "pc_steps(['open notepad', 'wait_window Notepad', 'window Notepad: buy milk']) or "
     "pc_steps(['website https://youtube.com', 'wait_for Search', 'press /']). Call single tools one at a time only when the next "
@@ -245,7 +245,7 @@ AGENT_SECONDS = float(os.getenv("AGENT_SECONDS", "180"))  # one job may take thi
 AGENT_STEPS = int(os.getenv("AGENT_STEPS", "30"))  # and this many browser steps
 AGENT_LOOKUP_SECONDS = float(os.getenv("AGENT_LOOKUP_SECONDS", "25"))  # a simple "find this and tell me" job must answer in this time
 AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  # slower than this: the next free model (Google refuses less than 10)
-AGENT_PROGRESS_SECONDS = float(os.getenv("AGENT_PROGRESS_SECONDS", "8"))  # one short "still looking" line
+AGENT_PROGRESS_SECONDS = float(os.getenv("AGENT_PROGRESS_SECONDS", "10"))  # a job this long gets one short "still ..." line
 WEB_PROMPT = (
     " You also have your OWN browser window (web_* tools) that reads a page's buttons, links and text and never touches the "
     "user's tabs. For one quick thing ('open youtube', 'search for x') keep using open_website. To FIND SOMETHING OUT from a "

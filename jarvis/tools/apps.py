@@ -201,6 +201,27 @@ def _app_asked_for(url: str):
     return None
 
 
+_NEXT_TO = re.compile(r"\b(?:next to|beside|alongside|side by side with|in the same (?:window|browser) as)\b(.*)|"
+                      r"\bin the same (?:window|browser)\b|\bside by side\b", re.I)
+_PLACE_WORDS = {"the", "that", "this", "it", "its", "my", "your", "page", "tab", "search", "window", "browser", "one", "site", "website",
+                "you", "just", "had", "have", "open", "opened", "there", "please", "right", "and", "with", "same", "other", "a", "of"}
+
+
+def _beside(url: str, words: str) -> str | None:
+    """You asked for it next to a page in Jarvis's own window: open it there. Returns that page's title, or None."""
+    from .. import gamemode
+    from ..browser import engine
+    asked = _NEXT_TO.search(words or "")
+    if not asked or gamemode.why():
+        return None
+    names = [w for w in re.findall(r"[a-z0-9]{3,}", (asked[1] or "").lower()) if w not in _PLACE_WORDS]
+    try:
+        return engine.open_beside(url, names)
+    except Exception as err:
+        print(f"(could not open it in my own window: {str(err).splitlines()[0][:150]})")
+        return None
+
+
 def open_website(url: str) -> str:
     """Open a web address in the user's normal browser. Use this to go to a site, then pc_look to see the page.
 
@@ -218,7 +239,15 @@ def open_website(url: str) -> str:
     if (app := _app_asked_for(url)):
         return res.refused(f"The user asked for the {app} app, not the website. Call open_app with '{app}'.", "asked_app",
                            say=f"You asked for the {app} app, so I did not open the website.")
+    request = confirm.current()
+    if title := _beside(url.strip(), intent.heard() or request.words):
+        actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that tab if you do not want it.")
+        return res.ok(f"Opened {url.strip()} in a new tab of Jarvis's own window, the same window as the page {title!r}. "
+                      "Use web_look if you need to see it.", "a new tab in the same window", say=f"Opened it next to {title}.")
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
-    return res.ok(f"Opened {url.strip()} in the browser. Wait a moment, then use pc_look.", "the browser took the address", say="Opened it in the browser.")
+    request.apart = True
+    return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
+                  "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
+                  "the browser took the address", say="Opened it in the browser.")
