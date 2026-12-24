@@ -8,9 +8,11 @@ import asyncio
 import re
 import time
 
-from .. import config, confirm, pagetext
+from .. import config, confirm, conversation, pagetext
+from ..checkpoint import _PREAMBLE
 
 TARGET, NEEDED = 15.0, 8  # seconds a web job may take, and how many of the ten must pass
+LOCAL_AT = 7.0  # with no answer from Google by now, this PC starts writing one too: the first to finish is used
 GAP_SECONDS, TALK_GAP_SECONDS = 20.0, 3.0  # WHY: spaced out so the test does not use up the free quota
 
 # (your words, what the spoken answer must contain: a regular expression)
@@ -44,11 +46,57 @@ LOOKALIKES = [
 ]
 
 
+_UNITS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                  "seventeen eighteen nineteen".split(), range(20)))
+_TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+_NUMBER_WORD = "|".join([*_TENS, *sorted(_UNITS, key=len, reverse=True), "hundred", "thousand"])
+_NUMBER_RUN = re.compile(rf"\b(?:{_NUMBER_WORD})(?:(?:[ -]|[ ]and[ ])(?:{_NUMBER_WORD}))*\b", re.I)
+
+
+def _value(run: str) -> str:
+    total = part = 0
+    for word in re.split(r"[ -]", run.lower()):
+        if word == "hundred":
+            part = (part or 1) * 100
+        elif word == "thousand":
+            total, part = total + (part or 1) * 1000, 0
+        else:
+            part += _UNITS.get(word, _TENS.get(word, 0))
+    return str(total + part)
+
+
+def as_digits(said: str) -> str:
+    """A spoken answer with its numbers written the way a page writes them: "fifty-one pounds and seventy-seven pence" is
+    51.77, "3 15 3" is 3.15.3."""
+    text = _NUMBER_RUN.sub(lambda m: _value(m[0]), said)
+    text = re.sub(r"\b(\d+) (?:pounds?|rands?|dollars?|euros?) (?:and )?(\d+) (?:pence|cents?)\b", r"\1.\2", text, flags=re.I)
+    text = re.sub(r"(?<=\d) (?:point|dot) (?=\d)", ".", text, flags=re.I)
+    return re.sub(r"\b\d{1,2}(?: \d{1,2}){2}\b", lambda m: m[0].replace(" ", "."), text)
+
+
+def right(wanted: str, said: str) -> bool:
+    return bool(re.search(wanted, said, re.I) or re.search(wanted, as_digits(said), re.I))
+
+
+def _answered(said: list) -> str:
+    """What has been said, or "" when it is only an acknowledgement ("On it.")."""
+    text = "".join(said).strip()
+    return "" if _PREAMBLE.match(text) else text
+
+
+async def _page(words: str, seen: dict):
+    """The one lookup of a job, shared by Google's way and this PC's."""
+    from ..browser import lookup
+    if "task" not in seen:
+        seen["task"] = asyncio.ensure_future(asyncio.to_thread(lookup.web_lookup, *lookup.parse(words), words))
+    seen["page"] = await asyncio.shield(seen["task"])
+    return seen["page"]
+
+
 async def live_answer(client, types, model, words: str, seen: dict) -> str:
     """One job the way it really goes: the Live model hears the words, calls web_lookup, and answers from its text. What the
     lookup returned is kept in `seen`, so this PC can answer from it if Google does not."""
     from .. import live
-    from ..browser import lookup
     said = []
     async with client.aio.live.connect(model=model, config=live.live_config(types)) as session:
         await session.send_realtime_input(text=words)
@@ -59,23 +107,63 @@ async def live_answer(client, types, model, words: str, seen: dict) -> str:
                     called, responses = True, []
                     for fc in call.function_calls:
                         if fc.name in ("web_lookup", "web_task", "web_search", "web_open", "open_website"):
-                            if "page" not in seen:  # the same routing as in a conversation
-                                seen["page"] = await asyncio.to_thread(lookup.web_lookup, *lookup.parse(words), words)
-                            result = seen["page"]
+                            result = await _page(words, seen)  # the same routing as in a conversation
                         else:
                             result = "Done."
                         responses.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": str(result)}))
                     await session.send_tool_response(function_responses=responses)
+                    said.clear()  # what came before the result is not the answer
                 content = getattr(msg, "server_content", None)
                 if content is None:
                     continue
                 heard = getattr(content, "output_transcription", None)
                 if heard is not None and heard.text:
                     said.append(heard.text)
-                if getattr(content, "generation_complete", False) and "page" in seen and "".join(said).strip():
-                    return "".join(said).strip()
-            if not called and "".join(said).strip():
-                return "".join(said).strip()
+                if getattr(content, "generation_complete", False) or getattr(content, "turn_complete", False):
+                    if said and not _answered(said):
+                        said.clear()  # "On it.": the answer is in a later turn
+                    elif "page" in seen and _answered(said):
+                        return _answered(said)
+            if not called and _answered(said):
+                return _answered(said)
+
+
+async def answer(ask, words: str, seen: dict, local_at: float = LOCAL_AT, limit: float = TARGET) -> tuple:
+    """(said, who). `ask` is Google's way. From `local_at` seconds this PC writes an answer from the same page alongside it,
+    and whichever finishes first is used."""
+    from ..browser import lookup
+
+    async def here():
+        page = await _page(words, seen)
+        return await asyncio.to_thread(lookup.local_answer, words, page), "this PC"
+
+    async def google():
+        try:
+            return await ask(seen)
+        except Exception as err:
+            print(f"(Live: {type(err).__name__}: {str(err)[:100]})")
+            seen["error"] = str(err)
+            return "", ""
+
+    began = time.monotonic()
+    live_task = asyncio.ensure_future(google())
+    done, _ = await asyncio.wait({live_task}, timeout=local_at)
+    if done and live_task.result()[0]:
+        return live_task.result()
+    local_task = asyncio.ensure_future(here())
+    waiting = {local_task} if done else {live_task, local_task}
+    while waiting:
+        done, waiting = await asyncio.wait(waiting, timeout=max(0.0, limit - (time.monotonic() - began)), return_when=asyncio.FIRST_COMPLETED)
+        if not done:
+            break
+        for task in (live_task, local_task):
+            if task in done and task.result()[0]:
+                for other in waiting:
+                    other.cancel()
+                return task.result()
+    for other in waiting:
+        other.cancel()
+    return "", ""
 
 
 def run_web(only: str = "", gap: float = 0.0, model_on: bool = True) -> list:
@@ -97,34 +185,42 @@ def run_web(only: str = "", gap: float = 0.0, model_on: bool = True) -> list:
         pagetext.forget()
         confirm.set_confirmer(lambda question: False)  # a look-up job never needs a yes
         confirm.begin_turn(words)
-        began, seen, said, who = time.monotonic(), {}, "", ""
+        began, seen, said, who, ended = time.monotonic(), {}, "", "", 0.0
         try:
-            for model in [m for m in config.LIVE_MODELS if m not in busy] if model_on else []:
+            if model_on:
+                model = next((m for m in config.LIVE_MODELS if m not in busy), "")
+
+                async def ask(seen):
+                    return await live_answer(client, types, model, words, seen) if model else "", model
+
+                async def job():
+                    out = await answer(ask, words, seen)
+                    return out, time.monotonic()
+
+                # WHY its own loop, not asyncio.run: that waits for the slower answer's thread, which would count as time taken
+                loop = asyncio.new_event_loop()
                 try:
-                    said = asyncio.run(asyncio.wait_for(live_answer(client, types, model, words, seen), TARGET - 3))
-                    who = model
-                    break
-                except Exception as err:
-                    print(f"(Live {model}: {type(err).__name__}: {str(err)[:100]})")
-                    if "429" in str(err) or "503" in str(err):
-                        busy.add(model)  # not asked again in this run
-                    break
+                    (said, who), ended = loop.run_until_complete(job())
+                finally:
+                    loop.close()
+                if "429" in seen.get("error", "") or "503" in seen.get("error", ""):
+                    busy.add(model)  # not asked again in this run
             page = seen.get("page") or lookup.web_lookup(*lookup.parse(words), words)
-            if not said:
-                said, who = (lookup.local_answer(words, page), "this PC") if model_on else (page.say, "no model")
-            text = said if model_on else f"{page}"
-            passed = page.status == "ok" and bool(re.search(wanted, text, re.I))
             if not model_on:
-                right = bool(re.search(wanted, page.say, re.I))
-                who = "no model; read out " + ("right" if right else "wrong")
-                if not right:
+                said, who = page.say, "no model"
+            text = said if model_on else f"{page}"
+            passed = page.status == "ok" and right(wanted, text)
+            if not model_on:
+                read_right = right(wanted, page.say)
+                who = "no model; read out " + ("right" if read_right else "wrong")
+                if not read_right:
                     print(f"      what the lookup returned:\n{str(page)[:2500]}")
         except Exception as err:
             passed, said = False, f"{type(err).__name__}: {err}"
         finally:
             confirm.end_turn()
             confirm.set_confirmer(None)
-        took = time.monotonic() - began
+        took = (ended or time.monotonic()) - began
         passed = passed and took <= TARGET
         rows.append((words, passed, took, said[:200], who))
         print(f"{'PASS' if passed else 'FAIL'}  {took:5.1f} s  {words}\n      {who}: {said[:200]}", flush=True)
@@ -139,7 +235,9 @@ async def _decide(client, types, model, words: str) -> bool:
         await session.send_realtime_input(text=words)
         async for msg in session.receive():
             if call := getattr(msg, "tool_call", None):
-                if any(fc.name == "conversation_control" and (fc.args or {}).get("action") == "end" for fc in call.function_calls):
+                # the same gate as in a conversation: an end counts only when the words themselves mean goodbye
+                if conversation.means_goodbye(words) and any(
+                        fc.name == "conversation_control" and (fc.args or {}).get("action") == "end" for fc in call.function_calls):
                     return True
                 await session.send_tool_response(function_responses=[
                     types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "Done."}) for fc in call.function_calls])

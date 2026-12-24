@@ -8,15 +8,17 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
 import replay
 import test_live_drops as drops
-from jarvis import actionlog, bargein, config, confirm, enrol, hearing, live, localcmd, main, names, speakerid, stopflag, tts, windowcmd
+from jarvis import actionlog, bargein, config, confirm, conversation, enrol, hearing, live, localcmd, main, names, speakerid, stopflag, tts, windowcmd
 from jarvis.gain import AutoGain
 from jarvis import result as res
+from jarvis.humantest import realcheck
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
 from jarvis.tools import tabs
 
@@ -32,6 +34,125 @@ def patched(test, target, name, value):
     patch = mock.patch.object(target, name, value)
     patch.start()
     test.addCleanup(patch.stop)
+
+
+class At1924EndedByHimself(unittest.TestCase):
+    """24 December 19:24: he ended the conversation as soon as the lookup had worked, before the answer was spoken."""
+    ASKED = "Go to Wikipedia, search for Table Mountain, and tell me how high it is."
+    ANSWER = "According to the Table Mountain page, it is 1,084.6 metres high."
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(config, "DATA_DIR", Path(folder.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+        stopflag.clear()
+        self.r = replay.Replay(self)
+
+        def web_lookup(site: str, search: str = "", question: str = ""):
+            return res.ok("Elevation: 1,084.6 m", "read the page")
+        self.r.tool(web_lookup)
+
+    def test_end_after_a_finished_job_is_refused_and_the_answer_is_heard(self):
+        r = self.r
+        r.recv(said=self.ASKED)
+        r.says("On it.")
+        r.calls("web_lookup", site="wikipedia", search="Table Mountain", question="how high is it")
+        self.assertIn("NOT ENDED", r.calls("conversation_control", action="end"))
+        self.assertFalse(r.c.ending)
+        self.assertTrue(r.says(self.ANSWER))
+        self.assertEqual(r.s._window(r.c), conversation.AFTER_JOB)
+        log = (config.DATA_DIR / "conversation-decisions.jsonl").read_text(encoding="utf-8")
+        self.assertIn("end refused", log)
+        self.assertIn("Table Mountain", log)
+
+    def test_a_goodbye_while_the_answer_is_owed_does_not_cut_it(self):
+        r = self.r
+        r.recv(said=self.ASKED)
+        r.says("On it.")
+        r.calls("web_lookup", site="wikipedia", search="Table Mountain")
+        r.recv(said="that's all, bye")
+        r.calls("conversation_control", action="end")
+        self.assertTrue(r.c.ending)
+        self.assertTrue(r.says(self.ANSWER))
+
+    def test_the_closing_time_waits_for_the_answer(self):
+        r = self.r
+        r.c.ending, r.c.turn_done, r.c.answering_here = True, True, True
+        r.s._countdown(r.c, r.p, r.t + 60)
+        self.assertIsNone(r.c.deadline)
+
+    def test_an_end_asked_before_your_words_arrived_is_carried_out(self):
+        r = self.r
+        r.calls("conversation_control", action="end")
+        r.recv(said="okay bye")
+        r.recv(turn_complete=True)
+        self.assertTrue(r.c.ending)
+
+    def test_only_a_whole_goodbye_is_a_goodbye(self):
+        for words in realcheck.ENDINGS + ["sala hantle", "hamba kahle, Jarvis"]:
+            self.assertTrue(conversation.means_goodbye(words), words)
+        for words in realcheck.LOOKALIKES + [self.ASKED, "thanks", "okay", ""]:
+            self.assertFalse(conversation.means_goodbye(words), words)
+
+
+class RealcheckAt1912(unittest.TestCase):
+    """realcheck called good answers failures."""
+
+    def test_spoken_numbers(self):
+        self.assertTrue(realcheck.right(r"51[.,]77", "It costs fifty-one pounds and seventy-seven pence."))
+        self.assertTrue(realcheck.right(r"3\.\d+", "The latest version is Python 3 15 3"))
+        self.assertTrue(realcheck.right(r"1,?08\d|3,5\d\d", "It is one thousand and eighty four metres."))
+        self.assertFalse(realcheck.right(r"51[.,]77", "It costs fifty-one pounds."))
+
+    def test_on_it_is_not_the_answer(self):
+        def msg(tool=None, **content):
+            for key in ("output_transcription", "generation_complete", "turn_complete"):
+                content.setdefault(key, None)
+            return SimpleNamespace(tool_call=tool, server_content=SimpleNamespace(**content))
+        ack = [msg(output_transcription=SimpleNamespace(text="On it.")), msg(generation_complete=True)]
+        call = msg(tool=SimpleNamespace(function_calls=[SimpleNamespace(name="web_lookup", id="1", args={})]))
+        turns = [ack + [call], [msg(output_transcription=SimpleNamespace(text="It is Maseru.")), msg(generation_complete=True)]]
+
+        class Session:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def send_realtime_input(self, **kw):
+                pass
+
+            async def send_tool_response(self, **kw):
+                pass
+
+            async def receive(self):
+                for m in turns.pop(0) if turns else []:
+                    yield m
+
+        client = SimpleNamespace(aio=SimpleNamespace(live=SimpleNamespace(connect=lambda **kw: Session())))
+        types = SimpleNamespace(FunctionResponse=lambda **kw: kw)
+
+        async def go():
+            seen = {"task": asyncio.get_running_loop().create_future()}
+            seen["task"].set_result(res.ok("Capital: Maseru", "read the page"))
+            return await realcheck.live_answer(client, types, "m", "capital of Lesotho", seen)
+        with mock.patch.object(live, "live_config", lambda types: None):
+            self.assertEqual(asyncio.run(go()), "It is Maseru.")
+
+    def test_this_pc_races_a_silent_google(self):
+        async def silent(seen):
+            await asyncio.sleep(30)
+            return "late", "google"
+
+        async def go():
+            seen = {"task": asyncio.get_running_loop().create_future()}
+            seen["task"].set_result(res.ok("text", "read the page"))
+            return await realcheck.answer(silent, "a question", seen, local_at=0.05, limit=2.0)
+        with mock.patch("jarvis.browser.lookup.local_answer", lambda words, page: "from here"):
+            self.assertEqual(asyncio.run(go()), ("from here", "this PC"))
 
 
 class At1057(unittest.TestCase):
@@ -523,7 +644,7 @@ class At0737Background(unittest.TestCase):
         self.turn(r, "Thank you very much.", "Thank you very much.", "You are welcome.")
         first = self.closes_at(r)
         r.t += 20.0
-        self.turn(r, "What is the capital of Peru?", "What is the capital of Peru?", "Lima.")
+        self.turn(r, "I went to Peru last year.", "I went to Peru last year.", "That sounds lovely.")
         self.assertGreater(self.closes_at(r), first + 15.0)
 
     def test_07_38_21_no_reconnect_for_speech_this_pc_cannot_hear(self):

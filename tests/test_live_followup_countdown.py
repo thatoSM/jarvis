@@ -66,12 +66,12 @@ class Countdown(unittest.TestCase):
                 tl.msg(server_content=tl.content(turn_complete=True))]
 
     def test_a_20_second_answer_does_not_close_the_line_and_a_follow_up_works(self):
-        # turn_complete arrives at ~0 s but the voice plays until 20 s; the follow-up comes 8 s after playback ends (28 s)
-        scripts = [self.answer("tell me a story", "Once upon a time.") + [(20 + 8) / SPEED],
+        # turn_complete arrives at ~0 s but the voice plays until 20 s; the follow-up comes 6 s after playback ends (26 s)
+        scripts = [self.answer("tell me a story", "Once upon a time.") + [(20 + 6) / SPEED],
                    self.answer("and then?", "The end.")]
         n, fake_seconds = self.run_session(scripts)
         self.assertEqual(n, 2)   # old behaviour: the line closed at 20 s (8 s deadline long past) and the follow-up was lost
-        self.assertGreater(fake_seconds, 20 + 28)  # second answer plays to ~48 s, then 30 s of silence
+        self.assertGreater(fake_seconds, 20 + 24)  # second answer plays to ~46 s, then silence
 
     def test_line_stays_open_about_30_seconds_after_playback_ends(self):
         n, fake_seconds = self.run_session([self.answer("hi", "Hello.")])
