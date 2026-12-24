@@ -10,7 +10,7 @@ import unittest.mock
 from pathlib import Path
 
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))  # CI has no audio library
-from jarvis import config, confirm, stopflag  # noqa: E402
+from jarvis import config, confirm, pagetext, stopflag  # noqa: E402
 from jarvis.browser import agent, engine, guard, scripts, tools  # noqa: E402
 from jarvis.browser.agent import log_path  # noqa: E402
 
@@ -89,6 +89,8 @@ class Browser(unittest.TestCase):
 
     def setUp(self):
         stopflag.clear()
+        pagetext.forget()  # what one test's page said must not judge the next test's words
+        self.addCleanup(pagetext.forget)
         self.asked, self.answer = [], False
         confirm.set_confirmer(lambda q: self.asked.append(q) or self.answer)
         self.addCleanup(confirm.set_confirmer, None)
