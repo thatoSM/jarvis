@@ -4,6 +4,18 @@ Jarvis is frozen. The only changes from here are one pull request per bug that y
 
 Nothing below has been tested on your PC yet. It is tested by replaying the log with a scripted model and a pretend PC.
 
+## Fixed (speaker lock, 24 December 09:48 to 09:55)
+
+| # | Bug | Replay test in `At0948SpeakerLock` | Check on the PC |
+|---|---|---|---|
+| 1 | The lock ignored your own follow-ups right after enrol (scores 0.02 to 0.13). It decided on the first second only, counted with a fixed loudness that room hiss on a quiet mic can pass. It now asks again at 2 and 3 s, and measures the room first | test_your_voice_is_not_judged_on_its_first_second, test_room_hiss_lifted_by_the_mic_gain_is_not_judged_as_you, test_someone_else_is_still_kept_out | Set `SPEAKER_VERIFY=1`, talk, then play a YouTube video |
+| 2 | "You spoke and nothing from Google for 5 s: reconnecting" for audio the lock had not accepted | test_rejected_audio_is_not_you_speaking | No reconnects while a video plays |
+| 3 | Enrol refused "Hey Jarvis, what time is it?" at 1.19 s of speech (needed 1.2, now 0.8) | test_enrol_takes_a_short_question | Run enrol |
+
+**Proven how:** with a synthetic voice and the real speaker model, the same speaker scored 0.16 to 0.22 on the first second and passed at 2 to 3 s; a second speaker stayed at 0.42 or lower. **Not proven:** that this is all that happened on your PC, because no audio from 24 December was kept. After you enrol again, `RecordedVoice` in `tests/test_replay_1223.py` replays your own recordings (kept in `data\enrol-audio`, never committed).
+
+**Limits:** with the lock on, a sentence can reach Google up to 3 s late. A video that never pauses, playing while you talk, is heard as one utterance with you.
+
 ## Fixed (logs of 23 and 24 December)
 
 All in [#139](https://github.com/thatoSM/jarvis/pull/139).
@@ -21,7 +33,7 @@ The 23 December evening runs used code from before PRs #129 to #138 were pulled 
 | 4b | Waiting for a window behind another one (mostly fixed by #136; now it is brought to the front first) | At1750PcControl | |
 | 4c | A click that opened a video was reported FAILED | At1750PcControl | |
 
-**Limit of 2b and 2c:** they depend on this PC not hearing words. A video that the mic picks up clearly still counts as speech, because nothing checks whose voice it is (the speaker lock is off: `SPEAKER_VERIFY=0`).
+**Limit of 2b and 2c:** they depend on this PC not hearing words. A video that the mic picks up clearly still counts as speech, because nothing checks whose voice it is (when the speaker lock is off: `SPEAKER_VERIFY=0`).
 
 ## Fixed (log of 23 December)
 

@@ -10,6 +10,7 @@ the network should compare voices, not volume."""
 import csv
 import time
 import urllib.request
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -209,23 +210,42 @@ def reset_for_tests():
 # ---------------------------------------------------------------- the same lock for the live (streaming) path
 class StreamGate:
     """Gemini Live hears the mic as a continuous stream, so there is no "request" to check afterwards. The gate sits in front of it:
-    when someone starts talking it HOLDS the audio for up to HOLD seconds of speech (or until they stop), asks the verifier,
-    then either lets the held audio through (it is you) or sends silence of the same length (it is not you) for the rest of
-    that utterance. An utterance ends after END_QUIET seconds of quiet. Cost: your first words reach Gemini about a second late.
-    `feed(pcm_bytes)` takes 16 kHz int16 audio and returns the list of byte chunks to send now."""
+    when someone starts talking it HOLDS the audio and asks the verifier after 1 s of speech. A yes lets it through at once.
+    A no is not final yet: it holds on and asks again with 2 s, then 3 s (or the whole sentence, if it is shorter), because the
+    voiceprint was made from whole sentences and one second of your own voice can score far below them. Only the last no
+    sends silence of the same length for the rest of that utterance. An utterance ends after END_QUIET seconds of quiet.
+    Cost: your first words reach Gemini one to three seconds late.
+    `feed(pcm_bytes)` takes 16 kHz int16 audio and returns the list of byte chunks to send now. Afterwards `yours` says
+    whether those chunks are speech the lock confirmed as you (never true for rejected or unjudged audio)."""
     HOLD = 1.0
+    HOLD_MAX = 3.0
     END_QUIET = 0.9
     GAP = 0.6  # no audio for this long (he was talking, the mic was muted): whatever was going on is over
+    ROOM_SECONDS = 6.0  # the room's level is the quietest chunk of the last few seconds
 
     def __init__(self, verifier, clock=time.monotonic, voiced_rms=0.03, say=print):
         self.verifier, self.clock, self.voiced_rms, self.say = verifier, clock, voiced_rms, say
         self.state, self.buf, self.voiced_s, self.quiet_s = "idle", [], 0.0, 0.0
-        self.noise = 0.002  # running estimate of the room's own level (in the same lifted units as the audio)
+        self.next_check = self.HOLD
+        self.room = deque([(0.032, 0.002)])  # (seconds, level) in the same lifted units as the audio
+        self.room_s = 0.032
         self.last = None
         self.accepted = self.rejected = 0
+        self.yours = False
 
     def _reset(self):
         self.state, self.buf, self.voiced_s, self.quiet_s = "idle", [], 0.0, 0.0
+        self.next_check = self.HOLD
+
+    def _is_voiced(self, rms, dur):
+        """Louder than the room. WHY the quietest recent chunk: your mic is lifted up to 16x, so a quiet room's hiss alone can
+        pass a fixed level, and it was then judged as your voice."""
+        self.room.append((dur, rms))
+        self.room_s += dur
+        while self.room_s > self.ROOM_SECONDS and len(self.room) > 1:
+            self.room_s -= self.room.popleft()[0]
+        room = min(level for _, level in self.room)
+        return rms >= min(max(self.voiced_rms, 3 * room), 0.08)  # never so high that normal speech counts as quiet
 
     def feed(self, pcm):
         now = self.clock()
@@ -235,10 +255,9 @@ class StreamGate:
         x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         dur = len(x) / RATE
         rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
-        voiced = rms >= max(self.voiced_rms, 3 * self.noise)
-        if not voiced:
-            self.noise = 0.95 * self.noise + 0.05 * rms
+        voiced = self._is_voiced(rms, dur)
         silence = np.zeros(len(x), dtype=np.int16).tobytes()
+        self.yours = False
 
         if self.state == "idle":
             if not voiced:
@@ -251,22 +270,29 @@ class StreamGate:
                 self.voiced_s, self.quiet_s = self.voiced_s + dur, 0.0
             else:
                 self.quiet_s += dur
-            if self.voiced_s < self.HOLD and self.quiet_s < self.END_QUIET:
+            if self.voiced_s < self.next_check and self.quiet_s < self.END_QUIET:
                 return []
             return self._decide()
         # pass / block: the decision for this utterance is made; wait for it to end
         self.quiet_s = 0.0 if voiced else self.quiet_s + dur
+        self.yours = self.state == "pass"
         if self.quiet_s >= self.END_QUIET:
             self._reset()
             return [pcm]
-        return [pcm] if self.state == "pass" else [silence]
+        return [pcm] if self.state != "block" else [silence]
 
     def _decide(self):
+        final = self.quiet_s >= self.END_QUIET or self.voiced_s >= self.HOLD_MAX
+        audio = np.frombuffer(b"".join(self.buf), dtype=np.int16).astype(np.float32) / 32768.0
+        who = self.verifier.check(audio, "live" if final else "live-early")
+        if not who.ok and not final:
+            self.next_check += 1.0
+            return []
         held, self.buf = self.buf, []
-        audio = np.frombuffer(b"".join(held), dtype=np.int16).astype(np.float32) / 32768.0
-        who = self.verifier.check(audio, "live")
         if who.ok:
-            self.state, self.accepted = "pass", self.accepted + 1
+            # "unjudged": too short for a voiceprint ("yes"). Google hears it, but it is not proof that you spoke.
+            self.state = "unjudged" if who.reason == "short_unjudged" else "pass"
+            self.yours, self.accepted = self.state == "pass", self.accepted + 1
             return held
         self.state, self.rejected = "block", self.rejected + 1
         self.say(f"(live: ignored, not your voice: {who.reason}, score {who.score:.2f})")
