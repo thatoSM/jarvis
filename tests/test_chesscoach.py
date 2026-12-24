@@ -95,7 +95,7 @@ class Coach(unittest.TestCase):
         self.assertIn("queen takes f7, mate", right.lower())
         wrong = self.say("I want to play queen takes e5 because it takes a pawn")
         self.assertIn("Best is queen takes f7, mate", wrong)
-        self.assertLessEqual(wrong.count(". ") + 1, 3, wrong)
+        self.assertLessEqual(wrong.count(". ") + 1, 4, wrong)  # the verdict word is a sentence of its own
         why = self.say("why")
         self.assertLessEqual(why.count(". ") + 1, 2, why)
         self.assertNotIn("main line", why)

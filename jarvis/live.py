@@ -561,6 +561,7 @@ class LiveSession:
         self.language = config.LIVE_LANGUAGE
         self._history = deque(maxlen=4)  # (you, him): the recap for a fresh session
         self._down_until = 0.0
+        self.verdict_clips = {}  # word -> "Mistake." in the Live voice
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
@@ -623,7 +624,14 @@ class LiveSession:
         if self._player is not None:
             self._player.clear()
 
-    def announce(self, text):
+    def say_coach(self, text):
+        """The coach speaks by itself ("Checking.", a final verdict): in his Live voice, else only on the subtitles."""
+        if self.announce(text, verdict=True) is None:
+            print(f"(live: no conversation to say it in: {text})")  # one voice: never the local one instead
+            if self.captions is not None:
+                self.captions.live_reply(text, _speaking_time(text))
+
+    def announce(self, text, verdict=False):
         """Any thread: have `text` read by the Live voice. A future to wait on, or None (no conversation: speak it yourself)."""
         running = self._running
         if running is None or not self.one_voice or self._reader is None:
@@ -635,20 +643,21 @@ class LiveSession:
         except RuntimeError:
             pass
         try:
-            return asyncio.run_coroutine_threadsafe(self._line(convo, text, say, caption=True), loop)
+            return asyncio.run_coroutine_threadsafe(self._line(convo, text, say, caption=True, verdict=verdict), loop)
         except RuntimeError:  # the conversation has just ended
             return None
 
-    def _queue_line(self, convo, text, say):
+    def _queue_line(self, convo, text, say, verdict=False):
         """On the loop: read `text` as a task of its own."""
-        task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True))  # the subtitle always shows it
+        task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True, verdict=verdict))  # the subtitle always shows it
         convo.tool_tasks.add(task)
         task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
 
-    async def _line(self, convo, text, say, caption=False):
+    async def _line(self, convo, text, say, caption=False, verdict=False):
         """Read one line in the Live voice; the local voice only when Google cannot or has not started in time."""
         convo.lines += 1
         convo.deadline = None
+        ready = self.clock()
         before = stopflag.stopped_at()
 
         def stopped():  # a stop said after this line was asked for (an old stop must not swallow a timer)
@@ -658,7 +667,7 @@ class LiveSession:
                 if stopped():
                     return
                 if caption and self.captions is not None:
-                    self.captions.live_reply(text, 0.0)  # the words show at once
+                    self.captions.live_reply(text, _speaking_time(text))  # the words show at once
                 player = self._player
                 # his own answer is finished first (a yes/no comes while a tool runs, when he is not answering)
                 until = self.clock() + 20
@@ -681,19 +690,39 @@ class LiveSession:
                     if self._turn is not None:
                         self._turn["end"] = max(self._turn["end"] or 0.0, self.clock())
                     self._last_audio_end = self.clock()
-                try:
-                    await self._reader.read(text, play, say)
-                except reader.NotSaid as err:
-                    if heard:
-                        say(f"(live: reading stopped: {err})")
-                    elif await asyncio.to_thread(connectivity.reachable):
-                        say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
-                        if self.captions is not None:
-                            self.captions.live_reply(text, 0.0)
-                    else:
-                        say(f"(live: no internet, the local voice reads it: {err})")
-                        self._reading = False
-                        await asyncio.to_thread(self.say_local, text)
+                word, rest = ack.split_verdict(text) if verdict else ("", text)
+                clip = self.verdict_clips.get(word, b"")
+                if clip:  # the verdict at once, in his voice; the details follow as soon as they are checked
+                    for i in range(0, len(clip), RECV_RATE // 5):  # 100 ms pieces, so a stop can still empty the queue
+                        play(clip[i:i + RECV_RATE // 5])
+                    say(f"[voice] {word!r} clip at +{self.clock() - ready:.2f}s after the verdict was ready")
+                else:
+                    rest = text
+                # WHY a sentence at a time: nothing is played until it has been checked, so short pieces start sooner
+                parts = [x for x in re.split(r"(?<=[.?!])\s+", rest) if x] if verdict else [rest]
+                for number, part in enumerate(parts, 1):
+                    if stopped():
+                        break
+                    asked = self.clock() - ready
+                    try:
+                        await self._reader.read(part, play, say)
+                    except reader.NotSaid as err:
+                        if heard:
+                            say(f"(live: reading stopped: {err})")
+                        elif verdict or await asyncio.to_thread(connectivity.reachable):
+                            say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
+                            if self.captions is not None:
+                                self.captions.live_reply(text, _speaking_time(text))
+                        else:
+                            say(f"(live: no internet, the local voice reads it: {err})")
+                            self._reading = False
+                            await asyncio.to_thread(self.say_local, text)
+                        break
+                    if verdict:
+                        marks = getattr(self._reader, "marks", {})
+                        say(f"[voice] part {number}/{len(parts)}: asked at +{asked:.2f}s, Google's first sound "
+                            f"+{marks.get('sound', 0.0):.2f}s, checked and playing +{marks.get('checked', 0.0):.2f}s, "
+                            f"all received +{self.clock() - ready - asked:.2f}s")
                 while player.busy() and not stopped():
                     await asyncio.sleep(0.05)
         finally:
@@ -851,6 +880,12 @@ class LiveSession:
                     if not self.ack_clip and config.LIVE_ACK_TEXT:
                         async with self._line_lock:
                             self.ack_clip = ack.load(self.model) or await ack.record(self._reader, self.model, say)
+                    for word in ack.VERDICTS:
+                        if word not in self.verdict_clips:
+                            async with self._line_lock:  # taken one word at a time: a verdict can go in between
+                                clip = ack.load(self.model, word) or await ack.record(self._reader, self.model, say, word)
+                            if clip:
+                                self.verdict_clips[word] = clip
                 except Exception as err:
                     say(f"(live: the line reader could not connect yet: {describe(err)})")
             warm = asyncio.create_task(warm_up())
@@ -1549,7 +1584,7 @@ class LiveSession:
             return None
         if self.one_voice and self._reader is not None and self._running is not None:
             self._note_local(convo, text, answer, say)  # the words show at once, his voice reads them
-            self._queue_line(convo, answer, say)
+            self._queue_line(convo, answer, say, verdict=own_voice)
             return None
         if self.local_speak is None or self.local_matcher is None or (config.LOCAL_ANSWER_VOICE == "gemini" and not own_voice):
             self._have_said(convo, answer, recorded=True)
@@ -1568,7 +1603,7 @@ class LiveSession:
             convo.local_answer = ""  # WHY: left behind, it was printed as the answer to the next ignored talk
         self._spoken_text, self._spoken_until = answer, self.clock() + 6.0
         if self.captions is not None:
-            self.captions.live_reply(answer, 0.0)
+            self.captions.live_reply(answer, _speaking_time(answer))
         if convo.stage is not None:
             convo.stage["spoken"] = self.clock()
 
@@ -2693,6 +2728,10 @@ class LiveSession:
             return None
         audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
         return self.transcribe(audio)
+
+
+def _speaking_time(text):
+    return len(text.split()) / 2.5  # about how long he takes to say it: the subtitles stay that long
 
 
 class LiveVoiceLoop(VoiceLoop):

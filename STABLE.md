@@ -4,6 +4,24 @@ Jarvis is frozen. The only changes from here are one pull request per bug that y
 
 Nothing below has been tested on your PC yet. It is tested by replaying the log with a scripted model and a pretend PC.
 
+## Fixed (chess round 2, 24 December 20:16 to 20:47)
+
+Before = your `logs/jarvis.log`: the verdict was ready in 0.38 s (median) but the first sound came after 4.5 s (median). **The "under 1 s" target is not measured on your PC yet.**
+
+Why: nothing he reads is played until Google's words for the whole line have been checked, so long verdicts waited longest.
+
+| # | Now | Test in `tests/test_chess_round2.py` |
+|---|---|---|
+| 1 | "Best", "Good", "Mistake" and the other verdict words are recorded once in the Live voice and played at once. The details are checked and played a sentence at a time. Full text on the subtitles at once. `[voice]` lines in the log time each stage. Chess lines never use the local voice | Voice |
+| 2 | Several claims in one sentence are checked one by one, the threat first. He asks when the square you name has another piece | SeveralClaims |
+| 3 | After "still checking" he says the final verdict by himself, unless you have moved on | FinalVerdict |
+| 4 | A move costing a pawn or more is never "good": "Still winning" or "Inaccuracy" | Wording |
+| 5 | "A8 and promote to a queen" is a pawn move | Promotion |
+
+The log did not keep the board, so these tests use a position made up to fit your sentences.
+
+**Limits:** the first start after this update records the words (needs internet). A verdict that needs this PC's second hearing (about 2 s) is still slower than 1 s. A final verdict that is ready after the conversation has closed shows on the subtitles only.
+
 ## Speed round 2 (24 December)
 
 Before = your PC's `logs/jarvis.log` and `data/live-stages.csv`. **After has not been measured on your PC.** Seconds after your last transcribed word.
