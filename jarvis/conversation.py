@@ -1,5 +1,6 @@
-"""The Live model runs the conversation by MEANING, not by a list of phrases: it calls conversation_control to end it, hold it,
-keep it open or shorten the answers. (The phrase lists in followup.py are only the offline fallback.)
+"""The Live model runs the conversation by MEANING: it calls conversation_control to end it, hold it, keep it open or shorten
+the answers. An end is only carried out when your own latest words mean goodbye (means_goodbye): the model once ended a
+conversation by itself because its job was done. (The phrase lists in followup.py are only the offline fallback.)
 
 Every decision is written to data\\conversation-decisions.jsonl, on this PC only, so a wrong one can be looked up."""
 import json
@@ -19,7 +20,9 @@ PROMPT = (
     "Going off, resting or switching off said to you only ends the conversation: never shut down the PC or quit for it. NOT an "
     "end: they found the thing they wanted, they thank you and ask for something new, or they thank you in the middle of a task. "
     "hold: they ask you to wait. stay: only to change how long you keep listening (about 8 seconds after a finished simple job, "
-    "30 after a question or in a real conversation). shorter_answers: they want you to say less.")
+    "30 in a real conversation). shorter_answers: they want you to say less. Never call end because a job or an answer is "
+    "finished, and never for a request or a question, even one that has a goodbye word in it (how to say goodbye in another "
+    "language is a question).")
 
 def conversation_control(action: str, seconds: int = 0) -> str:
     """Steer this conversation. Call it when the user means to end it, asks you to wait, or wants shorter answers.
@@ -42,6 +45,40 @@ def new_request(words: str) -> bool:
     if len(text.split()) < 2 or stopflag.is_stop_phrase(text) or followup.is_end_phrase(text) or request.dismissal(text) or _STATUS.search(text):
         return False
     return bool(checkpoint.wants_action(text) or _QUESTION.search(text))
+
+
+# Ways of saying "I am finished". WHY whole sentences: every part of what you said must be one of these or a filler word, so
+# "that's it, that's the one" or "can you say goodbye in Sesotho" (a request with a goodbye in it) never end anything.
+_CLOSING = (
+    r"(?:good ?)?bye(?: bye)?(?: for now)?", r"(?:good ?)?night(?: night)?", r"(?:see|catch) (?:you|ya)(?: (?:later|soon|tomorrow|around))?",
+    r"(?:talk|chat|speak) (?:to you )?(?:later|soon|tomorrow)", r"later(?: on)?", r"i(?:'m| am) (?:out|off)",
+    r"(?:i(?:'m| am) )?(?:going|off|heading) (?:to (?:bed|sleep)|out)",
+    r"(?:that's|that is|that will be|that'll be|that was) (?:all|it|everything)(?: (?:i needed|i need|from me|for (?:now|today|tonight)))?",
+    r"that(?:'ll| will) (?:do|be all)(?: (?:for (?:now|today)|from me))?", r"(?:that's|that is) enough for (?:now|today|tonight)",
+    r"that will be it for (?:now|today|tonight)", r"nothing (?:else|more)(?: (?:from me|for now|today|thanks))?",
+    r"no more(?: questions)?", r"(?:i|we)(?:'m| am|'re| are) (?:all )?(?:good|done|sorted|fine|finished|set)(?: (?:here|now|for (?:now|today)|with you(?: for now)?))?",
+    r"all (?:good|done|sorted)", r"(?:we're|we are) finished", r"leave it there", r"(?:you can |you may )?go off",
+    r"(?:you can |you may |can you )?(?:rest|sleep|relax|switch (?:yourself )?off|turn (?:yourself )?off|shut (?:yourself )?(?:off|down)|power down|stop listening(?: to me)?|go to sleep)",
+    r"(?:i'll|i will) (?:call|shout|holler) (?:you )?if i need (?:you|anything)", r"(?:stop|end) (?:the )?(?:conversation|listening)",
+    r"no thanks?(?: you)?", r"sharp(?: sharp)?", r"sala(?: ?(?:hantle|kahle))", r"(?:tsamaea|hamba|sepela)(?: ?(?:hantle|kahle))",
+    r"totsiens",
+)
+_FILLER = (r"ok(?:ay)?|i?ight|aight|alright|right|cool|nice|great|lekker|yeah|yes|yho|yo|no|nah|so|well|then|now|jarvis|please|thanks?(?: you)?|cheers|"
+           r"shot|bru|bro|man|boss|mate|sir|buddy|my friend|for now|for today|today|tonight|just|actually|i think|bye")
+_GOODBYE = re.compile(r"\b(?:" + "|".join(_CLOSING) + r")\b")
+_FILL = re.compile(r"\b(?:" + _FILLER + r"|and)\b")
+
+
+def means_goodbye(words: str) -> bool:
+    """True when the whole of `words` is you finishing the conversation."""
+    text = re.sub(r"[^a-z' ]+", " ", (words or "").lower().replace("\u2019", "'"))
+    text = " ".join(text.split())
+    rest, found = _GOODBYE.subn(" ", text)
+    return bool(found) and not _FILL.sub(" ", rest).strip()
+
+
+def is_question(words: str) -> bool:
+    return bool(_QUESTION.search((words or "").strip()))
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:
