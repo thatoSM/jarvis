@@ -6,6 +6,7 @@ import subprocess
 import time
 
 from . import env
+from ..winproc import NO_WINDOW
 
 LIMIT = 1.5
 RUNS = 5
@@ -78,7 +79,7 @@ def main() -> int:
             if (now := read_clipboard()) != MINE:
                 problems.append(f"the clipboard was not put back: it holds {now[:60]!r}")
             confirm.end_turn()
-            notepad = subprocess.Popen(["notepad.exe"])
+            notepad = subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)
             try:
                 pc.pc_wait_for(window="Notepad", seconds=20)
                 for i in range(RUNS):
