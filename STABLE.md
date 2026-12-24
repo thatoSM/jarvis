@@ -6,6 +6,8 @@ Nothing below has been tested on your PC yet. It is tested by replaying the log 
 
 ## Fixed (logs of 23 and 24 December)
 
+All in [#139](https://github.com/thatoSM/jarvis/pull/139).
+
 The 23 December evening runs used code from before PRs #129 to #138 were pulled (you pulled them on 24 December at 07:30).
 
 | # | Bug | Replay test (class) | Check on the PC |

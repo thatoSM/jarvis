@@ -462,7 +462,7 @@ class At0735App(unittest.TestCase):
 class At0737Background(unittest.TestCase):
     """07:37-07:39: a video was written down as "You:" (its words are changed here). "this PC heard no words ...: not answering" and then
     "Jarvis: Opened https://www.youtube.com in the browser." was printed for it."""
-    VIDEO = "more boats sailing past the harbour"
+    VIDEO = "more boats sailing past harbour"
 
     def test_ignored_talk_gets_no_reply_no_command_and_no_tool(self):
         r = replay.Replay(self)
