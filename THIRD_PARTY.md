@@ -8,6 +8,7 @@ Jarvis's own code is GPL-3.0 (see `LICENSE`). None of the models or voices below
 |---|---|
 | openWakeWord "hey jarvis" model (by David Scripka) | CC BY-NC-SA 4.0: credit, share alike, **no commercial use**. [Source](https://github.com/dscripka/openWakeWord) |
 | Piper voice `en_GB-alan-medium` (default) | The model card says **not licensed for commercial use**; dataset "Copyright 2022 Mycroft AI, All Rights Reserved". [Model card](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_GB/alan/medium/MODEL_CARD) |
+| Piper voice `en_GB-alba-medium` (downloaded only if you pick a female voice) | Stock voice from [piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/alba/medium); dataset terms not checked, so read the model card before any commercial use |
 
 So Jarvis as set up by default is for personal, non-commercial use.
 

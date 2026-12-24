@@ -9,7 +9,7 @@ import platform
 import sys
 import time
 
-from . import config, confirm, followup, latency, memory
+from . import identity, config, confirm, followup, latency, memory
 from .streaming import Interrupted
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
@@ -346,6 +346,7 @@ def header(report):
 
 
 def main(argv, build=None):
+    identity.filter_console()
     """Entry point from main.py. `build` lets tests hand in fake parts instead of loading models."""
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     report = Report(config.ROOT / "data" / f"selftest-{stamp}.log")

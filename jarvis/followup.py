@@ -3,6 +3,8 @@ ask the next thing without saying "hey jarvis" again. These helpers decide what 
 import difflib
 import re
 
+from . import identity
+
 END_PHRASES = {
     "thats all", "that is all", "that will be all", "thats it", "thanks", "thank you", "cheers",
     "stop listening", "nothing else", "no thanks", "never mind", "nevermind", "goodbye", "bye",
@@ -78,5 +80,7 @@ def near_name(text):
     if not m:
         return None
     name = m.group(1).lower()
+    if identity.is_custom():
+        return name if difflib.SequenceMatcher(None, name, identity.name().lower()).ratio() >= 0.6 else None
     alike = difflib.SequenceMatcher(None, name, "jarvis").ratio()
     return name if alike >= 0.6 or (name.startswith(("j", "ch")) and alike >= 0.4) else None

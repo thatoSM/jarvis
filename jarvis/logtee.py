@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from . import config
+from . import config, identity
 
 LOG_PATH = config.ROOT / "logs" / "jarvis.log"
 _SECRET_NAMES = ("GEMINI_API_KEY", "GROQ_API_KEY", "STUDYSTASH_PASSWORD", "STUDYSTASH_TOKEN", "STUDYSTASH_EMAIL")
@@ -39,6 +39,7 @@ class _Tee:
         self._stream, self._logger, self._level, self._buf = stream, logger, level, ""
 
     def write(self, data):
+        data = identity.show(data)
         if self._stream is not None:
             try:
                 self._stream.write(data)

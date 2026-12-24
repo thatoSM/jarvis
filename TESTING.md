@@ -1012,3 +1012,13 @@ A command's result is now said by the PC's own voice (faster). `LOCAL_ANSWER_VOI
 3. A job longer than 10 s gives one "Still ..." line, never two.
 4. After step 1: "Open YouTube and TikTok next to the Table Mountain page." Both open as tabs in Jarvis's own window.
 The first conversation after this update records the four "Still ..." clips, which takes a few seconds in the background.
+
+## Your own name and voice (10 min, NOT TESTED on a real PC)
+1. `.\run.ps1` with no changes first. He is still Jarvis, with the same voice.
+2. Say "hey jarvis, open Jarvis", press **Settings**. Under **Name** type `Athena`, press **Hear it**, then **Test: say it 5 times**. Note how many times it woke.
+3. Press **Save name**. He restarts by himself. Say "hey Athena, what time is it": he answers. Say "hey Jarvis": nothing happens.
+4. While he talks say "Athena stop". Note whether it stops him. Esc twice always does.
+5. Press **Play** next to a voice, then **Use**. The next conversation has that voice for "On it", answers and yes/no questions.
+6. Press **Reset name and voice**. He is Jarvis again, with your old voice.
+
+Voices come only from Google's fixed list and stock Piper voices. There is no way to copy a real person's voice.

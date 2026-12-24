@@ -135,6 +135,24 @@ if(!still){const loop=t=>{requestAnimationFrame(loop);if(document.hidden||LIVE.g
 const card=(title,list)=>{const c=el('div',null,'k');c.append(el('h3',title));for(const[a,b]of list){const r=el('div',null,'r');r.append(el('span',a),el('span',b));c.append(r)}return c};
 const bar=(title,value,pc)=>{const c=el('div',null,'bar'),h=el('div');h.append(el('span',title),el('b',value));const i=el('i');i.style.setProperty('--w',Math.max(0,Math.min(100,pc||0))+'%');c.append(h,i);return c};
 const action=(text,run)=>{const b=el('button',text,'big');b.onclick=()=>run(b);return b};
+// ---------- name and voice ----------
+function persona(){const box=el('div',null,'k'),note=el('p','','d');note.setAttribute('role','status');
+ const name=el('input');name.maxLength=30;name.setAttribute('aria-label','Name');name.style.cssText='width:100%;min-height:44px';
+ const btn=(text,run)=>{const b=el('button',text);b.style.cssText='margin:8px 12px 0 0;padding:0 14px;min-height:44px;border:1px solid var(--line);border-radius:10px';b.onclick=()=>run(b);return b};
+ const list=el('div');
+ const busy=(b,job)=>{b.disabled=true;job.finally(()=>b.disabled=false)};
+ const fill=d=>{name.value=d.name;list.replaceChildren(...d.voices.map(([v,g])=>{const r=el('div',null,'r'),right=el('span');right.append(btn('Play',b=>{note.textContent='Playing '+v+'...';busy(b,api().hear_name(name.value,v).then(p=>note.textContent=p))}),
+   btn(v===d.voice?'Chosen':'Use',b=>{note.textContent='Getting '+v+' ready...';busy(b,api().save_voice(v).then(done))}));r.append(el('span',v+' ('+g+')'),right);return r}))};
+ const done=d=>{note.textContent=d.problem||'Saved. The assistant restarts by itself in a few seconds. Close and reopen this window to see the new name everywhere.';fill(d)};
+ const check=()=>api().check_name(name.value).then(c=>{note.textContent=c.warnings.join(' ');return c});
+ name.onchange=check;
+ const watch=()=>api().test_state().then(s=>{note.textContent=s.error||s.say+(s.aliases.length?' (I also heard it as '+s.aliases.join(', ')+'; Save will accept that.)':'');if(s.running)setTimeout(watch,400)});
+ box.append(el('h3','Name'),name,
+  btn('Hear it',b=>check().then(c=>{if(c.name)busy(b,api().hear_name(c.name,'').then(p=>{if(p)note.textContent=p}))})),
+  btn('Test: say it 5 times',()=>check().then(c=>{if(c.name)api().test_name(c.name).then(ok=>{if(ok)watch()})})),
+  btn('Save name',()=>api().save_name(name.value).then(done)),
+  btn('Reset name and voice',()=>api().reset_assistant().then(done)),note,el('h3','Voice'),list);
+ api().assistant().then(fill);return box}
 const VIEW={
  pc:data=>[el('p',Math.round(LIVE.cpu)+'%','num'),el('p','processor busy now','d'),bar('Memory',(LIVE.ram_used||0).toFixed(1)+' of '+(LIVE.ram_total||0).toFixed(0)+' GB',100*LIVE.ram_used/LIVE.ram_total),
    bar('Drive C',Math.round(LIVE.disk_free||0)+' GB free',100-100*LIVE.disk_free/LIVE.disk_total),...data.map(c=>card(c[0],c[1]))],
@@ -145,7 +163,7 @@ const VIEW={
    ...data.map(r=>card((r.bad?'Problem, ':'')+r.time,[[r.text,r.detail]]))],
  memory:data=>[el('p',String(data.length),'num'),el('p','things remembered','d'),...data.map(f=>{const c=card(f[0],[['',f[1]]]);const b=el('button','Forget');b.onclick=()=>{if(b.dataset.sure)api().forget(f[0]).then(d=>show('memory',d));else{b.dataset.sure=1;b.textContent='Sure?'}};c.append(b);return c})],
  settings:data=>[...[['all','Show everything',data.all],...data.switches].map(([name,label,on])=>{const r=el('div',null,'r'),b=el('button',null,'sw');b.setAttribute('role','switch');b.setAttribute('aria-checked',on);b.setAttribute('aria-label',label);b.append(el('i'));
-   b.onclick=()=>api().set_switch(name,!on).then(d=>{show('settings',d);api().boot().then(x=>parts(x.parts))});r.append(el('span',label),b);return r})],
+   b.onclick=()=>api().set_switch(name,!on).then(d=>{show('settings',d);api().boot().then(x=>parts(x.parts))});r.append(el('span',label),b);return r}),persona()],
  phone:data=>[el('p',data[0]?data[0][1]:'-','num'),el('p','phone battery','d'),card('Phone',data)],
  rules:data=>[el('p',String(data.rules.length),'num'),el('p',data.on?'rules':'rules, switched off in Settings','d'),...(data.problem?[el('p','Not saved: '+data.problem,'bad')]:[]),...data.rules.map(ruleCard),
    action('New rule',()=>{$('pb').append(ruleCard({name:'',app:'',trigger:{on:'timer',seconds:60},do:[{do:'alert',value:'drink water'}]},true))})],
@@ -211,6 +229,6 @@ new ResizeObserver(line).observe($('tl'));
 // ---------- live readings: only while you can see them ----------
 async function tick(){if(!document.hidden){LIVE=await api().live();if($('pb').dataset.page==='why'&&$('panel').classList.contains('on'))api().open_page('why').then(r=>show('why',r.data));if(+$('rw').value>=1000)load=LIVE.cpu/100;
  if($('pb').dataset.page==='pc'&&$('panel').classList.contains('on')&&$('pb').querySelector('.num'))$('pb').querySelector('.num').textContent=Math.round(LIVE.cpu)+'%';if(still&&window.draw)draw(1)}setTimeout(tick,3000)}
-addEventListener('pywebviewready',()=>{api().boot().then(x=>{parts(x.parts);loadLine();tick()})});
+addEventListener('pywebviewready',()=>{api().boot().then(x=>{parts(x.parts);loadLine();tick();if(x.open)open(x.open)})});
 set('idle');
 }</script></body></html>

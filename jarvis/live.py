@@ -27,7 +27,7 @@ import numpy as np
 from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesstalk, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
-from . import hearing, muscle, names
+from . import hearing, identity, muscle, names
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -148,7 +148,7 @@ def function_declarations(tools=None):
     out = []
     for fn in tools or ALL_TOOLS:
         spec = to_ollama_tool(fn)["function"]
-        decl = {"name": spec["name"], "description": spec["description"]}
+        decl = {"name": spec["name"], "description": identity.show(spec["description"])}
         props = spec["parameters"]["properties"]
         if props:  # Gemini rejects an object schema with no properties
             decl["parameters"] = {
@@ -190,7 +190,7 @@ def live_config(types, tools=None, handle=None, recap="", language=None):
         response_modalities=["AUDIO"],
         system_instruction=config.system_prompt() + _in_front() + (
             " You are talking by voice: keep every answer to 1-3 short sentences. "
-            "Never read out web addresses, symbols or lists; say the point in plain words.") + conversation.PROMPT + recap,
+            "Never read out web addresses, symbols or lists; say the point in plain words.") + conversation.PROMPT + identity.show(recap),
         tools=[types.Tool(function_declarations=function_declarations([*(tools or ALL_TOOLS), conversation.conversation_control]))],
         input_audio_transcription=types.AudioTranscriptionConfig(**({"language_codes": [language]} if language else {})),
         output_audio_transcription=types.AudioTranscriptionConfig(),
@@ -725,7 +725,7 @@ class LiveSession:
                     except reader.NotSaid as err:
                         if heard:
                             say(f"(live: reading stopped: {err})")
-                        elif verdict or await asyncio.to_thread(connectivity.reachable):
+                        elif verdict or identity.voice() or await asyncio.to_thread(connectivity.reachable):
                             say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
                             if self.captions is not None:
                                 self.captions.live_reply(text, _speaking_time(text))
@@ -1868,6 +1868,8 @@ class LiveSession:
             say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
             it = None
         if it is not None and it.text:
+            if identity.is_custom():
+                it.text = identity.heard(it.text)
             convo.got_anything = True
             self._not_finished(convo, say)
             self._meter(convo, say)
@@ -2655,7 +2657,7 @@ class LiveSession:
                         req.record(fc.name, dict(fc.args or {}), result)
                     if job is not None and convo.job is job:
                         convo.job = None
-                convo.outbox.append(types.FunctionResponse(name=asked.name, id=asked.id, response={"result": result}))
+                convo.outbox.append(types.FunctionResponse(name=asked.name, id=asked.id, response={"result": identity.show(result) if isinstance(result, str) else result}))
         finally:
             convo.tools_active -= 1
             if self._turn is not None:

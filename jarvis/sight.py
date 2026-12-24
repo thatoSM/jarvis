@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import chesspage, config, fileguard, gamemode, tkhost, winhide
+from . import chesspage, config, fileguard, gamemode, identity, tkhost, winhide
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -130,7 +130,7 @@ class TkSign:
             self._win.attributes("-topmost", True)
             self._label = tk.Label(self._win, text="", font=("Segoe UI", 11, "bold"), fg="white", padx=12, pady=4)
             self._label.pack()
-        self._label.config(text="\u25cf Jarvis can see your screen" if what == "on" else f"\u275a\u275a Jarvis sight paused ({reason})",
+        self._label.config(text=identity.show("\u25cf Jarvis can see your screen" if what == "on" else f"\u275a\u275a Jarvis sight paused ({reason})"),
                            bg="#b00020" if what == "on" else "#555555")
         self._win.update_idletasks()
         self._win.geometry(f"+{max(0, (self._win.winfo_screenwidth() - self._win.winfo_reqwidth()) // 2)}+4")

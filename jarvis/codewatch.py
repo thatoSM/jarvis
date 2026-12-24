@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from . import config, status
+from . import config, identity, status
 from .winproc import NO_WINDOW
 
 RESTART_EXIT = 75  # "restart me": the tray supervisor (autostart.py) starts a new Jarvis at once, without counting a crash
@@ -98,9 +98,31 @@ def watch(announce, idle=lambda: status.read(max_age=None) in (None, "idle"), sl
             print(f"(code check skipped: {err})")
 
 
+def watch_identity(restart=restart_now, idle=lambda: status.read(max_age=None) in (None, "idle"), sleep=time.sleep,
+                   stop=lambda: False):
+    """A new name or voice (chosen in the app): start again as soon as nobody is talking."""
+    seen = identity.signature()
+    while not stop():
+        sleep(1.0)
+        now = identity.signature()
+        if now == seen:
+            continue
+        old = identity.data()
+        new = identity.reload()
+        if all(old.get(k) == new.get(k) for k in ("name", "voice", "offline_voice", "aliases")):
+            seen = now
+        elif idle():
+            print("[identity] name or voice changed: starting again")
+            restart()
+            return
+        else:
+            identity._current = old  # still talking: look again in a second, as the old one
+
+
 def start(speaker=None):
     """Remember the code as it is now and start the background check."""
     mark_started()
+    threading.Thread(target=watch_identity, name="identity-watch", daemon=True).start()
 
     def announce(text):
         print(f"Jarvis: {text}")

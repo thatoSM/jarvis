@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import appwindow, features, codewatch, gamemode, runtime, status, look
+from . import appwindow, identity, features, codewatch, gamemode, runtime, status, look
 from .winproc import NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -298,11 +298,11 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
         import pystray
     if captions is None:
         from . import captions  # light import: tkinter is only loaded when the bar opens
-    icon = pystray.Icon("jarvis", image_factory("starting"), "Jarvis: starting")
+    icon = pystray.Icon("jarvis", image_factory("starting"), identity.show("Jarvis: starting"))
 
     def refresh(status, text):
         icon.icon = image_factory(status)
-        icon.title = f"Jarvis: {status}"
+        icon.title = identity.show(f"Jarvis: {status}")
 
     def run_checks_if_idle():
         """After an update: run checkall, but only when nobody has used the PC for 5 minutes (it plays sounds and moves the mouse)."""
@@ -312,7 +312,7 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
     def do_update(icon_):
         """Pull, restart, confirm he is running again (rolls back by itself when he is not). The answer shows as a notification."""
         from . import update
-        icon_.notify("Updating Jarvis ...", "Jarvis")
+        icon_.notify(identity.show("Updating Jarvis ..."), identity.name())
         before = {"pid": supervisor.child.pid if supervisor.child is not None else None}
 
         def up():  # a NEW Jarvis process, still alive (the old one is not "back")
@@ -328,32 +328,41 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
         except Exception as err:
             ok, sentence = False, f"The update failed: {err}"
         log.info("update: %s", sentence)
-        icon_.notify(sentence, "Jarvis")
+        icon_.notify(identity.show(sentence), identity.name())
 
     def quit_it(icon_, item=None):
         supervisor.quit()
         icon_.stop()
 
-    app_item = [pystray.MenuItem("Open Jarvis", lambda icon_, item=None: appwindow.launch())] if features.on("app") else []  # off: the menu is as before
-    game_item = [pystray.MenuItem("Game mode", lambda icon_, item=None: gamemode.set_on(not gamemode.active()),
-                                  checked=lambda item: gamemode.active())] if features.on("rules") else []
-    icon.menu = pystray.Menu(
-        *app_item,
-        *game_item,
-        pystray.MenuItem("Open log", lambda icon_, item=None: opener()),
-        pystray.MenuItem("Restart Jarvis", lambda icon_, item=None: supervisor.restart()),
-        pystray.MenuItem("Update Jarvis", lambda icon_, item=None: threading.Thread(target=do_update, args=(icon_,), daemon=True, name="update").start()),
-        # Jarvis is a separate process, so the choice travels in a small file that the caption bar re-reads (no restart)
-        pystray.MenuItem("Show captions", lambda icon_, item=None: captions.toggle(), checked=lambda item: captions.is_enabled()),
-        pystray.MenuItem("Quit", quit_it),
-    )
+    def build_menu():
+        app_item = [pystray.MenuItem(identity.show("Open Jarvis"), lambda icon_, item=None: appwindow.launch())] if features.on("app") else []  # off: the menu is as before
+        game_item = [pystray.MenuItem("Game mode", lambda icon_, item=None: gamemode.set_on(not gamemode.active()),
+                                      checked=lambda item: gamemode.active())] if features.on("rules") else []
+        icon.menu = pystray.Menu(
+            *app_item,
+            *game_item,
+            pystray.MenuItem("Open log", lambda icon_, item=None: opener()),
+            pystray.MenuItem(identity.show("Restart Jarvis"), lambda icon_, item=None: supervisor.restart()),
+            pystray.MenuItem(identity.show("Update Jarvis"), lambda icon_, item=None: threading.Thread(target=do_update, args=(icon_,), daemon=True, name="update").start()),
+            # Jarvis is a separate process, so the choice travels in a small file that the caption bar re-reads (no restart)
+            pystray.MenuItem("Show captions", lambda icon_, item=None: captions.toggle(), checked=lambda item: captions.is_enabled()),
+            pystray.MenuItem("Quit", quit_it),
+        )
+
+    build_menu()
     supervisor.on_status = refresh
     stop_poll = threading.Event()
 
     def poll_state():
         """While Jarvis runs, colour the icon by what he is doing: grey idle, green listening, blue thinking, orange speaking."""
-        shown = None
+        shown, named = None, identity.signature()
         while not stop_poll.wait(0.4):
+            if identity.signature() != named:  # a new name: the menu and tooltip follow at once
+                named, shown = identity.signature(), None
+                identity.reload()
+                build_menu()
+                getattr(icon, "update_menu", lambda: None)()
+                icon.title = identity.show("Jarvis: running")
             if supervisor.status != "running":
                 shown = None
                 continue
@@ -361,7 +370,7 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
             if state != shown:
                 shown = state
                 icon.icon = image_factory(state)
-                icon.title = f"Jarvis: {state}"
+                icon.title = identity.show(f"Jarvis: {state}")
 
     supervisor.start()
     threading.Thread(target=poll_state, daemon=True, name="tray-state").start()

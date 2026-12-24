@@ -156,6 +156,14 @@ VOICES_DIR = ROOT / "voices"
 UNDER_TEST = os.getenv("JARVIS_UNDER_TEST") == "1" or (bool(sys.argv[:1]) and sys.argv[0].endswith("-m unittest"))  # the offline tests must never drive the real desktop
 # the tests get a folder of their own: they must never write into your logs or memory
 DATA_DIR = Path(os.getenv("JARVIS_DATA_DIR") or (tempfile.mkdtemp(prefix="jarvis-test-data-") if UNDER_TEST else ROOT / "data"))
+# The name and voice picked in the app (data/identity.json) win over .env. With no file nothing here changes.
+from . import identity  # noqa: E402  (needs DATA_DIR above)
+if identity.voice():
+    LIVE_VOICE = identity.voice()
+if identity.offline_voice():
+    PIPER_VOICE, TTS_ENGINE = identity.offline_voice(), "piper"  # one matching offline voice, never a second kind
+if identity.is_custom() and "WHISPER_HOTWORDS" not in os.environ:
+    WHISPER_HOTWORDS = f"{identity.name()}, YouTube, Chrome, Google"
 REQUEST_TRACE = _flag("REQUEST_TRACE", True)  # one line per request: words heard, tool statuses, what was said
 TRACE_FILE = DATA_DIR / "traces.jsonl"
 GEMINI_FAIL_LOG = Path(os.getenv("JARVIS_GEMINI_FAIL_LOG", str(DATA_DIR / "gemini-failures.csv")))  # one line per Gemini failure
@@ -271,6 +279,10 @@ CHESS_PROMPT = (" Chess: you are not a chess engine. Never say you use Stockfish
 
 
 def system_prompt(local: bool = False) -> str:
+    return identity.show(_system_prompt(local))
+
+
+def _system_prompt(local: bool = False) -> str:
     """Base prompt plus saved facts, so Jarvis knows the user from the first message.
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, offline  # imported here to avoid loading sqlite until needed

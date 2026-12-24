@@ -16,11 +16,12 @@ import re
 import sys
 import threading
 import time
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
 
-from . import config, look, tkhost
+from . import config, identity, look, tkhost
 
 SAMPLE_RATE = 16000
 # Colours: you = white, words Whisper was unsure of = grey, Jarvis = yellow (the classic subtitle colour)
@@ -73,6 +74,8 @@ class CaptionModel:
         if not words:
             return
         with self._lock:
+            if identity.is_custom():
+                words = [dataclasses.replace(w, text=identity.show(w.text)) for w in words]
             self._heard, self._partial = list(words), not final
             self._show_reply = False
             self._reply = []
@@ -84,7 +87,7 @@ class CaptionModel:
 
     def reply_sentence(self, text, seconds=0.0):
         """Jarvis started saying `text`; it lasts `seconds`, and the 4 s fade starts after it ends."""
-        text = (text or "").strip()
+        text = identity.show((text or "").strip())
         if not text:
             return
         with self._lock:
@@ -94,7 +97,7 @@ class CaptionModel:
 
     def set_reply(self, text, seconds=0.0):
         """Gemini Live: everything Jarvis has said so far in this answer (it grows). Replaces the sentences, keeps the same fade rules."""
-        sentences = [x for x in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if x]
+        sentences = [x for x in re.split(r"(?<=[.!?])\s+", identity.show((text or "").strip())) if x]
         if not sentences:
             return
         with self._lock:

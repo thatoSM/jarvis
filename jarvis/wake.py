@@ -5,7 +5,7 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
-from . import bargein, config, followup, wakelog
+from . import bargein, config, followup, identity, wakelog
 from .gain import AutoGain
 
 SAMPLE_RATE = 16000
@@ -41,6 +41,12 @@ class WakeListener:
         self.fixed_gain = config.WAKE_GAIN
         self.last_score = 0.0  # highest wake score of the last wait: the selftest logs it
         self.log = print
+
+    def model_score(self, chunk):
+        """The trained "hey jarvis" score. Always 0 under another name: "hey jarvis" must not wake it then."""
+        if identity.is_custom():
+            return 0.0
+        return float(self.wake.predict(chunk)["hey_jarvis"])
 
     def rearm(self):
         """Back to a clean "waiting for hey jarvis" state: forget old audio in the wake model and the voice detector.
@@ -79,7 +85,7 @@ class WakeListener:
         pending = np.zeros(0, dtype=np.int16)
         phrase, voiced, quiet = [], 0, 0
         before = deque(maxlen=PRE_ROLL_FRAMES)  # the start of a word is soft: keep a little audio from before it
-        use_words = config.WAKE_WORDS and self.transcribe is not None
+        use_words = (config.WAKE_WORDS or identity.is_custom()) and self.transcribe is not None
         with self._listen("float32") as stream:
             if on_listening:
                 on_listening()
@@ -90,7 +96,7 @@ class WakeListener:
                 pending = np.concatenate([pending, np.clip(frame * 32768.0, -32768, 32767).astype(np.int16)])
                 while len(pending) >= WAKE_BLOCK:  # openWakeWord wants 80 ms blocks, the voice detector 32 ms
                     chunk, pending = pending[:WAKE_BLOCK], pending[WAKE_BLOCK:]
-                    score = float(self.wake.predict(self._boost(chunk, speech))["hey_jarvis"])
+                    score = self.model_score(self._boost(chunk, speech))
                     self.last_score = max(self.last_score, score)
                     if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
                         shown = score  # near misses explain "I said it and nothing happened"
@@ -98,7 +104,7 @@ class WakeListener:
                     streak = streak + 1 if score >= config.WAKE_THRESHOLD else 0
                     phrase_score = max(phrase_score, score)
                     # two medium blocks or one strong one: a lone medium spike (a click, a TV word) is not enough
-                    if streak >= config.WAKE_FRAMES or score >= config.WAKE_STRONG:
+                    if (streak >= config.WAKE_FRAMES or score >= config.WAKE_STRONG) and not identity.test_running_elsewhere():
                         self.woke_by = "model"
                         wakelog.log_trigger("model", self.last_score, config.WAKE_THRESHOLD, streak, self._gain_now())
                         self._debug_result()
@@ -118,7 +124,7 @@ class WakeListener:
                     before.append(frame)
                     phrase_score = 0.0
                 if phrase and (quiet >= WORDS_PAUSE_FRAMES or len(phrase) >= WORDS_MAX_FRAMES):
-                    if voiced >= WORDS_MIN_FRAMES and self._phrase_has_wake(phrase, phrase_score):
+                    if voiced >= WORDS_MIN_FRAMES and not identity.test_running_elsewhere() and self._phrase_has_wake(phrase, phrase_score):
                         self.woke_by = "words"
                         wakelog.log_trigger("words", self.last_score, config.WAKE_THRESHOLD, 0, self._gain_now(), self.wake_text)
                         self._debug_result()

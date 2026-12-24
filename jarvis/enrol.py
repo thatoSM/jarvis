@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, speakerid
+from . import identity, config, speakerid
 
 PHRASES = [
     "Hey Jarvis, what time is it?",
@@ -171,6 +171,7 @@ def record_video(mic, seconds=VIDEO_SECONDS, path=None, log=print):
 
 
 def main():
+    identity.filter_console()
     from .mic import SharedMic
     if "--video" in sys.argv[1:]:
         mic = SharedMic().start()

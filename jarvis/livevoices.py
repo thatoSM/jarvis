@@ -59,12 +59,12 @@ def sentence(name):
     return f"Hello, my name is {name}. I can help with your PC and your studies. How do I sound?"
 
 
-async def sample_pcm(client, types, model, voice, timeout=SAMPLE_SECONDS):
+async def sample_pcm(client, types, model, voice, timeout=SAMPLE_SECONDS, text=""):
     """Ask Gemini Live to say one sentence in `voice`; returns the 24 kHz 16-bit PCM bytes."""
     cfg = types.LiveConnectConfig(response_modalities=["AUDIO"], speech_config=speech_config(types, voice))
     chunks = []
     async with client.aio.live.connect(model=model, config=cfg) as session:
-        text = f"Say exactly this sentence in your own voice and nothing else: {sentence(voice)}"
+        text = f"Say exactly this sentence in your own voice and nothing else: {text or sentence(voice)}"
         try:
             await session.send_realtime_input(text=text)
         except Exception:  # older models only take text as a client turn

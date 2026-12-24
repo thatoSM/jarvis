@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import cancel, checkpoint, config, confirm, correction, health, hearing, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
+from . import cancel, checkpoint, config, confirm, correction, health, hearing, identity, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -372,7 +372,7 @@ def text_loop(brain, speaker, dashboard=None):
     confirm.set_confirmer(text_confirmer)
     while True:
         try:
-            text = input("You: ").strip()
+            text = identity.heard(input("You: ").strip())
         except (EOFError, KeyboardInterrupt):
             break
         if not text:
@@ -515,7 +515,7 @@ def share_mic(listener, stt, barge=None, mic=None):
             from .bargein import WakeInterrupt
             # The wake model is idle while he speaks, so the interrupt detector borrows it (reset at every start).
             barge.interrupt_detector = WakeInterrupt(
-                lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
+                functools.partial(_wake_score, listener), listener.wake.reset,
                 boost=lambda chunk: listener._boost(chunk, speech=False))
             if config.WORD_STOP:  # the Whisper backup: "stop" / "jarvis" heard as words (his own words are filtered out)
                 barge.word_stop_factory = lambda on_stop, spoken: word_stop_watcher(mic, listener, stt, on_stop, spoken)
@@ -544,6 +544,11 @@ def make_sight(send, active):
     return sight.Sight(send, active, elements=lambda: pc._elements, sign=(sight.TkSign() if config.SIGHT_SIGN else None) if look.classic() else look.Sign(sight.TkSign))
 
 
+def _wake_score(listener, chunk):
+    """The "hey jarvis" score used to interrupt him. 0 under another name: then only the word check can stop him."""
+    return 0.0 if identity.is_custom() else listener.wake.predict(chunk)["hey_jarvis"]
+
+
 def live_voice_stop(listener, stt=None, live=None):
     """The local voice stop that runs during a Live conversation (it can stop him while he talks or works).
     Two detectors on the same mic: the "hey jarvis" wake model (fast, needs a score of INTERRUPT_THRESHOLD) and the backup
@@ -553,7 +558,7 @@ def live_voice_stop(listener, stt=None, live=None):
     from .interrupt import VoiceStopWatcher
 
     def make(mic, on_stop):
-        detector = WakeInterrupt(lambda chunk: listener.wake.predict(chunk)["hey_jarvis"], listener.wake.reset,
+        detector = WakeInterrupt(functools.partial(_wake_score, listener), listener.wake.reset,
                                  boost=lambda chunk: listener._boost(chunk, speech=False))
         wake = VoiceStopWatcher(mic, detector, on_stop)
         if stt is None:
@@ -658,7 +663,13 @@ def main():
         sys.exit(selftest.main(sys.argv))
     dashboard = start_dashboard_scan() if "--dashboard" in sys.argv else None
     from . import backup
+    first = identity.first_start()  # before anything creates the files that say "used before"
     backup.start()  # before anything reads the database or your settings: a broken one is put back first
+    if first and "--wake" in sys.argv:
+        identity.asked()  # asked once, never again
+        from . import appwindow
+        print("First start: give your assistant a name and a voice in the window that opens (Settings), or keep Jarvis.")
+        appwindow.launch("settings")
     from . import gamemode
     gamemode.clear_leftover()  # a game that closed while Jarvis was off must not keep PC control off
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
