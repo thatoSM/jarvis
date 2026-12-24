@@ -85,6 +85,7 @@ class Session:
 
     def __init__(self, hidden: bool):
         self.hidden, self.browser = hidden, None
+        self.beside = []  # tabs opened next to a page you meant
         play = _playwright()
         if hidden:
             self.browser = _launch(play.chromium.launch, headless=True)
@@ -164,6 +165,36 @@ def on_page(fn, timeout: float = 60.0):
 def context_of(name: str = "visible"):
     """The window's context (browser thread only)."""
     return _session(name).context
+
+
+def open_beside(url: str, names) -> str | None:
+    """Open url as a new tab in Jarvis's window, next to the page you meant. `names`: words you used for that page
+    (none = "next to it"). Returns that page's title, or None when the window does not hold such a page."""
+    if _thread is None:
+        return None  # no window yet: nothing to be next to
+
+    def job():
+        session = _sessions.get("visible")
+        if session is None or session.closed:
+            return None
+        pages = [p for p in session.context.pages if not p.is_closed() and p.url.startswith("http")]
+        if not names:
+            pages = [p for p in pages if p not in session.beside]  # "it" is the page you were reading, not a tab just added
+        meant = next((p for p in reversed(pages) if not names or any(n in f"{p.title()} {p.url}".lower() for n in names)), None)
+        if meant is None:
+            return None
+        title = meant.title() or meant.url
+        tab = session.context.new_page()
+        try:
+            tab.goto(url, wait_until="commit", timeout=15000)
+        except Exception:
+            tab.close()
+            raise
+        session.beside.append(tab)
+        tab.bring_to_front()
+        return title
+
+    return run(job, 25)
 
 
 def close(name: str) -> None:

@@ -207,7 +207,7 @@ class Claims(Base):
         s.say_local = heard.append
         lines = []
         s.converse(None, say=lines.append)
-        self.assertEqual([chunk[0] for chunk in player.audio], [1], "only On it was played, not the false claim")
+        self.assertEqual([chunk[0] for chunk in player.audio], [], "neither his On it nor the false claim")
         self.assertEqual(len(heard), 1)
         self.assertIn("won't open it", heard[0])
         self.assertNotIn("opened the command prompt", " ".join(x for x in lines if x.startswith("Jarvis:")))
@@ -239,13 +239,13 @@ class OneAnswer(Base):
         def open_app(app_name: str) -> str:
             return res.ok("Opened settings.", "checked")
         self.assertEqual(self.run_it([("open_app", {"app_name": "Settings"})], "I've opened Settings.",
-                                     "The Settings window is on your screen now.", tools=[open_app]), [1, 11])
+                                     "The Settings window is on your screen now.", tools=[open_app]), [11])
 
     def test_reading_the_screen_is_answered_once(self):
         def pc_read_screen(question: str = "") -> str:
             return res.ok("Question as read: f has domain [-4, 0].", "checked")
         self.assertEqual(self.run_it([("pc_read_screen", {})], "It says f has a domain from minus four to zero.",
-                                     "On screen is a question about a function's domain and range.", tools=[pc_read_screen]), [1, 11])
+                                     "On screen is a question about a function's domain and range.", tools=[pc_read_screen]), [11])
 
     def test_on_it_split_in_two_is_joined(self):
         self.assertEqual(score.answers(["On", "it.", "Done."]), ["Done."])
@@ -602,12 +602,12 @@ class Voice(Base):
     def test_gemini_says_it_once_and_the_local_voice_stays_quiet(self):
         gemini = self.gemini()
         audio, local, lines = self.run_it(gemini, [apps.open_app])
-        self.assertEqual((audio, local, len(gemini.told)), ([1, 7], [], 1))
+        self.assertEqual((audio, local, len(gemini.told)), ([7], [], 1))
         self.assertIn("won't open it", gemini.told[0])
 
     def test_silent_for_too_long_means_the_local_voice(self):
         audio, local, _lines = self.run_it(self.gemini(obeys=False), [apps.open_app])
-        self.assertEqual((audio, len(local)), ([1], 1))
+        self.assertEqual((audio, len(local)), ([], 1))
 
     def test_a_tool_name_or_plan_is_not_said(self):
         def open_app(app_name: str) -> str:

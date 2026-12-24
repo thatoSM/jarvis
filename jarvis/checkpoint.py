@@ -32,6 +32,9 @@ _ACTION_WORDS = re.compile(r"\b(click|press|tap|hit|send|submit|post|delete|remo
                            r"start|run|launch|switch|shut)\b", re.I)
 _CLAIMS = re.compile(r"\b(clicked|pressed|sent|submitted|posted|deleted|removed|closed|opened|typed|written|wrote|bought|paid|"
                      r"installed|started|launched|switched|done)\b", re.I)
+_BESIDE = re.compile(r"\b(alongside|side[- ]by[- ]side|next to|beside|same window)\b", re.I)
+_NEGATED = re.compile(r"\b(not|cannot|unable)\b|n't\b", re.I)
+APART = "I opened it in your normal browser, not in the window with that page."
 NO_CHESS = "I do not judge chess moves myself. Ask the chess coach."
 NO_ANSWER = "Sorry, I did not get an answer to that. Please ask me again."
 ANSWERED, DONE, FAILED, ASKED = "answered", "done", "failed", "asked"
@@ -47,6 +50,11 @@ def clean(req, text: str, whole: bool = True) -> str:
         out = "" if _PREAMBLE.match(out) else out
     if req is None or not out or _PREAMBLE.match(out):
         return out
+    if req.apart:
+        parts = _SENTENCES.split(out.strip())
+        claimed = [s for s in parts if _BESIDE.search(s) and not _NEGATED.search(s)]
+        if claimed:  # WHY: "alongside your search" was said of a tab in another window
+            out = " ".join(dict.fromkeys(APART if s in claimed else s for s in parts))
     clock = req.clock()
     if clock:
         hour, minute = clock

@@ -72,6 +72,17 @@ SILENT_RECONNECTS = 2  # per conversation
 ERROR_RECONNECTS = 3
 BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request before handing the results back together
 ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
+ACK_AFTER = 1.5  # an answer not started this long after your words, with a job running: the saved "On it."
+ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need to wait for the tool call
+# these always take longer than ACK_AFTER: "On it." as soon as they are called
+SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen"}
+# never "On it." for these, however long they take
+QUICK_TOOLS = {"open_app", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
+               "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME}
+# the one update for a long job, by what is running: recorded once in his voice, like "On it."
+UPDATES = {"web_lookup": "Still reading the page", "web_research": "Still reading the pages", "web_search": "Still searching",
+           "pc_read_screen": "Still reading the screen"}
+UPDATE_OTHER = "Still working on it"
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
@@ -423,6 +434,10 @@ class _Convo:
         self.waiting = []  # sound held because you may only have paused
         self.waiting_since = 0.0
         self.waiting_turn = 0
+        self.own_ack = False  # he is saying "On it." himself: none of it is played
+        self.job_started = 0.0  # when the request in hand was asked for
+        self.updated = False  # it has had its one "still ..." update
+        self.running_tool = ""
         self.acked_clip = False  # the recorded "On it." has been played for the request in hand
         self.answer = _Answer()  # the answer arriving now
         self.keep_local = 0  # turn_complete messages still to come from a cut answer while we are replaying it
@@ -562,6 +577,7 @@ class LiveSession:
         self._history = deque(maxlen=4)  # (you, him): the recap for a fresh session
         self._down_until = 0.0
         self.verdict_clips = {}  # word -> "Mistake." in the Live voice
+        self.update_clips = {}  # "Still reading the page" and friends
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
@@ -880,6 +896,12 @@ class LiveSession:
                     if not self.ack_clip and config.LIVE_ACK_TEXT:
                         async with self._line_lock:
                             self.ack_clip = ack.load(self.model) or await ack.record(self._reader, self.model, say)
+                    for word in (*UPDATES.values(), UPDATE_OTHER):
+                        if word not in self.update_clips:
+                            async with self._line_lock:
+                                clip = ack.load(self.model, word) or await ack.record(self._reader, self.model, say, word)
+                            if clip:
+                                self.update_clips[word] = clip
                     for word in ack.VERDICTS:
                         if word not in self.verdict_clips:
                             async with self._line_lock:  # taken one word at a time: a verdict can go in between
@@ -991,6 +1013,8 @@ class LiveSession:
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
                 convo.gate.due(now)
+                self._hold_due(convo, player, now, say)
+                self._update_due(convo, now, say)
                 self._flush_waiting(convo, player, say)
                 if convo.pc_hold and not self._maybe_pc(convo):
                     self._release(player, convo, say)
@@ -999,7 +1023,7 @@ class LiveSession:
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
                 req = convo.request
-                slow = convo.screen_seen or "get_time" in convo.acting or (req is not None and (req.problem() or req.figures))  # checked whole
+                slow = convo.screen_seen or "get_time" in convo.acting or (req is not None and (req.problem() or req.figures or req.apart))  # checked whole
                 limit = HOLD_FAILED if slow else HOLD_MAX
                 if convo.held_since is not None and now - convo.held_since >= limit and not convo.deciding:
                     self._release(player, convo, say)
@@ -1916,15 +1940,23 @@ class LiveSession:
                 for data in audio:  # its first half is already out: never stop in the middle
                     self._play(data, player, convo, say)
                 convo.model_text += text
+            elif _norm(text) == "on it" and convo.relay is None:
+                convo.model_text += text  # kept: a promise with no tool call is still acted on
+                convo.got_anything = convo.own_ack = True
             else:
-                self._on_voice(text, audio, player, convo, say)
+                if text:
+                    convo.own_ack = False
+                if not convo.own_ack:  # the rest of his "On it." can arrive after its words
+                    self._on_voice(text, audio, player, convo, say)
         if getattr(content, "generation_complete", False):
             convo.generated = True
-        if getattr(content, "generation_complete", False) and convo.screen_seen and not convo.deciding:
+        if (getattr(content, "generation_complete", False) and not convo.deciding
+                and (convo.screen_seen or (convo.request is not None and convo.request.apart))):
             # all his words are here (turn_complete only comes after the playing time): check them now, then play
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
         if getattr(content, "turn_complete", False):
+            convo.own_ack = False
             if convo.local_due is not None and self.local_matcher is not None:  # Google says you have finished: no need to wait
                 self._local_due(convo, player, max(self.clock(), convo.local_due), say)
             if convo.deciding:
@@ -2167,21 +2199,64 @@ class LiveSession:
         convo.drop_audio = convo.drop_audio or convo.waiting_turn == convo.turn_no
 
     def _ack(self, convo, player, calls, say):
-        """A PC tool was called and nothing has been said: "On it." at once, in the Live voice (never the local one)."""
+        """A tool was called. A slow one, and nothing said yet: "On it." at once, in the Live voice (never the local one)."""
         if convo.waiting:  # he has spoken and it was only waiting for you to go quiet: a tool call means you had finished
             held, convo.waiting = convo.waiting, []
             for data in held:
                 self._play(data, player, convo, say, waited=True)
-        if (not self.ack_clip or not any(is_pc_tool(fc.name) or fc.name == "windows_search" for fc in calls) or convo.acked_clip
-                or convo.claimed or convo.local_handled or convo.ignored or convo.answer.started is not None or player.busy()
+        convo.own_ack = False
+        if any(fc.name in SLOW_TOOLS or (fc.name == "pc_steps" and len((fc.args or {}).get("steps") or ()) >= 3) for fc in calls):
+            self._say_on_it(convo, player, say)
+
+    def _hold_due(self, convo, player, now, say):
+        """The answer has not started and will not soon: a job still running, or a lookup you have finished asking for."""
+        if convo.acked_clip or not self.ack_clip:
+            return
+        waited = now - max(convo.last_voice_at, convo.last_user_text_at or float("-inf"))
+        if convo.request is not None:
+            working = convo.tools_active or convo.outbox or convo.answer_due is not None
+            if not working or waited < ACK_AFTER or not convo.acting - QUICK_TOOLS:
+                return
+        else:
+            words = self._utterance(convo)
+            if (waited < ACK_QUIET or not words or convo.local_due is not None or convo.deciding or convo.early
+                    or not (web_lookup.lookup_job(words) or web_agent.web_job(words))):
+                return
+        self._say_on_it(convo, player, say)
+
+    def _say_on_it(self, convo, player, say):
+        """Once per request, and only into silence: it never cuts into an answer or stands in for one."""
+        if (not self.ack_clip or convo.acked_clip or convo.claimed or convo.local_handled or convo.ignored or convo.ending
+                or convo.answer.started is not None or convo.held or convo.waiting or convo.truth or convo.relay or player.busy()
                 or self._reading or self._local_talking or stopflag.is_stopped() or confirm.is_asking()
                 or (convo.request is not None and convo.request.spoken and not convo.answered)):
             return
-        convo.acked_clip = True
+        convo.acked_clip = convo.acked = True
+        self._play_clip(convo, player, self.ack_clip, config.LIVE_ACK_TEXT, say)
+
+    def _update_due(self, convo, now, say):
+        """A job past AGENT_PROGRESS_SECONDS: one short line about what is really running."""
+        req, player = convo.request, self._player
+        if (req is None or player is None or convo.updated or not convo.tools_active or now - convo.job_started < config.AGENT_PROGRESS_SECONDS
+                or convo.running_tool in QUICK_TOOLS or req.stopped or req.final or convo.ending or convo.local_handled
+                or (convo.job is not None and convo.job.replaced) or player.busy() or self._reading or self._local_talking
+                or stopflag.is_stopped() or confirm.is_asking()):
+            return
+        convo.updated = True
+        line = UPDATES.get(convo.running_tool, UPDATE_OTHER)
+        clip = self.update_clips.get(line)
+        if not clip:
+            self.soft_cue()
+            return
+        say(f"Jarvis: {line}.")
+        self._play_clip(convo, player, clip, line, say)
+
+    def _play_clip(self, convo, player, clip, line, say):
+        """A saved line goes into the same queue as his answers, so whatever comes next follows it."""
         now = self.clock()
-        convo.play_end = now + len(self.ack_clip) / (2.0 * RECV_RATE)
-        self._said.append((now, _norm(config.LIVE_ACK_TEXT)))
-        player.write(self.ack_clip)
+        convo.play_end = max(now, convo.play_end) + len(clip) / (2.0 * RECV_RATE)
+        self._said.append((now, _norm(line)))
+        player.write(clip)
         self._last_audio_end = now
         self._heard_sound(convo, say)
 
@@ -2290,7 +2365,7 @@ class LiveSession:
                 convo.repeat = bool(convo.request and convo.request.figures)  # the rest of a wrong answer is not played
                 self._have_said(convo, clean)
             return
-        convo.releasing = not convo.screen_seen  # with positions known, later words are checked before they play too
+        convo.releasing = not (convo.screen_seen or (convo.request is not None and convo.request.apart))  # with positions known, later words are checked before they play too
         if convo.relay is None and not _PREAMBLE.match(text):
             convo.truth = None
         convo.model_text += text
@@ -2447,6 +2522,7 @@ class LiveSession:
             confirm.new_request_reset()
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
             convo.answered = False
+            convo.job_started, convo.updated = convo.last_user_text_at or self.clock(), False
         if convo.answer.started is not None or req.spoken or convo.acked_clip:
             convo.acked = True  # he has already said "On it."
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
@@ -2509,18 +2585,6 @@ class LiveSession:
         job.req.stop()
         stopflag.supersede("a newer request")
 
-    async def _still_looking(self, convo, job, say):
-        """One short line when a job takes a while."""
-        began = self.clock()
-        while self.clock() - began < config.AGENT_PROGRESS_SECONDS:
-            await asyncio.sleep(0.05)
-        if job.replaced or confirm.is_asking() or convo.ending:
-            return
-        if self.one_voice and self._reader is not None:
-            self._queue_line(convo, "Still looking.", say)
-        else:
-            self.soft_cue()
-
     async def _on_tool_call(self, session, types, call, convo):
         control = [fc for fc in call.function_calls if fc.name == conversation.NAME]
         if control:
@@ -2548,7 +2612,7 @@ class LiveSession:
         convo.pc_running = convo.pc_running or pc
         convo.deadline = None
         generation = convo.generation
-        looking, sent_job = None, False
+        sent_job = False
         try:
             if any(fc.name not in request.LOOKS for fc in call.function_calls):
                 self._replace_job(convo, print)
@@ -2573,7 +2637,7 @@ class LiveSession:
                             if old is not None and old.req is not req and not old.replaced:
                                 self._cancel_job(old, print)
                         job = convo.job = self._job = _Job(req, req.words, self.clock())
-                        looking = asyncio.create_task(self._still_looking(convo, job, print))
+                    convo.running_tool = fc.name
                     if fc.name in REPEATABLE:
                         result = await self._run_one(fc, req)
                     else:
@@ -2593,8 +2657,6 @@ class LiveSession:
                         convo.job = None
                 convo.outbox.append(types.FunctionResponse(name=asked.name, id=asked.id, response={"result": result}))
         finally:
-            if looking is not None:
-                looking.cancel()
             convo.tools_active -= 1
             if self._turn is not None:
                 self._turn["tool_done"] = self.clock()
