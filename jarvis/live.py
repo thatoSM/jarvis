@@ -798,7 +798,10 @@ class LiveSession:
             for out in (gate.feed(chunk) if gate else [chunk]):
                 loop.call_soon_threadsafe(outq.put_nowait, out)
                 if vad is not None:
-                    self._watch_speech(convo, vad, out)  # only what Google really gets: a locked-out TV voice is silence
+                    # WHY: with the speaker lock on, only speech it confirmed as yours may count as "you spoke". Quiet
+                    # parts of a video slip under the lock's level, and they made the 5 s silent-line check reconnect.
+                    heard = out if gate is None or gate.yours else bytes(len(out))
+                    self._watch_speech(convo, vad, heard)
 
         def picture(jpeg):  # runs on the sight thread: one screen picture, in memory only
             if not convo.reconnect:

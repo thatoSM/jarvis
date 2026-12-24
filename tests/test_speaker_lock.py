@@ -244,8 +244,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.gate.accepted, 1)
 
     def test_another_voice_is_replaced_by_silence_of_the_same_length(self):
-        out = self.feed_voice(0.05, 2.0)
-        self.assertEqual(len(out), 15)
+        out = self.feed_voice(0.05, 3.2)  # a no is only final after 3 s of speech
+        self.assertEqual(len(out), 25)
         self.assertEqual(np.abs(np.frombuffer(b"".join(out), dtype=np.int16)).max(), 0)
         self.assertEqual(self.gate.rejected, 1)
         self.assertIn("not your voice", self.said[0])

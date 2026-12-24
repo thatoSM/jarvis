@@ -3,15 +3,19 @@
 Each class is one moment, in the order it happened. Bug fixes add their own replay below, failing first."""
 import asyncio
 import concurrent.futures
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
 import replay
-from jarvis import actionlog, bargein, config, confirm, hearing, live, localcmd, main, names, stopflag, tts, windowcmd
+import test_live_drops as drops
+from jarvis import actionlog, bargein, config, confirm, enrol, hearing, live, localcmd, main, names, speakerid, stopflag, tts, windowcmd
+from jarvis.gain import AutoGain
 from jarvis import result as res
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
 from jarvis.tools import tabs
@@ -592,6 +596,139 @@ class At1750PcControl(unittest.TestCase):
         patched(self, pc, "_shot", frozenset({("link", "video", "w")}))
         verdict, _state = pc._verify("click", "", pc._shot, "", None, titled="Results - YouTube - Google Chrome")
         self.assertEqual(verdict.status, res.OK)
+
+
+class OneSecondIsNotEnough:
+    """Stands in for the speaker model. Loud is you, soft is someone else; under 2 s of your own speech scores low."""
+
+    def embed(self, audio):
+        voiced, seconds = speakerid.voiced_only(audio)
+        if seconds < config.SPEAKER_MIN_SPEECH:
+            return None
+        mine = float(np.sqrt(np.mean(voiced ** 2))) >= 0.1 and seconds >= 2.0
+        return np.array([1.0, 0.0] if mine else [0.0, 1.0], np.float32)
+
+
+def lock(embedder=None):
+    log = Path(tempfile.mkdtemp()) / "scores.csv"
+    return speakerid.Verifier(embedder or OneSecondIsNotEnough(), np.array([[1.0, 0.0]], np.float32), 0.55, log_path=log)
+
+
+class At0948SpeakerLock(unittest.TestCase):
+    """24 December 09:48 to 09:55: your follow-ups scored 0.03 to 0.13 right after enrol, and Jarvis reconnected for
+    "you spoke and nothing from Google" after audio the lock had not accepted."""
+
+    def gate(self):
+        self.t = 0.0
+        return speakerid.StreamGate(lock(), clock=lambda: self.t, say=lambda line: None)
+
+    def feed(self, gate, level, seconds):
+        out = b""
+        for _ in range(int(seconds / 0.128)):
+            self.t += 0.128
+            x = np.random.default_rng(int(self.t * 1000)).standard_normal(2048) * level
+            out += b"".join(gate.feed(np.clip(x * 32767, -32767, 32767).astype(np.int16).tobytes()))
+        return np.abs(np.frombuffer(out, dtype=np.int16))
+
+    def test_your_voice_is_not_judged_on_its_first_second(self):
+        gate = self.gate()
+        sent = self.feed(gate, 0.2, 3.0)
+        self.assertEqual(gate.rejected, 0)
+        self.assertGreater(sent[:2048].max(), 1000, "from the first word")
+
+    def test_room_hiss_lifted_by_the_mic_gain_is_not_judged_as_you(self):
+        gate = self.gate()
+        self.feed(gate, 0.032, 10.0)  # hiss 0.002 x the 16x gain: above the old fixed level of 0.03
+        sent = self.feed(gate, 0.2, 3.0)
+        self.assertGreater(sent[-2048:].max(), 1000, "your words after the hiss reach Google")
+
+    def test_someone_else_is_still_kept_out(self):
+        gate = self.gate()
+        sent = self.feed(gate, 0.06, 4.0)
+        self.assertEqual(sent.max(), 0)
+        self.assertEqual(gate.rejected, 1)
+
+    def test_rejected_audio_is_not_you_speaking(self):
+        for name, value in (("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake"), ("FOLLOWUP_SECONDS", 0.4),
+                            ("LIVE_NO_SPEECH_SECONDS", 1.0)):
+            patched(self, config, name, value)
+        stopflag.clear()
+        patched(self, speakerid, "current", lambda *a, **k: lock())
+
+        class Video:  # soft parts slip under the lock's level, loud parts are judged and rejected
+            def __init__(self, mic, muted):
+                self.stopped = False
+
+            def start(self, on_chunk):
+                async def play():
+                    soft, loud, quiet = (np.full(2048, v, np.int16).tobytes() for v in (800, 2000, 0))
+                    while not self.stopped:
+                        for block in [soft] * 6 + [loud] * 6 + [quiet] * 8:
+                            on_chunk(block)
+                            await asyncio.sleep(0.02)
+                self.task = asyncio.get_running_loop().create_task(play())
+
+            def stop(self):
+                self.stopped = True
+
+        class Vad:
+            def process(self, frame):
+                return 1.0 if np.abs(frame).mean() > 0.01 else 0.0
+
+        connect = drops.Connect(*[drops.FakeSession([]) for _ in range(4)])
+        lines = []
+        s = live.LiveSession(connect=connect, source_factory=Video, player_factory=drops.FakePlayer, models=["m"],
+                             probe=lambda: True)
+        s.local_speak, s.vad_factory, s.unheard_seconds = (lambda text: None), Vad, 0.3
+        patched(self, config, "LIVE_MAX_SECONDS", 3.0)
+        with mock.patch.object(live.memory, "save_message"):
+            s.converse(None, say=lines.append)
+        self.assertEqual([line for line in lines if "nothing from Google" in line], [])
+        self.assertEqual(len(connect.configs), 1)
+
+    def test_enrol_takes_a_short_question(self):
+        self.assertEqual(enrol.MIN_VOICED, 0.8)
+
+
+REAL_AUDIO = Path(__file__).resolve().parent.parent / "data" / "enrol-audio"
+
+
+@unittest.skipUnless(list(REAL_AUDIO.glob("me-*.wav")) and config.ROOT.joinpath("data", "voiceprint.npz").exists(),
+                     "needs your own recordings: .\\run.ps1 -Mode enrol (they stay on this PC)")
+class RecordedVoice(unittest.TestCase):
+    """Your own enrolment recordings (and a video, if you recorded one) through the live path: gain, then the lock."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.embedder = speakerid.Embedder(config.ROOT / "data" / "models" / config.SPEAKER_MODEL.name)
+        cls.voices, cls.threshold = speakerid.load_voiceprint(config.ROOT / "data" / "voiceprint.npz")
+
+    def heard(self, path, voices):
+        verdicts = []
+        verifier = speakerid.Verifier(self.embedder, voices, self.threshold, log_path=Path(tempfile.mkdtemp()) / "s.csv")
+        check = verifier.check
+        verifier.check = lambda audio, where="": (verdicts.append(check(audio, where)), verdicts[-1])[1]
+        t = [0.0]
+        gate, gain = speakerid.StreamGate(verifier, clock=lambda: t[0], say=lambda line: None), AutoGain(block_seconds=0.128)
+        raw = np.concatenate([enrol.load_wav(path), np.zeros(32000, np.float32)])
+        for i in range(0, len(raw) - 2047, 2048):
+            t[0] += 0.128
+            gate.feed(gain.apply(np.clip(raw[i:i + 2048] * 32768, -32768, 32767).astype(np.int16)).tobytes())
+        print(f"{path.name}: " + ", ".join(f"{v.score:.2f} ({v.voiced:.1f} s)" for v in verdicts))
+        return gate
+
+    def test_your_sentences_get_through(self):
+        for path in sorted(REAL_AUDIO.glob("me-*.wav")):
+            index = int(path.stem.split("-")[1])
+            others = np.delete(self.voices, index, axis=0) if index < len(self.voices) else self.voices
+            with self.subTest(path.name):
+                self.assertEqual(self.heard(path, others).rejected, 0)
+
+    def test_the_video_stays_out(self):
+        path = REAL_AUDIO / "other.wav"
+        if not path.exists():
+            self.skipTest("no video recorded: python -m jarvis.enrol --video")
+        self.assertEqual(self.heard(path, self.voices).accepted, 0)
 
 
 if __name__ == "__main__":
