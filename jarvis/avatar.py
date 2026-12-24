@@ -16,6 +16,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import identity
 from .config import ROOT
 
 WEB_DIR = Path(__file__).resolve().parent / "avatar_web"
@@ -129,7 +130,10 @@ def _handler(face, glb_path):
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             if target.suffix == ".js":
                 ctype = "text/javascript"
-            self._send(200, target.read_bytes(), ctype)
+            body = target.read_bytes()
+            if target.name == "index.html":
+                body = identity.show(body.decode("utf-8")).encode("utf-8")
+            self._send(200, body, ctype)
 
     return Handler
 
