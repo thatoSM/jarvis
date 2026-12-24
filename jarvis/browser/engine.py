@@ -64,15 +64,20 @@ def _playwright():
     return _play
 
 
+class StartError(RuntimeError):
+    """No browser would start. The message is fit to say out loud."""
+
+
 def _launch(launcher, **options):
     """Your installed Chrome, else Edge (on every Windows PC), else Playwright's own Chromium if it is there. No download."""
     errors = []
     for channel in dict.fromkeys([config.BROWSER_CHANNEL, "chrome", "msedge", None]):
         try:
-            return launcher(**({"channel": channel} if channel else {}), **options)
+            # WHY: Playwright adds --no-sandbox unless told not to, so a bad web page could reach the PC. Never retry without it.
+            return launcher(**({"channel": channel} if channel else {}), **options, chromium_sandbox=True)
         except Exception as err:
             errors.append(str(err).split("\n", 1)[0])
-    raise RuntimeError(f"I could not start a browser: {errors[0][:200]}")
+    raise StartError(f"I could not start a browser with its security sandbox on, and I will not run it without. {errors[0][:200]}")
 
 
 class Session:
