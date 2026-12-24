@@ -137,6 +137,12 @@ class Sources(unittest.TestCase):
     def test_a_made_up_tool_on_a_world_question_is_admitted_not_called_a_screen_problem(self):
         self.assertEqual(self.ask("How many moons does Venus have?", "system_details says none. ")[0], "I don't know that one.")
 
+    def test_what_the_small_model_did_in_ci_is_not_passed_on(self):
+        self.assertEqual(self.ask("How many unread emails do I have?", "{}")[0], offline.DONT_KNOW)
+        self.assertEqual(self.ask("Who was the first person to walk on Mars?", config.PC_NEEDS_INTERNET)[0], offline.DONT_KNOW)
+        invented = "Let me check... Ah, yes! I found a note titled Photosynthesis. "
+        self.assertEqual(self.ask("Do I have any notes about plants?", invented)[0], offline.NOT_DONE)
+
     def test_notes_and_wake_ups_need_no_model(self):
         confirm.set_confirmer(lambda q: False)
         self.addCleanup(confirm.set_confirmer, None)

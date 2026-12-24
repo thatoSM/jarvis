@@ -48,8 +48,10 @@ _SIGHT_CLAIM = re.compile(
 
 _DONE_CLAIM = re.compile(
     r"^\W*(?:done\b|note saved|timer set|(?:(?:sure|okay|ok|got it|alright)\W+)?i(?:'ve| have|'ll| will) "
-    r"(?:set|saved|added|noted|sent|deleted|opened|started|cancelled|wake|remind)\b)", re.I)
-NOT_DONE = "I did not actually do that. Try saying it more simply, like: set a timer for five minutes."
+    r"(?:set|saved|added|noted|sent|deleted|opened|started|cancelled|wake|remind)\b)"
+    r"|\blet me (?:check|search|look)\b|\bi (?:have )?(?:found|searched) (?:a|an|the|your|some|\d)", re.I)
+NOT_DONE = "I did not actually do that. Try a short command, like: search my notes for plants."
+DONT_KNOW = "I don't know that one."
 
 
 def claims_done(answer: str) -> bool:

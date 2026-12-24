@@ -2,6 +2,7 @@
 registry as Gemini, so the @destructive yes/no guard still applies to every tool call.
 Only the standard library is used (urllib), so there is nothing extra to install."""
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -23,6 +24,12 @@ def local_tool_functions():
     most of its 4096-token memory and slowed every answer."""
     return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
+
+
+def _empty_reply(sentence, fact):
+    """"{}" (a botched tool call), or the "needs internet for the PC" line parroted at a question about the world."""
+    text = sentence.strip()
+    return bool(re.fullmatch(r"[\[\]{}()\s\"'.:,]*", text)) or bool(fact and len(text) > 12 and text in config.PC_NEEDS_INTERNET)
 
 
 class OllamaError(RuntimeError):
@@ -124,7 +131,7 @@ class OllamaBrain:
         else:
             answer = answer or "Sorry, I got stuck using my tools."
         answer = answer or "(no reply)"
-        if fact and not used_tool and answer != "I don't know that one.":
+        if fact and not used_tool and answer != offline.DONT_KNOW:
             answer = facts.label(answer)
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
@@ -141,7 +148,7 @@ class OllamaBrain:
             elif not acted and offline.claims_done(sentence):
                 fake.append(sentence)
                 invented_action.append(sentence)
-            elif fake or speechclean.mentions_tool(sentence):
+            elif fake or speechclean.mentions_tool(sentence) or _empty_reply(sentence, fact):
                 fake.append(sentence)  # dropped: never spoken
             elif on_sentence:
                 on_sentence(sentence)
@@ -159,7 +166,7 @@ class OllamaBrain:
             elif invented_action:
                 refusal = offline.NOT_DONE
             else:  # a question about the world has nothing to do with the PC: admit it instead
-                refusal = "I don't know that one." if fact else config.PC_NEEDS_INTERNET
+                refusal = offline.DONT_KNOW if fact or any(_empty_reply(x, fact) for x in fake) else config.PC_NEEDS_INTERNET
             if on_sentence:
                 on_sentence(refusal)
             return refusal, []
