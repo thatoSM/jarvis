@@ -9,6 +9,7 @@ import time
 from . import checkpoint, config, confirm, connectivity, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
+from .browser import lookup
 from .streaming import Interrupted, SentenceStreamer
 from .tools import ALL_TOOLS
 
@@ -30,6 +31,12 @@ def is_transient(err) -> bool:
         return True
     text = str(err)
     return any(w in text for w in ("503", "UNAVAILABLE", "overloaded", "RESOURCE_EXHAUSTED"))
+
+
+def busy(err) -> bool:
+    """429 (out of quota) or 503 (overloaded): asking the same model again only wastes time and quota."""
+    code = getattr(err, "code", None) or getattr(err, "status_code", None)
+    return code in (429, 503) or any(w in str(err) for w in ("503", "UNAVAILABLE", "overloaded", "429", "RESOURCE_EXHAUSTED"))
 
 
 class GeminiBrain:
@@ -75,8 +82,8 @@ class GeminiBrain:
                 self.load_history()  # a chat is tied to one model: start the new one with the same history
 
     def ask(self, text: str, on_sentence=None, timings=None) -> str:
-        """Gemini 503 = overloaded. Retry the main model (1 s, 2 s), then the lighter model, then give up so Brain
-        falls back to Ollama. Never retries once a sentence was spoken (the answer would start again from the top)."""
+        """429 and 503: straight to the lighter model, then give up so Brain falls back to Ollama. Other passing errors
+        (500, 502, 504) may be retried (GEMINI_RETRIES). Never retries once a sentence was spoken (the answer would start again from the top)."""
         spoken = []
 
         def on_spoken(sentence):
@@ -97,9 +104,13 @@ class GeminiBrain:
                     if spoken or not is_transient(err):
                         raise
                     error = err
-                    if attempt < config.GEMINI_RETRIES:
+                    if lookup.in_request(confirm.current()) is not None:
+                        self._use(main)
+                        raise  # the page is already read: the local model answers from that text, nothing is looked up again
+                    if attempt < config.GEMINI_RETRIES and not busy(err):  # never ask a model that just said 429 or 503 again
                         self.sleep(2 ** attempt)  # 1 s, then 2 s
-                    continue
+                        continue
+                    break
                 if model != main:
                     self._fallback_until = self.clock() + config.GEMINI_FALLBACK_HOLD
                 else:
@@ -268,6 +279,15 @@ class Brain:
                 if backend.name == "gemini":
                     geminilog.record("text", f"{type(err).__name__}: {err}")
                     failed_sentence = geminilog.sentence(err, "I'm using my offline brain" if len(errors) < len(order) else "")
+                page = lookup.in_request(confirm.current())
+                if page is not None and not spoken:
+                    answer = lookup.local_answer(text, page)  # the same text, read by Ollama, else its best sentence
+                    if on_sentence:
+                        on_sentence(answer)
+                    memory.save_message("user", text, False)
+                    memory.save_message("model", answer, False)
+                    self.saved_last_turn = True
+                    return answer
                 if len(errors) < len(order):
                     self.notice(f"(Jarvis: {backend.name} failed, trying {order[len(errors)].name}: {err})")
                     if backend.name == "gemini" and on_sentence:

@@ -33,6 +33,7 @@ from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .browser import agent as web_agent
+from .browser import lookup as web_lookup
 from .tools import ALL_TOOLS, pc
 from .voiceloop import State, VoiceLoop
 
@@ -1020,7 +1021,13 @@ class LiveSession:
                 raise LiveUnavailable(describe(convo.error))
             say(f"(live: the connection broke: {describe(convo.error)})")
             self.mark_down()
-            await asyncio.to_thread(self.say_local, BROKE)  # never stop half way in silence
+            page = web_lookup.in_request(convo.request) if convo.request is not None and not convo.request.spoken else None
+            if page is not None:  # the page was read: answer from it here instead of giving up
+                line = await asyncio.to_thread(web_lookup.local_answer, convo.request.words, page)
+                say(f"Jarvis: {line}")
+                await asyncio.to_thread(self.say_local, line)
+            else:
+                await asyncio.to_thread(self.say_local, BROKE)  # never stop half way in silence
         return convo.exchanges
 
     # --- "hey jarvis" in an open line ---
@@ -1685,6 +1692,9 @@ class LiveSession:
         why = describe(err)
         geminilog.record("live", why)
         convo.failures += 1
+        read = convo.request is not None and web_lookup.in_request(convo.request) is not None and not convo.request.spoken
+        if read and ("429" in why or "503" in why or "RESOURCE_EXHAUSTED" in why):
+            raise err  # never back to a model that just said it is busy: the page's text is answered from on this PC
         if convo.failures > ERROR_RECONNECTS or not (convo.handle or convo.got_anything or convo.actions):
             raise err
         return why
@@ -2286,11 +2296,26 @@ class LiveSession:
         if player.busy() or convo.tools_active or convo.held or confirm.is_asking():
             return
         convo.answer_due = None
+        if convo.request is not None and web_lookup.in_request(convo.request) is not None and not convo.request.spoken:
+            task = asyncio.get_running_loop().create_task(self._answer_here(convo, say))
+            convo.checks.add(task)
+            task.add_done_callback(convo.checks.discard)
+            return
         line = convo.request.outcome() if convo.request is not None else ""
         if not line or convo.request.already_said(line):
             return
         say(f"(live: no answer from Google, having the result said: {line})")
         self._have_said(convo, line)
+
+    async def _answer_here(self, convo, say):
+        """Google read a page's text and said nothing: it is not asked again. Ollama answers from the same text, or the best
+        matching sentence is read out."""
+        req = convo.request
+        req.final = True  # whatever arrives from Google about it now is dropped
+        line = await asyncio.to_thread(web_lookup.local_answer, req.words, web_lookup.in_request(req))
+        say(f"(live: no answer from Google, answering from the page here)\nJarvis: {line}")
+        req.spoken.append(line)
+        await asyncio.to_thread(self.say_local, line)
 
     def _have_said(self, convo, line, recorded=False):
         """Queue a line for Gemini to say. `recorded`: it is already in the log and history."""
@@ -2517,8 +2542,14 @@ class LiveSession:
 
     def _route(self, req, fc):
         """A several-step web job asked for with a single tool goes to web_task, in your own words."""
-        if (fc.name in ("web_open", "web_click", "web_type", "web_press", "web_look", "open_website") and "web_task" in self.tools
-                and features.on("agent") and web_agent.web_job(req.words)):
+        steps = ("web_open", "web_click", "web_type", "web_press", "web_look", "open_website")
+        if (fc.name in (*steps, "web_task", "web_search") and "web_lookup" in self.tools and features.on("agent")
+                and (found := web_lookup.lookup_job(req.words))):  # only reading: one plain lookup, no agent
+            if any(name == "web_lookup" for name, _result in req.results):
+                return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
+            print(f"(live: only a lookup: web_lookup instead of {fc.name})")
+            return SimpleNamespace(name="web_lookup", args={"site": found[0], "search": found[1], "question": req.words}, id=fc.id)
+        if fc.name in steps and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
             if any(name == "web_task" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: a job of several steps: web_task instead of {fc.name})")
@@ -2564,7 +2595,7 @@ class LiveSession:
         began, warned = self.clock(), False
         seen = began
         limit = max(config.TOOL_GIVE_UP, getattr(self.tools.get(fc.name), "give_up_seconds", 0))  # a browser job takes minutes
-        if fc.name == "web_task" and web_agent.is_lookup(req.words):
+        if fc.name == "web_lookup" or (fc.name == "web_task" and web_agent.is_lookup(req.words)):
             limit = config.AGENT_LOOKUP_SECONDS + 3  # the agent stops itself at the limit; this is the backstop
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)

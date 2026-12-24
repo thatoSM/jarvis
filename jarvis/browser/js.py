@@ -61,7 +61,8 @@ return !e || e === document.body ? null : factsOf(e);
 }"""
 
 # find in page: matching lines, and whole table rows with their column headings (spanning cells are spread out first)
-FIND = r"""(wanted) => {
+FIND = r"""(arg) => {
+const [wanted, maxRows, maxLines] = Array.isArray(arg) ? arg : [arg, 8, 6];
 const clean = s => (s || '').replace(/\[[^\]]{0,12}\]/g, '').replace(/\s+/g, ' ').trim();
 const words = wanted.toLowerCase().split(/\s+/).filter(Boolean);
 const has = s => { const low = s.toLowerCase(); return words.every(w => low.includes(w)); };
@@ -77,7 +78,7 @@ for (const table of document.querySelectorAll('table')) {
   while (top < grid.length && grid[top] && [...grid[top]].every(i => i && i.head)) top++;
   const heading = c => [...new Set(grid.slice(0, top).map(row => row[c]?.text).filter(Boolean))].join(' / ');
   const caption = clean(table.caption?.innerText);
-  for (let r = top; r < grid.length && rows.length < 8; r++) {
+  for (let r = top; r < grid.length && rows.length < maxRows; r++) {
     const row = [...(grid[r] || [])];
     if (!has(row.map(i => i?.text || '').join(' '))) continue;
     const parts = row.map((i, c) => !i || (c && row[c - 1] === i) || !i.text ? '' : heading(c) ? heading(c) + ': ' + i.text : i.text).filter(Boolean);
@@ -86,9 +87,28 @@ for (const table of document.querySelectorAll('table')) {
 }
 for (const line of (document.body?.innerText || '').split('\n')) {
   const text = clean(line);
-  if (text && !line.includes('\t') && has(text) && lines.length < 6) lines.push(text.slice(0, 400));
+  if (text && !line.includes('\t') && has(text) && lines.length < maxLines) lines.push(text.slice(0, 400));
 }
 return { rows: rows.map(r => r.slice(0, 700)), lines };
+}"""
+
+# for web_lookup: the article's lines first (menus and footers after), and the links a result could be
+READ = r"""() => {
+const clean = s => (s || '').replace(/\[[^\]]{0,12}\]/g, '').replace(/\s+/g, ' ').trim();
+const root = [...document.querySelectorAll('#mw-content-text,main,[role=main],article')].find(e => e.innerText.length > 200) || document.body;
+const lines = [], seen = new Set();
+// WHY shadow roots: some sites (MDN's search results) draw their list inside one, which innerText and querySelectorAll skip
+const shadows = [];
+const walk = node => { for (const e of node.querySelectorAll('*')) if (e.shadowRoot) { shadows.push(e.shadowRoot); walk(e.shadowRoot); } };
+walk(document);
+const drawn = shadows.flatMap(s => [...s.children].filter(e => e.tagName !== 'STYLE'));
+for (const part of [root, document.body, ...drawn]) for (const line of (part?.innerText || '').split('\n')) {
+  const text = clean(line);
+  if (text && !line.includes('\t') && !seen.has(text) && lines.length < 800) { seen.add(text); lines.push(text.slice(0, 1500)); }
+}
+const links = [root, ...shadows].flatMap(n => [...n.querySelectorAll('a[href]')]).slice(0, 800).map(a => ({ text: clean(a.innerText).slice(0, 120),
+  title: clean(a.getAttribute('title')).slice(0, 120), href: a.href, result: !!a.closest('.mw-search-result-heading,.mw-search-results li,h2,h3') && !a.href.includes('File:') }));
+return { heading: clean(document.querySelector('h1')?.innerText), lines, links };
 }"""
 
 # the page's code with the noise and anything secret removed

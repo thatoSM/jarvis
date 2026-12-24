@@ -12,13 +12,14 @@ NAME = "conversation_control"
 ACTIONS = ("end", "hold", "stay", "shorter_answers")
 AFTER_JOB, AFTER_TALK = 8.0, 30.0  # seconds the line stays open: a finished simple job, or a question / real conversation
 PROMPT = (
-    " You also decide how the conversation goes, with conversation_control. Judge by meaning, slang and context, never by fixed "
-    "phrases. end: the user is done with you ('ight that's it you can go off', 'we're good'). Going off or switching off said to "
-    "you only ends the conversation: never shut down the PC or quit for it. NOT an end: 'that's it, that's the one' (they found "
-    "something), 'thanks, now open YouTube' (a new request), or thanks in the middle of a task. hold: they ask you to wait. "
-    "stay: only to change how long you keep listening (about 8 seconds after a finished simple job, 30 after a question or in a "
-    "real conversation). shorter_answers: they want you to say less.")
-
+    " You also decide how the conversation goes, with conversation_control. Judge by what the user means, in any words, slang or "
+    "language, never by fixed phrases. Before each reply ask yourself: do they still want or expect anything from you? Call end "
+    "when they do not: they turn down more help, say they are satisfied or sorted, let you rest or stop, or sign off, even as a "
+    "plain statement with no goodbye in it. A friendly reply alone leaves the microphone open, so call end as well as replying. "
+    "Going off, resting or switching off said to you only ends the conversation: never shut down the PC or quit for it. NOT an "
+    "end: they found the thing they wanted, they thank you and ask for something new, or they thank you in the middle of a task. "
+    "hold: they ask you to wait. stay: only to change how long you keep listening (about 8 seconds after a finished simple job, "
+    "30 after a question or in a real conversation). shorter_answers: they want you to say less.")
 
 def conversation_control(action: str, seconds: int = 0) -> str:
     """Steer this conversation. Call it when the user means to end it, asks you to wait, or wants shorter answers.

@@ -209,17 +209,32 @@ class JobsInLive(unittest.TestCase):
             return run()
         self.r.tool(web_task)
 
-    def test_a_single_tool_call_for_the_question_runs_web_task(self):
-        self.job(lambda: res.ok("Done. Tell the user: October 29, 2019.", "checked", say="October 29, 2019."))
-        out = self.r.calls("web_open", address="https://en.wikipedia.org")
-        self.assertEqual(self.r.ran, [("web_task", ASKED)])
-        self.assertIn("October 29", out)
+    def lookup(self, run):
+        def web_lookup(site: str, search: str = "", question: str = ""):
+            self.r.ran.append(("web_lookup", site, search))
+            return run()
+        self.r.tool(web_lookup)
+
+    def test_a_single_tool_call_for_the_question_runs_one_lookup(self):
+        self.lookup(lambda: res.ok("Launch: October 29, 2019.", "read the page", say="October 29, 2019."))
+        for tool, args in (("web_open", {"address": "https://en.wikipedia.org"}), ("web_task", {"task": ASKED})):
+            self.r.ran.clear()
+            self.r.c.request = None
+            out = self.r.calls(tool, **args)
+            self.assertEqual(self.r.ran, [("web_lookup", "en.wikipedia.org", "GTX 1660 Super")], tool)
+            self.assertIn("October 29", out)
+
+    def test_a_job_that_needs_clicking_still_goes_to_web_task(self):
+        self.r.c.user_text = "go to wikipedia, click through to the history page and tell me when it started"
+        self.job(lambda: res.ok("Done.", "checked"))
+        self.r.calls("web_open", address="https://en.wikipedia.org")
+        self.assertEqual(self.r.ran[0][0], "web_task")
 
     def test_a_lookup_that_runs_over_is_answered_with_words_not_silence(self):
         clock = lambda: time.monotonic()
         self.r.s.clock = clock
-        self.job(lambda: time.sleep(6) or res.ok("late", "x"))
-        out = self.r.calls("web_task", task=ASKED)
+        self.lookup(lambda: time.sleep(6) or res.ok("late", "read the page"))
+        out = self.r.calls("web_lookup", site="wikipedia", search="x")
         self.assertEqual((out.status, out.reason), ("unconfirmed", "timeout"))
         self.assertIn("too long", self.r.c.request.outcome())
         self.assertIsNotNone(self.r.c.answer_due)
