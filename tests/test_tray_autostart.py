@@ -289,6 +289,8 @@ class GeminiDownFallbackTests(unittest.TestCase):
         return brain
 
     def setUp(self):
+        from jarvis import offline
+        self.addCleanup(offline.set_offline, False)  # "offline" must not stay on for the tests that run after this one
         self.notices = []
         patcher = mock.patch.object(brain_module.memory, "save_message")
         patcher.start()
