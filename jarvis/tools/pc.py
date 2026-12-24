@@ -66,7 +66,8 @@ PIC_CELL_DIFF, PIC_CELLS = 20, 2  # a picture "changed" when at least 2 of its 1
 
 def _grab_sig():
     """A 128x72 grey picture of the screen, in memory. None when it cannot be taken (not Windows, no Pillow, PC_PICTURE_VERIFY=0)."""
-    if sys.platform != "win32" or not config.PC_PICTURE_VERIFY:
+    from .. import gamemode
+    if sys.platform != "win32" or not config.PC_PICTURE_VERIFY or gamemode.active():
         return None
     try:
         import numpy as np

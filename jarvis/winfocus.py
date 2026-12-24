@@ -1,4 +1,5 @@
 """Which window is in front, and bringing another one there. Windows only; no keys are ever pressed here."""
+import ntpath
 import re
 import sys
 import time
@@ -78,3 +79,49 @@ def raise_window(hwnd, wait=0.3) -> bool:
             return False
         time.sleep(wait)
     return front() == hwnd
+
+
+def _program(hwnd):
+    """(process id, "name.exe") that owns a window, or None."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    process = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION: also allowed for games run as admin
+    if not process:
+        return None
+    try:
+        path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if not kernel32.QueryFullProcessImageNameW(wintypes.HANDLE(process), 0, path, ctypes.byref(size)):
+            return None
+        return pid.value, ntpath.basename(path.value).lower()
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(process))
+
+
+def front_program():
+    """(process id, "name.exe") of the window in front. None off Windows or when it cannot be read."""
+    if sys.platform != "win32":
+        return None
+    hwnd = front()
+    return _program(hwnd) if hwnd else None
+
+
+def has_window(pid, name) -> bool:
+    """Does that program still have a window on screen or minimised? (The name guards against a reused process id.)"""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32, found = ctypes.windll.user32, []
+
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(wintypes.HWND(hwnd)) and _program(hwnd) == (pid, name):
+            found.append(hwnd)
+        return not found
+    user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+    return bool(found)

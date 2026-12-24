@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import chesspage, config, fileguard, tkhost, winhide
+from . import chesspage, config, fileguard, gamemode, tkhost, winhide
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -84,6 +84,8 @@ def to_jpeg(image):
 
 
 def grab_screen():
+    if gamemode.active():
+        raise RuntimeError("no screen pictures in game mode")
     from PIL import ImageGrab
     return to_jpeg(ImageGrab.grab())
 
@@ -200,7 +202,7 @@ class Sight:
             self._show(None)
             self._last_sig = None  # the next task starts with a fresh picture
             return "idle"
-        why = is_sensitive(self.title(), self.elements())
+        why = "game mode" if gamemode.active() else is_sensitive(self.title(), self.elements())
         if why:
             self.skipped_private += 1
             self.paused_reason = why
@@ -221,7 +223,7 @@ class Sight:
     def offer_screenshot(self, data):
         """pc_look got a screenshot with the element list: send it at once (not tied to the 1 per second clock).
         Returns True when sent."""
-        if not self.active() or is_sensitive(self.title(), self.elements()):
+        if not self.active() or gamemode.active() or is_sensitive(self.title(), self.elements()):
             return False
         try:
             jpeg, sig = image_bytes_to_jpeg(data)

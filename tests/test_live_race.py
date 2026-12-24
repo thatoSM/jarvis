@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_commands  # noqa: E402,F401  (fake SDK first)
-from jarvis import config, confirm, features, live, localcmd, localextra, stages, stopflag, windowcmd, winfocus  # noqa: E402
+from jarvis import sight, config, confirm, features, live, localcmd, localextra, stages, stopflag, windowcmd, winfocus  # noqa: E402
 
 TYPES = NS(FunctionResponse=lambda **kw: NS(**kw))
 
@@ -167,6 +167,7 @@ class Race(unittest.TestCase):
 
 class Matching(unittest.TestCase):
     def setUp(self):
+        self.patch(sight, "foreground_title", lambda: "Analysis board • lichess.org - Google Chrome")
         self.patch(localcmd, "ENABLED", True)
         self.patch(localcmd.names, "installed", lambda: ["Notepad", "Spotify"])
         self.titles = [(1, "Untitled - Notepad"), (2, "Cats - YouTube - Google Chrome")]
@@ -185,9 +186,10 @@ class Matching(unittest.TestCase):
                       "turn on chess code", "coach me"):  # off: he says so and offers to turn it on
             self.assertTrue(localcmd.matches(words), words)
         for words in ("open youtube and search cats", "open you", "open youtube and search", "close it", "close the deal",
-                      "close youtube", "minimise that", "switch to light mode", "play me a song about cats", "tell me a joke",
-                      "hint"):
+                      "close youtube", "minimise that", "switch to light mode", "play me a song about cats", "tell me a joke"):
             self.assertFalse(localcmd.matches(words), words)
+        self.patch(sight, "foreground_title", lambda: "Inbox - Google Chrome")
+        self.assertFalse(localcmd.matches("hint"), "no chess page in front: the coach is off")
 
     def test_features_match_only_while_on(self):
         for name, words in (("chess", "hint"), ("control", "volume 30"), ("control", "lock the pc"), ("rules", "game mode on")):

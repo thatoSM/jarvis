@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesstalk, connectivity, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, muscle, names
@@ -1366,6 +1366,7 @@ class LiveSession:
         convo.promise_due, convo.silent_due, convo.turn_done = None, None, True
         convo.ignored, convo.ignored_at = True, self.clock()
         convo.local_answer, convo.truth, convo.relay, convo.answer_due, convo.early = "", None, None, None, None
+        self._turn = convo.stage = None  # nothing was said to him, so it is not a speed figure
         if not convo.turn_confirmed:
             convo.real = False
         player.clear()
@@ -1593,6 +1594,8 @@ class LiveSession:
                 continue  # the line is being swapped for a new one: this chunk would go nowhere
             try:
                 if isinstance(chunk, tuple):  # ("video", jpeg bytes): one picture of the screen
+                    if gamemode.active():
+                        continue  # a picture queued just before the game started
                     await convo.session.send_realtime_input(video=types.Blob(data=chunk[1], mime_type="image/jpeg"))
                 else:
                     await convo.session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={SEND_RATE}"))
@@ -2298,7 +2301,7 @@ class LiveSession:
         return req
 
     async def _on_tool_call(self, session, types, call, convo):
-        if self._turn is not None:
+        if self._turn is not None and not convo.ignored:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]
         if self._player is not None:

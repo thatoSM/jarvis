@@ -107,15 +107,7 @@ class Rules(unittest.TestCase):
         with mock.patch.object(gamemode.gpumanager, "game_running", lambda: True):
             self.assertTrue(gamemode.active())
             self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
-        self.assertTrue(gamemode.active(), "after the game it asks before control comes back")
-        self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
-        told = []
-        with mock.patch.object(gamemode.gpumanager, "game_running", lambda: False):
-            gamemode.tick(True, told.append)
-            gamemode.tick(True, told.append)
-        self.assertEqual(len(told), 1, "asked once")
-        localcmd.try_local("game mode off")
-        self.assertFalse(gamemode.active())
+        self.assertFalse(gamemode.active(), "it ends by itself when the game closes")
         gamemode.set_on(True)  # "game mode on" by voice stays until you say
         self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
         localcmd.try_local("game mode off")
@@ -124,10 +116,10 @@ class Rules(unittest.TestCase):
     def test_game_mode_frees_the_graphics_card_and_takes_it_back(self):
         card = mock.Mock()
         gamemode.set_on(True)
-        self.assertTrue(gamemode.tick(False, print, card))
+        self.assertTrue(gamemode.tick(False, card))
         card.free_gpu.assert_called_once()
         gamemode.set_on(False)
-        self.assertFalse(gamemode.tick(True, print, card))
+        self.assertFalse(gamemode.tick(True, card))
         time.sleep(0.1)
         card.take_gpu.assert_called_once()
 

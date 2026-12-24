@@ -10,7 +10,7 @@ SQUARE = r"\b[a-h][1-8]\b"
 _FILE_PAWN = r"\b[a-h] pawn\b"
 _CASTLE = r"\bcastl(?:e|es|ing)\b|\bo-o(?:-o)?\b"
 # these start something else: a sentence that opens a site or sets a timer is never a chess move
-_OTHER = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|now|can you|could you)\s+)*(?:open|launch|go to|search|google|turn|switch|set|"
+_OTHER = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|now|can you|could you)[\s,.!;:-]+)*(?:open|launch|go to|search|google|turn|switch|set|"
                     r"remind|remember|add|note|type|close|volume)\b", re.I)
 _UNITS = r"\b[a-h] ?\d+ (?:minute|second|hour|percent|pm|am|rand|dollar)s?\b"
 _ASKS = re.compile(r"\bbest move\b|\bmy move\b|\bgood or brilliant\b|\b(?:is|was) (?:that|this|it) (?:a )?(?:good|bad|brilliant|great|a blunder|a mistake)\b|"
@@ -60,16 +60,22 @@ def is_move_talk(text: str) -> bool:
                 or (re.search(r"\bmy move\b|\bshould i take\b", t) and (piece or names_a_move(text))))
 
 
-_COMMAND = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|so|and|now|um+|uh+)\s+)*(?:open|launch|go to|search|google|turn|switch|set|remind|remember|"
+_COMMAND = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|so|and|now|no|yes|but|um+|uh+)[\s,.!;:-]+)*(?:open|launch|go to|search|google|turn|switch|set|remind|remember|"
                       r"add|note|type|close|volume|stop|pause|play|mute|scroll|start|show|read|tell|give|take a|delete|check|list|lock|cancel)\b", re.I)
-_QUESTION = re.compile(r"^(?:(?:please|hey|okay|ok|so|and|now|um+|uh+)\s+)*(?:what|who|where|when|why|how|which|is|are|am|can|could|will|would|do|does|did|"
+_QUESTION = re.compile(r"^(?:(?:please|hey|okay|ok|so|and|now|no|yes|but|um+|uh+)[\s,.!;:-]+)*(?:what|who|where|when|why|how|which|is|are|am|can|could|will|would|do|does|did|"
                        r"should)\b|\bjarvis\b|\?\s*$", re.I)
+
+# a follow-up or a complaint about what he just did ("You didn't close the tab", "Still.", "It's still open", "wrong one")
+_FOLLOWUP = re.compile(r"^(?:(?:no|yes|okay|ok|hey|jarvis|so|and|but|um+|uh+)[\s,.!;:-]+)*(?:still\b|wait\b|again\b|undo\b|not that\b|"
+                       r"(?:that|this|it)(?:'s| is| was)? (?:not\b|wrong|still\b)|(?:that|it) (?:didn'?t|did not|doesn'?t|does not|hasn'?t)\b)|"
+                       r"\byou (?:didn'?t|did not|haven'?t|have not|never|missed|forgot)\b|\bstill (?:open|there|playing|on|running)\b|"
+                       r"\bwrong (?:tab|one|window|app|song|video|thing)\b", re.I)
 
 
 def is_for_him(text: str) -> bool:
-    """While the coach is on: chess talk, a command, or a clear question. Anything else is you talking to yourself or someone."""
-    t = (text or "").strip()
-    return bool(is_talk(t) or _COMMAND.search(t) or _QUESTION.search(t)
+    """While the coach is on: chess talk, a command, a clear question, or a follow-up or complaint. Anything else is you talking to yourself or someone."""
+    t = (text or "").strip().replace("\u2019", "'")
+    return bool(_FOLLOWUP.search(t) or is_talk(t) or _COMMAND.search(t) or _QUESTION.search(t)
                 or re.fullmatch(r"(?i)\W*(?:yes|yeah|yep|no|nope|continue|carry on|that's all|thank you|thanks)\W*", t))
 
 

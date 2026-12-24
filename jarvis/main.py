@@ -658,6 +658,8 @@ def main():
     dashboard = start_dashboard_scan() if "--dashboard" in sys.argv else None
     from . import backup
     backup.start()  # before anything reads the database or your settings: a broken one is put back first
+    from . import gamemode
+    gamemode.clear_leftover()  # a game that closed while Jarvis was off must not keep PC control off
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     from . import connectivity
     config.FORCE_OFFLINE = "--offline" in sys.argv

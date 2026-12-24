@@ -93,6 +93,9 @@ class Gate(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach._forget)
         self.shown = saved("lichess_computer_white")
+        title = mock.patch.object(chesscoach.sight, "foreground_title", lambda: self.shown[0])
+        title.start()
+        self.addCleanup(title.stop)
         for name, fake in (("page", lambda fresh=False: self.shown), ("front", lambda: (1, self.shown[0]))):
             patch = mock.patch.object(chesscoach, name, fake)
             patch.start()
