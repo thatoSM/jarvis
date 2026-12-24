@@ -128,6 +128,9 @@ def open_app(app_name: str) -> str:
         target = EASY_APPS.get(key) or ALIASES.get(key) or (found if verdict == "act" else app_name.strip())
     before = set()
     wanted = _window_of(key, str(target), *RELATED_WINDOWS.get(key, ()))
+    if key not in BROWSERS:  # WHY: a browser tab called "YouTube - Google Chrome" is the website, not the app
+        titled = wanted
+        wanted = lambda title: not winfocus.is_browser(title) and titled(title)
     launcher = key in LAUNCHERS
     if _can_verify:
         if winfocus.focus(wanted):
@@ -188,6 +191,16 @@ def _check_url(url: str):
         return res.refused("I can only open web addresses that start with http:// or https://.", "bad_address", say="I can only open web addresses.")
 
 
+def _app_asked_for(url: str):
+    """The installed app you named as an app ("open my YouTube app"), when this address is its website."""
+    said = intent.heard().lower()
+    host = re.sub(r"^https?://(www\.|web\.|open\.|mail\.)?", "", url.strip().lower()).split("/")[0]
+    for name in re.findall(r"\b(\w+) (?:app|application)\b", said):
+        if host.split(".")[0] == name and names.key(name) in {names.key(n) for n in names.installed()}:
+            return name
+    return None
+
+
 def open_website(url: str) -> str:
     """Open a web address in the user's normal browser. Use this to go to a site, then pc_look to see the page.
 
@@ -198,6 +211,9 @@ def open_website(url: str) -> str:
         return problem
     if intent.tab_only():
         return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
+    if (app := _app_asked_for(url)):
+        return res.refused(f"The user asked for the {app} app, not the website. Call open_app with '{app}'.", "asked_app",
+                           say=f"You asked for the {app} app, so I did not open the website.")
     if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")

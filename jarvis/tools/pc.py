@@ -373,7 +373,7 @@ def _typed_visible(typed: str, state: str) -> bool:
     return bool(typed.strip()) and typed.strip()[:30].lower() in state.lower()
 
 
-def _verify(label, state, before, typed, retry):
+def _verify(label, state, before, typed, retry, titled=None):
     """Compare the screen read after a step with the one before it. Returns (verdict line, newest screen text).
 
     Not a proof of success: it says whether the screen visibly changed (or the typed words appeared). If it did not, wait a moment
@@ -387,13 +387,16 @@ def _verify(label, state, before, typed, retry):
                       "the screen picture changed"), state
     if typed and _typed_visible(typed, state):
         return res.ok("Check: VERIFIED. The typed words are on the screen.", "the typed words are on the screen"), state
+    if titled and (now_titled := sight.foreground_title()) and now_titled != titled:  # a video or page opened: the click did its job
+        return res.ok("Check: VERIFIED. The window in front is now called something else.", "the window title changed"), state
     how = ""
     if config.PC_VERIFY_WAIT > 0:
         wait_for_change(_pic_now, config.PC_VERIFY_WAIT)  # many apps redraw late
         again = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if not _blocked(again):
             state = again
-            if _shot != before or picture_changed() or (typed and _typed_visible(typed, state)):
+            if (_shot != before or picture_changed() or (typed and _typed_visible(typed, state))
+                    or titled and sight.foreground_title() not in ("", titled)):
                 return res.ok("Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", "the screen changed"), state
         how = "even after waiting a moment"
     if retry is not None and stopflag.refusal() is None:
@@ -431,7 +434,7 @@ QUICK_WAIT = 0.35  # the longest a click may take to show before the whole scree
 
 
 def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False,
-            picture=None) -> str:
+            picture=None, titled=None) -> str:
     """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
     result = res.of(result)
@@ -451,7 +454,7 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
             text = str(result)
             verdict = ""
             if check and ok and config.PC_VERIFY and before is not None:
-                verdict, state = _verify(label, state, before, typed, retry)
+                verdict, state = _verify(label, state, before, typed, retry, titled)
                 if verdict.status == res.OK:
                     verify.record(True)
                 outcome = verdict
@@ -553,8 +556,9 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     before, el = _shot, element_at(x, y)
     request.clicked_on(el[3] if el else "")
     picture = _grab_sig() if fastpc.on() else None
+    titled = sight.foreground_title()
     return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
-                   picture=picture)
+                   picture=picture, titled=titled)
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -1094,15 +1098,20 @@ def _do_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: 
         if title is None:
             return res.failed(f"PC control failed: no window named '{window}' appeared in {seconds} seconds.", "timeout",
                               say=f"{window} did not open.")
-        if window.casefold() not in sight.foreground_title().casefold():
+        if not winfocus.focus(lambda t: window.casefold() in (t or "").casefold()):
             return res.ok(f"The window '{title}' is open. Another window is in front of it.", "the window exists")
         return res.ok(f"The window '{title}' is open and in front.", "the window is in front")
+    if window:
+        winfocus.focus(_is_named(window))  # WHY: the server only looks at the window in front
     args = {"condition": "text_exists" if text else "active_window", "timeout": float(seconds), "interval": 0.25, "use_dom": bool(web_page)}
     if text:
         args["text"] = text
     if window:
         args["window_name"] = window
-    return _call("WaitFor", args, timeout=seconds + 15)
+    found = _call("WaitFor", args, timeout=seconds + 15)
+    if window and not text and res.of(found).reason == "pc" and winfocus.focus(_is_named(window)):  # it opened while we waited, behind another
+        return res.ok(f"The window '{window}' is open and in front.", "the window is in front")
+    return found
 
 
 def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: bool = False) -> str:

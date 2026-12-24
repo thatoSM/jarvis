@@ -1,6 +1,7 @@
 """Gate: moments from logs\\jarvis.log and data\\traces.jsonl of 23 December. Every pull request must pass these.
 
 Each class is one moment, in the order it happened. Bug fixes add their own replay below, failing first."""
+import asyncio
 import concurrent.futures
 import threading
 import time
@@ -10,10 +11,12 @@ from unittest import mock
 import numpy as np
 
 import replay
-from jarvis import actionlog, bargein, config, confirm, localcmd, main, stopflag, tts, windowcmd
+from jarvis import actionlog, bargein, config, confirm, hearing, live, localcmd, main, names, stopflag, tts, windowcmd
 from jarvis import result as res
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
 from jarvis.tools import tabs
+
+REAL_OPEN_APP, REAL_OPEN_WEBSITE = apps.open_app, apps.open_website
 
 
 def local(r):
@@ -410,6 +413,185 @@ class NotepadTabHeMade(unittest.TestCase):
         self.assertIn("Closed the Notepad tab Sam Sam.", done)
         self.assertEqual(notepad, ["shopping. Unmodified."])  # the tab you had is untouched
         self.assertIn("not saved", r.speaker.said[0])
+
+
+class At0735App(unittest.TestCase):
+    """07:35:42: "Open my YouTube app." -> "local command -> Opened https://www.youtube.com in the browser"."""
+
+    def setUp(self):
+        self.apps, self.sites = [], []
+        patched(self, names, "_installed", ["YouTube", "Notepad"] + [f"App {i}" for i in range(30)])
+        patched(self, apps, "open_app", lambda name: self.apps.append(name) or res.ok(f"Opened {name}.", "a new window appeared"))
+        patched(self, apps, "open_website", lambda url: self.sites.append(url) or res.ok(f"Opened {url} in the browser.", "scripted"))
+
+    def test_app_means_the_installed_app(self):
+        for words in ("Open my YouTube app.", "Open the YouTube application.", "Jarvis, open YouTube app on my PC."):
+            self.assertTrue(localcmd.matches(words), words)
+            localcmd.try_local(words)
+        self.assertEqual(([a.lower() for a in self.apps], self.sites), (["youtube"] * 3, []))
+
+    def test_without_the_word_app_the_website_still_opens(self):
+        localcmd.try_local("Open YouTube.")
+        self.assertEqual((self.apps, self.sites), ([], ["https://www.youtube.com"]))
+
+    def test_no_app_installed_opens_the_website_and_says_so(self):
+        said = localcmd.try_local("Open the Netflix app.")
+        self.assertEqual((self.apps, self.sites), ([], ["https://www.netflix.com"]))
+        self.assertEqual(res.of(said).say, "There is no netflix app on this PC, so I opened the website.")
+
+    def test_a_browser_tab_is_not_the_app(self):
+        from jarvis import winfocus
+        tab, app = "YouTube - Google Chrome", "YouTube"
+        focused = []
+        patched(self, apps, "_can_verify", True)
+        patched(self, winfocus, "focus", lambda match, wait=0.3: focused.extend(t for t in (tab, app) if match(t)) or bool(focused))
+        patched(self, winfocus, "windows", lambda: [])
+        patched(self, actionlog, "record", lambda *a, **k: None)
+        self.apps_open = REAL_OPEN_APP("youtube")
+        self.assertEqual(focused, [app])
+
+    def test_the_model_may_not_open_the_website_instead(self):
+        from jarvis import intent
+        intent.set_user_text("No, YouTube app, not YouTube in browser.")
+        self.addCleanup(intent.set_user_text, None)
+        patched(self, apps.webbrowser, "open", lambda url: self.sites.append(url) or True)
+        self.assertEqual(REAL_OPEN_WEBSITE("https://www.youtube.com").status, res.REFUSED)
+        self.assertEqual(self.sites, [])
+
+
+class At0737Background(unittest.TestCase):
+    """07:37-07:39: a video was written down as "You:" (its words are changed here). "this PC heard no words ...: not answering" and then
+    "Jarvis: Opened https://www.youtube.com in the browser." was printed for it."""
+    VIDEO = "more boats sailing past harbour"
+
+    def test_ignored_talk_gets_no_reply_no_command_and_no_tool(self):
+        r = replay.Replay(self)
+        local(r)
+        opened = []
+        patched(self, apps, "open_website", lambda url: opened.append(url) or res.ok("Opened it.", "scripted"))
+        r.c.local_answer = "Opened https://www.youtube.com in the browser."  # left over from 07:35:42
+        r.fake("open_app", "Opened youtube.")
+        r.hears(self.VIDEO, whisper="")
+        r.recv(said=" open youtube")  # a late scrap of the same turn
+        r.settle()
+        self.assertEqual(r.calls("open_app", app_name="youtube"), live.ALREADY_DONE)
+        self.assertFalse(r.says("Sure, opening it."))
+        self.assertEqual((opened, r.ran), ([], []))
+        self.assertNotIn("Opened", r.heard_by_you())
+
+    def test_the_local_answer_is_not_kept_after_the_turn_has_closed(self):
+        r = replay.Replay(self)
+        r.c.local_answer = "Opened it."  # the command finished after Google had closed the turn
+        r.s._note_local(r.c, "Open my YouTube app.", "Opened it.", r.lines.append)
+        self.assertEqual(r.c.local_answer, "")
+
+    def test_you_are_answered_after_it(self):
+        r = replay.Replay(self)
+        r.hears("Tafadhali", whisper="")
+        self.assertFalse(r.says("I'm listening."))
+        r.finish()
+        r.hears("What is the capital of Peru?", whisper="What is the capital of Peru?")
+        self.assertTrue(r.says("The capital of Peru is Lima."))
+
+    def turn(self, r, words, whisper, answer):
+        r.hears(words, whisper=whisper)
+        r.says(answer)
+        r.playing_ends()
+
+    def closes_at(self, r):
+        r.s._countdown(r.c, r.p, r.t)
+        return r.c.deadline
+
+    def test_only_speech_this_pc_hears_keeps_the_line_open(self):
+        r = replay.Replay(self)
+        self.turn(r, "Yes, that's correct. Thank you very much.", "Yes, that is correct.", "You are very welcome.")
+        first = self.closes_at(r)
+        self.assertIsNotNone(first)
+        r.t += 20.0
+        self.turn(r, "the tides there are a bit stronger, you know, anything from a", "", "I'm listening, please go ahead.")
+        r.c.last_voice_at = r.t  # the video is loud in the mic
+        self.assertLessEqual(self.closes_at(r), max(first, r.t))
+        r.t += 20.0
+        self.assertLessEqual(self.closes_at(r), r.t)
+
+    def test_your_own_next_sentence_starts_the_30_seconds_again(self):
+        r = replay.Replay(self)
+        self.turn(r, "Thank you very much.", "Thank you very much.", "You are welcome.")
+        first = self.closes_at(r)
+        r.t += 20.0
+        self.turn(r, "What is the capital of Peru?", "What is the capital of Peru?", "Lima.")
+        self.assertGreater(self.closes_at(r), first + 15.0)
+
+    def test_07_38_21_no_reconnect_for_speech_this_pc_cannot_hear(self):
+        for whisper, reconnect in (("", False), ("Open Notepad.", True)):
+            r = replay.Replay(self)
+            r.s.transcribe = lambda audio, w=whisper: w
+            r.s._recent.append(bytes(3200))
+            r.c.phrase_at = r.c.phrase_ended = r.t
+            r.t += 5.0
+
+            async def go():
+                first = r.s._still_silent(r.c, r.t, r.lines.append)
+                while r.c.checks:
+                    await asyncio.sleep(0.01)
+                return first, r.c.phrase_at is not None and r.s._still_silent(r.c, r.t, r.lines.append)
+            self.assertEqual(asyncio.run(go()), (False, reconnect), whisper)
+
+
+class At0733QuietMic(unittest.TestCase):
+    """07:33:01: boosted 14 times every start, and the advice did not say which setting."""
+
+    def test_the_setting_is_named_once(self):
+        import tempfile
+        from pathlib import Path
+        folder = Path(tempfile.mkdtemp())
+        log, marker = folder / "wake.csv", folder / "told.txt"
+        mic = "Microphone (Realtek(R) Audio)"
+        log.write_text("gain\n" + "16.0\n14.0\n14.2\n15.5\n", encoding="utf-8")
+        said = hearing.mic_advice_once(log, mic, marker)
+        for part in ("Settings, System, Sound, Input", mic, "Input volume", "Microphone Boost"):
+            self.assertIn(part, said)
+        self.assertEqual(hearing.mic_advice_once(log, mic, marker), "")
+        log.write_text("gain\n" + "2.0\n" * 30, encoding="utf-8")
+        self.assertEqual(hearing.mic_advice_once(log, mic, marker), "")
+        self.assertFalse(marker.exists())
+
+
+class At1750PcControl(unittest.TestCase):
+    """17:50:11 "pc_press did not finish in 25 seconds" (the yes/no question was still waiting), 17:50:29 WaitFor
+    "active window was 'Check Jarvis - Claude'", and 20:24:40 "FAILED: Single left clicked" for a click that opened the video."""
+
+    def test_alt_f4_waits_for_your_answer(self):
+        r = replay.Replay(self)
+        r.fake("pc_press", "Pressed alt+f4.", question="Press alt+f4 in Notepad?")
+        r.hears("Alt + F4, then don't save.")
+        real = r._listen
+
+        def slow(*a, **k):
+            r.t += 26.0  # the question, "I did not get that", and your answer
+            time.sleep(0.2)  # as long as it takes the give-up clock to look again
+            return real(*a, **k)
+        confirm.set_confirmer(main.voice_confirmer(slow, r, r.speaker))
+        r.answers = ["yes"]
+        self.assertNotIn("did not finish", r.calls("pc_press", keys="alt+f4"))
+        self.assertEqual([name for name, _ in r.ran], ["pc_press"])
+
+    def test_the_window_is_brought_to_the_front_before_waiting(self):
+        from jarvis import fastpc, winfocus
+        order = []
+        patched(self, fastpc, "on", lambda: False)
+        patched(self, winfocus, "focus", lambda match, wait=0.3: order.append(("front", match("*Sam - Notepad"))) or True)
+        patched(self, pc, "_call", lambda name, args, timeout=None: order.append((name, True)) or res.ok("Found.", "scripted"))
+        self.assertEqual(pc._do_wait_for(text="Save", window="Notepad", seconds=5).status, res.OK)
+        self.assertEqual(order, [("front", True), ("WaitFor", True)])
+
+    def test_a_click_that_changed_the_window_title_is_not_failed(self):
+        from jarvis import sight
+        patched(self, sight, "foreground_title", lambda: "Harbour Tour Video - YouTube - Google Chrome")
+        patched(self, pc, "picture_changed", lambda *a, **k: False)
+        patched(self, pc, "_shot", frozenset({("link", "video", "w")}))
+        verdict, _state = pc._verify("click", "", pc._shot, "", None, titled="Results - YouTube - Google Chrome")
+        self.assertEqual(verdict.status, res.OK)
 
 
 if __name__ == "__main__":
