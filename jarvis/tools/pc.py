@@ -1075,6 +1075,8 @@ def _do_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: 
         if title is None:
             return res.failed(f"PC control failed: no window named '{window}' appeared in {seconds} seconds.", "timeout",
                               say=f"{window} did not open.")
+        if window.casefold() not in sight.foreground_title().casefold():
+            return res.ok(f"The window '{title}' is open. Another window is in front of it.", "the window exists")
         return res.ok(f"The window '{title}' is open and in front.", "the window is in front")
     args = {"condition": "text_exists" if text else "active_window", "timeout": float(seconds), "interval": 0.25, "use_dom": bool(web_page)}
     if text:

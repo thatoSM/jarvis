@@ -70,13 +70,17 @@ def front_box():
 
 def wait_for_window(wanted: str, seconds: float, windows=None, focus=None, clock=time.monotonic, sleep=time.sleep):
     """Look every 50 ms for a window whose title holds `wanted`; bring it to the front the moment it exists.
-    Returns its title, or None after `seconds`."""
+    Returns its title, or None when no such window appeared in `seconds`. Another window staying in front is not a failure."""
     low, windows, focus = wanted.casefold(), windows or winfocus.windows, focus or winfocus.focus
-    end = clock() + seconds
+    end, seen = clock() + seconds, None
     while True:
         for _hwnd, title in windows():
-            if low in title.casefold() and focus(lambda t: low in (t or "").casefold()):
-                return title
+            if low in title.casefold():
+                if focus(lambda t: low in (t or "").casefold()):
+                    return title
+                seen = seen or (title, clock())
+        if seen and clock() >= min(seen[1] + 1.0, end):  # it is there and Windows will not raise it: say so
+            return seen[0]
         if clock() >= end:
             return None
         sleep(WINDOW_POLL)
