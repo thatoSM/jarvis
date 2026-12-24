@@ -456,6 +456,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.local_handler = localcmd.try_local  # simple commands run on the PC at once, Gemini's own answer for them is dropped
         live.local_matcher, live.local_reads_only = localcmd.matches, localcmd.reads_only
         live.local_owns = chesscoach.owns
+        if "--offline" not in sys.argv:
+            from . import connectivity
+            live.net_check = lambda: connectivity.reachable(timeout=0.8)
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
         live.coach = chesscoach

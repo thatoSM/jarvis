@@ -576,6 +576,8 @@ class LiveSession:
         self.language = config.LIVE_LANGUAGE
         self._history = deque(maxlen=4)  # (you, him): the recap for a fresh session
         self._down_until = 0.0
+        self.net_check = None  # main.py sets it: a quick "is there internet?", asked while a conversation runs
+        self.lost_internet = False
         self.verdict_clips = {}  # word -> "Mistake." in the Live voice
         self.update_clips = {}  # "Still reading the page" and friends
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
@@ -974,6 +976,8 @@ class LiveSession:
         sender = asyncio.create_task(self._send(types, outq, convo))
         receiver = asyncio.create_task(self._receive(types, player, convo, say))
         link = None
+        self.lost_internet = False
+        net = asyncio.create_task(self._watch_internet(convo, say)) if self.net_check is not None else None
         try:
             while not convo.done:
                 await asyncio.sleep(0.05)
@@ -1050,6 +1054,8 @@ class LiveSession:
                     convo.why_closed = "time limit"
                     break
         finally:
+            if net is not None:
+                net.cancel()
             self._release(player, convo, say)
             trace.finish(convo.request, "live")
             if convo.job is not None and not stopflag.is_stopped() and not convo.job.replaced:
@@ -1100,7 +1106,7 @@ class LiveSession:
                 line = await asyncio.to_thread(web_lookup.local_answer, convo.request.words, page)
                 say(f"Jarvis: {line}")
                 await asyncio.to_thread(self.say_local, line)
-            else:
+            elif not self.lost_internet or convo.tools_active or convo.actions:  # LiveVoiceLoop says "I'm offline" itself
                 await asyncio.to_thread(self.say_local, BROKE)  # never stop half way in silence
         return convo.exchanges
 
@@ -1779,6 +1785,9 @@ class LiveSession:
         why = describe(err)
         geminilog.record("live", why)
         convo.failures += 1
+        if self.net_check is not None and not self.net_check():
+            self.lost_internet = True
+            raise err  # no retries: the PC takes over now
         read = convo.request is not None and web_lookup.in_request(convo.request) is not None and not convo.request.spoken
         if read and ("429" in why or "503" in why or "RESOURCE_EXHAUSTED" in why):
             raise err  # never back to a model that just said it is busy: the page's text is answered from on this PC
@@ -1790,6 +1799,16 @@ class LiveSession:
         convo.tool_tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             convo.error = task.exception()  # same effect as before: the conversation ends and the error is reported
+
+    async def _watch_internet(self, convo, say):
+        """A dead connection can stay silent for a long time. Two failed checks in a row (about 2 s) end the conversation."""
+        misses = 0
+        while not convo.done:
+            await asyncio.sleep(0.5)
+            misses = 0 if await asyncio.to_thread(self.net_check) else misses + 1
+            if misses >= 2:
+                say("(live: the internet is gone: switching to this PC)")
+                self.lost_internet, convo.error, convo.done = True, ConnectionError("no internet"), True
 
     async def _reconnect(self, convo, types, say):
         """Replace the connection: resume it (tried again after 1, 2 and 4 s), else open a fresh one with a short recap."""
@@ -2804,16 +2823,34 @@ class LiveVoiceLoop(VoiceLoop):
     def __init__(self, *args, live=None, mic=None, **kw):
         super().__init__(*args, **kw)
         self.live, self.mic = live, mic
+        self.local_chat = False  # this chat fell back to the PC: it keeps that one voice until it ends
+
+    def _wait_for_wake(self):
+        self.local_chat = False
+        return super()._wait_for_wake()
+
+    def _tell_offline(self):
+        """Live lost the internet: queue the notice, and say it now when no answer of this PC's is about to follow."""
+        go = getattr(self.brain, "go_offline", None)
+        if go and getattr(self.live, "lost_internet", False) is True:
+            go()
+            return True
+        return False
 
     def _record_and_answer(self):
-        if self.state is State.LISTENING and self.live is not None and self.live.available():
+        if self.state is State.LISTENING and self.live is not None and not self.local_chat and self.live.available():
             prefix, self.prefix = list(self.prefix or []), None
             self._enter(State.THINKING, "live conversation")
             try:
                 self.live.converse(self.mic, prefix, say=print)
+                if self._tell_offline() and (note := self.brain.take_notice()) and self.speaker:
+                    self.speaker.speak(note)
+                    self.speaker.wait()
                 return self._enter(State.IDLE, "live conversation ended")
             except LiveUnavailable as err:
                 print(f"(live ears unavailable, using the Whisper path: {err})")
+                self._tell_offline()  # main.reply says it after the answer
+                self.local_chat = True
                 self.prefix = prefix or None
                 self._enter(State.LISTENING, "live unavailable")
         return super()._record_and_answer()

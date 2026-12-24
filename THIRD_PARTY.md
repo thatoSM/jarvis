@@ -21,6 +21,9 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Silero VAD | MIT |
 | WeSpeaker ResNet34 VoxCeleb (speaker lock) | CC BY 4.0 (WeSpeaker / VoxCeleb) |
 | `llama3.2:3b` (optional, offline mode) | Llama 3.2 Community License. Built with Llama. |
+| `qwen3.5:4b` (optional, offline mode) | Apache 2.0 |
+| Simple English Wikipedia ZIM by Kiwix (optional, asked before download) | Text CC BY-SA 4.0 |
+| `libzim` Python package (optional, installed only with the encyclopedia) | GPL-3.0-or-later |
 | `nomic-embed-text` (optional, notes search) | Apache-2.0 |
 | Kokoro-82M (optional voice) | Apache-2.0 |
 | Gemini (online service, not downloaded) | Google's API terms |

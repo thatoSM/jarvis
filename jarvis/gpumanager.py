@@ -10,6 +10,7 @@ NEED_MB = {"large-v3-turbo": 1800, "medium.en": 1600, "small.en": 900, "base.en"
            "llama3.2:3b": 2600, "qwen3.5:4b": 4300}
 SPARE_MB = 500  # for the desktop, the browser and Windows itself
 HOT_C = config.GPU_WARN_C  # 80 by default
+LIMIT_MB = 5800  # total video memory in use that the 6 GB card may reach with Whisper and the offline model together
 
 
 def game_running(query=None):
@@ -48,6 +49,12 @@ def fits(model, info=None, gaming=None):
     ok, why = heavy_work_allowed(info, gaming)
     if not ok:
         return False, why
+    measured = config.offline_verdict()
+    if measured.get("model") == model and measured.get("model_mb"):  # a real number from this PC beats the table
+        total = info.used_mb + measured["model_mb"]
+        if total > LIMIT_MB:
+            return False, f"{model} would take video memory use to {total} MB, over {LIMIT_MB}"
+        return True, ""
     need = next((mb for name, mb in NEED_MB.items() if model.startswith(name)), 3000)
     free = info.total_mb - info.used_mb
     if free < need + SPARE_MB:

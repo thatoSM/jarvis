@@ -192,9 +192,11 @@ git pull
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
 
-Setup (free): install Ollama from https://ollama.com/download, then `ollama pull llama3.2:3b` (2.0GB) and run `python -m jarvis --offline`.
+Setup (free): install Ollama from https://ollama.com/download, then `ollama pull llama3.2:3b` (2.0 GB) and run `python -m jarvis --offline`.
 
-**Why this model.** Your GTX 1660 SUPER has 6GB of VRAM; Whisper (~0.5GB) and Piper share it. The Ollama library lists `qwen3:4b-instruct-2507-q4_K_M` at 2.5GB with the *tools* capability, and the "instruct" tag is the non-thinking variant, so it answers straight away instead of reasoning for seconds first. A 4B model at 4 bits leaves room for the context cache and for Whisper. Bigger options: `qwen3:8b` (5.2GB, too tight next to Whisper on 6GB, and it is a thinking model) and `llama3.2:3b` (2.0GB, tools, a faster but weaker tool caller). Change the model with `OLLAMA_MODEL` in `.env` (the default is now `llama3.2:3b`, kept small for GPU safety; the text below explains the earlier `qwen3` choice). I chose from the library page and Ollama's tool-calling docs, not from my own measurements: the next section is for yours.
+**Which offline model.** `.\run.ps1 -Mode modelbench` loads Whisper large-v3-turbo first and then measures on your card. `qwen3.5:4b` (Apache 2.0, about 3.4 GB to download, asked first) becomes the offline brain only if the total stays under 5.8 GB with all of it on the card; the result is saved in `data\offline-model.json`. Otherwise it stays `llama3.2:3b`, and Whisper is never made smaller to make room. While running, if there is not enough room (another program is using the card) or the model is missing, `llama3.2:3b` answers instead and the log says so. `OLLAMA_MODEL` in `.env` overrides all of this.
+
+**Facts.** Offline answers about the world either quote the offline encyclopedia and name the article, or start with "From memory, not checked:". The encyclopedia is optional: `.\run.ps1 -Mode encyclopedia` asks, then downloads Simple English Wikipedia without pictures (about 1 GB, CC BY-SA 4.0) and its reader `libzim` (GPL-3.0). A small model can still be wrong from memory; the label is there so you know to check.
 
 Speed: replies (Gemini and Ollama) are streamed and spoken sentence by sentence, so Jarvis starts talking after the first sentence, not after the whole answer.
 
@@ -230,17 +232,26 @@ Everything else (memory, startup programs, projects, ordinary warnings) is only 
 
 ## What works with no internet
 
-When Jarvis is on the local model **and** there is no internet, he says it once, right after the answer you are getting (never over it): "I'm offline. Still working: chat, notes search, PC actions, timers and system status. Not working: web search and StudyStash search." When Gemini answers again he says "Back online." Ask "what works offline?" any time (`offline_help` tool).
+Jarvis checks the connection before each request, and about twice a second during a Live conversation. When it is gone he switches to this PC, says it once ("I'm offline. Still working: ...") and keeps that one voice until the chat ends. When Gemini answers again he says "Back online." Ask "what works offline?" any time.
 
-| Works offline | Does not work offline |
+| Works offline | How | Limits |
+|---|---|---|
+| Time, date, sums, percentages | Fast rules, no model | One sum at a time |
+| Timers (set, list, how long left, cancel) | Fast rules | Forgotten if Jarvis restarts |
+| Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
+| Facts about you (remember that my X is Y, what is my X) | Fast rules | |
+| Open apps, folders, shortcuts, volume, click by name | Fast rules, with yes/no where it matters | Multi-step PC jobs need Gemini |
+| Reading the screen ("what is on my screen") | Windows window text, then Windows OCR | Reads the words; does not solve or explain them |
+| Chat and other requests | Local Ollama model | Weaker than Gemini |
+| Facts about the world | Offline encyclopedia if installed, else the model's memory, labelled | |
+
+| Does not work offline | What he does |
 |---|---|
-| Chat (local Ollama model, weaker than Gemini) | Web search (says it needs the internet) |
-| Notes search (by words, then by meaning if Ollama runs) | Screen questions (needs Gemini) |
-| PC actions (open apps, with yes/no) | StudyStash search (searches your local notes instead and says so) |
-| Timers: "set a 10 minute timer for pasta" (forgotten if Jarvis restarts) | |
-| System status | |
+| Web search, news, weather, scores, prices | Says it needs the internet |
+| StudyStash search | Searches your local notes instead and says so |
+| Looking at pictures, clicking through web pages | Says it needs Gemini |
 
-`tests/test_offline_notice.py` blocks the network and runs every "works" row, so this table cannot quietly become untrue.
+`tests/test_offline_notice.py` and `tests/test_offline_upgrade.py` check these with the network blocked. `.\run.ps1 -Mode offline40` runs 40 tasks on your PC, including questions with a wrong fact in them.
 
 ## Offline mode results
 
@@ -250,7 +261,7 @@ Target: under **1 second** from the end of your speech to the first sound (`tran
 
 | backend | transcribe median (s) | llm_first_token median (s) | llm_first_sentence median (s) | first_speech median (s) | total median (s) | p95 total (s) | under target? |
 |---|---|---|---|---|---|---|---|
-| ollama (llama3.2:3b) | | | | | | | |
+| ollama (your offline model) | | | | | | | |
 | gemini (gemini-3.5-flash) | | | | | | | |
 
 If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3b`), a shorter system prompt, and `OLLAMA_NUM_CTX=2048`.

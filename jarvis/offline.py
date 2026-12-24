@@ -1,17 +1,19 @@
 """What still works with no internet, and what does not. The lists are checked against the real code by
 tests/test_offline_notice.py (it blocks the network and runs each "works" item), so they cannot quietly become untrue."""
 
-WORKS = ["chat with the local model", "notes search", "PC actions like opening apps", "timers", "system status"]
+WORKS = ["chat with the local model", "notes search", "screen reading", "PC actions like opening apps", "timers", "system status"]
 DOES_NOT = ["web search", "StudyStash search (your local notes are searched instead)"]
 
 CAPABILITIES = "Still working offline: " + ", ".join(WORKS) + ". Not working offline: " + ", ".join(DOES_NOT) + "."
 
-SPOKEN_OFFLINE = ("I'm offline. Still working: chat, notes search, PC actions, timers and system status. "
+SPOKEN_OFFLINE = ("I'm offline. Still working: chat, notes search, screen reading, PC actions, timers and system status. "
                   "Not working: web search and StudyStash search.")
 SPOKEN_BACK = "Back online."
 
 PROMPT_OFFLINE = ("\nYou are OFFLINE right now (no internet) and run on a small local model. " + CAPABILITIES +
-                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet.")
+                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet."
+                  " Never invent a fact. If a question assumes something that is not true, say it is not true. If you are not sure,"
+                  " say you do not know. You cannot know news, weather, scores or prices: say so.")
 
 _state = {"offline": False}
 

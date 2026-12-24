@@ -5,7 +5,7 @@ import socket
 GEMINI_HOST = "generativelanguage.googleapis.com"
 
 
-def reachable(host=GEMINI_HOST, port=443, timeout=2.0) -> bool:
+def reachable(host=GEMINI_HOST, port=443, timeout=1.5) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True

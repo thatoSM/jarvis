@@ -32,7 +32,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -184,6 +184,18 @@ if ($Mode -eq "daily30") {
 if ($Mode -eq "offlinetest") {
     # The same with the network blocked for Jarvis (your Wi-Fi stays on). Result in data\offlinetest.md
     & $py -m jarvis.daily30 --offline
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "offline40") {
+    # 40 tasks with the network blocked for Jarvis, including wrong-fact traps. Result in data\offline40.md
+    & $py -m jarvis.offline40
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "encyclopedia") {
+    # Offline Wikipedia (about 1 GB). Asks before downloading anything
+    & $py -m jarvis.encyclopedia
     exit $LASTEXITCODE
 }
 

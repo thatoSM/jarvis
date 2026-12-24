@@ -9,7 +9,7 @@ from . import memory, ollama_api
 
 MIN_SCORE = 0.55  # cosine similarity below this is "not really about that"
 TOP_K = 5
-BUDGET = 2.5  # seconds for the whole meaning search: you are waiting for the answer
+BUDGET = 1.8  # seconds for the whole meaning search: you are waiting for the answer
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS note_vectors (
