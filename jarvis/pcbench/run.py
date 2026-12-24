@@ -21,6 +21,7 @@ def parse(argv):
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--only", default="", help="comma-separated task ids")
     p.add_argument("--list", action="store_true")
+    p.add_argument("--timing", action="store_true", help="only the speed test: fails when a typical click or type takes over 1.5 s")
     p.add_argument("--out", default=str(ROOT / "data" / "pcbench"))
     p.add_argument("--run-budget", type=float, default=150, help="seconds one run may take before it is stopped and counted as failed")
     p.add_argument("--stop-runs", type=int, default=3, help="how many times to measure the stop time (0 = skip)")
@@ -185,6 +186,9 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")
     out = Path(args.out)
     prepare_env(out)
+    if args.timing:
+        from . import timing
+        return timing.main()
     from . import env
     from .tasks import TASKS, IDS
     if args.list:

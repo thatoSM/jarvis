@@ -44,10 +44,10 @@ def measure(fast, spot, used):
         pc.pc_look()
         took, said = timed(lambda: pc.pc_click(*spot))
         clicks.append(took)
-        used["click"] += "The picture of the window changed" in said
+        used["click"] += "Screen now" not in said and "VERIFIED" in said
         took, said = timed(lambda: pc.pc_press("esc"))
         keys.append(took)
-        used["key"] += "The picture of the window changed" in said
+        used["key"] += "Screen now" not in said and "VERIFIED" in said
         waits.append(timed(lambda: pc._do_wait_for(window="Notepad", seconds=5))[0])
     return clicks, keys, waits
 

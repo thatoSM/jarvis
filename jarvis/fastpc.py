@@ -4,7 +4,7 @@ Off Windows and in tests every question answers None, and the old, slower checks
 import sys
 import time
 
-from . import config, winfocus
+from . import config, sight, winfocus
 
 WINDOW_POLL = 0.05
 _uia = None
@@ -52,6 +52,130 @@ def still_there(name: str, x: int, y: int) -> bool:
         return " ".join((text or "").split()).casefold()
     wanted = plain(name)
     return bool(wanted) and wanted in [plain(n) for n in (names_at(x, y) or [])]
+
+
+# ---------- what UI Automation says about the box with the cursor and about a click ----------
+_FIELD_KINDS = {50003: "combo box", 50004: "edit", 50030: "document"}  # UI Automation control type numbers
+_VALUE, _TEXT, _TOGGLE, _SELECT, _EXPAND = 10002, 10014, 10015, 10010, 10005  # UI Automation pattern numbers
+MAX_FIELD_TEXT = 20000
+FIELD_POLL = 0.03
+
+
+def _ready() -> bool:
+    return sys.platform == "win32" and not config.UNDER_TEST
+
+
+def _pattern(ui, element, number, interface):
+    found = element.GetCurrentPattern(number)
+    return found.QueryInterface(getattr(ui, interface)) if found else None
+
+
+def _describe(ui, element):
+    kind = _FIELD_KINDS.get(element.CurrentControlType)
+    password = bool(element.CurrentIsPassword)
+    box = element.CurrentBoundingRectangle
+    text = None
+    if kind and not password:  # a password is never read
+        value = _pattern(ui, element, _VALUE, "IUIAutomationValuePattern")
+        if value is not None:
+            if not value.CurrentIsReadOnly:
+                text = value.CurrentValue or ""
+        elif (words := _pattern(ui, element, _TEXT, "IUIAutomationTextPattern")) is not None:
+            text = words.DocumentRange.GetText(MAX_FIELD_TEXT)
+    return {"kind": kind, "name": element.CurrentName or "", "password": password, "text": text,
+            "rect": (box.left, box.top, box.right, box.bottom)}
+
+
+def field(x=None, y=None):
+    """The box with the cursor, or with x, y the box at that point (nothing is clicked):
+    {"kind", "name", "password", "text", "rect"}. text is None when it cannot be read or is read-only.
+    None when Windows cannot say. In-process, so it takes milliseconds."""
+    if not _ready():
+        return None
+    try:
+        import comtypes
+        from ctypes.wintypes import POINT
+        comtypes.CoInitialize()
+        ui, automation = _automation()
+        if x is None:
+            return _describe(ui, automation.GetFocusedElement())
+        element = automation.ElementFromPoint(POINT(int(x), int(y)))
+        for _ in range(3):  # the point can land on the words inside a box
+            if element.CurrentControlType in _FIELD_KINDS or element.CurrentIsPassword:
+                break
+            parent = automation.ControlViewWalker.GetParentElement(element)
+            if not parent:
+                break
+            element = parent
+        return _describe(ui, element)
+    except Exception as err:
+        print(f"(quick check of the text box failed: {type(err).__name__}: {str(err)[:100]})")
+        return None
+
+
+def inside(box, x: int, y: int) -> bool:
+    left, top, right, bottom = box["rect"]
+    return left <= x <= right and top <= y <= bottom
+
+
+def _switches(element):
+    """Toggle / selected / expanded state of one element (a checkbox, a tab, a menu)."""
+    ui, _automation_object = _automation()
+    out = []
+    for number, interface, value in ((_TOGGLE, "IUIAutomationTogglePattern", "CurrentToggleState"),
+                                     (_SELECT, "IUIAutomationSelectionItemPattern", "CurrentIsSelected"),
+                                     (_EXPAND, "IUIAutomationExpandCollapsePattern", "CurrentExpandCollapseState")):
+        found = _pattern(ui, element, number, interface)
+        out.append(None if found is None else getattr(found, value))
+    return tuple(out)
+
+
+def click_before(x=None, y=None):
+    """What to compare with after a click (x, y) or a key press (no point). None when Windows cannot say."""
+    if not _ready():
+        return None
+    try:
+        import comtypes
+        from ctypes.wintypes import POINT
+        comtypes.CoInitialize()
+        target = switches = None
+        if x is not None:
+            _ui, automation = _automation()
+            target = automation.ElementFromPoint(POINT(int(x), int(y)))
+            switches = _switches(target) if target else None
+        return {"front": (winfocus.front(), sight.foreground_title()), "point": None if x is None else (int(x), int(y)),
+                "target": target, "switches": switches}
+    except Exception as err:
+        print(f"(quick check before the step failed: {type(err).__name__}: {str(err)[:100]})")
+        return None
+
+
+def click_seen(before, hung=()) -> str:
+    """What UI Automation can PROVE happened since `before`, or "" when it cannot tell."""
+    handle, title = winfocus.front(), sight.foreground_title()
+    if handle and title and (handle, title) != before["front"] and not any(word in title.lower() for word in hung):
+        return "the window in front changed"
+    if before["switches"] is not None and any(s is not None for s in before["switches"]):
+        try:
+            if _switches(before["target"]) != before["switches"]:
+                return "the switch or selection changed"
+        except Exception:
+            return ""  # the element is gone: the slower checks decide
+    if before["point"] is not None:
+        box = field()
+        if box and box["kind"] in ("edit", "combo box") and inside(box, *before["point"]):
+            return "the cursor is in that box"
+    return ""
+
+
+def wait_for_click(before, limit: float, hung=(), clock=time.monotonic, sleep=time.sleep) -> str:
+    end = clock() + limit
+    while True:
+        if how := click_seen(before, hung):
+            return how
+        if clock() >= end:
+            return ""
+        sleep(FIELD_POLL)
 
 
 def front_box():

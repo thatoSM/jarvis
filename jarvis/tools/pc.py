@@ -10,6 +10,7 @@ file-system and process tools of Windows-MCP are NOT passed on. Rules, decided i
 
 Speed: every action answers with the new screen list (so no extra pc_look round trip to the model), pc_steps runs several
 SAFE steps in one call, pc_wait_for waits for something to appear instead of sleeping, and every action's time is logged."""
+import contextlib
 import csv
 import difflib
 import json
@@ -18,6 +19,7 @@ import sys
 import threading
 import time
 
+from .. import paste
 from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import fastpc
@@ -273,7 +275,8 @@ def _right_window(name: str, args: dict, el=None):
                       say="I stopped, because the right window was not in front.")
 
 
-def _call(name: str, args: dict, timeout=None) -> str:
+def _guard(name: str, args: dict):
+    """Every check before input goes to the PC. None = go ahead, else the result that says why not."""
     if name in _ACTIONS or name in ("Screenshot",) or args.get("use_vision"):
         from .. import gamemode
         if (game := gamemode.why()) is not None:
@@ -299,6 +302,12 @@ def _call(name: str, args: dict, timeout=None) -> str:
     global _actions_sent
     if name in _ACTIONS:
         _actions_sent += 1  # a screen read ahead of time is from before this: it is not used any more
+    return None
+
+
+def _call(name: str, args: dict, timeout=None) -> str:
+    if (stopping := _guard(name, args)) is not None:
+        return stopping
     began = time.perf_counter()
     try:
         with stopflag.acting():  # the mouse moves because of us: the mouse guard must not mistake it for you
@@ -316,13 +325,14 @@ def _log_step(label: str, ok: bool = True) -> None:
         action, screen, ours, picture = _spent["action"], _spent["screen"], _spent["ours"], _spent["picture"]
         _spent["action"] = _spent["screen"] = _spent["ours"] = 0.0
         _spent["picture"] = False
+        how = _spent.pop("how", "")  # which check settled this step
         error = _spent.pop("error", "")  # cleared every step so an old error never shows on a later one
         step_log.append((label, action, screen, ok))
         thinking.failed_recently = not ok  # a failed step makes the next request think harder
         del step_log[:-200]
     # WHY the extras: a look that took 6.3 s could not be explained from one number. "with picture" = the helper also drew and returned a
     # screenshot (slower); "our reading" = time in Jarvis itself after the helper answered (parsing, sending the picture to Live).
-    extra = (" [helper made a picture too]" if picture else "") + (f" [our reading {ours:.2f} s]" if ours >= 0.1 else "")
+    extra = (f" [checked by {how}]" if how else "") + (" [helper made a picture too]" if picture else "") + (f" [our reading {ours:.2f} s]" if ours >= 0.1 else "")
     print(f"[pc] {label}: action {action:.2f} s + screen {screen:.2f} s = {action + screen:.2f} s{extra}" + ("" if ok else f"  (failed: {error or 'no error text'})"))
     try:
         path = config.PC_STEP_LOG
@@ -433,6 +443,10 @@ def _verify(label, state, before, typed, retry, titled=None):
 
     Not a proof of success: it says whether the screen visibly changed (or the typed words appeared). If it did not, wait a moment
     (slow redraw), then retry the click once when that is safe, and only then report 'NOT VERIFIED'."""
+    if before is STALE:  # the list from before the step was old, so "it differs" would prove nothing
+        if typed and _typed_visible(typed, state):
+            return res.ok("Check: VERIFIED. The typed words are on the screen.", "the typed words are on the screen"), state
+        return res.unconfirmed("Check: cannot tell. Read the screen below before saying it worked.", "cannot_tell"), state
     if not before and not _shot:
         return res.unconfirmed("Check: cannot tell (the screen list was empty).", "cannot_tell"), state
     if _shot != before:
@@ -473,29 +487,61 @@ def _verify(label, state, before, typed, retry, titled=None):
     return res.unconfirmed(f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", "no_change"), state
 
 
-def _quick_finish(label: str, result, picture):
-    """The fast end of a click or key: the picture of the front window changed, so nothing else is read. None = not sure."""
+UIA_WAIT = 0.25  # the longest Windows gets to show proof of a click before the picture is compared
+QUICK_WAIT = 0.35  # the longest a click may take to show before the whole screen is read instead
+FIELD_SHOWS = "read back from the box"
+STALE = frozenset({("stale",)})  # "before" when the element list was already old
+
+
+def _before_shot():
+    return STALE if _stale else _shot
+
+
+@contextlib.contextmanager
+def _checking(how: str):
+    """Time one quick check; it counts as screen time in the step log."""
+    began = time.perf_counter()
+    try:
+        yield
+    finally:
+        _spent["screen"] += time.perf_counter() - began
+        _spent["how"] = how
+
+
+def _quick_finish(label: str, result, picture, uia_before=None, confirmed: str = ""):
+    """The fast end of a step: UI Automation proves it, or the picture of the front window changed, so nothing else is read.
+    None = not sure."""
     global _stale
-    if not wait_for_change(picture, QUICK_WAIT):
+    how, line, checked = confirmed, f"Check: VERIFIED by Windows: {confirmed}.", confirmed
+    if confirmed:
+        _spent["how"] = "UI Automation"
+    if not how and uia_before is not None:
+        with _checking("UI Automation"):
+            how = fastpc.wait_for_click(uia_before, UIA_WAIT, HUNG)
+        line, checked = f"Check: VERIFIED by Windows: {how}.", how
+    if not how and picture is not None:
+        with _checking("screen picture"):
+            if wait_for_change(picture, QUICK_WAIT):
+                how, line, checked = "picture", "Check: VERIFIED. The picture of the window changed.", "the screen picture changed"
+    if not how:
         return None
     _stale = True
     verify.record(True)
     _log_step(label, True)
-    return res.Result(f"{result}\nCheck: VERIFIED. The picture of the window changed. Call pc_look only if the next step needs to see it.",
-                      res.OK, "", "the screen picture changed", result._say or res.plain(res.OK))
-
-
-QUICK_WAIT = 0.35  # the longest a click may take to show before the whole screen is read instead
+    return res.Result(f"{result}\n{line} Call pc_look only if the next step needs to see it.",
+                      res.OK, "", checked, result._say or res.plain(res.OK))
 
 
 def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False,
-            picture=None, titled=None) -> str:
+            picture=None, titled=None, uia_before=None, confirmed: str = "") -> str:
     """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
     result = res.of(result)
     ok = not _blocked(result)
-    if ok and picture is not None and (quick := _quick_finish(label, result, picture)) is not None:
-        return quick
+    partly = result.status == res.PARTIAL  # part of the step was left out on purpose: no check may turn that into "done"
+    if ok and not partly and (picture is not None or uia_before is not None or confirmed):
+        if (quick := _quick_finish(label, result, picture, uia_before, confirmed)) is not None:
+            return quick
     outcome = result  # the status this step ends with; only a check or a frozen app can change it
     if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.reason not in _NO_SCREEN)) and stopflag.refusal() is None:
         windows_before = {e[5] for e in _elements}
@@ -508,7 +554,8 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
         else:
             text = str(result)
             verdict = ""
-            if check and ok and config.PC_VERIFY and before is not None:
+            if check and ok and not partly and config.PC_VERIFY and before is not None:
+                _spent["how"] = "reading the whole screen"
                 verdict, state = _verify(label, state, before, typed, retry, titled)
                 if verdict.status == res.OK:
                     verify.record(True)
@@ -608,12 +655,13 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         button: 'left' (default), 'right' or 'middle'.
         double: True for a double click (opens things).
     """
-    before, el = _shot, element_at(x, y)
+    before, el = _before_shot(), element_at(x, y)
     request.clicked_on(el[3] if el else "")
     picture = _grab_sig() if fastpc.on() else None
+    uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
     return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
-                   picture=picture, titled=titled)
+                   picture=picture, titled=titled, uia_before=uia_before)
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -739,10 +787,25 @@ def _type_question(text, x, y, press_enter=False, clear=False):
     return f'Type "{shown}" and press {reason} (this may send or submit it)?'
 
 
+def _known_box(x, y) -> bool:
+    """With an old list, ask Windows about just this one box instead of reading the whole screen. True = element_at(x, y) is right."""
+    global _elements
+    if not fastpc.on():
+        return False
+    el = element_at(x, y)
+    if el is not None and fastpc.still_there(el[3], x, y):
+        return True
+    box = fastpc.field(x, y)
+    if not box or box["password"] or box["kind"] not in ("edit", "combo box") or not box["name"] or not fastpc.inside(box, x, y):
+        return False
+    _elements = [(int(x), int(y), box["kind"], box["name"], "", sight.foreground_title())]  # the only thing known for sure now
+    return True
+
+
 def _type_precheck(text: str, x: int, y: int, press_enter: bool = False, clear: bool = False):
     """pc_type's own check. In Notepad the x, y click is never made (it can land on the tab or menu bar and take the cursor away):
     the words go the keyboard way, and what that did is the answer."""
-    if _stale:
+    if _stale and not _known_box(x, y):
         look_again()  # typing is judged by the box it goes into: never by an old list
     el = element_at(x, y)
     if not clear and not overlay.show_me_on() and _is_notepad(front_window(el)):
@@ -761,13 +824,15 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         press_enter: True to press Enter after typing.
         clear: True to wipe the field first.
     """
-    before = _shot
+    before = _before_shot()
     note = ""
     field = element_at(x, y)
     request.clicked_on(field[3] if field else "")
     if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
         press_enter, note = False, "\n" + winsearch.NOT_OPENED
-    done = _finish("type", _do_type(text, x, y, press_enter, clear), before=before, typed=text, check=True)
+    typed = res.of(_do_type(text, x, y, press_enter, clear))
+    done = _finish("type", typed, before=before, typed=text, check=True,
+                   confirmed="the box shows the typed text" if typed.checked == FIELD_SHOWS else "")
     return done.with_text(done + note)
 
 
@@ -777,7 +842,122 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
         fileguard.mark_ours(front_window(el))  # from now on this document holds only text we wrote
     global _safe_typed
     _safe_typed = (front_window(el), time.monotonic()) if _is_safe_field(el) else None
+    if fastpc.on() and not overlay.show_me_on() and (done := _type_checked(text, x, y, press_enter, clear)) is not None:
+        return done
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
+
+
+# ---------- typing with a read-back from the box itself ----------
+PASTE_OVER = 10  # longer text is pasted
+FIELD_WAIT = 0.6  # the longest the box gets to show the text
+DOUBLE_CLICK = 0.55
+
+
+def _send(x, y, keys: str = "", text: str = ""):
+    """Keys or text from inside Jarvis (no helper round trip), behind the same checks as every other input. None = sent."""
+    if x is None:  # pc_type_window: it has already brought that window to the front and checked it
+        stopping = stopflag.refusal() or winsearch.refusal()
+    else:
+        name, args = ("Shortcut", {"shortcut": keys}) if keys else ("Type", {"text": text})
+        stopping = _guard(name, args | {"loc": [int(x), int(y)]})
+    if stopping is not None:
+        return stopping
+    began = time.perf_counter()
+    with stopflag.acting():
+        if keys:
+            winsearch.chord(keys)
+        else:
+            winsearch.type_text(text)
+    _spent["action"] += time.perf_counter() - began
+    return None
+
+
+def _readable(box, x=None, y=None) -> bool:
+    """A box whose text Windows can read back. A whole web page is a "document" too, so only an editor's document counts."""
+    if not box or box["password"] or box["text"] is None or len(box["text"]) >= fastpc.MAX_FIELD_TEXT:
+        return False
+    if box["kind"] not in ("edit", "combo box") and not (box["kind"] == "document" and _is_notepad(sight.foreground_title())):
+        return False
+    return x is None or fastpc.inside(box, x, y)
+
+
+def _shows(before: str, now: str, wanted: str) -> bool:
+    """Did `wanted` arrive in the box? Words that were there before the step prove nothing on their own."""
+    flat = lambda t: _squash(t.replace("\u200b", ""))
+    old, new, words = flat(before), flat(now), flat(wanted)
+    return bool(words) and words in new and (new != old or old == words)
+
+
+def _wait_text(before: str, wanted: str, limit: float = FIELD_WAIT) -> str:
+    """Read the box with the cursor until it shows the words. Returns the last text read ("" when it could not be read)."""
+    end, now = time.monotonic() + limit, ""
+    while True:
+        box = fastpc.field()
+        now = (box or {}).get("text") or ""
+        if _shows(before, now, wanted) or time.monotonic() >= end:
+            return now
+        time.sleep(fastpc.FIELD_POLL)
+
+
+def _enter_words(x, y, text: str, before: str):
+    """Put `text` in the box with the cursor: pasted when long, typed when short or when the app ignores a paste.
+    Returns (stopping result or None, the box shows it)."""
+    now, stopping = None, []
+    if len(text) > PASTE_OVER and paste.ready():
+        def press_paste():
+            if (no := _send(x, y, keys="ctrl+v")) is not None:
+                stopping.append(no)
+
+        def landed():
+            nonlocal now
+            if not stopping:
+                now = _wait_text(before, text)
+        paste.paste(text, press_paste, landed)
+        if stopping:
+            return stopping[0], False
+    if now is not None and (now != before or _shows(before, now, text)):
+        return None, _shows(before, now, text)  # something arrived: typing it again could put it in twice
+    if now is not None:
+        print("[pc] the paste did not show in the box, so I type it")
+    if (no := _send(x, y, text=text)) is not None:
+        return no, False
+    with _checking("UI Automation"):
+        now = _wait_text(before, text)
+    return None, _shows(before, now, text)
+
+
+def _type_checked(text, x, y, press_enter, clear):
+    """pc_type where Windows can read the box: click if needed, paste or type, read it back, and only then press Enter.
+    None = this box cannot be handled that way and nothing was typed."""
+    if not text or _control_chars(text):  # new lines and tabs are key presses: the helper's own typing does those
+        return None
+    box = fastpc.field()
+    if not (_readable(box, x, y) and box["kind"] != "document"):
+        if not _readable(fastpc.field(x, y), x, y):  # decided BEFORE clicking: two quick clicks would select a word
+            return None
+        clicked = _call("Click", {"loc": [int(x), int(y)], "button": "left", "clicks": 1})
+        if _blocked(clicked):
+            return clicked
+        box = fastpc.field()
+        if not _readable(box, x, y):
+            time.sleep(DOUBLE_CLICK)
+            return None
+    before = box["text"]
+    if clear:
+        if (no := _send(x, y, keys="ctrl+a")) is not None:
+            return no
+        before = ""  # everything is selected, so what arrives replaces it
+    stopping, shown = _enter_words(x, y, text, before)
+    if stopping is not None:
+        return stopping
+    if not shown:
+        said = f"Typed at ({x},{y}), but the box does not show exactly those words."
+        if press_enter:
+            return res.partial(said + " I did NOT press Enter.", "not_read_back", say="I typed it, but did not press Enter, because the box does not match.")
+        return res.unconfirmed(said, "not_read_back")
+    if press_enter and (no := _send(x, y, keys="enter")) is not None:
+        return no
+    return res.ok(f"Typed it at ({x},{y})" + (" and pressed Enter." if press_enter else "."), FIELD_SHOWS)
 
 
 # ---------- keys ----------
@@ -842,10 +1022,11 @@ def pc_press(keys: str) -> str:
     Args:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
-    before = _shot
+    before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
-    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=check, picture=picture)
+    uia_before = fastpc.click_before() if fastpc.on() and check else None
+    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=check, picture=picture, uia_before=uia_before)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()
@@ -887,6 +1068,9 @@ def _squash(text: str) -> str:
 def _type_in_notepad(text: str) -> str:
     """Cursor into the text area, type once, read it back. Never types the same words twice for one request."""
     handle = winfocus.front()
+    quick = fastpc.field() if fastpc.on() else None  # the editor already has the cursor: no PowerShell needed
+    if _readable(quick):
+        return _type_in_editor(text, quick)
     _log_cursor("in Notepad before typing")
     area = uia.text_area(handle)
     if area is None:
@@ -905,6 +1089,25 @@ def _type_in_notepad(text: str) -> str:
         area = uia.text_area(handle)
         if area and words in _squash(area.get("text", "")):
             return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
+    request.unconfirmed.add(words)
+    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                           "not_read_back", say="I could not confirm the text in Notepad.")
+
+
+def _type_in_editor(text: str, box: dict):
+    """_type_in_notepad when the text area can be read from inside Jarvis. Never types the same words twice for one request."""
+    request = confirm.current()
+    words = _squash(text)
+    if words in request.unconfirmed:
+        if words in _squash(box["text"]):
+            request.unconfirmed.discard(words)
+            return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
+        return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
+    stopping, shown = _enter_words(None, None, text.replace("\r\n", "\n"), box["text"])
+    if stopping is not None:
+        return stopping
+    if shown:
+        return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
     return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
                            "not_read_back", say="I could not confirm the text in Notepad.")
@@ -1015,9 +1218,18 @@ def pc_type_window(window: str, text: str) -> str:
         if fresh:
             fileguard.mark_ours(title)
         done = _type_in_notepad(text)
+        _log_step("type window", not _blocked(done))
         if fresh:
             _note_tab(before="Untitled")  # Notepad renames the tab after its first line
         return done
+    quick = fastpc.field() if fastpc.on() else None
+    if _readable(quick) and not _control_chars(text):
+        stopping, shown = _enter_words(None, None, text, quick["text"])
+        if stopping is not None:
+            return stopping
+        if shown:
+            return res.ok(f"Typed it into {window}: the box shows it.", "read back from the box")
+        return res.unconfirmed(f"I could not confirm the text in {window}: the box does not show what I typed.", "not_read_back")
     winsearch.type_text(text.replace("\r\n", "\n"))
     time.sleep(0.4)
     box = uia.focused()
