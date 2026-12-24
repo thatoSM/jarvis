@@ -1,0 +1,54 @@
+name: Offline 40
+
+# The 40 offline tasks with the real small models, on a runner whose network is cut off (a network namespace with only
+# loopback). The runner has no graphics card: this measures answers, not speed or video memory.
+on:
+  pull_request:
+    paths: [".github/workflows/offline40.yml", "jarvis/offline40.py", "jarvis/ollama_brain.py", "jarvis/facts.py", "jarvis/localextra.py"]
+  workflow_dispatch:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen3.5:4b", "llama3.2:3b"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-ci.txt
+      - run: curl -fsSL https://ollama.com/install.sh | sh
+      - name: Download the model
+        env:
+          OLLAMA_MODELS: /tmp/models
+        run: |
+          sudo systemctl stop ollama
+          ollama serve > /tmp/pull.log 2>&1 &
+          for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull ${{ matrix.model }}
+          kill %1
+      - name: Run with the network cut off
+        env:
+          OLLAMA_MODEL: ${{ matrix.model }}
+          OLLAMA_FALLBACK_MODEL: ${{ matrix.model }}
+          OLLAMA_TIMEOUT: "900"
+          OLLAMA_KEEP_ALIVE: "30m"
+        run: |
+          python=$(which python)
+          # named one by one: sudo drops variables it does not know, even with -E
+          sudo env "PATH=$PATH" "OLLAMA_MODEL=$OLLAMA_MODEL" "OLLAMA_FALLBACK_MODEL=$OLLAMA_FALLBACK_MODEL" \
+            "OLLAMA_TIMEOUT=$OLLAMA_TIMEOUT" "OLLAMA_KEEP_ALIVE=$OLLAMA_KEEP_ALIVE" unshare -n bash -c '
+            ip link set lo up
+            if curl -s -m 5 https://example.com >/dev/null; then echo "the network is NOT blocked"; exit 9; fi
+            export OLLAMA_MODELS=/tmp/models
+            ollama serve > /tmp/ollama.log 2>&1 &
+            for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+            '"$python"' -m jarvis.offline40; code=$?
+            kill %1
+            exit $code
+          '

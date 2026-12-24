@@ -1,4 +1,5 @@
 """Settings in one place so later stages (voice, memory...) can reuse them."""
+import json
 import os
 import sys
 import tempfile
@@ -37,11 +38,12 @@ MOUSE_MOVE_PX = int(os.getenv("MOUSE_MOVE_PX", "40"))  # you moved the mouse thi
 MOUSE_PAUSE_SECONDS = float(os.getenv("MOUSE_PAUSE_SECONDS", "2.0"))  # actions stay paused until the mouse has been still this long
 PAUSE_GIVE_UP = float(os.getenv("PAUSE_GIVE_UP", "30"))  # a pause longer than this ends the action with "paused" (so it cannot hang)
 # Offline mode (Ollama). The default model is chosen for a 6GB GPU: see "Offline mode" in README.md
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")  # 3B = small enough to share the 6GB GPU safely; bigger models are opt-in via .env
+# WHY 127.0.0.1 and not "localhost": Windows tries IPv6 (::1) first, Ollama does not listen there, and every request
+# waits for that to fail before using IPv4.
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").replace("//localhost", "//127.0.0.1")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
+OLLAMA_FALLBACK_MODEL = os.getenv("OLLAMA_FALLBACK_MODEL", "llama3.2:3b")  # 3B: small enough to share the 6GB card with Whisper
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "60s")  # Ollama frees the VRAM this long after the last question
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")  # small (about 270 MB), runs on Ollama for local notes search
-OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))  # bigger = more VRAM; 4096 fits the tools + chat
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
 PREFER_BACKEND = os.getenv("JARVIS_BACKEND", "gemini").lower()  # "ollama" = always offline first
 # Barge-in (--barge-in with --wake): talking over Jarvis stops him. Tune these if he stops himself or ignores you.
@@ -156,6 +158,20 @@ VOICES_DIR = ROOT / "voices"
 UNDER_TEST = os.getenv("JARVIS_UNDER_TEST") == "1" or (bool(sys.argv[:1]) and sys.argv[0].endswith("-m unittest"))  # the offline tests must never drive the real desktop
 # the tests get a folder of their own: they must never write into your logs or memory
 DATA_DIR = Path(os.getenv("JARVIS_DATA_DIR") or (tempfile.mkdtemp(prefix="jarvis-test-data-") if UNDER_TEST else ROOT / "data"))
+
+
+def offline_verdict() -> dict:
+    """What `run.ps1 -Mode modelbench` measured on THIS PC (model, context size, video memory). {} before it has run."""
+    try:
+        found = json.loads((DATA_DIR / "offline-model.json").read_text(encoding="utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+# The offline brain: your .env wins, then the measurement, else the small model that is known to fit beside Whisper.
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL") or offline_verdict().get("model") or OLLAMA_FALLBACK_MODEL
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX") or offline_verdict().get("num_ctx") or 4096)  # bigger = more video memory
 # The name and voice picked in the app (data/identity.json) win over .env. With no file nothing here changes.
 from . import identity  # noqa: E402  (needs DATA_DIR above)
 if identity.voice():

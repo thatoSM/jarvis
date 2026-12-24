@@ -9,3 +9,5 @@ mcp<2
 pillow
 chess
 playwright
+# optional offline encyclopedia reader (GPL-3.0): tested here, installed on the PC only if you say yes
+libzim==4.1.0

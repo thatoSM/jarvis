@@ -2,17 +2,34 @@
 registry as Gemini, so the @destructive yes/no guard still applies to every tool call.
 Only the standard library is used (urllib), so there is nothing extra to install."""
 import json
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from . import config, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean
+from . import config, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
 
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
+
+
+ONLINE_ONLY = ("web_search", "search_studystash")  # not offered with no internet: a tool it cannot use only invites guessing
+
+
+def local_tool_functions():
+    """WHY no pc_* and no web_* page tools: a small model claimed actions it never ran, and their long descriptions filled
+    most of its 4096-token memory and slowed every answer."""
+    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")
+            and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
+
+
+def _empty_reply(sentence, question):
+    """"{}" (a botched tool call), or the "needs internet for the PC" line parroted at a question."""
+    text = sentence.strip()
+    return bool(re.fullmatch(r"[\[\]{}()\s\"'.:,]*", text)) or bool(question and len(text) > 12 and text in config.PC_NEEDS_INTERNET)
 
 
 class OllamaError(RuntimeError):
@@ -21,14 +38,13 @@ class OllamaError(RuntimeError):
 
 class OllamaBrain:
     name = "ollama"
+    preferred = None  # the model asked for; self.model is what the current request really uses
 
     def __init__(self, host=None, model=None):
         self.host = (host or config.OLLAMA_URL).rstrip("/")
-        self.model = model or config.OLLAMA_MODEL
+        self.model = self.preferred = model or config.OLLAMA_MODEL
         self._touched = None  # monotonic time of the last question or warm-up
-        # WHY no pc_*: llama3.2:3b answered "pc_look ... the channel is now visible" without running anything.
-        # A tool it does not have cannot be faked as a real action.
-        local_tools = [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")]
+        local_tools = local_tool_functions()
         self.tools = {f.__name__: request.recorded(f) for f in local_tools}
         self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
@@ -83,14 +99,30 @@ class OllamaBrain:
             self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": offline.SCREEN_REFUSAL}]
             del self.history[:-config.HISTORY_LIMIT]
             return offline.SCREEN_REFUSAL
+        fact = facts.is_fact_question(text)
+        if fact and (found := encyclopedia.answer(text)):  # quoted from the article, not written by the model
+            if on_sentence:
+                on_sentence(found)
+            self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": found}]
+            del self.history[:-config.HISTORY_LIMIT]
+            return found
+        question = fact or text.rstrip().endswith("?")
+        used_tool, labelled, speak = [], [], on_sentence
+        if fact and speak:
+            def on_sentence(sentence):  # an answer out of the model's head says so before it is heard
+                if not used_tool and not labelled:
+                    labelled.append(True)
+                    sentence = facts.label(sentence)
+                speak(sentence)
         messages = [{"role": "system", "content": config.system_prompt(local=True)}, *self.history,
                     {"role": "user", "content": text}]
         answer = ""
         for _ in range(MAX_TOOL_ROUNDS):
-            said, calls = self._one_round(messages, on_sentence, timings, start)
+            said, calls = self._one_round(messages, on_sentence, timings, start, question=question, acted=bool(used_tool))
             answer = (answer + " " + said).strip()
             if not calls:
                 break
+            used_tool.append(True)
             # The assistant turn (with its tool calls) must go back before the tool results
             messages.append({"role": "assistant", "content": said, "tool_calls": calls})
             for call in calls:
@@ -100,19 +132,24 @@ class OllamaBrain:
         else:
             answer = answer or "Sorry, I got stuck using my tools."
         answer = answer or "(no reply)"
+        if fact and not used_tool and answer != offline.DONT_KNOW:
+            answer = facts.label(answer)
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
         return answer
 
-    def _one_round(self, messages, on_sentence, timings, start):
-        invented_sight = []
+    def _one_round(self, messages, on_sentence, timings, start, question=False, acted=False):
+        invented_sight, invented_action = [], []
         fake = []  # set once the model writes a tool name as text: everything after it is invented
 
         def guarded(sentence):
             if offline.claims_sight(sentence):
                 fake.append(sentence)  # "I can see on your screen...": it cannot, so it is dropped like a made-up tool call
                 invented_sight.append(sentence)
-            elif fake or speechclean.mentions_tool(sentence):
+            elif not acted and offline.claims_done(sentence):
+                fake.append(sentence)
+                invented_action.append(sentence)
+            elif fake or speechclean.mentions_tool(sentence) or _empty_reply(sentence, question):
                 fake.append(sentence)  # dropped: never spoken
             elif on_sentence:
                 on_sentence(sentence)
@@ -125,11 +162,18 @@ class OllamaBrain:
         streamer.flush()
         if fake and not calls:
             # It described an action it never ran. Say the truth instead.
-            refusal = offline.SCREEN_REFUSAL if invented_sight else config.PC_NEEDS_INTERNET
+            if invented_sight:
+                refusal = offline.SCREEN_REFUSAL
+            elif invented_action:
+                refusal = offline.NOT_DONE
+            else:  # a question about the world has nothing to do with the PC: admit it instead
+                refusal = offline.DONT_KNOW if question or any(_empty_reply(x, question) for x in fake) else config.PC_NEEDS_INTERNET
             if on_sentence:
                 on_sentence(refusal)
             return refusal, []
         text = streamer.text.strip()
+        if not calls and not acted and offline.claims_done(text):
+            return offline.NOT_DONE, []
         if offline.claims_sight(text):
             return offline.SCREEN_REFUSAL, []
         return (speechclean.scrub(text) if speechclean.mentions_tool(text) else text), calls
@@ -145,22 +189,47 @@ class OllamaBrain:
         except Exception as err:  # the model should see the problem and try again or explain it
             return f"Tool {name} failed: {err}"
 
-    def _stream(self, messages):
-        body = {"model": self.model, "messages": messages, "tools": self.schemas, "stream": True,
-                "think": False,  # thinking models (qwen3:8b) would "think" for seconds before answering
+    def _pick_model(self):
+        """The preferred model when it fits on the card now, else the small fallback. Whisper is never pushed off the card."""
+        preferred, small = self.preferred or self.model, config.OLLAMA_FALLBACK_MODEL
+        self.model = preferred
+        card = gpu.read()
+        if card is None:  # no NVIDIA card: Ollama decides by itself
+            return None
+        ok, why = (gpumanager.heavy_work_allowed(card) if self._on_card() else gpumanager.fits(self.model, card))
+        if not ok and self.model != small:
+            print(f"(Offline brain: using {small} instead of {self.model}: {why}.)")
+            self.model = small
+            ok, why = (gpumanager.heavy_work_allowed(card) if self._on_card() else gpumanager.fits(self.model, card))
+        return None if ok else why
+
+    def _request_body(self, messages, why):
+        hidden = ONLINE_ONLY if offline.is_offline() or config.FORCE_OFFLINE else ()
+        body = {"model": self.model, "messages": messages, "stream": True,
+                "tools": [t for t in self.schemas if t["function"]["name"] not in hidden],
+                "think": False,  # thinking models would "think" for seconds before answering
                 "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
                 "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}}
-        card = gpu.read()
-        if card is not None:  # no NVIDIA card: Ollama decides by itself
-            ok, why = gpumanager.fits(self.model, card) if not self._on_card() else gpumanager.heavy_work_allowed(card)
-            if not ok:
-                body["options"]["num_gpu"] = 0  # run on the processor instead of running out of video memory
-                print(f"(Offline model on the processor: {why}.)")
+        if why:
+            body["options"]["num_gpu"] = 0  # run on the processor instead of running out of video memory
+            print(f"(Offline model on the processor: {why}.)")
+        return body
+
+    def _stream(self, messages):
+        body = self._request_body(messages, self._pick_model())
         try:
             response = self._post(body)
         except urllib.error.HTTPError as err:
             detail = err.read().decode("utf-8", "replace")
-            if err.code == 400 and "think" in detail:  # this model has no thinking mode: ask again without it
+            if err.code == 404 and self.model != config.OLLAMA_FALLBACK_MODEL:  # not downloaded: the small one answers
+                print(f"(Offline brain: {self.model} is not downloaded, using {config.OLLAMA_FALLBACK_MODEL}.)")
+                body["model"] = config.OLLAMA_FALLBACK_MODEL
+                try:
+                    response = self._post(body)
+                except urllib.error.HTTPError:
+                    raise self._http_error(err, detail) from None  # neither is there: name the one that was asked for
+                self.model = self.preferred = body["model"]
+            elif err.code == 400 and "think" in detail:  # this model has no thinking mode: ask again without it
                 body.pop("think")
                 response = self._post_checked(body)
             else:

@@ -1,17 +1,19 @@
 """What still works with no internet, and what does not. The lists are checked against the real code by
 tests/test_offline_notice.py (it blocks the network and runs each "works" item), so they cannot quietly become untrue."""
 
-WORKS = ["chat with the local model", "notes search", "PC actions like opening apps", "timers", "system status"]
+WORKS = ["chat with the local model", "notes search", "screen reading", "PC actions like opening apps", "timers", "system status"]
 DOES_NOT = ["web search", "StudyStash search (your local notes are searched instead)"]
 
 CAPABILITIES = "Still working offline: " + ", ".join(WORKS) + ". Not working offline: " + ", ".join(DOES_NOT) + "."
 
-SPOKEN_OFFLINE = ("I'm offline. Still working: chat, notes search, PC actions, timers and system status. "
+SPOKEN_OFFLINE = ("I'm offline. Still working: chat, notes search, screen reading, PC actions, timers and system status. "
                   "Not working: web search and StudyStash search.")
 SPOKEN_BACK = "Back online."
 
 PROMPT_OFFLINE = ("\nYou are OFFLINE right now (no internet) and run on a small local model. " + CAPABILITIES +
-                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet.")
+                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet."
+                  " Never invent a fact. If a question assumes something that is not true, say it is not true. If you are not sure,"
+                  " say you do not know. You cannot know news, weather, scores or prices: say so.")
 
 _state = {"offline": False}
 
@@ -42,6 +44,19 @@ _SCREEN_ASK = re.compile(
 _SIGHT_CLAIM = re.compile(
     r"\bi\s+(?:can\s+)?see\b|\b(?:on|in) your (?:screen|browser|window|monitor)\b|\bthe screen (?:shows|says|displays)\b"
     r"|\bi(?:'ve| have)?\s+(?:clicked|scrolled|typed|taken a screenshot)\b|\blooking at your screen\b", re.I)
+
+
+_DONE_CLAIM = re.compile(
+    r"^\W*(?:done\b|note saved|timer set|(?:(?:sure|okay|ok|got it|alright)\W+)?i(?:'ve| have|'ll| will) "
+    r"(?:set|saved|added|noted|sent|deleted|opened|started|cancelled|wake|remind)\b)"
+    r"|\blet me (?:check|search|look)\b|\bi (?:have )?(?:found|searched) (?:a|an|the|your|some|\d)", re.I)
+NOT_DONE = "I did not actually do that. Try a short command, like: search my notes for plants."
+DONT_KNOW = "I don't know that one."
+
+
+def claims_done(answer: str) -> bool:
+    """"Done." with no tool run is a made-up action."""
+    return bool(_DONE_CLAIM.search(answer or ""))
 
 
 def is_screen_request(text: str) -> bool:

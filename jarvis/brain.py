@@ -157,6 +157,7 @@ class Brain:
     last_activity = None  # when the last question was asked (class default: tests build a Brain without __init__)
     # class-level defaults so a Brain built without __init__ (tests) simply never reports a mode change
     offline, pending_notice, probe = False, None, None
+    precheck = None  # main.py's "is there internet?": asked before Gemini, so a lost connection costs no timeout
 
     DOWN_SECONDS = 60  # after a backend fails, go straight to the other one for this long (no waiting for a timeout every question)
 
@@ -190,7 +191,16 @@ class Brain:
             self.mark_down("gemini")
             self.active = "ollama"
             self.notice("(Jarvis: no connection to Gemini, starting with the offline model - answers may be weaker)")
+        self.precheck = check_online
         self._refresh_mode()
+
+    def go_offline(self):
+        """The internet dropped in the middle of something (Live noticed). The notice is queued once."""
+        self.mark_down("gemini")
+        if not self.offline:
+            self.offline = True
+            offline.set_offline(True)
+            self.pending_notice = offline.SPOKEN_OFFLINE
 
     def _refresh_mode(self):
         """Offline = running on the local model AND there is no internet. Says so once when that changes."""
@@ -255,6 +265,8 @@ class Brain:
             spoken.append(sentence)
             on_sentence(sentence)
 
+        if self.precheck and self.has("gemini") and self.has("ollama") and not self._is_down("gemini") and not self.precheck():
+            self.mark_down("gemini")
         # A backend that just failed is skipped for a while, unless that would leave nothing to try
         order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
         failed_sentence = ""

@@ -91,8 +91,8 @@ class StillWorksOffline(OfflineBase):
             self.assertIn("system check", system.system_check().lower())
 
     def test_the_list_of_what_works_is_exactly_what_is_tested_here(self):
-        self.assertEqual(len(offline.WORKS), 5)
-        for word in ("chat", "notes", "apps", "timers", "system status"):
+        self.assertEqual(len(offline.WORKS), 6)
+        for word in ("chat", "notes", "screen reading", "apps", "timers", "system status"):
             self.assertTrue(any(word in item for item in offline.WORKS), word)
         names = {f.__name__ for f in ALL_TOOLS}
         self.assertTrue({"search_notes", "open_app", "set_timer", "system_check", "offline_help"} <= names)

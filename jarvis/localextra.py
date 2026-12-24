@@ -8,7 +8,7 @@ import time
 from urllib.parse import quote_plus
 
 from . import result as res
-from . import actionlog, myrules, config, confirm, health, memory, mistakes, offlinepc, overlay, sight, windowcmd, winfocus
+from . import actionlog, myrules, config, confirm, facts, health, memory, mistakes, offline, offlinepc, overlay, sight, windowcmd, winfocus
 from .tools import apps, memory_tools, notes, pc, studystash, timers
 from .winproc import NO_WINDOW
 
@@ -95,6 +95,8 @@ def _folder(name):
 
 
 def _web(url):
+    if offline.is_offline() or config.FORCE_OFFLINE:
+        return "I'm offline, so I can't search the web or open sites."
     done = apps.open_website(url)
     rest = done.split(" Wait a moment")[0]
     return done.with_text(rest) if isinstance(done, res.Result) else rest  # the rest of that sentence is for the model, not for your ears
@@ -138,9 +140,9 @@ def _change(which, value):
     return f"Changed: {key} is {value}."
 
 
-def _add_note(text):
+def _add_note(text, subject="general"):
     before = {r[0] for r in memory.db().execute("SELECT id FROM notes")}
-    notes.add_note("general", text)
+    notes.add_note(subject, text)
     new = [r[0] for r in memory.db().execute("SELECT id FROM notes") if r[0] not in before]
 
     def undo():
@@ -213,6 +215,27 @@ def job(t, original="", strict=False):
         return lambda: timers.set_timer(**({"seconds": amount} if unit == "second" else {"minutes": amount * (60 if unit == "hour" else 1)}))
     if m := re.fullmatch(r"(?:cancel|stop|delete) (?:the |my )?(?:(\w+) )?timer", t):
         return lambda: timers.cancel_timer(m.group(1) or "")
+    if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:take|add|make) a note (?:under|in|for) ([\w ]{2,30}?)\s*[:,]\s*(.+?)[\s.]*$", original, re.I):
+        return lambda: _add_note(m.group(2), m.group(1))
+    if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:(?:please|can you|could you) )?(?:jot|write|note) down (?:under|in|for) ([\w ]{2,30}?) that (.+?)[\s.?]*$", original, re.I):
+        return lambda: _add_note(m.group(2), m.group(1))
+    if m := re.fullmatch(r"wake me(?: up)? in (a quarter of an hour|half an hour|an hour|\d+ (?:minute|hour)s?)", t):
+        words = m.group(1)
+        minutes = {"a quarter of an hour": 15, "half an hour": 30, "an hour": 60}.get(words) or int(words.split()[0]) * (60 if "hour" in words else 1)
+        return lambda: timers.set_timer(minutes=minutes, label="wake up")
+    if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:please )?remember that my ([\w ]{2,40}?) is (.+?)[\s.]*$", original, re.I):
+        return lambda: memory_tools.remember_fact(m.group(1).lower(), m.group(2))
+    if m := re.fullmatch(r"what(?:'s| is) my ([\w ]+)", t):
+        if value := dict(_facts()).get(m.group(1)):  # only a fact you saved; anything else goes to the model
+            return lambda: f"Your {m.group(1)} is {value}."
+    if re.fullmatch(r"(?:how (?:long|much time)(?: is)? (?:left|remaining) on|check)(?: my| the)?(?: \w+)? timers?", t):
+        return lambda: timers.list_timers()
+    if m := re.fullmatch(r"(?:open|go to|visit)(?: the)?(?: website| site)? ([a-z0-9]+) (?:dot )?(com|org|net|co za)", t):
+        return lambda: _web(f"https://www.{m.group(1)}.{m.group(2).replace(' ', '.')}")
+    if re.fullmatch(r"what (?:can you (?:still )?do|works|still works)(?: when (?:i am|i'm|you are|you're))? offline", t):
+        return lambda: offline.CAPABILITIES
+    if (total := facts.arithmetic(original or t)) is not None:
+        return lambda: total
     if m := re.match(r"^\s*(?:jarvis[, ]+)?(?:take a note|add a note|note that|make a note)[\s:,]+(.+?)[\s.]*$", original, re.I):
         return lambda: _add_note(m.group(1))
     if re.fullmatch(r"what (do you know|have you saved|do you remember) about me", t):
@@ -232,4 +255,6 @@ def job(t, original="", strict=False):
     if re.fullmatch(r"delete (my |the )?logs", t):
         return lambda: mistakes.delete_all() if confirm.ask("Delete the mistake log, saved test cases and action history?") else "Okay, I kept them."
     # WHY not when strict: "click X" by name may find nothing and pass the words on, so it is never a full match for Live
+    if (offline.is_offline() or config.FORCE_OFFLINE) and facts.needs_live_news(t):
+        return lambda: facts.NO_LIVE_NEWS
     return None if strict else offlinepc.job(t)

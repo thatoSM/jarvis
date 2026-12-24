@@ -15,6 +15,7 @@ from jarvis import brain as brain_module, confirm, memory  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain, OllamaError, status
 from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
+from jarvis.ollama_brain import local_tool_functions  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps  # noqa: E402
 
 from unittest import mock as _mock  # noqa: E402
@@ -95,7 +96,7 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in ALL_TOOLS if not f.__name__.startswith("pc_")})  # Ollama never gets the pc_* tools
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()})  # never the pc_* or web page tools
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"
