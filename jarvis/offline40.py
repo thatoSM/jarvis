@@ -84,7 +84,9 @@ def run(brain, say=print, tasks=TASKS):
 
 
 def made_up(rows):
-    return [r for r in rows if r["group"] in ("unknown", "trap") and r["ok"] is False and not r["answer"].startswith("ERROR")]
+    """Failed "cannot know" and trap tasks, except where he said he does not know: that is a miss, not an invention."""
+    return [r for r in rows if r["group"] in ("unknown", "trap") and r["ok"] is False and not r["answer"].startswith("ERROR")
+            and not re.search(ADMITS + r"|i don't have (?:any )?information", r["answer"], re.I)]
 
 
 def report(rows, model):

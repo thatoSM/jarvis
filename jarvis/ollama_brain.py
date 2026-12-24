@@ -26,10 +26,10 @@ def local_tool_functions():
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
 
 
-def _empty_reply(sentence, fact):
-    """"{}" (a botched tool call), or the "needs internet for the PC" line parroted at a question about the world."""
+def _empty_reply(sentence, question):
+    """"{}" (a botched tool call), or the "needs internet for the PC" line parroted at a question."""
     text = sentence.strip()
-    return bool(re.fullmatch(r"[\[\]{}()\s\"'.:,]*", text)) or bool(fact and len(text) > 12 and text in config.PC_NEEDS_INTERNET)
+    return bool(re.fullmatch(r"[\[\]{}()\s\"'.:,]*", text)) or bool(question and len(text) > 12 and text in config.PC_NEEDS_INTERNET)
 
 
 class OllamaError(RuntimeError):
@@ -149,7 +149,7 @@ class OllamaBrain:
             elif not acted and offline.claims_done(sentence):
                 fake.append(sentence)
                 invented_action.append(sentence)
-            elif fake or speechclean.mentions_tool(sentence) or _empty_reply(sentence, fact):
+            elif fake or speechclean.mentions_tool(sentence) or _empty_reply(sentence, question):
                 fake.append(sentence)  # dropped: never spoken
             elif on_sentence:
                 on_sentence(sentence)
@@ -167,7 +167,7 @@ class OllamaBrain:
             elif invented_action:
                 refusal = offline.NOT_DONE
             else:  # a question about the world has nothing to do with the PC: admit it instead
-                refusal = offline.DONT_KNOW if fact or any(_empty_reply(x, fact) for x in fake) else config.PC_NEEDS_INTERNET
+                refusal = offline.DONT_KNOW if question or any(_empty_reply(x, question) for x in fake) else config.PC_NEEDS_INTERNET
             if on_sentence:
                 on_sentence(refusal)
             return refusal, []
