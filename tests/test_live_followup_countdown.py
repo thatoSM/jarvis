@@ -1,5 +1,5 @@
 """PR 2: the Live follow-up countdown starts when playback REALLY ends (a 20 s answer arrives in ~1 s), restarts when you are heard
-speaking, and "that's all" closes the line."""
+speaking, and the model's "end" closes the line."""
 import os
 import sys
 import tempfile
@@ -79,10 +79,25 @@ class Countdown(unittest.TestCase):
         self.assertGreater(fake_seconds, 20 + 28)   # playback end (20 s) + ~30 s idle
         self.assertLess(fake_seconds, 20 + 45)
 
-    def test_thats_all_closes_as_soon_as_the_answer_has_played(self):
-        n, fake_seconds = self.run_session([self.answer("thanks, that's all", "Goodbye, Sam.")])
+    def goodbye(self, words="ight that's it you can go off"):
+        call = tl.pytypes.SimpleNamespace(function_calls=[tl.pytypes.SimpleNamespace(name="conversation_control", args={"action": "end"}, id="1")])
+        first, sound, last = self.answer(words, "Later, Sam.")
+        return [first, tl.msg(tool_call=call), sound, last]
+
+    def test_end_closes_five_seconds_after_the_goodbye_has_played(self):
+        n, fake_seconds = self.run_session([self.goodbye()])
         self.assertEqual(n, 1)
-        self.assertLess(fake_seconds, 20 + 8)
+        self.assertGreater(fake_seconds, 20 + 4)
+        self.assertLess(fake_seconds, 20 + 14)
+
+    def test_speaking_within_those_seconds_carries_on(self):
+        n, fake_seconds = self.run_session([self.goodbye() + [(20 + 2) / SPEED], self.answer("oh wait, one more thing", "Sure.")])
+        self.assertEqual(n, 2)
+        self.assertGreater(fake_seconds, 20 + 28)  # back to the usual listening time
+
+    def test_a_phrase_alone_no_longer_closes_the_line(self):
+        n, fake_seconds = self.run_session([self.answer("that's all, that's the one", "Nice find.")])
+        self.assertGreater(fake_seconds, 20 + 28)
 
     def test_end_phrase_detection(self):
         self.assertTrue(live.is_end_phrase("Okay that's all."))

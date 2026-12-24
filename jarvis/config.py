@@ -26,6 +26,7 @@ LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is 
 LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting
 LIVE_ACK_TEXT = os.getenv("LIVE_ACK_TEXT", "On it.").strip()  # said at once, in the Live voice, when a PC tool is called; empty = off
 LOCAL_EARS_WAIT = float(os.getenv("LOCAL_EARS_WAIT", "0.4"))  # an "open ..." command waits this long for this PC's second hearing, then goes
+END_LINGER_SECONDS = float(os.getenv("END_LINGER_SECONDS", "5"))  # after the goodbye: this long to carry on before the line closes
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
 LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)
 LIVE_TASK_GRACE = float(os.getenv("LIVE_TASK_GRACE", "60"))  # LIVE_MAX_SECONDS never ends a running PC task: the clock only counts once no tool has run for this long
@@ -236,17 +237,23 @@ PC_PROMPT = (
 # Browser agent (jarvis/browser): Jarvis's own Chrome window
 BROWSER_CHANNEL = os.getenv("BROWSER_CHANNEL", "chrome").strip()  # "chrome" or "msedge": the browser already on the PC (nothing is downloaded)
 BROWSER_HEADLESS = os.getenv("BROWSER_HEADLESS", "0").strip() == "1"  # 1 = no visible window (tests)
-BROWSER_REHEARSE = os.getenv("BROWSER_REHEARSE", "1").strip() != "0"  # try a read-only job in a hidden window first
+BROWSER_REHEARSE = os.getenv("BROWSER_REHEARSE", "0").strip() == "1"  # 1 = try a read-only job in a hidden window first (off: it doubled the time on 24 Dec)
 # Multi-step browser jobs: strongest free model first (Gemini API pricing page, 24 Dec 2026); the next one if your key may not use it or its free quota is used up
 AGENT_MODELS = [m.strip() for m in os.getenv("AGENT_MODELS", "gemini-helium,gemini-3.8-flash,gemini-3.5-flash").split(",") if m.strip()]
 PROACTIVE = os.getenv("PROACTIVE", "1").strip() != "0"  # one quiet notification offering help with what is on screen (never during games)
 AGENT_SECONDS = float(os.getenv("AGENT_SECONDS", "180"))  # one job may take this long
 AGENT_STEPS = int(os.getenv("AGENT_STEPS", "30"))  # and this many browser steps
+AGENT_LOOKUP_SECONDS = float(os.getenv("AGENT_LOOKUP_SECONDS", "25"))  # a simple "find this and tell me" job must answer in this time
+AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  # slower than this: the next free model (Google refuses less than 10)
+AGENT_PROGRESS_SECONDS = float(os.getenv("AGENT_PROGRESS_SECONDS", "8"))  # one short "still looking" line
 WEB_PROMPT = (
     " You also have your OWN browser window (web_* tools) that reads a page's buttons, links and text and never touches the "
     "user's tabs. For one quick thing ('open youtube', 'search for x') keep using open_website. When the user wants a job of "
     "several steps on a website (find, compare, read through, fill in, play a web game), call web_task ONCE with the whole job "
-    "in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look.")
+    "in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
+    "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
+    "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
+    "with 'From memory'. While web_task runs, never answer its question yourself.")
 HISTORY_LIMIT = 20  # how many past messages to reload at startup
 LIVE_LANGUAGE = os.getenv("LIVE_LANGUAGE", "en-US").strip()  # the language Live expects to hear; empty = let Google guess
 

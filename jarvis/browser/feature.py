@@ -4,7 +4,7 @@ import re
 import threading
 import time
 
-from .. import config, features, sight
+from .. import config, features, sight, status
 from .. import result as res
 from . import engine, overnight, proactive, watchme
 
@@ -62,7 +62,7 @@ def _popup(text):
 
 def _loop():
     offers = proactive.Offers()
-    while not _stop.wait(15):
+    while not _stop.wait(3):
         try:
             if proactive.gaming():
                 continue  # nothing at all during a game
@@ -71,7 +71,7 @@ def _loop():
                 _popup(line)
             if overnight.due(now):
                 overnight.run(now)
-            elif not proactive.muted() and (offer := offers.look(sight.foreground_title(), time.monotonic())):
+            elif not proactive.muted() and (offer := offers.look(sight.foreground_title(), time.monotonic(), status.busy())):
                 _popup(offer)
         except Exception as err:
             print(f"(browser background: {type(err).__name__}: {err})")

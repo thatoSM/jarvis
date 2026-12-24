@@ -154,7 +154,7 @@ class LiveTests(unittest.TestCase):
             "assert cfg.input_audio_transcription is not None and cfg.output_audio_transcription is not None\n"
             "assert cfg.realtime_input_config.activity_handling.value == 'NO_INTERRUPTION'\n"
             "names = [d.name for d in cfg.tools[0].function_declarations]\n"
-            "assert names == [f.__name__ for f in ALL_TOOLS], names\n"
+            "assert names == [f.__name__ for f in ALL_TOOLS] + ['conversation_control'], names\n"
             "print('ok')\n")
         env = dict(os.environ, PYTHONPATH=str(config.ROOT), JARVIS_DB=os.path.join(tempfile.mkdtemp(), "x.db"))
         out = subprocess.run([sys.executable, "-c", code], cwd=config.ROOT, env=env, capture_output=True, text=True, timeout=120)

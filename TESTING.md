@@ -2,6 +2,16 @@
 
 Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the first time because of downloads).
 
+## Browser questions and ending a conversation (real brain)
+
+1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`.
+2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 25 s.
+3. Say "ight that's it, you can go off". Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
+4. Say "that's it, that's the one". Pass: the line stays open.
+5. End again, and speak within 5 s of the goodbye. Pass: he carries on and remembers what you were talking about.
+
+Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every model call's time is in `data\model-calls.jsonl`.
+
 ## 0. Before you start
 
 Open PowerShell in the project folder, then:

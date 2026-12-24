@@ -19,12 +19,15 @@ OFFERS = (
 class Offers:
     def __init__(self):
         self.title, self.since, self.last, self.done = "", 0.0, float("-inf"), set()
+        self.quiet_until = float("-inf")
 
-    def look(self, title: str, now: float) -> str:
+    def look(self, title: str, now: float, busy: bool = False) -> str:
         """The offer to show now, or ""."""
+        if busy:  # a conversation or a job is running: nothing is offered until a minute after it
+            self.quiet_until = now + 60
         if title != self.title:
             self.title, self.since = title, now
-        if now - self.since < STAYED or now - self.last < GAP or title in self.done or not title:
+        if now < self.quiet_until or now - self.since < STAYED or now - self.last < GAP or title in self.done or not title:
             return ""
         if sight.is_sensitive(title) or chesspage.chess_title(title):
             return ""

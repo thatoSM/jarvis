@@ -19,11 +19,12 @@ import re
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
-from . import ack, checkpoint, chesstalk, connectivity, request, screenread, stages, turnlog
+from . import ack, checkpoint, chesstalk, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, muscle, names
 from . import result as res
@@ -31,6 +32,7 @@ from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
+from .browser import agent as web_agent
 from .tools import ALL_TOOLS, pc
 from .voiceloop import State, VoiceLoop
 
@@ -175,8 +177,8 @@ def live_config(types, tools=None, handle=None, recap="", language=None):
         response_modalities=["AUDIO"],
         system_instruction=config.system_prompt() + _in_front() + (
             " You are talking by voice: keep every answer to 1-3 short sentences. "
-            "Never read out web addresses, symbols or lists; say the point in plain words.") + recap,
-        tools=[types.Tool(function_declarations=function_declarations(tools))],
+            "Never read out web addresses, symbols or lists; say the point in plain words.") + conversation.PROMPT + recap,
+        tools=[types.Tool(function_declarations=function_declarations([*(tools or ALL_TOOLS), conversation.conversation_control]))],
         input_audio_transcription=types.AudioTranscriptionConfig(**({"language_codes": [language]} if language else {})),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         # WHY: by default Google stops its answer at any sound it takes for speech (the TV). Only you stop him: "stop",
@@ -405,7 +407,13 @@ class _Convo:
         self.busy_before = False
         self.playing_real = None
         self.phrase_ok = False  # this PC heard words in the sentence Google never answered
-        self.closing = False  # you said "that's all": close as soon as the answer has been played
+        self.ending = False  # the model judged you are done: say goodbye, wait a moment, close
+        self.ending_at = 0.0
+        self.window = None  # seconds the model chose to keep listening
+        self.control_turn = 0  # the turn that choice was made in: your next words undo it
+        self.shorter = False
+        self.decision = ""  # what the model decided about this turn
+        self.job = None  # the web_task running now (one at a time)
         self.waiting = []  # sound held because you may only have paused
         self.waiting_since = 0.0
         self.waiting_turn = 0
@@ -424,6 +432,16 @@ def idle_seconds():
 
 _RESUME = re.compile(r"^\W*(?:(?:hey|okay|ok|yes|please|jarvis)\W+)*(?:continue|carry on|go on|keep going|i'?m waiting|i am waiting)(?:\W+(?:please|jarvis))*\W*$", re.I)
 RESUME_WITHIN = 120.0  # seconds after a cut during which "continue" means that answer
+
+
+class _Job:
+    """One web_task: it can be replaced by a newer request, or carry on after the line has closed."""
+
+    def __init__(self, req, words, started):
+        self.req, self.words, self.started = req, words, started
+        self.cancel = threading.Event()  # nobody waits for it: it must stop acting (too slow, or replaced)
+        self.replaced = False  # a newer request took its place: it never speaks
+        self.detached = False  # the line closed: it speaks for itself when it ends
 
 
 class _AckGate:
@@ -563,6 +581,7 @@ class LiveSession:
         self._local_busy = 0  # > 0 while the local voice (or the soft tick) is playing: the mic is shut
         self._said = []  # (time, normalised text) of what the local voice said; his own words must never come back as "You:"
         self._player = None
+        self._job = None  # the newest job, also after its conversation has closed
 
     # --- his own voice: local speech and echo ---
     def say_local(self, text):
@@ -947,7 +966,7 @@ class LiveSession:
                     self._have_said(convo, NO_ANSWER)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
-                if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
+                if (convo.deadline is not None and now > convo.deadline and not player.busy() and (not convo.tool_running or convo.ending)
                         and not waiting_for_google and not self._owes_answer(convo) and not convo.lines and not convo.deciding
                         and not convo.waiting
                         and not convo.confirming):
@@ -961,6 +980,9 @@ class LiveSession:
         finally:
             self._release(player, convo, say)
             trace.finish(convo.request, "live")
+            if convo.job is not None and not stopflag.is_stopped() and not convo.job.replaced:
+                convo.job.detached = True
+                say("[live] the line is closing; the job carries on and I will say the result")
             if convo.request is not None:
                 convo.request.stop()  # the conversation is over: nothing may ask or act for it any more
             for w in watchers:
@@ -975,7 +997,7 @@ class LiveSession:
             self._finish_turn(convo, say)
             stages.write(convo.stage)
             convo.stage = None
-            turnlog.write(self._turn, say)
+            turnlog.write(self._turn, say, self.clock())
             self._turn = None
             deadline = self.clock() + 120
             while player.busy() and not stopflag.is_stopped() and self.clock() < deadline:  # let the last words finish
@@ -1051,6 +1073,15 @@ class LiveSession:
     def _countdown(self, convo, player, now):
         """The follow-up countdown starts when the voice has REALLY stopped (not at turn_complete, which comes while a long answer
         is still playing) and restarts whenever you are heard speaking."""
+        if convo.ending:  # after the goodbye: a short wait, then back to the wake word
+            if player.busy() or now - self._last_audio_end < config.SPEAK_COOLDOWN or (not convo.turn_done and now - convo.ending_at < 10):
+                convo.quiet_since, convo.deadline = None, None
+                return
+            if convo.quiet_since is None:
+                convo.quiet_since = now
+            convo.deadline = min(max(convo.quiet_since, convo.last_voice_at), convo.quiet_since + 15) + config.END_LINGER_SECONDS
+            return
+        window = self._window(convo)
         ears = self.transcribe is not None
         if ears:
             busy = bool(player.busy())
@@ -1060,7 +1091,7 @@ class LiveSession:
                 convo.playing_real = convo.real  # decided by the words this answer is to
             if convo.tool_running or (busy and convo.playing_real):
                 convo.window_from = now
-            expired = now - convo.window_from > idle_seconds() + (UNCONFIRMED_GRACE if convo.real is None else 0.0)
+            expired = now - convo.window_from > window + (UNCONFIRMED_GRACE if convo.real is None else 0.0)
             # WHY without turn_done: talk in the background may never be answered, and must not hold the line open
             if expired and convo.real is not True and not busy and not convo.tool_running and not convo.confirming:
                 convo.deadline = now
@@ -1073,10 +1104,17 @@ class LiveSession:
             return
         if convo.quiet_since is None:
             convo.quiet_since = now
-        if convo.closing:
-            convo.deadline = max(convo.quiet_since, convo.last_voice_at)
-        else:
-            convo.deadline = (convo.window_from if ears else max(convo.quiet_since, convo.last_voice_at)) + idle_seconds()
+        convo.deadline = (convo.window_from if ears else max(convo.quiet_since, convo.last_voice_at)) + window
+
+    def _window(self, convo):
+        """How long the line stays open in silence: the model's choice, else by what just happened."""
+        if convo.window:
+            return convo.window
+        usual = idle_seconds()
+        job_done = bool(convo.acting - REPEATABLE) and convo.answered and not (convo.request and convo.request.spoken
+                                                                              and convo.request.spoken[-1].rstrip().endswith("?"))
+        # WHY only with the usual setting: FOLLOWUP_SECONDS or LIVE_FOLLOWUP_SECONDS changed in .env always wins
+        return conversation.AFTER_JOB if job_done and usual == conversation.AFTER_TALK else usual
 
     # --- is it really you? ---
     def _confirm_due(self, convo, now, say, ending=False):
@@ -1689,14 +1727,15 @@ class LiveSession:
         pairs = list(self._history)
         if convo.user_text.strip():
             pairs.append((convo.user_text.strip(), convo.model_text.strip()))
+        short = " Answer in one short sentence: the user asked for shorter answers." if convo.shorter else ""
         if not pairs and not convo.actions:
-            return ""
+            return short
         lines = [" The connection dropped and this is a new one. Do not greet again. The last exchanges:"]
         lines += [f"User: {u[:300]} | You: {m[:300] or '(no answer yet)'}" for u, m in pairs[-4:]]
         recent = [f"{n}({a})" for at, n, a in convo.actions if self.clock() - at < ACTION_MEMORY]
         if recent:
             lines.append("Already started on the PC, maybe done: " + ", ".join(recent[-8:]) + ". Do NOT run these again.")
-        return "\n".join(lines)
+        return "\n".join(lines) + short
 
     def _carry_on(self, convo, say, fresh):
         now = self.clock()
@@ -1761,6 +1800,15 @@ class LiveSession:
                 convo.unchecked_since = now
             if not convo.turn_confirmed:
                 convo.real = None
+            # your next words undo what the model decided about the turn before (the end, the hold)
+            if (convo.ending or convo.window) and convo.turn_no > convo.control_turn and re.search(r"[a-z0-9]", it.text, re.I):
+                if convo.ending:
+                    say("[live] you carried on: the conversation stays open")
+                convo.ending, convo.window = False, None
+            job = convo.job
+            if job is not None and convo.request is job.req and now - job.started > 1.5:
+                trace.finish(convo.request, "live")  # words said while the job runs are not the job's words
+                convo.request, convo.answer_due = None, None
             if convo.request is not None:
                 if convo.answered:  # new words after that request: it keeps its own tools, but it is no longer "the" request
                     self._release(player, convo, say)
@@ -1772,8 +1820,6 @@ class LiveSession:
                 self.captions.live_heard(convo.user_text[convo.text_at_stop:], final=False)  # shows as it arrives, no delay needed
             convo.turn_done = False
             convo.quiet_since = None
-            if is_end_phrase(convo.user_text):
-                convo.closing = True
             if stopflag.is_stop_phrase(convo.user_text[convo.text_at_stop:]) and not stopflag.is_stopped():
                 stopflag.request_stop("you said stop", self.clock())  # slower backup (needs the transcript); the local detector is the fast one
             else:
@@ -1811,6 +1857,8 @@ class LiveSession:
                 convo.turn_waiting = True
                 return
             self._on_voice(*convo.gate.end_turn(), player, convo, say)
+            if convo.job is not None and not convo.ending and not convo.decision:
+                self._replace_job(convo, say)
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
             convo.releasing = convo.repeat = False
@@ -1870,8 +1918,9 @@ class LiveSession:
     def _meter(self, convo, say):
         """New words from you: time this turn from them (data/live-turns.csv)."""
         turn = self._turn
-        if turn is not None and (turn["closed"] or turn["route"] == "local") and (turn["first"] is not None or turn["trips"]):
-            turnlog.write(turn, say)
+        if turn is not None and (turn["closed"] or turn["route"] == "local") and (turn["first"] is not None or turn["trips"]) \
+                and not (convo.tools_active or convo.outbox):
+            turnlog.write(turn, say, self.clock())
             turn = self._turn = None
             convo.acked_clip = False
         if turn is None:
@@ -2001,6 +2050,9 @@ class LiveSession:
                 self._history.append((user, model))
                 mistakes.note(user, model)  # so "that was wrong" knows what it was about in Live too
                 convo.exchanges += 1
+        if user and not convo.ignored:
+            conversation.log(user, convo.decision or "keep talking", self._window(convo))
+        convo.decision = ""
         convo.last_words = user or convo.last_words
         convo.user_text, convo.model_text = "", ""
         convo.answer, convo.local_from = _Answer(), 0
@@ -2193,7 +2245,7 @@ class LiveSession:
     def _check_silent(self, convo):
         """A turn with your words ended and nothing at all came back: never leave you with silence."""
         words = convo.user_text.strip()
-        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.waiting or convo.closing or convo.drop_audio
+        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.waiting or convo.ending or convo.drop_audio
                 or convo.request is not None or convo.truth or convo.keep_local or convo.tools_active
                 or is_end_phrase(words) or stopflag.is_stop_phrase(words)):
             return
@@ -2242,6 +2294,9 @@ class LiveSession:
 
     def _have_said(self, convo, line, recorded=False):
         """Queue a line for Gemini to say. `recorded`: it is already in the log and history."""
+        if convo.request is not None and convo.request.already_said(line):
+            print(f"(live: not saying that twice: {line[:60]!r})")
+            return
         convo.truth, convo.truth_at, convo.truth_recorded = line, self.clock(), recorded
 
     async def _relay_due(self, types, convo, player, now, say):
@@ -2301,7 +2356,71 @@ class LiveSession:
         convo.answer_due = convo.silent_due = None
         return req
 
+    # --- the conversation itself ---
+    def _control(self, convo, args, say):
+        action = str(args.get("action", "")).strip().lower()
+        try:
+            seconds = float(args.get("seconds") or 0)
+        except (TypeError, ValueError):
+            seconds = 0.0
+        spoken = bool(convo.model_text.strip())
+        if action not in conversation.ACTIONS:
+            return f"Unknown action. Use one of: {', '.join(conversation.ACTIONS)}."
+        convo.decision, convo.control_turn = action, convo.turn_no
+        if action == "end":
+            convo.ending, convo.ending_at = True, self.clock()
+            reply = "Say ONE short goodbye, worded differently from earlier ones, and nothing else."
+        elif action == "shorter_answers":
+            convo.shorter = True
+            reply = "From now on answer in one short sentence. Confirm in a few words."
+        else:
+            usual = 60 if action == "hold" else conversation.AFTER_TALK
+            convo.window = max(5.0, min(seconds or usual, 180.0))
+            reply = "Noted. Say nothing about it beyond what you are already saying."
+        say(f"[live] conversation: {action}{f' ({convo.window:.0f} s)' if convo.window else ''}")
+        if spoken:  # he has already answered in this turn: nothing is said twice
+            convo.drop_audio = True
+            reply = "Done. You have already spoken: say nothing more."
+        return reply
+
+    def _replace_job(self, convo, say):
+        """Drop the running job when your newest words ask for something else."""
+        job = convo.job
+        if (job is None or (convo.last_user_text_at or 0) - job.started <= 1.5 or convo.user_text.strip() in job.words
+                or not conversation.new_request(convo.user_text)):
+            return
+        self._cancel_job(job, say)
+        convo.job = None
+
+    def _cancel_job(self, job, say):
+        say(f"(live: dropping the earlier job for your newer request)")
+        job.replaced = True
+        job.cancel.set()
+        job.req.stop()
+        stopflag.supersede("a newer request")
+
+    async def _still_looking(self, convo, job, say):
+        """One short line when a job takes a while."""
+        began = self.clock()
+        while self.clock() - began < config.AGENT_PROGRESS_SECONDS:
+            await asyncio.sleep(0.05)
+        if job.replaced or confirm.is_asking() or convo.ending:
+            return
+        if self.one_voice and self._reader is not None:
+            self._queue_line(convo, "Still looking.", say)
+        else:
+            self.soft_cue()
+
     async def _on_tool_call(self, session, types, call, convo):
+        control = [fc for fc in call.function_calls if fc.name == conversation.NAME]
+        if control:
+            await (convo.session or session).send_tool_response(function_responses=[
+                types.FunctionResponse(name=fc.name, id=fc.id, response={"result": self._control(convo, dict(fc.args or {}), print)})
+                for fc in control])
+            others = [fc for fc in call.function_calls if fc.name != conversation.NAME]
+            if not others:
+                return
+            call = SimpleNamespace(function_calls=others)
         if self._turn is not None and not convo.ignored:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]
@@ -2319,19 +2438,32 @@ class LiveSession:
         convo.pc_running = convo.pc_running or pc
         convo.deadline = None
         generation = convo.generation
+        looking, sent_job = None, False
         try:
+            if any(fc.name not in request.LOOKS for fc in call.function_calls):
+                self._replace_job(convo, print)
             req = self._request_for_call(convo)
             if not req.calls and self.transcribe is not None and any(fc.name not in REPEATABLE for fc in call.function_calls):
                 threading.Thread(target=self._check_hearing, args=(req,), daemon=True, name="second-hearing").start()
             convo.acting |= {fc.name for fc in call.function_calls}
             convo.screen_seen = convo.screen_seen or any(fc.name.startswith("pc_") for fc in call.function_calls)
             self._clear_stop_if_new_instruction(convo)  # a new instruction said after a stop lets this call through
-            for fc in call.function_calls:
+            for asked in call.function_calls:
+                fc = self._route(req, asked)
+                job = None
                 key = (fc.name, json.dumps(dict(fc.args or {}), sort_keys=True, default=str))
                 if fc.name not in REPEATABLE and (convo.block_all or key in convo.blocked):
                     print(f"(live: not running {fc.name} again after the reconnect)")
                     result = res.unconfirmed(ALREADY_RUN, "already_run", say="That may already be done, so please check.")
+                elif fc.name == "web_task_done":
+                    result = "web_task has already done this whole job. Say its result once."
                 elif (result := req.gave_up(fc.name)) is None:
+                    if fc.name == "web_task":  # one job at a time
+                        for old in (convo.job, self._job):
+                            if old is not None and old.req is not req and not old.replaced:
+                                self._cancel_job(old, print)
+                        job = convo.job = self._job = _Job(req, req.words, self.clock())
+                        looking = asyncio.create_task(self._still_looking(convo, job, print))
                     if fc.name in REPEATABLE:
                         result = await self._run_one(fc, req)
                     else:
@@ -2341,11 +2473,21 @@ class LiveSession:
                             else:
                                 convo.actions.append((self.clock(), *key))
                                 convo.turn_actions += 1
-                                result = await self._run_one(fc, req)
-                    req.record(fc.name, dict(fc.args or {}), result)
-                convo.outbox.append(types.FunctionResponse(name=fc.name, id=fc.id, response={"result": result}))
+                                result = await (self._run_one(fc, req) if job is None else self._run_one(fc, req, job))
+                    if job is not None and job.replaced:
+                        result = "CANCELLED: the user asked for something else. Say nothing about this job, now or later."
+                        sent_job = True
+                    else:
+                        req.record(fc.name, dict(fc.args or {}), result)
+                    if job is not None and convo.job is job:
+                        convo.job = None
+                convo.outbox.append(types.FunctionResponse(name=asked.name, id=asked.id, response={"result": result}))
         finally:
+            if looking is not None:
+                looking.cancel()
             convo.tools_active -= 1
+            if self._turn is not None:
+                self._turn["tool_done"] = self.clock()
             if pc:
                 convo.pc_last_end = self.clock()
             if convo.tools_active <= 0:
@@ -2360,6 +2502,8 @@ class LiveSession:
         req.handed_back = True
         if convo.stage is not None:
             convo.stage["done"] = self.clock()
+        if sent_job and req.stopped:  # a dropped job never speaks: not even about being dropped
+            convo.drop_audio = convo.drop_audio or not convo.user_text.strip()
         if convo.generation != generation and convo.handle is None:
             return  # a fresh session never asked for this: it has the recap instead
         try:
@@ -2370,6 +2514,16 @@ class LiveSession:
             convo.answered = True
         if not req.stopped:
             convo.answer_due = self.clock() + self.no_answer_seconds  # every tool result is owed one spoken answer, reads too
+
+    def _route(self, req, fc):
+        """A several-step web job asked for with a single tool goes to web_task, in your own words."""
+        if (fc.name in ("web_open", "web_click", "web_type", "web_press", "web_look", "open_website") and "web_task" in self.tools
+                and features.on("agent") and web_agent.web_job(req.words)):
+            if any(name == "web_task" for name, _result in req.results):
+                return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
+            print(f"(live: a job of several steps: web_task instead of {fc.name})")
+            return SimpleNamespace(name="web_task", args={"task": req.words}, id=fc.id)
+        return fc
 
     def _check_hearing(self, req):
         """Local Whisper's ears, run beside the tool (never delaying it): when the two differ strongly, its words are kept."""
@@ -2383,14 +2537,14 @@ class LiveSession:
             if not req.words.isascii() and other.isascii():  # Google wrote another language than was spoken
                 req.words = other
 
-    async def _run_one(self, fc, req):
+    async def _run_one(self, fc, req, job=None):
         """Run one tool call in a thread, but stop WAITING for it the moment a stop is requested: the answer goes back to
         Gemini at once (queued calls after it are never started). The thread itself ends at its next PC action."""
         if (stopped := stopflag.refusal(sleep=lambda s: None)) is not None:
             return stopped  # queued call, stop came first: never started
         loop = asyncio.get_running_loop()
         task = loop.create_future()
-        given_up = threading.Event()
+        given_up = job.cancel if job is not None else threading.Event()
 
         def work():  # our own daemon thread (not to_thread): a stuck tool must never keep asyncio.run, or the program, from ending
             confirm.give_up_on(given_up)
@@ -2398,6 +2552,10 @@ class LiveSession:
                 result = self._run_tool(fc.name, dict(fc.args or {}), req)
             except BaseException as err:  # _run_tool catches everything itself; this is the last safety net
                 result = res.failed(f"{fc.name} failed: {err}", "error", say="That did not work.")
+            if job is not None and job.detached and not job.replaced:
+                line = res.of(result).say
+                if self.announce(line) is None:  # no conversation now: the local voice
+                    self.say_local(line)
             try:
                 loop.call_soon_threadsafe(lambda: task.done() or task.set_result(result))
             except RuntimeError:  # the conversation ended while this stopped task was still finishing: nobody is waiting
@@ -2406,6 +2564,8 @@ class LiveSession:
         began, warned = self.clock(), False
         seen = began
         limit = max(config.TOOL_GIVE_UP, getattr(self.tools.get(fc.name), "give_up_seconds", 0))  # a browser job takes minutes
+        if fc.name == "web_task" and web_agent.is_lookup(req.words):
+            limit = config.AGENT_LOOKUP_SECONDS + 3  # the agent stops itself at the limit; this is the backstop
         while not task.done():
             await asyncio.wait({task}, timeout=0.02)
             now = self.clock()
@@ -2416,6 +2576,8 @@ class LiveSession:
             if not warned and took > config.TOOL_STILL_WORKING:
                 warned = True  # never go silent: after 5 s say so (local voice, in a thread: speaking takes time)
                 self.soft_cue()  # one voice: a soft tick, not the local voice saying a sentence
+            if job is not None and job.replaced:
+                return res.refused("CANCELLED: the user asked for something else.", "cancelled", "")
             if took > limit:
                 given_up.set()  # nobody waits for it now: it must not ask you, or act on an answer
                 return res.unconfirmed(f"{fc.name} did not finish in {limit:g} seconds and I gave up. Tell the user in ONE sentence what you were "

@@ -70,6 +70,11 @@ def _given_up() -> bool:
     return event is not None and event.is_set()
 
 
+def given_up() -> bool:
+    """True once nobody waits for the tool running in this thread (too slow, or replaced by a newer request)."""
+    return _given_up()
+
+
 def set_confirmer(fn) -> None:
     global _confirmer
     _confirmer = fn
