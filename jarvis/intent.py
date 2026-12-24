@@ -10,6 +10,23 @@ _PC_WORDS = re.compile(
     r"network|wi-?fi|internet|connection|online|offline|ollama|python|git|projects?|repos?|repositor\w+|commits?|"
     r"health|healthy|running|slow|fan|how are you doing)\b", re.IGNORECASE)
 
+_PC_TASK = re.compile(r"\b(screen|click|type|write|window|tab|open|close|switch|scroll|press|website|page|browser|notepad|chrome|edge|"
+                      r"calculator|search|go to|look at|minimi[sz]e|maximi[sz]e|download|fill)\b", re.IGNORECASE)
+_HARMLESS = re.compile(r"^\W*(?:(?:ok|okay|hey|jarvis|please|can you|could you)\W+)*(open|show|go to|switch to|set a timer|start a timer|"
+                       r"what(?:'?s| is) the (?:time|date))\b", re.IGNORECASE)
+_RISKY = re.compile(r"\b(delete|remove|send|buy|pay|close|install|uninstall|format|shut ?down|restart)\b", re.IGNORECASE)
+
+
+def looks_pc_task(text: str) -> bool:
+    """These words may need the screen: worth reading the front window before the model asks for it."""
+    return bool(_PC_TASK.search(text or ""))
+
+
+def harmless(text: str) -> bool:
+    """A command that only opens or shows something: if it went wrong, nothing is lost."""
+    return bool(_HARMLESS.search(text or "")) and not _RISKY.search(text or "")
+
+
 _state = threading.local()
 
 

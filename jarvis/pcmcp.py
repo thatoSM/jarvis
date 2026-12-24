@@ -311,6 +311,11 @@ def client() -> McpClient:
         return _client
 
 
+def running() -> bool:
+    """Is the helper already started? (Reading ahead must never start it.)"""
+    return _client is not None and getattr(_client, "_session", True) is not None
+
+
 def install(new_client) -> None:
     global _client
     _client = new_client

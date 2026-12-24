@@ -4,6 +4,28 @@ Jarvis is frozen. The only changes from here are one pull request per bug that y
 
 Nothing below has been tested on your PC yet. It is tested by replaying the log with a scripted model and a pretend PC.
 
+## Speed round 2 (24 December)
+
+Before = your PC's `logs/jarvis.log` and `data/live-stages.csv`. **After has not been measured on your PC.** Seconds after your last transcribed word.
+
+| What | Before (your PC) | Target | After |
+|---|---|---|---|
+| First sound, chat turn | 4.80, 8.14 | under 1.5 | not measured: depends on Google |
+| First sound, turn with a PC tool | 9.80 (answer spoken 10.94) | under 1.5 | "On it." plays as the tool call arrives. That call arrived at 1.16 in the same log |
+| Local command | 1.44 to 2.34 (09:16 to 09:20), 1.64 (11:09) | under 1 | about 0.9 expected for open/switch/time (0.5 settle + 0.4 wait), not measured |
+| Total per turn and tool round trips | not logged | | new file `data/live-turns.csv`, one line per turn |
+
+Changed:
+- "On it." is recorded once in the Live voice (`data/ack-*.pcm`) and played the moment a PC tool is called. The first start after this update records it.
+- One `pc_steps` call can now open an app or a site, wait, and type into a window. The prompt tells the model to plan the whole job first.
+- When your words look like a PC task, the front window is read ahead. It is thrown away if older than `PC_FRESH_SECONDS`, or if anything was clicked or typed since.
+- Google ends your turn after 400 ms of silence (`LIVE_SILENCE_MS`, `LIVE_END_SENSITIVITY`). **A 1 s pause therefore does end the turn at Google.** Jarvis holds the answer until you have been quiet 1.1 s (`LIVE_PAUSE_GRACE`) and drops it if you carry on. Replayed with a scripted model only.
+- Thinking is set to the minimum (`LIVE_THINKING`); the log says whether the model took it. Google's docs say the minimum is also the default, so expect no gain.
+- An open, switch or time command waits 0.4 s for this PC's second hearing, then goes with Google's words (`LOCAL_EARS_WAIT`). Before it waited as long as that took. Close, delete and send still wait.
+- Limit: a job done with `pc_steps` is not learned by muscle memory (it learns only from single tool calls).
+
+Check on the PC: say "game mode off" first (it was still on at 11:12, which blocked screen looks and put Whisper on the CPU). Then ask what is on your screen, give one command with a 1 s pause in the middle, and run `Get-Content data\live-turns.csv -Tail 10`.
+
 ## Fixed (slow screen check after clicks and typing, 24 December)
 
 Your log showed the action taking 0.6 to 1.5 s and the check after it 2.3 to 16 s. The check read the whole desktop (about 2.3 to 2.8 s a time on your PC) up to three times for one step.
@@ -17,6 +39,7 @@ Your log showed the action taking 0.6 to 1.5 s and the check after it 2.3 to 16 
 **Speed rule:** `python -m jarvis.pcbench --timing` fails when a typical click or type, check included, takes over 1.5 s. It runs on the GitHub Windows machine for every change to this code.
 
 **Limits:** not measured on your PC. A step Windows cannot prove (some buttons and web pages) still reads the whole screen and is still slow. "The cursor is in that box" proves where the cursor is, not anything else the click did.
+
 
 ## Fixed (speaker lock, 24 December 09:48 to 09:55)
 
