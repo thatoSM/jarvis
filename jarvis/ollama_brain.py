@@ -106,6 +106,7 @@ class OllamaBrain:
             self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": found}]
             del self.history[:-config.HISTORY_LIMIT]
             return found
+        question = fact or text.rstrip().endswith("?")
         used_tool, labelled, speak = [], [], on_sentence
         if fact and speak:
             def on_sentence(sentence):  # an answer out of the model's head says so before it is heard
@@ -117,7 +118,7 @@ class OllamaBrain:
                     {"role": "user", "content": text}]
         answer = ""
         for _ in range(MAX_TOOL_ROUNDS):
-            said, calls = self._one_round(messages, on_sentence, timings, start, fact=fact, acted=bool(used_tool))
+            said, calls = self._one_round(messages, on_sentence, timings, start, question=question, acted=bool(used_tool))
             answer = (answer + " " + said).strip()
             if not calls:
                 break
@@ -137,7 +138,7 @@ class OllamaBrain:
         del self.history[:-config.HISTORY_LIMIT]
         return answer
 
-    def _one_round(self, messages, on_sentence, timings, start, fact=False, acted=False):
+    def _one_round(self, messages, on_sentence, timings, start, question=False, acted=False):
         invented_sight, invented_action = [], []
         fake = []  # set once the model writes a tool name as text: everything after it is invented
 
