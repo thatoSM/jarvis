@@ -894,6 +894,15 @@ git pull
 
 With the coach on he ignores talk that is not chess, a command or a clear question.
 
+**Why questions (NOT TESTED on your PC).** After a verdict, ask these and check each answer against your board:
+
+1. "Why?"
+2. "Why not knight to c3?" (any move you considered)
+3. "That pawn is already defended." or "My bishop is blocked." (say one that is right and one that is wrong)
+4. Right after their move, say yours fast: he may say "I am still checking for the best one" and name it later.
+
+Every answer starts with "You're right" or "No" when you stated something.
+
 **The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, "why?" and every label against a
 5-second Stockfish search (90% on the same level, 99% within one level). It runs on the Windows check with a look-alike page. Speech itself is not in it.
 

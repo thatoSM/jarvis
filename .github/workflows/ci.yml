@@ -7,7 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,5 +17,7 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       # Only the packages the offline tests import. No audio, CUDA or model downloads.
       - run: pip install -r requirements-ci.txt
+      # WHY: without it every test that judges a move is skipped without a word, and some had been broken for a while
+      - run: sudo apt-get update && sudo apt-get install -y stockfish
       # No GEMINI_API_KEY is set here on purpose: the tests use a fake Gemini.
       - run: python -m unittest discover tests -v

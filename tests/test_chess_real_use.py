@@ -17,6 +17,7 @@ from jarvis import checkpoint, chesscoach, chesspage, chesstalk, config, feature
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
 HEAD = "Spar\nStockfish 10:00\nYou 10:00\nAbandon and start the next game Rematch this line Resign\n"
 FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 41"
+TITLE = "Opening repertoire drill - Google Chrome"
 
 
 def spar(moves):
@@ -144,7 +145,7 @@ class Sentences(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         with mock.patch.dict(chesscoach._last, {"at": time.monotonic(), "board": chess.Board()}):
             for words in ("Why, though? I thought it controls the centre.", "why not", "but why is that"):
-                self.assertIs(chesscoach._ask(chesscoach._plain(words), words), chesscoach.why, words)
+                self.assertIs(chesscoach._ask(chesscoach._plain(words), words).func, chesscoach.why, words)
         self.assertFalse(chesscoach.owns("why is the sky blue"))
 
     def test_my_move_is_waits_for_the_rest(self):
@@ -164,7 +165,7 @@ class Judged(unittest.TestCase):
         self.addCleanup(chesscoach._forget)
         self.addCleanup(names.forget_question)
         self.moves = "1. e4 e5 2. Nf3 Nc6"
-        for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH),
+        for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(sight, "foreground_title", lambda: TITLE),
                       mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", spar(self.moves)))):
             patch.start()
             self.addCleanup(patch.stop)
@@ -247,7 +248,8 @@ class StalePage(unittest.TestCase):
         def page(fresh=False):
             self.reads.append(fresh)
             return "Opening repertoire drill - Google Chrome", spar(self.new if fresh and self.new else self.old)
-        for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(chesscoach, "page", page)):
+        for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(chesscoach, "page", page),
+                      mock.patch.object(sight, "foreground_title", lambda: TITLE)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -307,6 +309,31 @@ class LiveEars(unittest.TestCase):
         self.run_sentence("tell me a joke", "tell me a joke too", None)
         self.s.coach = None
         self.assertEqual(len(self.written), 1)
+
+
+class OneHearingIsEnough(unittest.TestCase):
+    """Google's words give one legal move: this PC does not hear the sentence a second time."""
+    setUp = LiveEars.setUp
+
+    def test_no_second_hearing(self):
+        def listen(_audio):
+            raise AssertionError("listened again")
+        self.s.coach = NS(listening=lambda: True, owns=lambda _t: False, for_him=chesstalk.is_for_him,
+                          sure=lambda _g: lambda: "Best: pawn to d5 is the move.", heard=lambda g, m: None)
+        self.s.transcribe = listen
+        self.s._recent.append(b"\0\0" * 512)
+
+        async def go():
+            await self.s._on_content(NS(interrupted=False, turn_complete=False, input_transcription=NS(text="my move is pawn to d5"),
+                                        output_transcription=None, model_turn=None), self.p, self.c, lambda *_: None)
+            await self.s._on_content(NS(interrupted=False, turn_complete=True, input_transcription=None, output_transcription=None,
+                                        model_turn=None), self.p, self.c, lambda *_: None)
+            for _ in range(200):
+                if not self.c.tool_tasks:
+                    break
+                await asyncio.sleep(0.01)
+        asyncio.run(go())
+        self.assertEqual(self.done, ["Best: pawn to d5 is the move."])
 
 
 class Words(unittest.TestCase):
