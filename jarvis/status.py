@@ -35,6 +35,11 @@ def publish(state, path=None):
         pass
 
 
+def busy() -> bool:
+    """A conversation or a task is going on."""
+    return _base != "idle"
+
+
 def hold(state, path=None):
     """Show `state` on the tray over whatever he is doing; None = back to what he is doing."""
     global _held

@@ -44,9 +44,10 @@ class MathsOnScreen(unittest.TestCase):
         self.assertEqual((c.relayed, c.local_said), (["Notepad is open."], []))
         c.turn("Thanks. What did I ask about first?", "Question one on your screen.")
         c.turn("Give me a long summary.", "We covered the domain, the range and the method.", seconds=30, echo="the range and the method")
+        c.s._control(c.c, {"action": "end"}, lambda *_: None)  # the model judges the meaning and calls the tool
         c.turn("That's all.", "Goodbye.")
         self.assertGreaterEqual(c.turns, 10)
-        self.assertTrue(c.c.closing)
+        self.assertTrue(c.c.ending)
 
 
 class StoppedBeforeTheAnswerFinished(unittest.TestCase):

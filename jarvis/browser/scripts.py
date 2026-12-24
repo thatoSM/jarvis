@@ -80,7 +80,7 @@ def learn(req):
     if req is None or req.stopped or not req.web_steps:
         return None
     names = {name for name, _result in req.results}
-    if "web_task" in names or len(req.web_steps) < 2 or any(res.bad(r) for n, r in req.results if n.startswith("web_")):
+    if "web_task" in names or "web_find" in names or len(req.web_steps) < 2 or any(res.bad(r) for n, r in req.results if n.startswith("web_")):
         return None
     return save(req.words, req.web_steps)
 

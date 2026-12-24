@@ -99,9 +99,19 @@ class Session:
                                    no_viewport=not config.BROWSER_HEADLESS, accept_downloads=False)
         self.context.set_default_timeout(8000)
         self._page = self.context.pages[0] if self.context.pages else self.context.new_page()
+        if not hidden and not config.BROWSER_HEADLESS:
+            self._maximise()
         self.context.on("page", self._opened)  # a link that opens a new tab: follow it, it is still Jarvis's window
         self.closed = False
         self.context.on("close", lambda _c: setattr(self, "closed", True))
+
+    def _maximise(self):
+        """A narrow window folds search boxes and menus away."""
+        with contextlib.suppress(Exception):
+            cdp = self.context.new_cdp_session(self._page)
+            window = cdp.send("Browser.getWindowForTarget")["windowId"]
+            cdp.send("Browser.setWindowBounds", {"windowId": window, "bounds": {"windowState": "maximized"}})
+            cdp.detach()
 
     def _opened(self, page):
         self._page = page

@@ -60,6 +60,37 @@ while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement;
 return !e || e === document.body ? null : factsOf(e);
 }"""
 
+# find in page: matching lines, and whole table rows with their column headings (spanning cells are spread out first)
+FIND = r"""(wanted) => {
+const clean = s => (s || '').replace(/\[[^\]]{0,12}\]/g, '').replace(/\s+/g, ' ').trim();
+const words = wanted.toLowerCase().split(/\s+/).filter(Boolean);
+const has = s => { const low = s.toLowerCase(); return words.every(w => low.includes(w)); };
+const rows = [], lines = [];
+for (const table of document.querySelectorAll('table')) {
+  const grid = [];
+  [...table.rows].forEach((tr, r) => { grid[r] = grid[r] || []; let c = 0;
+    for (const cell of tr.cells) { while (grid[r][c]) c++;
+      const item = { text: clean(cell.innerText), head: cell.tagName === 'TH', cell };
+      for (let y = 0; y < (cell.rowSpan || 1); y++) for (let x = 0; x < (cell.colSpan || 1); x++) { grid[r + y] = grid[r + y] || []; grid[r + y][c + x] = item; }
+      c += cell.colSpan || 1; } });
+  let top = 0;
+  while (top < grid.length && grid[top] && [...grid[top]].every(i => i && i.head)) top++;
+  const heading = c => [...new Set(grid.slice(0, top).map(row => row[c]?.text).filter(Boolean))].join(' / ');
+  const caption = clean(table.caption?.innerText);
+  for (let r = top; r < grid.length && rows.length < 8; r++) {
+    const row = [...(grid[r] || [])];
+    if (!has(row.map(i => i?.text || '').join(' '))) continue;
+    const parts = row.map((i, c) => !i || (c && row[c - 1] === i) || !i.text ? '' : heading(c) ? heading(c) + ': ' + i.text : i.text).filter(Boolean);
+    rows.push((caption ? 'Table "' + caption + '". ' : 'Table row. ') + parts.join(' | '));
+  }
+}
+for (const line of (document.body?.innerText || '').split('\n')) {
+  const text = clean(line);
+  if (text && !line.includes('\t') && has(text) && lines.length < 6) lines.push(text.slice(0, 400));
+}
+return { rows: rows.map(r => r.slice(0, 700)), lines };
+}"""
+
 # the page's code with the noise and anything secret removed
 CODE = r"""(find) => {
 const copy = document.documentElement.cloneNode(true);
