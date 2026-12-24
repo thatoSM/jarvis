@@ -255,6 +255,7 @@ def think(seconds):
 
 
 def why_problem(text):
+    text = re.sub(r"^I looked deeper: .*? because it [^.]*\. ", "", text or "")  # a changed best move is said first
     if not text or "cannot" in text.lower():
         return f"no idea given: {text!r}"
     if len(re.findall(r"[.!?](?:\s|$)", text)) > 2 or "main line" in text.lower() or ", then " in text:

@@ -12,6 +12,7 @@ Privacy: the mic audio of a conversation goes to Google. On the free tier Google
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
 import concurrent.futures
+import functools
 from collections import deque
 import json
 import queue
@@ -1351,9 +1352,10 @@ class LiveSession:
             if job is None and self.local_matcher and self.local_matcher(text):
                 return lambda: self.local_handler(text)
             return job
-        self._ask_both(convo, player, text, say, decide)
+        sure = getattr(self.coach, "sure", None)
+        self._ask_both(convo, player, text, say, decide, first=sure and functools.partial(sure, text))
 
-    def _ask_both(self, convo, player, text, say, decide):
+    def _ask_both(self, convo, player, text, say, decide, first=None):
         """Hear the sentence on this PC, then do what `decide(its words)` says: a job, _IGNORE, or None (leave it to him)."""
         audio = b"".join(list(self._recent))  # taken now: a finished turn empties it
         convo.deciding = True
@@ -1367,21 +1369,31 @@ class LiveSession:
         async def run():
             job = None
             try:
-                try:
-                    listening = asyncio.ensure_future(asyncio.to_thread(self._hear, audio))  # "" = no words, None = could not listen
-                    done, _ = await asyncio.wait({listening}, timeout=config.LOCAL_EARS_WAIT if quick else None)
-                    if done:
-                        mine = listening.result()
-                    else:  # WHY: opening something is harmless, so it does not wait for a slow second hearing
-                        say(f"(live: not waiting for the second hearing of {text[:40]!r})")
-                        listening.add_done_callback(lambda t: t.cancelled() or t.exception())
+                if first is not None:  # Google's words may be enough: then this PC does not hear it a second time
+                    try:
+                        job = await asyncio.to_thread(first)
+                    except Exception as err:
+                        say(f"(live: reading the board failed: {err})")
+                if job is not None:
+                    say(f"(live: chess. Google heard {text!r})")
+                    convo.checked_len = len(convo.user_text)
+                    self._heard_as(convo, None, self.clock())
+                else:
+                    try:
+                        listening = asyncio.ensure_future(asyncio.to_thread(self._hear, audio))  # "" = no words, None = could not listen
+                        done, _ = await asyncio.wait({listening}, timeout=config.LOCAL_EARS_WAIT if quick else None)
+                        if done:
+                            mine = listening.result()
+                        else:  # WHY: opening something is harmless, so it does not wait for a slow second hearing
+                            say(f"(live: not waiting for the second hearing of {text[:40]!r})")
+                            listening.add_done_callback(lambda t: t.cancelled() or t.exception())
+                            mine = None
+                    except Exception as err:
+                        say(f"(live: the second hearing failed: {err})")
                         mine = None
-                except Exception as err:
-                    say(f"(live: the second hearing failed: {err})")
-                    mine = None
-                job = decide(mine)
-                convo.checked_len = len(convo.user_text)
-                self._heard_as(convo, "" if job is _IGNORE else mine, self.clock())
+                    job = decide(mine)
+                    convo.checked_len = len(convo.user_text)
+                    self._heard_as(convo, "" if job is _IGNORE else mine, self.clock())
             finally:
                 convo.deciding = False
                 convo.tools_active -= 1

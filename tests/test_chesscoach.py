@@ -8,7 +8,7 @@ import chess
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
-from jarvis import checkpoint, chess_setup, chesscoach, config, features, localcmd
+from jarvis import checkpoint, chess_setup, chesscoach, config, features, localcmd, sight
 
 PAGE = ("Spar\nYour mentor sets up every game\nStockfish 10:00\nYou 9:40\nStockfish played e5. Your move.\n"
         "Abandon and start the next game Rematch this line Resign\n1. e4 e5 2. Bc4 (book ends) Nc6 3. Qh5 Nf6 \nPlan: castle early")
@@ -82,6 +82,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach.close)
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: shutil.which("stockfish") or "/usr/games/stockfish"),
+                      mock.patch.object(sight, "foreground_title", lambda: "Opening repertoire drill - Google Chrome"),
                       mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", PAGE))):
             patch.start()
             self.addCleanup(patch.stop)

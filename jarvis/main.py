@@ -459,6 +459,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
         live.coach = chesscoach
+        chesscoach.notify = live.say_local if speaker else None  # "Checking." and "I looked deeper: ..."
         # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line (the chess coach's too)
         live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:
