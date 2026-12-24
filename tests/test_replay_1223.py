@@ -460,9 +460,9 @@ class At0735App(unittest.TestCase):
 
 
 class At0737Background(unittest.TestCase):
-    """07:37-07:39: a video was written down as "You:". "this PC heard no words ...: not answering" and then
+    """07:37-07:39: a video was written down as "You:" (its words are changed here). "this PC heard no words ...: not answering" and then
     "Jarvis: Opened https://www.youtube.com in the browser." was printed for it."""
-    VIDEO = "more people doing manual work"
+    VIDEO = "more boats sailing past the harbour"
 
     def test_ignored_talk_gets_no_reply_no_command_and_no_tool(self):
         r = replay.Replay(self)
@@ -481,6 +481,7 @@ class At0737Background(unittest.TestCase):
 
     def test_the_local_answer_is_not_kept_after_the_turn_has_closed(self):
         r = replay.Replay(self)
+        r.c.local_answer = "Opened it."  # the command finished after Google had closed the turn
         r.s._note_local(r.c, "Open my YouTube app.", "Opened it.", r.lines.append)
         self.assertEqual(r.c.local_answer, "")
 
@@ -507,7 +508,7 @@ class At0737Background(unittest.TestCase):
         first = self.closes_at(r)
         self.assertIsNotNone(first)
         r.t += 20.0
-        self.turn(r, "knowledge workers jobs that require a bit more intelligence", "", "I'm listening, please go ahead.")
+        self.turn(r, "the tides there are a bit stronger, you know, anything from a", "", "I'm listening, please go ahead.")
         r.c.last_voice_at = r.t  # the video is loud in the mic
         self.assertLessEqual(self.closes_at(r), max(first, r.t))
         r.t += 20.0
@@ -586,7 +587,7 @@ class At1750PcControl(unittest.TestCase):
 
     def test_a_click_that_changed_the_window_title_is_not_failed(self):
         from jarvis import sight
-        patched(self, sight, "foreground_title", lambda: "Chess Club Showdown - YouTube - Google Chrome")
+        patched(self, sight, "foreground_title", lambda: "Harbour Tour Video - YouTube - Google Chrome")
         patched(self, pc, "picture_changed", lambda *a, **k: False)
         patched(self, pc, "_shot", frozenset({("link", "video", "w")}))
         verdict, _state = pc._verify("click", "", pc._shot, "", None, titled="Results - YouTube - Google Chrome")
