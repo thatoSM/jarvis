@@ -7,6 +7,7 @@ import sys
 
 from . import confirm, correction, names, overlay, stopflag
 from . import muscle
+from .browser import scripts
 from . import hearing
 from . import result as res
 from .tools import apps, time_tool, timers
@@ -124,6 +125,8 @@ def _jobs(t, original="", strict=False):
         yield job
     elif found := muscle.match(original or t):
         yield lambda: muscle.replay(found[0], found[2])
+    elif saved := scripts.match(original or t):
+        yield lambda: scripts.replay(*saved)
 
 
 def _run(t, original=""):

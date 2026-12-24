@@ -19,6 +19,7 @@ psutil
 sherpa-onnx  # speaker lock: small neural network that tells voices apart (no PyTorch)
 mcp<2  # PC control: talks to the Windows-MCP server (v2 changed the API)
 uv  # runs Windows-MCP in its own Python (jarvis/pcmcp.py)
+playwright  # browser agent: drives the Chrome that is already on the PC (no browser download)
 chess  # python-chess (GPL-3): the chess coach's board and its link to Stockfish
 pycaw; sys_platform == "win32"  # volume, per app too (Windows Core Audio)
 pywebview; sys_platform == "win32"  # the Jarvis app window (WebView2)

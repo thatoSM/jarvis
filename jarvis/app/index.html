@@ -64,7 +64,7 @@ const S={idle:{v:0,sp:.35,co:0,ro:.12,c:'#8fe3ee',a:0},thinking:{v:0,sp:1.5,co:1
 const ctl={fan:1,vol:1,net:0};let cur=S.idle,foc=null,load=0,PARTS=[],LIVE={cpu:0,gpu:{},fans:[],why_no_temp:'no reading yet',game:false},LINE={now:0,samples:[],events:[]};
 const has=p=>PARTS.includes(p);
 function set(k){$('app').dataset.s=k;cur=S[k];$('yn').style.display=k==='yes'?'flex':'none';document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
-const NAMES={pc:'PC',history:'History',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',settings:'Settings',help:'Help'};
+const NAMES={pc:'PC',history:'History',why:'Why',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',settings:'Settings',help:'Help'};
 function parts(list){PARTS=list;$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}));document.querySelector('footer').hidden=!has('history');line()}
 try{
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'low-power'});R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x0b1214);
@@ -140,6 +140,7 @@ const VIEW={
    bar('Drive C',Math.round(LIVE.disk_free||0)+' GB free',100-100*LIVE.disk_free/LIVE.disk_total),...data.map(c=>card(c[0],c[1]))],
  history:data=>[el('p',String(data.length),'num'),el('p','requests','d'),...data.map(e=>card(e.time,[['You',e.heard],['Jarvis',e.said],...(e.tools||[]).map(t=>[t.tool,t.status+(t.checked?', checked: '+t.checked:'')])])),
    action('Delete history',b=>{if(b.dataset.sure){api().delete_history().then(t=>{b.textContent=t;loadLine()})}else{b.dataset.sure=1;b.textContent='Sure? Press again'}})],
+ why:data=>[el('p',String(data.length),'num'),el('p',data.length?'steps, newest first':'no steps yet','d'),...data.map(s=>card(s.time+(s.task?', '+s.task:''),[['Saw',s.saw||'-'],['Chose',s.chose],['Why',s.why||'-'],['Result',s.result]]))],
  logs:data=>[el('p',String(data.filter(r=>r.bad).length),'num'),el('p','problems','d'),action('Copy last problem',b=>api().last_problem().then(t=>{if(!t){b.textContent='No problem to copy';return}navigator.clipboard.writeText(t).then(()=>b.textContent='Copied',()=>{card$(t)})})),
    ...data.map(r=>card((r.bad?'Problem, ':'')+r.time,[[r.text,r.detail]]))],
  memory:data=>[el('p',String(data.length),'num'),el('p','things remembered','d'),...data.map(f=>{const c=card(f[0],[['',f[1]]]);const b=el('button','Forget');b.onclick=()=>{if(b.dataset.sure)api().forget(f[0]).then(d=>show('memory',d));else{b.dataset.sure=1;b.textContent='Sure?'}};c.append(b);return c})],
@@ -208,7 +209,7 @@ $('rw').oninput=()=>{const[a,b]=span(),now=+$('rw').value>=1000,t=a+(b-a)*$('rw'
  load=(now?LIVE.cpu:r?r[1]:0)/100;set(ev&&ev[2]?'problem':'idle');line()};
 new ResizeObserver(line).observe($('tl'));
 // ---------- live readings: only while you can see them ----------
-async function tick(){if(!document.hidden){LIVE=await api().live();if(+$('rw').value>=1000)load=LIVE.cpu/100;
+async function tick(){if(!document.hidden){LIVE=await api().live();if($('pb').dataset.page==='why'&&$('panel').classList.contains('on'))api().open_page('why').then(r=>show('why',r.data));if(+$('rw').value>=1000)load=LIVE.cpu/100;
  if($('pb').dataset.page==='pc'&&$('panel').classList.contains('on')&&$('pb').querySelector('.num'))$('pb').querySelector('.num').textContent=Math.round(LIVE.cpu)+'%';if(still&&window.draw)draw(1)}setTimeout(tick,3000)}
 addEventListener('pywebviewready',()=>{api().boot().then(x=>{parts(x.parts);loadLine();tick()})});
 set('idle');

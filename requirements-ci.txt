@@ -8,3 +8,4 @@ sherpa-onnx
 mcp<2
 pillow
 chess
+playwright

@@ -8,7 +8,8 @@ import time
 
 from . import result as res
 
-OUTSIDE = {"pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "web_search", "search_studystash"}
+OUTSIDE = {"pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "web_search", "search_studystash", "web_task", "web_open", "web_look",
+           "web_click", "web_type", "web_press", "web_play", "web_code", "web_see", "web_research"}
 SECONDS = 300.0  # the page stays in the conversation, so the next requests are watched too
 clock = time.monotonic
 _seen = float("-inf")

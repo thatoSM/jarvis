@@ -19,6 +19,7 @@
 #   .\run.ps1 -Mode mic      list microphones, measure each one (voice vs room noise) and use the best
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
+#   .\run.ps1 -Mode browsertest  ten browser jobs on practice pages (-Brain real = the free Gemini model plans them); report in data\humantest\BROWSER.md
 #   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini text plans, -Brain live = spoken to Gemini Live; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
 #   .\run.ps1 -Mode voices   plays a short sample of every Gemini Live voice (-Gender female|male, -Voice Kore,Puck, -Extended); changes nothing
 #   .\run.ps1 -Mode setvoice -Voice Kore   saves LIVE_VOICE=Kore in .env (until you do this, the voice stays as it is)
@@ -30,7 +31,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme", "chess-setup", "cleanlog")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "modelbench", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -140,6 +141,12 @@ if ($Mode -eq "bench") {
 
 if ($Mode -eq "dashboard") {
     & $py -m jarvis.dashboard
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "browsertest") {
+    # Practice pages served from this PC, own data folder: nothing real is sent. Needs no key with -Brain stub.
+    & $py -m jarvis.humantest --browser --brain $Brain
     exit $LASTEXITCODE
 }
 

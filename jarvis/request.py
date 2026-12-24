@@ -17,15 +17,17 @@ from . import result as res
 _local = threading.local()
 
 # Arguments that can hold what you typed, wrote or asked to be remembered: only their length is logged.
-PRIVATE_ARGS = ("text", "content", "note", "fact", "value", "steps", "instruction", "query", "question", "body", "password")
+PRIVATE_ARGS = ("task", "find", "text", "content", "note", "fact", "value", "steps", "instruction", "query", "question", "body", "password")
 # Tools whose result is what is on your screen or in your memory: only "ok" or the failure is logged.
-PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search")
+PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search",
+                   "web_task", "web_open", "web_look", "web_click", "web_type", "web_press", "web_code", "web_see", "web_research")
 # One failed action is made good only by a later action of the same kind that works.
 _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
            "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_use": "input", "pc_press": "input"}
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
-         "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait"}
+         "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "web_look", "web_code", "web_see",
+         "web_research"}
 # Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
 LOOKS = READS | {"pc_wait_for"}
 # Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.
@@ -97,6 +99,8 @@ class Request:
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.raw = []  # (name, arguments, worked) for muscle memory: kept in memory only, never written
+        self.web_steps = []  # browser steps that worked, by control name (jarvis/browser/scripts.py)
+        self.model = ""  # which model is working on it
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
@@ -203,6 +207,10 @@ class Request:
             key = (name, reason_of(result))
             self.fails[key] = self.fails.get(key, 0) + 1
         log_call(*entry)
+        if not name.startswith("web_"):  # the browser tools write their own "why" lines, with the page they saw
+            from .browser import why
+            why.set_task(self.words)
+            why.step(self.target, f"{name} {entry[1]}" if entry[1] else name, f"{result.status}: {entry[2]}")
 
     def outcome(self) -> str:
         """One plain sentence about the last tool, for when nothing else said how it went."""
