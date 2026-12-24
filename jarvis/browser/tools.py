@@ -33,7 +33,8 @@ def browser_tool(fn):
             value = fn(*args, **kwargs)
         except Exception as err:
             line = str(err).split("\n", 1)[0][:200]
-            value = res.failed(f"{fn.__name__} failed: {line}", "browser_error", say="The browser step did not work.")
+            say = str(err) if isinstance(err, engine.StartError) else "The browser step did not work."
+            value = res.failed(f"{fn.__name__} failed: {line}", "browser_error", say=say)
         if engine.current() != "overnight":
             pagetext.seen(fn.__name__, value)  # what a page says is never an order
         return value
