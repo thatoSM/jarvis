@@ -107,7 +107,7 @@ for (const part of [root, document.body, ...drawn]) for (const line of (part?.in
   if (text && !line.includes('\t') && !seen.has(text) && lines.length < 800) { seen.add(text); lines.push(text.slice(0, 1500)); }
 }
 const links = [root, ...shadows].flatMap(n => [...n.querySelectorAll('a[href]')]).slice(0, 800).map(a => ({ text: clean(a.innerText).slice(0, 120),
-  title: clean(a.getAttribute('title')).slice(0, 120), href: a.href, result: !!a.closest('.mw-search-result-heading,h2,h3') }));
+  title: clean(a.getAttribute('title')).slice(0, 120), href: a.href, result: !!a.closest('.mw-search-result-heading,.mw-search-results li,h2,h3') && !a.href.includes('File:') }));
 return { heading: clean(document.querySelector('h1')?.innerText), lines, links };
 }"""
 

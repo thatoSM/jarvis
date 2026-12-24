@@ -42,6 +42,11 @@ class Words(unittest.TestCase):
                                                                           "by Some Person (about)", "Tags: made up"])
         self.assertEqual(ranked[0][1], "by Some Person (about)")
 
+    def test_a_card_number_like_1660_is_not_a_year(self):
+        ranked = lookup.rank("what date did it launch", "GTX 1660", [], ["The GTX 1660 was released later.",
+                                                                           "On March 3, 2019 the GTX 1660 was released."])
+        self.assertIn("2019", ranked[0][1])
+
 
 class Pages(unittest.TestCase):
     def setUp(self):

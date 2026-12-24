@@ -67,7 +67,7 @@ _STOP = frozenset("a an and are as at be browser by can could did do does find f
                   "there they this to up was web website were what when where which who whose will window with you your page".split())
 # (your question says, words the answering line may use instead, what that line looks like)
 _KINDS = (
-    (r"\b(when|what (?:date|year|day)|launch|released?|born|died)", "born launch release date founded", r"\b(1[5-9]|20)\d\d\b"),
+    (r"\b(when|what (?:date|year|day)|launch|released?|born|died)", "born launch release date founded", r"\b(1[0-5]\d\d|1[7-9]\d\d|20[0-4]\d)\b"),  # not 16xx: "GTX 1660" is no year
     (r"\bhow (high|tall|long|far|big|deep|old|heavy|many|much)\b", "height elevation length distance area age weight population",
      r"\d[\d.,]*\s?(m|km|ft|mi|cm|kg|years?|metres?|meters?|feet|million|billion|%)\b"),
     (r"\b(cost|price|how much)", "price cost", r"[£$€¥]\s?\d|\bR\s?\d"),
