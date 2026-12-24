@@ -20,7 +20,7 @@ from . import result as res
 from .chesspage import Unclear
 
 MOVETIME, DEEPTIME = 0.6, 5.0  # seconds: the best lines at once, then the deeper look while you are still thinking
-CHECKTIME, PRETIME, QUICK = 0.65, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
+CHECKTIME, PRETIME, QUICK = 0.5, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
 LIKELY = 16  # moves scored in advance besides the best lines
 DEEPLINES = 2  # more lines split the search and made the labels worse in the self-test
 WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  # other pages are never read in the background
@@ -239,10 +239,15 @@ def stable(firsts) -> bool:
     return bool(depths) and depths[-1] >= STABLE_DEPTH and len({firsts[d] for d in depths[-STABLE_RUN:]}) == 1
 
 
-def analyse_move(board, move, best, seconds):
-    """(your score, your line, the best move's score), both from one search so they can be compared."""
+def analyse_move(board, move, best, seconds, background=False):
+    """(your score, your line, the best move's score), both from one search so they can be compared. A search done in advance
+    stops the moment you ask something, and gives None."""
     import chess.engine
-    infos = engine().analyse(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[best, move])
+    with engine().analysis(board, chess.engine.Limit(time=seconds), multipv=2, root_moves=[best, move]) as search:
+        for _ in search:
+            if background and _asking.is_set():
+                return None  # WHY: you never wait for work done in advance
+        infos = [i for i in search.multipv if i.get("pv") and "score" in i]
     found = {i["pv"][0]: (i["score"].pov(board.turn), i["pv"]) for i in infos}
     return found[move][0], found[move][1], found[best][0]
 
@@ -348,7 +353,10 @@ def step() -> bool:
         known = {first.uci() for first, _, _ in lines} | set(entry["moves"])
         for move in likely(board):
             if move.uci() not in known:
-                entry["moves"][move.uci()] = analyse_move(board, move, lines[0][0], PRETIME)
+                scored = analyse_move(board, move, lines[0][0], PRETIME, background=True)
+                if scored is None:
+                    return False
+                entry["moves"][move.uci()] = scored
                 return True
     return False
 
