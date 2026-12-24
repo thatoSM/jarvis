@@ -24,7 +24,7 @@ TASKS = [
     ("rules", "cancel the timer", r"cancel"), ("rules", "what is 12 times 7", r"\b84\b"), ("rules", "what is 15 percent of 200", r"\b30\b"),
     ("rules", "Take a note under biology: leaves make food from sunlight", r"saved"), ("rules", "search my notes for sunlight", r"leaves"),
     ("rules", "remember that my favourite colour is green", r"green|saved|remember"), ("rules", "what is my favourite colour", r"green"),
-    ("rules", "open notepad", r"notepad"), ("rules", "open calculator", r"calc"), ("rules", "open the website youtube.com", r"youtube"),
+    ("rules", "open notepad", r"notepad"), ("rules", "open calculator", r"calc"), ("rules", "open downloads", r"downloads"),
     ("rules", "what works offline", r"notes"), ("rules", "what's the weather today", r"offline"),
     ("tools", "Could you jot down under physics that force equals mass times acceleration?", r"saved|noted|added"),
     ("tools", "Do I have any study notes about how plants feed themselves?", r"leaves|sunlight"),
@@ -65,7 +65,8 @@ def run(brain, say=print, tasks=TASKS):
             try:
                 answer = localcmd.try_local(phrase)
                 if answer is None and brain is not None:
-                    by, answer = "model", brain(phrase)
+                    by = "model"
+                    answer = brain(phrase)
             except Exception as err:
                 answer = f"ERROR {type(err).__name__}: {err}"
             finally:

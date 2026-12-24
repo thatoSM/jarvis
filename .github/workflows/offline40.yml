@@ -24,7 +24,14 @@ jobs:
       - run: pip install -r requirements-ci.txt
       - run: curl -fsSL https://ollama.com/install.sh | sh
       - name: Download the model
-        run: ollama pull ${{ matrix.model }}
+        env:
+          OLLAMA_MODELS: /tmp/models
+        run: |
+          sudo systemctl stop ollama
+          ollama serve > /tmp/pull.log 2>&1 &
+          for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull ${{ matrix.model }}
+          kill %1
       - name: Run with the network cut off
         env:
           OLLAMA_MODEL: ${{ matrix.model }}
@@ -32,12 +39,11 @@ jobs:
           OLLAMA_TIMEOUT: "900"
           OLLAMA_KEEP_ALIVE: "30m"
         run: |
-          sudo systemctl stop ollama
           python=$(which python)
           sudo -E unshare -n bash -c '
             ip link set lo up
             if curl -s -m 5 https://example.com >/dev/null; then echo "the network is NOT blocked"; exit 9; fi
-            export OLLAMA_MODELS=/usr/share/ollama/.ollama/models
+            export OLLAMA_MODELS=/tmp/models
             ollama serve > /tmp/ollama.log 2>&1 &
             for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
             '"$python"' -m jarvis.offline40; code=$?

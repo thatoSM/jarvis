@@ -95,6 +95,8 @@ def _folder(name):
 
 
 def _web(url):
+    if offline.is_offline() or config.FORCE_OFFLINE:
+        return "I'm offline, so I can't search the web or open sites."
     done = apps.open_website(url)
     rest = done.split(" Wait a moment")[0]
     return done.with_text(rest) if isinstance(done, res.Result) else rest  # the rest of that sentence is for the model, not for your ears
