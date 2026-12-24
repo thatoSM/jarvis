@@ -177,9 +177,7 @@ class TwoLists(Base):
             self.assertTrue(myrules.never_input("Notepad"))
             self.assertTrue(gamemode.active())
         with mock.patch.object(gpumanager, "game_running", lambda: False):
-            self.assertTrue(gamemode.active(), "it asks before PC control comes back")
-            gamemode.set_on(False)
-            self.assertFalse(gamemode.active())
+            self.assertFalse(gamemode.active(), "PC control comes back by itself")
 
     def test_the_file_can_be_edited_but_never_stays(self):
         path = Path(self.log).with_name("my-rules.txt")

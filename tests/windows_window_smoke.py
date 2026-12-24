@@ -40,6 +40,9 @@ def main():
         front = winfocus.front()
         picked = screenread._usable_window(user32)
         assert picked == front, f"picked {picked}, the front window is {front}"
+        program = winfocus.front_program()  # game mode ends when this program's window is gone
+        assert program and program[1].endswith(".exe") and winfocus.has_window(*program), program
+        assert not winfocus.has_window(program[0], "another.exe")
         full = screenread._grab_local()
         jpeg, size, cropped = screenread.prepare(full)
         rect = wintypes.RECT()

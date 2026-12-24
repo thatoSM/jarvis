@@ -62,7 +62,7 @@ class MisheardTab(unittest.TestCase):
     def test_a_name_that_matches_nothing_closes_nothing(self):
         report, closed = self.close(["Zebra"], self.OPEN)
         self.assertEqual(closed, [])
-        self.assertIn("Which tab did you mean?", report)
+        self.assertIn("Do you mean that one?", report)  # it names the closest tab
 
     def test_two_tabs_as_close_as_each_other_are_asked_about(self):
         report, closed = self.close(["Bugle"], ["Google Maps", "Google Drive", "Inbox"])

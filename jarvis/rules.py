@@ -500,13 +500,13 @@ def _loop(alert):
         for rule in rules:
             if rule["trigger"]["on"] not in ("hotkey", "manual", "text"):
                 _check(rule, memory, todo)
-        was_game = gamemode.tick(was_game, alert)
+        was_game = gamemode.tick(was_game)
         fast = any(r["trigger"]["on"] == "colour" for r in rules)
         _state["stop"].wait(0.02 if fast else 0.2 if rules else 1.0)
     if _state["hotkeys"]:
         _state["hotkeys"].stop()
     _state["hotkeys"] = None
-    gamemode.tick(was_game, alert)  # rules switched off: give the graphics card back
+    gamemode.tick(was_game)  # rules switched off: give the graphics card back
     todo.put(None)
     _state["thread"] = None
 
@@ -629,7 +629,13 @@ def _stop_watching(m):
 
 def _game(value):
     gamemode.set_on(value)
-    return _say(res.ok, "Game mode on: no clicks, typing or screen pictures." if value else "Game mode off. PC control is back.", "set the switch")
+    if value:
+        line = "Game mode on: no clicks, typing or screen pictures."
+    elif gamemode.active():  # never "PC control is back" while it is not
+        line = "A game is still running, so clicks, typing and screen pictures stay off until you close it."
+    else:
+        line = "Game mode off. PC control is back."
+    return _say(res.ok, line, "set the switch")
 
 
 def _list():
