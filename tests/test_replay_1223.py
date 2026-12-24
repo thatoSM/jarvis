@@ -376,6 +376,42 @@ class WaitWithAnotherWindowInFront(unittest.TestCase):
         self.assertIn("Another window is in front", done)
 
 
+class NotepadTabHeMade(unittest.TestCase):
+    """15:46:47: pc_tabs close ['Untitled'] -> "Closed 0 tabs. I could not find Untitled", just after typing in that tab."""
+
+    def test_the_tab_he_typed_in_is_closed(self):
+        from jarvis import sight, uia, winfocus
+        title, notepad = ["Untitled - Notepad"], ["shopping. Unmodified.", "Untitled. Unmodified."]
+
+        def keys(name, args, timeout=None):
+            if args["shortcut"] == "ctrl+w":
+                notepad.pop()
+            return res.ok("Done.", "scripted")
+
+        def typed(text):
+            title[0], notepad[-1] = "*Sam Sam - Notepad", "Sam Sam. Modified."
+            return res.ok("Typed it into Notepad: the box shows it.", "scripted")
+
+        patched(self, pc, "made_tabs", [])
+        patched(self, sight, "foreground_title", lambda: title[0])
+        patched(self, winfocus, "front", lambda: 7)
+        patched(self, winfocus, "raise_window", lambda hwnd, wait=0.3: True)
+        patched(self, uia, "tabs", lambda handle: list(notepad))
+        patched(self, uia, "select_tab", lambda handle, index: True)
+        patched(self, tabs, "read_tabs", lambda: [])  # no browser open
+        patched(self, pc, "_call", keys)
+        patched(self, pc, "_type_in_notepad", typed)
+        r = replay.Replay(self)
+        r.tool(pc.pc_type_window)
+        r.tool(tabs.pc_tabs)
+        r.answers = ["yes"]
+        r.calls("pc_type_window", window="Notepad", text="Sam Sam")
+        done = r.calls("pc_tabs", action="close", names=["Untitled"])
+        self.assertIn("Closed the Notepad tab Sam Sam.", done)
+        self.assertEqual(notepad, ["shopping. Unmodified."])  # the tab you had is untouched
+        self.assertIn("not saved", r.speaker.said[0])
+
+
 if __name__ == "__main__":
     stopflag.clear()
     unittest.main()
