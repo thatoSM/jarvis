@@ -45,6 +45,7 @@ class LineReader:
         self.start_within, self.finish_within = start_within, finish_within
         self.cm = self.session = None
         self._opening = asyncio.Lock()
+        self.marks = {}  # seconds after the line was asked for: "sound" (Google's first) and "checked" (you start to hear it)
 
     async def open(self):
         async with self._opening:
@@ -78,6 +79,7 @@ class LineReader:
 
     async def _once(self, line, play, say) -> bool:
         began = self.clock()
+        self.marks = {}
         await asyncio.wait_for(self.open(), self.start_within)
         await self.session.send_realtime_input(text=_ASK.format(line=line.replace('"', "'")))
         stream = self.session.receive().__aiter__()
@@ -94,6 +96,8 @@ class LineReader:
             spoken = getattr(content, "output_transcription", None)
             heard += spoken.text if spoken is not None and spoken.text else ""
             sound = self.make_audio(content)
+            if sound:
+                self.marks.setdefault("sound", self.clock() - began)
             if playing:
                 if len(_words(heard)) > len(_words(line)) + 1:  # he goes on after the line: that is not played
                     sound = []
@@ -103,6 +107,7 @@ class LineReader:
                 held += sound
                 if held and same(line, heard):
                     playing = True
+                    self.marks["checked"] = self.clock() - began
                     for data in held:
                         play(data)
             if getattr(content, "turn_complete", False):

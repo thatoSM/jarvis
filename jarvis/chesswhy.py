@@ -319,8 +319,136 @@ def position_answer(said, board, about) -> str:
             else guarded(pos, square, you, kind, said) if kind in ("defended", "undefended") else "")
 
 
+# ---------- several claims in one sentence ----------
+_CLAUSE = re.compile(r"[.!?;,]+|\b(?:but|while|and|then|so|because)\b")
+_TARGET = rf"(?:(?:the|my|that|this|a|your|their) )?({_WORD}|it)\b(?:\s+on\s+(?:the\s+)?([a-h][1-8]))?"
+_CAN_TAKE = re.compile(rf"\b(?:their|his|her|the) ({_WORD}) (?:can|could|will|is able to) (?:just )?(?:take|capture)s?(?: back)?\b(.*)")
+_IF_TAKE = re.compile(rf"\bif i (?:take|capture)s?\b(?:\s+(?:the|their) {_WORD})?(?:\s+on)?\s+([a-h][1-8])\b")
+_LOSE = re.compile(rf"\b(?:lose|losing|loses) {_TARGET}")
+_UNDEFENDED = re.compile(rf"\b({_WORD}|it)\b(?:\s+on\s+(?:the\s+)?([a-h][1-8]))?(?:\s+(?:is|stays|gets|left))?\s+"
+                         r"(?:undefended|unprotected|hanging|(?:not|isn'?t) (?:defended|protected))\b")
+_DEFENDS = re.compile(rf"\b(?:defend|protect|guard)(?:s|ing)? {_TARGET}")
+
+
+def _claims_in(said: str, board) -> list:
+    """[(kind, piece word, square, extra)] for each thing you claim, plus the move you talk about."""
+    found, move, last = [], None, None
+    for clause in _CLAUSE.split(chesstalk.normalise(said)):
+        if not _IF_TAKE.search(clause):
+            named, _ = named_move(clause, board)
+            move = named or move
+        taking = _CAN_TAKE.search(clause)
+        if taking:
+            condition = _IF_TAKE.search(clause)
+            target = re.search(_TARGET, _IF_TAKE.sub("", taking[2]))
+            if condition:
+                found.append(("retake", taking[1], condition[1], None))
+            else:
+                word, square = target.groups() if target else ("it", None)
+                if word == "it" and last:
+                    word, square = last
+                found.append(("take", word, square, taking[1]))
+                last = word, square
+            continue
+        for kind, pattern in (("lose", _LOSE), ("undefended", _UNDEFENDED), ("defends", _DEFENDS)):
+            hit = pattern.search(clause)
+            if hit:
+                word, square = hit.groups()
+                if word == "it" and last:
+                    word, square = last
+                found.append((kind, word, square, None))
+                last = word, square
+                break
+    return [(c, move) for c in found]
+
+
+def _which(kind, word, square, pos, you, mover):
+    """(square, "") of the piece you mean, or (None, the question to ask you)."""
+    if word == "it":
+        return None, "Which piece do you mean?"
+    piece = _TYPES[word]
+    mine = list(pos.pieces(piece, you))
+    if square is not None:
+        square = chess.parse_square(square)
+        if pos.piece_type_at(square) == piece:
+            return square, ""
+    elif len(mine) != 1:  # the one your words fit: defended by the piece you moved, or one they can take
+        fitting = [s for s in mine if (mover in pos.attackers(you, s) if kind == "defends" else pos.attackers(not you, s))]
+        if len(fitting) == 1:
+            return fitting[0], ""
+    else:
+        return mine[0], ""
+    if not mine:
+        return None, f"You have no {word} there. Which piece do you mean?"
+    if kind == "defends" and square is not None:
+        mine = [s for s in mine if mover in pos.attackers(you, s)] or mine
+    choices = " or ".join(f"the one on {chess.square_name(s)}" for s in mine[:3])
+    if square is None:
+        return None, f"Which {word} do you mean, {choices}?"
+    there = f"There is no {word} on {chess.square_name(square)}."
+    return None, f"{there} Do you mean your {word} on {chess.square_name(mine[0])}?" if len(mine) == 1 else f"{there} Do you mean {choices}?"
+
+
+def several(said: str, board, mine) -> str:
+    """Two claims or more: each is checked by itself, the threat answered first. "" for a single claim."""
+    claims = _claims_in(said, board)
+    if len(claims) < 2:
+        return ""
+    you = board.turn
+    threats, later, support, asks, done = [], [], [], [], set()
+    # threats before "it is undefended": both are often about the same piece, and the threat says more
+    for (kind, word, square, attacker), move in sorted(claims, key=lambda c: ("take", "lose", "retake", "undefended", "defends").index(c[0][0])):
+        move = move or mine
+        pos = after(board, move)
+        if kind == "retake":
+            target = chess.parse_square(square)
+            takes = [m for m in captures(board, target)]
+            if not takes:
+                asks.append(f"You cannot take on {square}. Which capture do you mean?")
+                continue
+            then = after(board, takes[0])
+            back = [m for m in captures(then, target) if then.piece_type_at(m.from_square) == _TYPES[word]]
+            if back:
+                later.append(f"Yes: after {coach.speak(board, takes[0]).split(',')[0]}, their {word} can take back on {square}.")
+            else:
+                later.append(f"No: after {coach.speak(board, takes[0]).split(',')[0]}, their {word} cannot take back on {square}.")
+            continue
+        target, question = _which(kind, word, square, pos, you, move.to_square)
+        if target is None:
+            asks.append(question)
+            continue
+        piece, guards = noun(pos, target, you), defenders(pos, target)
+        held = f"{listed([noun(pos, s, you) for s in guards])} can take back" if guards else "nothing defends it"
+        if kind == "defends":
+            verb = f"{_name(board, move).lower()} defends" if move.to_square in pos.attackers(you, target) else ""
+            support.append(f"You're right: {verb} {piece}." if verb else f"No: {_name(board, move).lower()} does not defend {piece}.")
+            continue
+        if target in done:
+            continue
+        done.add(target)
+        takes = captures(pos, target)
+        if kind == "take":
+            by = [m for m in takes if pos.piece_type_at(m.from_square) == _TYPES[attacker]]
+            threats.append(f"Yes: their {attacker} can take {piece}, and {held}." if by else f"No: their {attacker} cannot take {piece}.")
+        elif kind == "lose":
+            if takes and exchange(pos, target) > 0:
+                by = coach.NAMES[pos.piece_type_at(takes[0].from_square)]
+                threats.append(f"Yes, you can lose {piece}: their {by} can take it, and {held}.")
+            else:
+                threats.append(f"No: you do not lose {piece}, {held}.")
+        else:
+            threats.append(f"No: {piece} is defended by {listed([noun(pos, s, you) for s in guards])}." if guards
+                           else f"You're right: nothing defends {piece}.")
+    # WHY this order: what can cost you material comes first, the rest after it
+    answers = threats + later + support
+    return " ".join(dict.fromkeys(answers + asks))
+
+
 def explain(said, board, mine_line, best_line, scores, label, about, second=None) -> str:
     """One or two short sentences about exactly what you said."""
+    found = several(said, board, mine_line[0])
+    if found:
+        return found
     mine, best = mine_line[0], best_line[0]
     you, t = board.turn, chesstalk.normalise(said)
     kind = claim(said)

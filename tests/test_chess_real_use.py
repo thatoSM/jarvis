@@ -207,7 +207,7 @@ class Judged(unittest.TestCase):
         with mock.patch.object(chesscoach, "lines_for", lambda _b: lines), \
                 mock.patch.object(chesscoach, "score_for", lambda _b, m: (score, [m], chess.engine.Cp(30))):
             said = str(chesscoach.judge(board, chess.Move.from_uci("g1f3")))
-        self.assertEqual(said, "Knight to f3 is just as good as pawn to e3.")
+        self.assertEqual(said, "Good. Knight to f3 is just as good as pawn to e3.")
         self.assertEqual(chesscoach._stats()["last"], board.fen())
 
     def test_why_is_the_idea_and_its_drawback(self):
