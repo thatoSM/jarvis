@@ -4,7 +4,7 @@ import re
 import sys
 import time
 
-from . import sight
+from . import config, sight
 
 # the browser's name ends the window title ("Page - Google Chrome", "Page — Mozilla Firefox")
 _BROWSER = re.compile(r"\b(chrome|edge|firefox|brave|opera)\s*$|[-—]\s*(google )?(chrome|brave|opera)\b", re.I)
@@ -103,7 +103,8 @@ def _program(hwnd):
 
 def front_program():
     """(process id, "name.exe") of the window in front. None off Windows or when it cannot be read."""
-    if sys.platform != "win32":
+    # WHY not under test: a test's pretend game must not be remembered as a real program that is still open
+    if sys.platform != "win32" or config.UNDER_TEST:
         return None
     hwnd = front()
     return _program(hwnd) if hwnd else None
