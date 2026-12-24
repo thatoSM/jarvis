@@ -190,6 +190,11 @@ def read_site(host: str, search: str):
     if search and address == (host if host.startswith("http") else f"https://{host}/"):
         _search_box(search)
     page = _read()
+    for _ in range(6):  # a "checking your browser" page (PyPI shows one now and then) usually lets a real browser through by itself
+        if not re.search(r"(?i)client challenge|just a moment", page["title"]):
+            break
+        time.sleep(0.5)
+        page = _read()
     if search:
         results = _results_page(page["url"])
         for _ in range(8):  # a results page filled in by script: give the list a few seconds to appear
