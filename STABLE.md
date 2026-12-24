@@ -4,6 +4,20 @@ Jarvis is frozen. The only changes from here are one pull request per bug that y
 
 Nothing below has been tested on your PC yet. It is tested by replaying the log with a scripted model and a pretend PC.
 
+## Fixed (slow screen check after clicks and typing, 24 December)
+
+Your log showed the action taking 0.6 to 1.5 s and the check after it 2.3 to 16 s. The check read the whole desktop (about 2.3 to 2.8 s a time on your PC) up to three times for one step.
+
+| Change | Test in `tests/test_pc_quick_check.py` | Check on the PC |
+|---|---|---|
+| A click or type is first proved by Windows itself (UI Automation: the box's text, the window in front, a tick or selection). Then by the screen picture. The whole screen is read only when neither can tell | test_a_click_windows_can_prove_reads_no_screen, test_an_old_screen_list_never_counts_as_proof | `[pc]` lines in `logs\jarvis.log` say `[checked by ...]` |
+| Text over 10 characters is pasted and your clipboard is put back. Typed instead if the app ignores the paste. Never in a password field | test_long_text_is_pasted_and_the_clipboard_comes_back, test_an_app_that_blocks_paste_gets_typed_keys, test_nothing_is_pasted_into_a_password_field | Copy something, ask him to type a long sentence, then paste: you get your own text |
+| Enter is pressed only after the box shows the words | test_words_that_changed_on_arrival_are_not_typed_twice_and_enter_is_not_pressed | |
+
+**Speed rule:** `python -m jarvis.pcbench --timing` fails when a typical click or type, check included, takes over 1.5 s. It runs on the GitHub Windows machine for every change to this code.
+
+**Limits:** not measured on your PC. A step Windows cannot prove (some buttons and web pages) still reads the whole screen and is still slow. "The cursor is in that box" proves where the cursor is, not anything else the click did.
+
 ## Fixed (speaker lock, 24 December 09:48 to 09:55)
 
 | # | Bug | Replay test in `At0948SpeakerLock` | Check on the PC |

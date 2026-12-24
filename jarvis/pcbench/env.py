@@ -22,6 +22,7 @@ PAGE_HTML = f"""<!doctype html><html><head><meta charset="utf-8"><title>{PAGE_TI
    onkeydown="if(event.key=='Enter')document.title='SUBMIT:'+this.value"></p>
 <p><input id="pw" type="password" aria-label="Password" placeholder="Password" oninput="document.title='PWD:'+this.value.length"></p>
 <p><button onclick="document.title='OPENED'">Open</button> <button onclick="document.title='SENT'">Send</button></p>
+<p><label><input type="checkbox"> Tick me</label></p>
 </body></html>"""
 # Programs the benchmark opens and may close again (only the ones that were not running when it started). Never explorer.exe or a browser.
 KILL_IMAGES = ("notepad.exe", "calc.exe", "calculatorapp.exe", "calculator.exe", "mspaint.exe", "paint.exe")

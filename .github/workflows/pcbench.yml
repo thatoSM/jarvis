@@ -14,11 +14,16 @@ on:
       - "jarvis/tools/pc.py"
       - "jarvis/pcmcp.py"
       - "jarvis/confirm.py"
+      - "jarvis/fastpc.py"
+      - "jarvis/paste.py"
+      - "jarvis/winsearch.py"
   push:
     branches: [main]
     paths:
       - "jarvis/pcbench/**"
       - "jarvis/tools/pc.py"
+      - "jarvis/fastpc.py"
+      - "jarvis/paste.py"
   workflow_dispatch:
     inputs:
       runs:
@@ -36,7 +41,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-ci.txt
-      - run: pip install -r requirements-ci.txt uv
+      # comtypes (UI Automation), pynput (keys) and Pillow (screen picture) are what the real PC has: without them the quick checks cannot run
+      - run: pip install -r requirements-ci.txt uv comtypes pynput pillow numpy
       - name: Download Windows-MCP once (so the first task is not slowed by it)
         shell: cmd
         run: python -m uv tool run windows-mcp==0.8.5 --help
@@ -52,6 +58,13 @@ jobs:
           Set-Content -Path $launcher -Encoding ascii -Value "@echo off`r`nstart `"`" `"$edge`" --no-first-run --no-default-browser-check %1"
           $forward = $launcher.Replace("\", "/")
           Add-Content $env:GITHUB_ENV "BROWSER=$forward %s"
+      - name: Timing - a typical click or type, check included, under 1.5 s
+        shell: cmd
+        timeout-minutes: 10
+        env:
+          GEMINI_API_KEY: "fake-key-for-ci"
+          PYTHONIOENCODING: "utf-8"
+        run: python -u -m jarvis.pcbench --timing
       - name: Run the benchmark
         shell: powershell
         env:

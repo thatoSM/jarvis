@@ -38,6 +38,23 @@ def type_text(text: str) -> None:
     keyboard.type(text)
 
 
+def chord(keys: str) -> None:
+    """'ctrl+v', 'ctrl+a' or 'enter'."""
+    if refusal():
+        return
+    keyboard, Key = _keys()
+    *held, last = keys.split("+")
+    key = Key.enter if last == "enter" else last
+    for name in held:
+        keyboard.press(getattr(Key, name))
+    try:
+        keyboard.press(key)
+        keyboard.release(key)
+    finally:
+        for name in reversed(held):
+            keyboard.release(getattr(Key, name))
+
+
 def search_is_open(wait=2.0, sleep=time.sleep) -> bool:
     end = time.monotonic() + wait
     while True:
