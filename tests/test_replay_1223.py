@@ -44,9 +44,10 @@ class At1924EndedByHimself(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        patch = mock.patch.object(config, "DATA_DIR", Path(folder.name))
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name, value in (("DATA_DIR", Path(folder.name)), ("FOLLOWUP_SECONDS", config.FOLLOWUP_DEFAULT), ("LIVE_FOLLOWUP_SECONDS", 30.0)):
+            patch = mock.patch.object(config, name, value)  # WHY: other tests leave short times behind
+            patch.start()
+            self.addCleanup(patch.stop)
         stopflag.clear()
         self.r = replay.Replay(self)
 
