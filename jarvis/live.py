@@ -1879,7 +1879,7 @@ class LiveSession:
 
     def _read_ahead(self, convo):
         """What you are saying looks like a PC task: read the front window now, so the first look is ready."""
-        if not config.PC_CONTROL or convo.local_handled:
+        if not config.PC_CONTROL or convo.local_handled or convo.tools_active:  # one user of the helper at a time
             return
         words = self._utterance(convo)
         if intent.looks_pc_task(words) and not screenread.is_screen_question(words):
@@ -2034,6 +2034,10 @@ class LiveSession:
 
     def _ack(self, convo, player, calls, say):
         """A PC tool was called and nothing has been said: "On it." at once, in the Live voice (never the local one)."""
+        if convo.waiting:  # he has spoken and it was only waiting for you to go quiet: a tool call means you had finished
+            held, convo.waiting = convo.waiting, []
+            for data in held:
+                self._play(data, player, convo, say, waited=True)
         if (not self.ack_clip or not any(is_pc_tool(fc.name) or fc.name == "windows_search" for fc in calls) or convo.acked_clip
                 or convo.claimed or convo.local_handled or convo.ignored or convo.answer.started is not None or player.busy()
                 or self._reading or self._local_talking or stopflag.is_stopped() or confirm.is_asking()

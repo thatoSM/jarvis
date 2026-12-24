@@ -50,6 +50,17 @@ class Ack(unittest.TestCase):
         self.assertNotIn(CLIP, r.p.queue)
 
 
+    def test_his_own_on_it_that_was_waiting_is_not_said_twice(self):
+        r = replay.Replay(self)
+        r.s.ack_clip = CLIP
+        r.fake("open_app", "Opened.")
+        r.recv(said="Open Notepad and write milk")
+        r.c.last_voice_at = r.t
+        r.recv(text="On it.", data=b"\1\1" * 100)
+        r.calls("open_app", app_name="notepad")
+        self.assertEqual(r.p.queue, [b"\1\1" * 100])
+
+
 class Pause(unittest.TestCase):
     def speak(self, r, seconds_quiet):
         r.recv(said="Tell me about the")
