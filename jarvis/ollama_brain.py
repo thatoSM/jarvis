@@ -110,7 +110,7 @@ class OllamaBrain:
                     {"role": "user", "content": text}]
         answer = ""
         for _ in range(MAX_TOOL_ROUNDS):
-            said, calls = self._one_round(messages, on_sentence, timings, start)
+            said, calls = self._one_round(messages, on_sentence, timings, start, fact=fact, acted=bool(used_tool))
             answer = (answer + " " + said).strip()
             if not calls:
                 break
@@ -124,20 +124,23 @@ class OllamaBrain:
         else:
             answer = answer or "Sorry, I got stuck using my tools."
         answer = answer or "(no reply)"
-        if fact and not used_tool:
+        if fact and not used_tool and answer != "I don't know that one.":
             answer = facts.label(answer)
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
         return answer
 
-    def _one_round(self, messages, on_sentence, timings, start):
-        invented_sight = []
+    def _one_round(self, messages, on_sentence, timings, start, fact=False, acted=False):
+        invented_sight, invented_action = [], []
         fake = []  # set once the model writes a tool name as text: everything after it is invented
 
         def guarded(sentence):
             if offline.claims_sight(sentence):
                 fake.append(sentence)  # "I can see on your screen...": it cannot, so it is dropped like a made-up tool call
                 invented_sight.append(sentence)
+            elif not acted and offline.claims_done(sentence):
+                fake.append(sentence)
+                invented_action.append(sentence)
             elif fake or speechclean.mentions_tool(sentence):
                 fake.append(sentence)  # dropped: never spoken
             elif on_sentence:
@@ -151,11 +154,18 @@ class OllamaBrain:
         streamer.flush()
         if fake and not calls:
             # It described an action it never ran. Say the truth instead.
-            refusal = offline.SCREEN_REFUSAL if invented_sight else config.PC_NEEDS_INTERNET
+            if invented_sight:
+                refusal = offline.SCREEN_REFUSAL
+            elif invented_action:
+                refusal = offline.NOT_DONE
+            else:  # a question about the world has nothing to do with the PC: admit it instead
+                refusal = "I don't know that one." if fact else config.PC_NEEDS_INTERNET
             if on_sentence:
                 on_sentence(refusal)
             return refusal, []
         text = streamer.text.strip()
+        if not calls and not acted and offline.claims_done(text):
+            return offline.NOT_DONE, []
         if offline.claims_sight(text):
             return offline.SCREEN_REFUSAL, []
         return (speechclean.scrub(text) if speechclean.mentions_tool(text) else text), calls

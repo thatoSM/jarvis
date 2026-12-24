@@ -129,6 +129,22 @@ class Sources(unittest.TestCase):
         self.assertTrue(answer.startswith(facts.LABEL))
         self.assertTrue(spoken[0].startswith(facts.LABEL))
 
+    def test_done_with_no_tool_run_is_not_believed(self):
+        answer, spoken = self.ask("Could you pop that on my list?", "Done. ")
+        self.assertEqual(answer, offline.NOT_DONE)
+        self.assertEqual(spoken, [offline.NOT_DONE])
+
+    def test_a_made_up_tool_on_a_world_question_is_admitted_not_called_a_screen_problem(self):
+        self.assertEqual(self.ask("How many moons does Venus have?", "system_details says none. ")[0], "I don't know that one.")
+
+    def test_notes_and_wake_ups_need_no_model(self):
+        confirm.set_confirmer(lambda q: False)
+        self.addCleanup(confirm.set_confirmer, None)
+        self.assertIn("saved", localcmd.try_local("Could you jot down under physics that force equals mass times acceleration?").lower())
+        self.assertIn("15 minutes", localcmd.try_local("Wake me in a quarter of an hour."))
+        from jarvis.tools import timers
+        timers.cancel_timer("wake up")
+
     def test_small_talk_and_i_do_not_know_are_not_labelled(self):
         self.assertFalse(self.ask("How are you?", "Very well. ")[0].startswith(facts.LABEL))
         self.assertFalse(self.ask("Who won that?", "I don't know. ")[0].startswith(facts.LABEL))

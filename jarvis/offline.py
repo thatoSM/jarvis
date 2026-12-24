@@ -46,6 +46,17 @@ _SIGHT_CLAIM = re.compile(
     r"|\bi(?:'ve| have)?\s+(?:clicked|scrolled|typed|taken a screenshot)\b|\blooking at your screen\b", re.I)
 
 
+_DONE_CLAIM = re.compile(
+    r"^\W*(?:done\b|note saved|timer set|(?:(?:sure|okay|ok|got it|alright)\W+)?i(?:'ve| have|'ll| will) "
+    r"(?:set|saved|added|noted|sent|deleted|opened|started|cancelled|wake|remind)\b)", re.I)
+NOT_DONE = "I did not actually do that. Try saying it more simply, like: set a timer for five minutes."
+
+
+def claims_done(answer: str) -> bool:
+    """"Done." with no tool run is a made-up action."""
+    return bool(_DONE_CLAIM.search(answer or ""))
+
+
 def is_screen_request(text: str) -> bool:
     """A request about the screen or a click/type on the PC: only Gemini (online) can do those."""
     return bool(_SCREEN_ASK.search(text or ""))

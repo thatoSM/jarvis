@@ -217,6 +217,12 @@ def job(t, original="", strict=False):
         return lambda: timers.cancel_timer(m.group(1) or "")
     if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:take|add|make) a note (?:under|in|for) ([\w ]{2,30}?)\s*[:,]\s*(.+?)[\s.]*$", original, re.I):
         return lambda: _add_note(m.group(2), m.group(1))
+    if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:(?:please|can you|could you) )?(?:jot|write|note) down (?:under|in|for) ([\w ]{2,30}?) that (.+?)[\s.?]*$", original, re.I):
+        return lambda: _add_note(m.group(2), m.group(1))
+    if m := re.fullmatch(r"wake me(?: up)? in (a quarter of an hour|half an hour|an hour|\d+ (?:minute|hour)s?)", t):
+        words = m.group(1)
+        minutes = {"a quarter of an hour": 15, "half an hour": 30, "an hour": 60}.get(words) or int(words.split()[0]) * (60 if "hour" in words else 1)
+        return lambda: timers.set_timer(minutes=minutes, label="wake up")
     if m := re.match(r"^\s*(?:hey )?(?:jarvis[, ]+)?(?:please )?remember that my ([\w ]{2,40}?) is (.+?)[\s.]*$", original, re.I):
         return lambda: memory_tools.remember_fact(m.group(1).lower(), m.group(2))
     if m := re.fullmatch(r"what(?:'s| is) my ([\w ]+)", t):
