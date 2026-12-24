@@ -4,6 +4,23 @@ Jarvis is frozen. The only changes from here are one pull request per bug that y
 
 Nothing below has been tested on your PC yet. It is tested by replaying the log with a scripted model and a pretend PC.
 
+## Fixed (logs of 23 and 24 December)
+
+The 23 December evening runs used code from before PRs #129 to #138 were pulled (you pulled them on 24 December at 07:30).
+
+| # | Bug | Replay test (class) | Check on the PC |
+|---|---|---|---|
+| 1 | "Open my YouTube app" opened the website | At0735App | Say it; the app should open |
+| 2a | A stale "Opened youtube.com" was printed and remembered for talk it had ignored. The log shows nothing was opened that time. | At0737Background | Play a video near the mic |
+| 2b | Talk this PC cannot hear kept the conversation open | At0737Background | Stay quiet near a video; the line should close about 30 s after your last words |
+| 2c | "Nothing from Google for 5 s: reconnecting" for background talk | At0737Background | Same |
+| 3 | Quiet mic: the advice did not say which setting | At0733QuietMic | Shown and said once at start |
+| 4a | alt+f4 "did not finish in 25 seconds": the yes/no question was still waiting (already fixed by #132) | At1750PcControl | |
+| 4b | Waiting for a window behind another one (mostly fixed by #136; now it is brought to the front first) | At1750PcControl | |
+| 4c | A click that opened a video was reported FAILED | At1750PcControl | |
+
+**Limit of 2b and 2c:** they depend on this PC not hearing words. A video that the mic picks up clearly still counts as speech, because nothing checks whose voice it is (the speaker lock is off: `SPEAKER_VERIFY=0`).
+
 ## Fixed (log of 23 December)
 
 | # | Bug | PR | Replay test (class) | Check on the PC |

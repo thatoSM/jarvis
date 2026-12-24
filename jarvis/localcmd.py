@@ -187,9 +187,11 @@ def _basic(t, strict=False):
         return lambda: _level(max(0, min(100, int(m.group(1)))))
     if m := re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t):
         return lambda: _scroll(t, m.group(1))
-    m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9' ]{2,60}?)(?: website| site| app| game| program)?(?: for me)?(?: please)?", t)
+    m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9' ]{2,60}?)( website| site| app| application| game| program)?"
+                     r"(?: on (?:my|the) (?:pc|computer|laptop))?(?: for me)?(?: please)?", t)
     if m:
         name = apps.clean_name(m.group(1).strip())
+        wants_app = (m.group(2) or "").strip() in ("app", "application")  # WHY: "app" means the installed app, never the website
         if re.search(r"\b(tab|window|document|page)$", name):
             return None  # "open a new tab" is something to do in an app, not an app to open
         if name in ("it", "that", "this", "something", "a file", "file"):
@@ -203,12 +205,40 @@ def _basic(t, strict=False):
             return None
         if strict and names.resolve(name, _known())[0] not in ("act", "ask"):
             return None
-        return lambda: _open(t, name)
+        return lambda: _open_the_app(t, name) if wants_app else _open(t, name)
     return None
 
 
 def _known():
     return list(SITES) + names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
+
+
+def _open_the_app(command, name):
+    """"Open X app": the installed app. The website only when there is no app, and that is said."""
+    local = names.installed() + list(apps.EASY_APPS) + list(apps.ALIASES)
+    verdict, found = names.resolve(name, local)
+    done_note = lambda chosen: correction.did(command, cannot=f"I did not close {chosen}; close it yourself if you do not want it.", log=False)
+
+    def go(chosen):
+        done_note(chosen)
+        return apps.open_app(chosen)
+    if verdict == "act":
+        return go(found)
+    if verdict == "ask":
+        return names.ask(found, go)
+    if name not in SITES:
+        return go(name)
+    if len(names.installed()) < names.FULL_LIST:  # Windows' app list could not be read: let Windows search look
+        searched = apps.windows_search(name)
+        if res.of(searched).status == res.OK:
+            done_note(name)
+            return searched
+    done_note(name)
+    done = res.of(apps.open_website(SITES[name]))
+    if done.status != res.OK:
+        return done
+    words = f"There is no {name} app on this PC, so I opened the website."
+    return res.ok(words, done.checked, say=words)
 
 
 def _open(command, name):

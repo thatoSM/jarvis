@@ -1,6 +1,7 @@
 import functools
 import os
 import re
+import json
 import sys
 import time
 
@@ -484,6 +485,14 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
              on_window_open=window_beep(speaker), captions=captions, **extra).run()
 
 
+def _mic_name() -> str:
+    """The microphone picked with run.ps1 -Mode mic (data\\mic.json), for the advice about it."""
+    try:
+        return str(json.loads((config.DATA_DIR / "mic.json").read_text(encoding="utf-8")).get("name", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def share_mic(listener, stt, barge=None, mic=None):
     """ONE mic stream for wake word, recorder, follow-up window and barge-in, opened now and never reopened.
     Also lets the wake listener use Whisper as a second way to hear "jarvis"."""
@@ -663,7 +672,7 @@ def main():
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
-    if "--wake" in sys.argv and (quiet := hearing.mic_warning()):
+    if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:
             speaker.speak(quiet)

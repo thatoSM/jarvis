@@ -93,9 +93,20 @@ class Replay(conv.Conversation):
             await self.s._on_content(content, self.p, self.c, self.lines.append)
             self.t += 1.0
             self.s._local_due(self.c, self.p, self.t, self.lines.append)
-            while self.c.tool_tasks:
+            while self.c.tool_tasks or self.c.checks:
                 await asyncio.sleep(0.01)
         asyncio.run(go())
+
+    def recv(self, *args, **kwargs):
+        """As conversation.recv, and this PC finishes listening back before the next thing happens."""
+        content_of, on_content = super().recv, self.s._on_content
+
+        async def waited(*a):
+            await on_content(*a)
+            while self.c.checks:
+                await asyncio.sleep(0.01)
+        with mock.patch.object(self.s, "_on_content", waited):
+            content_of(*args, **kwargs)
 
     def calls(self, name, **args):
         """The model calls one tool; returns what the model is handed back."""

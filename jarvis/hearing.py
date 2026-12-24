@@ -88,8 +88,8 @@ def fix(text) -> str:
 
 
 # --- the microphone ---
-def mic_warning(path=None) -> str:
-    """"" when fine, else one sentence: the last wakes needed far too much boost."""
+def mic_warning(path=None, device="") -> str:
+    """"" when fine, else what to change in Windows: the last wakes needed far too much boost. Nothing is changed for you."""
     try:
         with open(path or wakelog.PATH, newline="", encoding="utf-8") as f:
             gains = sorted(float(r["gain"]) for r in list(csv.DictReader(f))[-30:] if r.get("gain"))
@@ -97,5 +97,24 @@ def mic_warning(path=None) -> str:
         return ""
     if len(gains) < 3 or gains[len(gains) // 2] <= MIC_GAIN_WARN:
         return ""
-    return (f"Your microphone is very quiet: I have to boost it {gains[len(gains) // 2]:.0f} times. "
-            "Turn up its input volume, or run run.ps1 with Mode mic.")
+    mic = device or "your microphone"
+    return (f"Your microphone is very quiet: I have to boost it {gains[len(gains) // 2]:.0f} times. In Windows open Settings, System, "
+            f"Sound, Input, {mic}, and set Input volume to 100. If it is already 100: press Windows and R, type mmsys.cpl, open Recording, "
+            f"{mic}, Properties, Levels, and set Microphone Boost to +20 dB.")
+
+
+def mic_advice_once(path=None, device="", marker=None) -> str:
+    """The warning the first time only. It may be said again after the microphone has been fine in between."""
+    marker = marker or config.DATA_DIR / "mic-advice-given.txt"
+    warning = mic_warning(path, device)
+    try:
+        if not warning:
+            marker.unlink(missing_ok=True)
+        elif marker.exists():
+            return ""
+        else:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(warning, encoding="utf-8")
+    except OSError:
+        pass  # a note that cannot be kept must not stop the warning
+    return warning
