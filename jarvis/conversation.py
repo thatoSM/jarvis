@@ -11,7 +11,7 @@ from . import checkpoint, config, followup, request, stopflag
 
 NAME = "conversation_control"
 ACTIONS = ("end", "hold", "stay", "shorter_answers")
-AFTER_JOB, AFTER_TALK = 8.0, 30.0  # seconds the line stays open: a finished simple job, or a question / real conversation
+AFTER_TALK = 30.0  # seconds the line stays open in silence
 PROMPT = (
     " You also decide how the conversation goes, with conversation_control. Judge by what the user means, in any words, slang or "
     "language, never by fixed phrases. Before each reply ask yourself: do they still want or expect anything from you? Call end "
@@ -19,8 +19,8 @@ PROMPT = (
     "plain statement with no goodbye in it. A friendly reply alone leaves the microphone open, so call end as well as replying. "
     "Going off, resting or switching off said to you only ends the conversation: never shut down the PC or quit for it. NOT an "
     "end: they found the thing they wanted, they thank you and ask for something new, or they thank you in the middle of a task. "
-    "hold: they ask you to wait. stay: only to change how long you keep listening (about 8 seconds after a finished simple job, "
-    "30 in a real conversation). shorter_answers: they want you to say less. Never call end because a job or an answer is "
+    "hold: they ask you to wait. stay: only to change how long you keep listening (normally 30 seconds). "
+    "shorter_answers: they want you to say less. Never call end because a job or an answer is "
     "finished, and never for a request or a question, even one that has a goodbye word in it (how to say goodbye in another "
     "language is a question).")
 
@@ -75,10 +75,6 @@ def means_goodbye(words: str) -> bool:
     text = " ".join(text.split())
     rest, found = _GOODBYE.subn(" ", text)
     return bool(found) and not _FILL.sub(" ", rest).strip()
-
-
-def is_question(words: str) -> bool:
-    return bool(_QUESTION.search((words or "").strip()))
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:

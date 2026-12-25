@@ -391,6 +391,8 @@ class _Convo:
         self.turn_done = False  # Google finished SENDING the answer (turn_complete); it may still be playing for many seconds
         self.quiet_since = None  # when playback really ended after that
         self.last_voice_at = float("-inf")  # last mic block that sounded like speech (seen locally, no transcript needed)
+        # for the closing line, since his voice last played: loudest mic block, when the mic reopened, the boost then
+        self.loudest, self.mic_open_at, self.mic_last_at, self.boost = 0.0, 0.0, float("-inf"), 1.0
         self.held_for_speech = None  # since when talk has been keeping a line open that was due to close
         self.spoke_at = float("-inf")  # the same, as judged by the voice detector: it hears a quiet mic too
         self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
@@ -428,7 +430,6 @@ class _Convo:
         self.shorter = False
         self.decision = ""  # what the model decided about this turn
         self.end_asked = None  # turn in which the model asked to end before your words for it had arrived
-        self.question_answered = False  # the last thing was a question and it has its answer: listen AFTER_JOB seconds
         self.answering_here = False  # this PC is writing the answer Google has not given yet
         self.why_closed = ""
         self.job = None  # the web_task running now (one at a time)
@@ -974,6 +975,11 @@ class LiveSession:
         def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
             self._recent.append(chunk)
             level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
+            convo.loudest = 0.0 if player.busy() else max(convo.loudest, float(level))
+            now = self.clock()
+            if now - convo.mic_last_at > 0.5:  # no blocks arrive while the mic is shut
+                convo.mic_open_at = now
+            convo.mic_last_at, convo.boost = now, getattr(getattr(source, "auto_gain", None), "gain", 1.0)
             if level > config.LIVE_VOICE_LEVEL:
                 convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
             for out in (gate.feed(chunk) if gate else [chunk]):
@@ -1224,7 +1230,10 @@ class LiveSession:
     def _speech_before_close(self, convo, now):
         last = max(convo.last_voice_at, convo.spoke_at)
         heard = "no speech heard on this line" if last == float("-inf") else f"speech last heard {now - last:.1f} s before"
-        return f"[live] closing on silence: {heard}"
+        # WHY the level: it tells apart "you were not talking" from "the mic was too low to count"
+        mic = (f", mic open {now - getattr(convo, 'mic_open_at', now):.1f} s, loudest {getattr(convo, 'loudest', 0.0):.4f} "
+               f"(speech counts from {config.LIVE_VOICE_LEVEL}), boost {getattr(convo, 'boost', 1.0):.1f}x")
+        return f"[live] closing on silence: {heard}{mic}"
 
     def _countdown(self, convo, player, now):
         """The follow-up countdown starts when the voice has REALLY stopped (not at turn_complete, which comes while a long answer
@@ -1265,14 +1274,8 @@ class LiveSession:
         convo.deadline = (convo.window_from if ears else max(convo.quiet_since, convo.last_voice_at)) + window
 
     def _window(self, convo):
-        """How long the line stays open in silence: the model's choice, else by what just happened."""
-        if convo.window:
-            return convo.window
-        usual = idle_seconds()
-        job_done = bool(convo.acting - REPEATABLE) and convo.answered and not (convo.request and convo.request.spoken
-                                                                              and convo.request.spoken[-1].rstrip().endswith("?"))
-        # WHY only with the usual setting: FOLLOWUP_SECONDS or LIVE_FOLLOWUP_SECONDS changed in .env always wins
-        return conversation.AFTER_JOB if (job_done or convo.question_answered) and usual == conversation.AFTER_TALK else usual
+        """How long the line stays open in silence: your own setting, or longer when you asked him to wait."""
+        return max(convo.window or 0.0, idle_seconds())
 
     # --- is it really you? ---
     def _confirm_due(self, convo, now, say, ending=False):
@@ -1924,7 +1927,6 @@ class LiveSession:
                 convo.unchecked_since = now
             if not convo.turn_confirmed:
                 convo.real = None
-            convo.question_answered = False
             # your next words undo what the model decided about the turn before (the end, the hold)
             if (convo.ending or convo.window) and convo.turn_no > convo.control_turn and re.search(r"[a-z0-9]", it.text, re.I):
                 if convo.ending:
@@ -2178,8 +2180,6 @@ class LiveSession:
                 self._history.append((user, model))
                 mistakes.note(user, model)  # so "that was wrong" knows what it was about in Live too
                 convo.exchanges += 1
-        if model and not _PREAMBLE.match(model):
-            convo.question_answered = not model.rstrip().endswith("?") and conversation.is_question(user or convo.last_words)
         if user and not convo.ignored:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))
         convo.decision = ""
