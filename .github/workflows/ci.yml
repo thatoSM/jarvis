@@ -1,13 +1,25 @@
 name: CI
 
+# WHY only main for pushes: a push to a pull request already runs through pull_request, so it ran twice
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  part:
+    name: tests ${{ matrix.part }} of 5
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false  # every failure of a round shows at once
+      matrix:
+        part: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,4 +32,11 @@ jobs:
       # WHY: without it every test that judges a move is skipped without a word, and some had been broken for a while
       - run: sudo apt-get update && sudo apt-get install -y stockfish
       # No GEMINI_API_KEY is set here on purpose: the tests use a fake Gemini.
-      - run: python -m unittest discover tests -v
+      - run: python tests/shard.py ${{ matrix.part }} 5
+
+  test:
+    if: always()
+    needs: part
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.part.result }}" = "success"
