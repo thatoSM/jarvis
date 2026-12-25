@@ -173,6 +173,10 @@ class Talk(unittest.TestCase):
         self.assertFalse(self.r.c.ending)
 
     def test_hold_and_stay_set_the_listening_time(self):
+        for name, value in (("FOLLOWUP_SECONDS", config.FOLLOWUP_DEFAULT), ("LIVE_FOLLOWUP_SECONDS", 30.0)):  # other tests shorten these
+            patch = unittest.mock.patch.object(config, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.turn("wait a sec", {"action": "hold"})
         self.assertEqual(self.r.s._window(self.r.c), 60)
         self.turn("okay", {"action": "stay", "seconds": 8})
