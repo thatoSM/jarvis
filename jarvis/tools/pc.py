@@ -657,9 +657,9 @@ def _app_trouble(windows_before):
 
 
 def _searching() -> bool:
-    """You asked for a search box, so an unnamed spot is not a send arrow. "Search it and send it" still asks."""
+    """You asked for a search box, so an unnamed spot is not a send arrow. Any ASK FIRST word ("search it and send it") still asks."""
     said = intent.heard().lower()
-    return "search" in said and not re.search(r"\b(send|reply|post)\b", said)
+    return "search" in said and not myrules.asks_for(said)
 
 
 def _click_risk(x, y, button="left", double=False):
