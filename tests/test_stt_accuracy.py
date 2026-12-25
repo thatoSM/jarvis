@@ -38,7 +38,7 @@ class Fake:
         self.module = types.SimpleNamespace(WhisperModel=Model)
 
 
-def make(fake, device="auto", gpu_info=None):
+def make(fake, device="auto", gpu_info=None, cuda=True):
     import importlib
     sys.modules.pop("jarvis.stt", None)  # other tests swap in a fake jarvis.stt; load the real one fresh
     stt = importlib.import_module("jarvis.stt")
@@ -46,7 +46,8 @@ def make(fake, device="auto", gpu_info=None):
     stt.WHISPER_MODEL, stt.WHISPER_BEAM, stt.WHISPER_DEVICE = "large-v3-turbo", 5, device
     with mock.patch.dict(sys.modules, {"faster_whisper": fake.module}), \
             mock.patch.object(gpu, "read", return_value=gpu_info), mock.patch.object(stt, "_add_nvidia_dll_dirs"), \
-            mock.patch.object(config, "WHISPER_BEAM", 5), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"):
+            mock.patch.object(config, "WHISPER_BEAM", 5), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"), \
+            mock.patch.object(stt.packs, "cuda_installed", return_value=cuda):
         return stt.Transcriber()
 
 
@@ -79,6 +80,12 @@ class Choice(unittest.TestCase):
         t = make(fake, gpu_info=info())
         self.assertEqual(fake.built[0], ("large-v3-turbo", "cuda", "int8_float16"))
         self.assertEqual(t.device, "GPU")
+
+    def test_on_windows_without_the_graphics_card_files_the_gpu_is_not_tried(self):
+        fake = Fake()
+        with mock.patch.object(sys, "platform", "win32"), mock.patch("builtins.print"):
+            make(fake, gpu_info=info(), cuda=False)
+        self.assertEqual([b[1] for b in fake.built], ["cpu"])
 
     def test_hot_gpu_uses_small_on_cpu(self):
         fake = Fake()
