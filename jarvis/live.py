@@ -1274,10 +1274,8 @@ class LiveSession:
         convo.deadline = (convo.window_from if ears else max(convo.quiet_since, convo.last_voice_at)) + window
 
     def _window(self, convo):
-        """How long the line stays open in silence: the model's choice, else by what just happened."""
-        if convo.window:
-            return convo.window
-        return idle_seconds()  # FOLLOWUP_SECONDS / LIVE_FOLLOWUP_SECONDS in .env always wins
+        """How long the line stays open in silence: your own setting, or longer when you asked him to wait."""
+        return max(convo.window or 0.0, idle_seconds())
 
     # --- is it really you? ---
     def _confirm_due(self, convo, now, say, ending=False):

@@ -1,9 +1,12 @@
 """The 25 December 19:02-19:45 jobs, and one test for each safety rule that stays."""
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import night_1225 as night
-from jarvis import claims, fileguard, myrules, uia
+import replay
+from jarvis import claims, config, fileguard, myrules, stopflag, uia
 from jarvis import result as res
 from jarvis.tools import pc
 
@@ -19,6 +22,30 @@ class TonightsJobs(unittest.TestCase):
         claims.done.clear()
         self.assertTrue(claims.unproven(None, "Done."))
         self.assertEqual(claims.honest(None, "I've closed it."), "I tried, but I can't confirm it worked.")
+
+
+class HangUpAt1942(unittest.TestCase):
+    """19:42:11 the model tried to end after a job and was refused; an 8 s rule then closed the line on a 30 s setting."""
+
+    def setUp(self):
+        for name, value in (("DATA_DIR", Path(tempfile.mkdtemp())), ("FOLLOWUP_SECONDS", config.FOLLOWUP_DEFAULT),
+                            ("LIVE_FOLLOWUP_SECONDS", 30.0)):
+            patch = mock.patch.object(config, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        stopflag.clear()
+        self.r = replay.Replay(self)
+
+    def test_your_thirty_seconds_count_after_a_job(self):
+        r = self.r
+        r.fake("pc_tabs", "Switched to the weather tab.")
+        r.recv(said="Navigate to the tab so I can see.")
+        r.calls("pc_tabs", action="switch", names=["weather"], target="browser")
+        self.assertIn("NOT ENDED", r.calls("conversation_control", action="end"))
+        r.says("I've switched to the weather tab so you can see it.")
+        self.assertEqual(r.s._window(r.c), 30.0)
+        r.calls("conversation_control", action="stay", seconds=8)
+        self.assertEqual(r.s._window(r.c), 30.0)  # never shorter than your own setting
 
 
 class NamedTargets(unittest.TestCase):
