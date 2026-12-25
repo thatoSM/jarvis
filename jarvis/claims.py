@@ -24,7 +24,31 @@ _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when d
 LINES = {"act": "I did not actually do that: nothing was run.",
          "save": "I haven't saved anything: nothing was run. Say \"remember that\" and what to keep.",
          "remove": "I haven't removed anything: nothing was run.",
-         "send": "I haven't sent anything: nothing was run."}
+         "send": "I haven't sent anything: nothing was run.",
+         "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
+
+
+# "I'll keep an eye out and close it once it launches": a promise to act later. The only later thing a tool can start is a timer.
+_ILL = r"\bI(?:'ll| will| shall|'m going to| am going to|'m gonna)\b"
+_WHEN = r"\b(?:when|once|whenever|as soon as|the moment)\s+(?!you\b|your\b|you're\b|I\b|I'm\b|I've\b)"
+_LATER = re.compile(
+    rf"{_ILL}(?:\s+\w+){{0,4}}?\s+(?:keep(?:ing)?\s+(?:\w+\s+){{0,2}}?(?:eye|watch|tabs|checking|monitoring)(?!\s+on the board)|watch for|monitor|look out|"
+    rf"wait (?:for(?!\s+(?:you|your)\b)|until(?!\s+you)|till(?!\s+you))|remind you|notify|alert you)"
+    rf"|\bI(?:'m| am)\s+(?:now\s+)?(?:keeping an eye|watching for|waiting for(?!\s+(?:you|your)\b)|monitoring)\b"
+    rf"|{_ILL}[^.!?]{{0,80}}?{_WHEN}"  # I'll close it once it launches
+    rf"|{_WHEN}[^.!?,]{{0,60}},?\s*{_ILL}",  # once it launches, I'll close it
+    re.I)
+_LATER_NOT = re.compile(r"\b(?:not|never|nothing|no)\b|n't\b|\b(?:should|shall|would|can|could|may) I\b", re.I)
+_HANDS = re.compile(r"\b(?:close|click|press|type|send|launch|start|play|pause|mute|quit|shut|switch|minimi[sz]e)\b", re.I)  # a timer cannot
+_ASKS_LATER = re.compile(r"\b(?:when|once|as soon as|whenever|after)\b.{3,}|\b(?:remind me|keep an eye|watch (?:for|out|the)|wait (?:for|until|till))\b", re.I)
+
+
+def _later(sentence: str, ran: set) -> bool:
+    """True when `sentence` promises something for later that nothing was started to do."""
+    found = _LATER.search(sentence)
+    if not found or sentence.rstrip().endswith("?") or _LATER_NOT.search(sentence[:found.end()]):
+        return False
+    return "set_timer" not in ran or bool(_HANDS.search(sentence))
 
 
 def _kind(verb):
@@ -37,6 +61,8 @@ def unproven(req, text: str, words: str = "") -> str:
     ran = {name for name, r in (req.results if req is not None else ()) if r.status == "ok"}
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
     for sentence in _SENTENCES.split((text or "").strip()):
+        if _later(sentence, ran):
+            return "later"
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
         if not match:
@@ -65,5 +91,5 @@ def honest(req, text: str, words: str = "") -> str:
 
 
 def asks_write(words: str) -> bool:
-    """True when what you said asks for something to be saved, removed or sent: his answer is then checked whole."""
-    return bool(_ASKS_WRITE.search(words or ""))
+    """True when what you said asks for something to be saved, removed, sent or done later: his answer is then checked whole."""
+    return bool(_ASKS_WRITE.search(words or "") or _ASKS_LATER.search(words or ""))

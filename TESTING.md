@@ -1048,3 +1048,7 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 1. Open Notepad with any saved file, select some words, then say "hey jarvis, type hello". It must ask "Replace the text you have selected in ...?". Say no: nothing changes.
 2. Click so nothing is selected, say "hey jarvis, type hello". It must type without asking.
 3. Open a `.env` file in Notepad, then put your browser partly over it. Say "hey jarvis, what's on my screen?". It must say a secret file is on screen. Minimise the `.env` window and ask again: it answers.
+
+## No false promises
+1. Say "close Notepad when Calculator appears". Jarvis should say he can't watch for that yet, not "I'll keep an eye out".
+2. Say "set a timer for one minute". He should confirm it as before and tell you when it ends.
