@@ -282,6 +282,7 @@ def play(page, number, colour, kind, picker, rng, args, records, problems, save)
         time.sleep(max(0.0, args.think - (time.monotonic() - began)))
         truth = checking.result()
         chesscoach._last.update(at=0.0, board=None, mine=None, info=None, scores=None)
+        ready = (chesscoach._engine["it"] is not None, board.fen() in chesscoach._cache)  # why a slow one was slow
         reply, text, took = say(words)
         where = f"game {number} ({'White' if colour == 'w' else 'Black'}, {kind}) move {board.fullmove_number} {board.san(move)}: {words!r}"
         row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False,
@@ -301,7 +302,7 @@ def play(page, number, colour, kind, picker, rng, args, records, problems, save)
             if not (reply.own_voice and text):
                 problems.append(f"{where}: not one answer in the coach's voice")
             if not row["fast"]:
-                problems.append(f"{where}: took {took:.2f}s")
+                problems.append(f"{where}: took {took:.2f}s (engine running: {ready[0]}, position got ready: {ready[1]})")
             _, idea, _ = say("why?")
             wrong = why_problem(idea)
             row["why"] = not wrong
