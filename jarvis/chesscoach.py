@@ -803,7 +803,43 @@ def _challenges(board, move) -> str:
     after = board.copy()
     after.push(move)
     hit = [s for s in after.attacks(move.to_square) if after.color_at(s) == after.turn and after.piece_type_at(s) == chess.PAWN]
-    return f"it challenges their pawn on {chess.square_name(hit[0])}" if hit else ""
+    return f"it hits their {chess.square_name(hit[0])} pawn" if hit else ""
+
+
+def _gain(board, move) -> str:
+    """What the move does for you, in a few plain words ("it saves your bishop" style), each checked on the board.
+    "" when there is nothing that plain to say."""
+    import chess
+    text = idea(board, move)
+    if text == "it brings a piece into the game":
+        return f"it brings your {NAMES[board.piece_type_at(move.from_square)]} out"
+    if text.startswith("it attacks the "):
+        return f"it attacks their {text.split()[3]}"
+    if text != "Stockfish likes it best":
+        return text
+    if found := _challenges(board, move):
+        return found
+    after = board.copy()
+    after.push(move)
+    side, piece = board.turn, board.piece_type_at(move.from_square)
+    for square in after.attacks(move.to_square):
+        if after.color_at(square) == side and after.piece_type_at(square) != chess.KING and board.is_attacked_by(not side, square) \
+                and move.from_square not in board.attackers(side, square):
+            return f"it defends your {_thing(after, square)}"
+    if piece == chess.PAWN and chess.square_name(move.to_square) in _CENTRE:
+        return "it takes the centre"
+    for square in after.pieces(chess.BISHOP, side):
+        if square != move.to_square and len(board.attacks(square) & ~board.occupied_co[side]) == 0 \
+                and len(after.attacks(square) & ~after.occupied_co[side]) > 0:
+            return "it frees your bishop"
+    return ""
+
+
+def _thing(board, square) -> str:
+    """"bishop", or "c4 pawn": a pawn needs its square to mean anything."""
+    import chess
+    piece = board.piece_type_at(square)
+    return f"{chess.square_name(square)} pawn" if piece == chess.PAWN else NAMES[piece]
 
 
 def _wins(board, line):
@@ -841,20 +877,20 @@ def _about_better(board, move, best, best_line, my_line, best_score) -> str:
     if lost:
         from . import chesswhy
         piece, square = lost
-        keeps = square not in chesswhy.loose(board, best) and (_wins(board, best_line) or (0, None))[1] != square
-        where = f"{chess.square_name(square)} " if piece == chess.PAWN else ""
-        on = "" if piece == chess.PAWN else f" on {chess.square_name(square)}"
-        thing = f"your {where}{NAMES[piece]}{on}"
-        return f"It stops {_them(board)} winning {thing}." if keeps else f"Yours lets {_them(board)} win {thing}."
+        after = board.copy()
+        after.push(best)
+        left = chesswhy.loose(board, best)
+        keeps = square not in left and (_wins(board, best_line) or (0, None))[1] != square \
+            and not any(after.piece_type_at(s) == piece for s in left)
+        thing = f"{chess.square_name(square)} pawn" if piece == chess.PAWN else NAMES[piece]
+        return f"It saves your {thing}." if keeps else f"Your move loses the {thing}."
     if best_score.is_mate() and best_score.mate() > 0:
         return "It forces mate."
     if drawback(board, move).startswith("shuts in") and not drawback(board, best).startswith("shuts in"):
-        return "Yours shuts in your bishop."
-    text = idea(board, best)
-    if text == "Stockfish likes it best":
-        text = _challenges(board, best) or purpose(board, best)
-    if "quiet move" not in text:
-        return f"It {text.removeprefix('it ')}." if not text.startswith("it is") else f"{text.capitalize()}."
+        return "It keeps your bishop free."
+    text = _gain(board, best)
+    if text:
+        return f"{text[0].upper()}{text[1:]}."
     if len(my_line) > 1:
         after = board.copy()
         after.push(move)
@@ -867,10 +903,8 @@ def _reason(board, move, best, top, what, named, my_score, my_line, best_score, 
     if top:
         if what == "great" and named is not None:
             return "Only good move."
-        text = idea(board, move)
-        if text == "Stockfish likes it best":
-            text = _challenges(board, move) or purpose(board, move)
-        if "quiet move" in text:
+        text = _gain(board, move)
+        if not text:
             after = board.copy()
             after.push(move)
             if after.is_game_over():
@@ -881,7 +915,7 @@ def _reason(board, move, best, top, what, named, my_score, my_line, best_score, 
                 from . import chesswhy
                 reply = chesswhy._best(after)
             return f"{_them(board)}'s best reply is {_say_move(after, reply).split(',')[0]}."
-        text = "it develops a piece" if text in ("it brings a piece into the game", "brings a piece into the game") else text
+        text = "it develops a piece" if text.startswith("it brings your ") else text
         text = text.removeprefix("it is ").removeprefix("it ")  # said aloud, every word costs time
         return f"{text[0].upper()}{text[1:]}."
     if named is None:  # not checked yet: only what the board itself shows, the better move follows

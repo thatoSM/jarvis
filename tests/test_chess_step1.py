@@ -41,6 +41,16 @@ class Step1(unittest.TestCase):
         self.assertRegex(str(said), r"^(Inaccuracy|Mistake)\. Better is [^.]+\. \w.+\.$")
         self.assertGreater(len(said.caption), len(str(said)))  # the fuller explanation is shown, not spoken
 
+    def test_reasons_are_short_and_say_what_the_move_does_for_you(self):
+        board = chess.Board(BG5)
+        nf3, bg5 = board.parse_san("Nf3"), board.parse_san("Bg5")
+        after = board.copy()
+        after.push(bg5)
+        line = [bg5, after.parse_san("dxc4")]
+        self.assertEqual(chesscoach._about_better(board, bg5, nf3, [nf3], line, chess.engine.Cp(34)), "It saves your c4 pawn.")
+        a4 = chess.Board(A4)
+        self.assertEqual(chesscoach._gain(a4, a4.parse_san("e4")), "it takes the centre")
+
     def test_bg5_is_not_called_good(self):
         # the 4-second scores for that position (Nf3 +34, Bg5 -28). Fixed here: at the limit, a short search differs by machine
         board = chess.Board(BG5)
