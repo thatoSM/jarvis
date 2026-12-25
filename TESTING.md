@@ -1053,3 +1053,7 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 1. Open an empty Notepad, close Calculator, then say "close Notepad when Calculator appears" and open Calculator. Notepad's window should close and Jarvis should say so.
 2. Say "set a timer for one minute". He should confirm it as before and tell you when it ends.
 3. Say "close the browser when the download finishes". He can only watch for windows, so he should say he can't watch for that.
+
+## Looking up programs is never refused
+1. With League or Steam open, say "close the Riot Client" (or "close Steam"). He should not answer that you did not ask about the computer.
+2. Say "tell me a joke". He should not mention disks or temperatures.

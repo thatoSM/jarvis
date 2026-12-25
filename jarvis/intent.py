@@ -1,6 +1,7 @@
-"""Did the user ask about the computer? Tools that report on the PC (system_check, system_details) only answer when the
-user's own words are about it. WHY in code and not only in the prompt: a small local model sometimes calls system_check
-by itself and then reads out disk or temperature news nobody asked for."""
+"""Did the user ask about the computer? Only for the small model on this PC: its report tools (system_check, system_details)
+answer only when your words are about the computer, because it sometimes calls them by itself and reads out disk news nobody
+asked for. Google's models are never refused by a word list ("close the red client" needs the list of programs): when the words
+do not sound like the computer, the report only carries a note to use it for the job and not to read out PC news."""
 import re
 import threading
 
@@ -34,15 +35,25 @@ def set_user_text(text):
     _state.text = text
 
 
+def set_local(on):
+    """True while the model on this PC is running a tool."""
+    _state.local = on
+
+
 def heard():
     """What the user said (thread-local, set by the Live tool runner and the text path), or ''."""
     return getattr(_state, "text", None) or ""
 
 
-def asked_about_pc() -> bool:
-    """True when the current question is about the PC. With no question on record (direct calls, tests) it is allowed."""
+def about_pc() -> bool:
+    """Do your words sound like a question about the computer? With none on record they are taken to."""
     text = getattr(_state, "text", None)
     return True if text is None else bool(_PC_WORDS.search(text))
+
+
+def asked_about_pc() -> bool:
+    """May a report tool run? Always, except for the small model on this PC when the words are about something else."""
+    return not getattr(_state, "local", False) or about_pc()
 
 
 def tab_only() -> bool:
@@ -58,5 +69,7 @@ def search_type_only() -> bool:
             and not re.search(r"\b(page|website|site|browser|tab|enter|open|launch|start|run)\b", said))
 
 
+QUIET_NOTE = ("(Use this only for what the user asked. Do not mention disks, temperatures or system health unless that "
+              "answers them.)\n")
 NOT_ASKED = ("The user did not ask about the computer, so do not report on it. "
              "Answer what they actually asked and do not mention disks, temperatures or system health.")

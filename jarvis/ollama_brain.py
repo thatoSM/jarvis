@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, intent, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -185,9 +185,12 @@ class OllamaBrain:
         try:
             if isinstance(arguments, str):  # some models send the arguments as a JSON string
                 arguments = json.loads(arguments or "{}")
+            intent.set_local(True)
             return str(tool(**clean_arguments(tool, arguments)))
         except Exception as err:  # the model should see the problem and try again or explain it
             return f"Tool {name} failed: {err}"
+        finally:
+            intent.set_local(False)
 
     def _pick_model(self):
         """The preferred model when it fits on the card now, else the small fallback. Whisper is never pushed off the card."""
