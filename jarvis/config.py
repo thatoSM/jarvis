@@ -25,10 +25,9 @@ LIVE_VOICE = os.getenv("LIVE_VOICE", "").strip()  # a Gemini Live voice name, e.
 # Google decides when you have finished speaking. HIGH + a short silence = a faster answer, but a pause can end your turn.
 LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()  # HIGH, LOW, or empty = Google's default
 LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "400").strip() or 0)  # 0 = Google's default
-LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is not started until you have been quiet this long (0 = off)
+LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "0.6"))  # his answer is not started until you have been quiet this long (0 = off)
 LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting
 LIVE_ACK_TEXT = os.getenv("LIVE_ACK_TEXT", "On it.").strip()  # said in the Live voice when a job will take longer than about 1.5 s; empty = off
-LOCAL_EARS_WAIT = float(os.getenv("LOCAL_EARS_WAIT", "0.4"))  # an "open ..." command waits this long for this PC's second hearing, then goes
 END_LINGER_SECONDS = float(os.getenv("END_LINGER_SECONDS", "5"))  # after the goodbye: this long to carry on before the line closes
 LIVE_NO_SPEECH_SECONDS = float(os.getenv("LIVE_NO_SPEECH_SECONDS", "8"))  # nobody speaks after the wake word: the line closes
 LIVE_MAX_SECONDS = float(os.getenv("LIVE_MAX_SECONDS", "300"))  # hard limit for one conversation (the free tier also caps session length)

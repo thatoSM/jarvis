@@ -48,8 +48,6 @@ Changed:
 - When your words look like a PC task, the front window is read ahead. It is thrown away if older than `PC_FRESH_SECONDS`, or if anything was clicked or typed since.
 - Google ends your turn after 400 ms of silence (`LIVE_SILENCE_MS`, `LIVE_END_SENSITIVITY`). **A 1 s pause therefore does end the turn at Google.** Jarvis holds the answer until you have been quiet 1.1 s (`LIVE_PAUSE_GRACE`) and drops it if you carry on. Replayed with a scripted model only.
 - Thinking is set to the minimum (`LIVE_THINKING`); the log says whether the model took it. Google's docs say the minimum is also the default, so expect no gain.
-- An open, switch or time command waits 0.4 s for this PC's second hearing, then goes with Google's words (`LOCAL_EARS_WAIT`). Before it waited as long as that took. Close, delete and send still wait.
-- Limit: a job done with `pc_steps` is not learned by muscle memory (it learns only from single tool calls).
 
 Check on the PC: say "game mode off" first (it was still on at 11:12, which blocked screen looks and put Whisper on the CPU). Then ask what is on your screen, give one command with a 1 s pause in the middle, and run `Get-Content data\live-turns.csv -Tail 10`.
 

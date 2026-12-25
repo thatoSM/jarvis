@@ -693,7 +693,6 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         double: True for a double click (opens things).
     """
     before, el = _before_shot(), element_at(x, y)
-    request.clicked_on(el[3] if el else "")
     picture = _grab_sig() if fastpc.on() else None
     uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
@@ -863,7 +862,6 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     """
     before = _before_shot()
     field = element_at(x, y)
-    request.clicked_on(field[3] if field else "")
     # clear=True in a document has already asked its own question
     no = None if clear and _type_reason(text, x, y, press_enter, clear) else _keep_selection()
     if no is not None:

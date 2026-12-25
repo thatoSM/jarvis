@@ -360,12 +360,6 @@ Jarvis has his own Chrome window with its own profile (`data\chrome-profile`), s
 - **Why:** the app's Why page shows what he saw and chose.
 - **Off:** "turn off browser agent".
 
-## Muscle memory
-A job of two steps or more that worked is saved in `data\muscle.json` by app and control name, never by screen position.
-Next time it runs with no Google call; the first replay is its check. Say "undo that" to reverse it. He starts it before you finish talking
-only after that undo has worked once. Nothing that asks yes or no, and no password or words you did not say, is ever saved.
-Delete `data\muscle.json` to make him forget.
-
 ## Tests: 20 sample commands
 
 ```powershell
