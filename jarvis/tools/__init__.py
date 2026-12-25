@@ -12,6 +12,7 @@ from .studystash import search_studystash
 from .system import system_action, system_check, system_details
 from .time_tool import get_time
 from .timers import cancel_timer, list_timers, set_timer
+from .watcher import close_when_appears, stop_watching_windows, tell_when_appears
 
 
 def offline_help() -> str:
@@ -26,6 +27,7 @@ ALL_TOOLS = [
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
     set_timer, list_timers, cancel_timer, offline_help, restart_jarvis,
+    tell_when_appears, close_when_appears, stop_watching_windows,
 ]
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS

@@ -79,7 +79,8 @@ ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need
 SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"open_app", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
-               "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME}
+               "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME,
+               "tell_when_appears", "close_when_appears", "stop_watching_windows"}
 # the one update for a long job, by what is running: recorded once in his voice, like "On it."
 UPDATES = {"web_lookup": "Still reading the page", "web_research": "Still reading the pages", "web_search": "Still searching",
            "pc_read_screen": "Still reading the screen"}
