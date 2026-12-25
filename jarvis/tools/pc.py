@@ -657,9 +657,9 @@ def _app_trouble(windows_before):
 
 
 def _searching() -> bool:
-    """You asked for a search box, so an unnamed spot is not a send arrow. "Search it and send it" still asks."""
+    """You asked for a search box, so an unnamed spot is not a send arrow. Any ASK FIRST word ("search it and send it") still asks."""
     said = intent.heard().lower()
-    return "search" in said and not re.search(r"\b(send|reply|post)\b", said)
+    return "search" in said and not myrules.asks_for(said)
 
 
 def _click_risk(x, y, button="left", double=False):
@@ -693,7 +693,6 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         double: True for a double click (opens things).
     """
     before, el = _before_shot(), element_at(x, y)
-    request.clicked_on(el[3] if el else "")
     picture = _grab_sig() if fastpc.on() else None
     uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
@@ -863,7 +862,6 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     """
     before = _before_shot()
     field = element_at(x, y)
-    request.clicked_on(field[3] if field else "")
     # clear=True in a document has already asked its own question
     no = None if clear and _type_reason(text, x, y, press_enter, clear) else _keep_selection()
     if no is not None:

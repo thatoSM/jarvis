@@ -454,7 +454,7 @@ def real_session(stt_transcribe):
 
     def make(source_factory, player_factory):
         live = LiveSession(source_factory=source_factory, player_factory=player_factory)
-        live.local_handler = localcmd.try_local
+        live.local_handler = localcmd.try_plain
         live.transcribe = stt_transcribe
         if config.SIGHT and config.PC_CONTROL:
             from ..main import make_sight

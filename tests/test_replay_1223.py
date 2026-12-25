@@ -449,26 +449,6 @@ class ClaimedWithNoTool(unittest.TestCase):
         self.assertTrue(r.says("I've opened Notepad."))
 
 
-class NoiseStaysSilent(unittest.TestCase):
-    """17:25-17:27: room noise came out of Google as Swahili and French, and every line was answered."""
-
-    def test_nothing_is_said_when_this_pc_hears_no_words(self):
-        r = replay.Replay(self)
-        for words in At1725.NOISE + ["Ecris. Chaque traine everyday au reveil perfect.", "Okay.", "Switch it back."]:
-            r.hears(words, whisper="")
-            self.assertFalse(r.says("I am here and ready to help whenever you need me."), words)
-            r.finish()
-        self.assertNotIn("ready to help", r.heard_by_you())
-
-    def test_you_are_answered_after_the_noise(self):
-        r = replay.Replay(self)
-        r.hears("Tafadhali", whisper="")
-        r.says("I'm listening.")
-        r.finish()
-        r.hears("What is the capital of Peru?", whisper="What is the capital of Peru?")
-        self.assertTrue(r.says("The capital of Peru is Lima."))
-
-
 class RefusalText(unittest.TestCase):
     """15:46:31: "Not saved: the user's name is always ..., whatever the transcript says." was read aloud."""
 
@@ -583,34 +563,11 @@ class At0737Background(unittest.TestCase):
     "Jarvis: Opened https://www.youtube.com in the browser." was printed for it."""
     VIDEO = "more boats sailing past harbour"
 
-    def test_ignored_talk_gets_no_reply_no_command_and_no_tool(self):
-        r = replay.Replay(self)
-        local(r)
-        opened = []
-        patched(self, apps, "open_website", lambda url: opened.append(url) or res.ok("Opened it.", "scripted"))
-        r.c.local_answer = "Opened https://www.youtube.com in the browser."  # left over from 07:35:42
-        r.fake("open_app", "Opened youtube.")
-        r.hears(self.VIDEO, whisper="")
-        r.recv(said=" open youtube")  # a late scrap of the same turn
-        r.settle()
-        self.assertEqual(r.calls("open_app", app_name="youtube"), live.ALREADY_DONE)
-        self.assertFalse(r.says("Sure, opening it."))
-        self.assertEqual((opened, r.ran), ([], []))
-        self.assertNotIn("Opened", r.heard_by_you())
-
     def test_the_local_answer_is_not_kept_after_the_turn_has_closed(self):
         r = replay.Replay(self)
         r.c.local_answer = "Opened it."  # the command finished after Google had closed the turn
         r.s._note_local(r.c, "Open my YouTube app.", "Opened it.", r.lines.append)
         self.assertEqual(r.c.local_answer, "")
-
-    def test_you_are_answered_after_it(self):
-        r = replay.Replay(self)
-        r.hears("Tafadhali", whisper="")
-        self.assertFalse(r.says("I'm listening."))
-        r.finish()
-        r.hears("What is the capital of Peru?", whisper="What is the capital of Peru?")
-        self.assertTrue(r.says("The capital of Peru is Lima."))
 
     def turn(self, r, words, whisper, answer):
         r.hears(words, whisper=whisper)

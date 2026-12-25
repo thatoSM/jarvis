@@ -55,8 +55,6 @@ def finish(req, path: str):
     if req is None or req.traced:
         return None
     req.traced = True
-    from . import muscle
     from .browser import scripts
-    muscle.learn(req)  # a multi-step job that worked is remembered
     scripts.learn(req)
     return write(req, req.words, " ".join(req.spoken), path)

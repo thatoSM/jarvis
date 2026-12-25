@@ -12,7 +12,7 @@ from pathlib import Path
 from . import config, health, memory
 
 KEEP = 7
-FILES = ("my-rules.txt", "rules.json", "routines.json", "muscle.json", "features.json", "corrections.json", "app.json", "mic.json", "captions.json")
+FILES = ("my-rules.txt", "rules.json", "routines.json", "features.json", "corrections.json", "app.json", "mic.json", "captions.json")
 DAY = "%Y-%m-%d"
 
 

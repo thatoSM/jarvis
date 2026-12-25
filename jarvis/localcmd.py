@@ -6,7 +6,6 @@ import re
 import sys
 
 from . import confirm, correction, names, overlay, stopflag
-from . import muscle
 from .browser import scripts
 from . import hearing
 from . import result as res
@@ -92,11 +91,6 @@ def matches(text) -> bool:
     return bool(ENABLED and t and next(_jobs(t, text, strict=True), None))
 
 
-def reads_only(text) -> bool:
-    """The time and the date change nothing: an answer Gemini has already started is left alone."""
-    return bool(re.fullmatch(rf"(?:{TIME}|{DATE})", _bare(text)))
-
-
 def mark_unsure():
     _state["unsure"] = True
 
@@ -121,12 +115,34 @@ def _jobs(t, original="", strict=False):
     yield from features.jobs(t, original or t)  # optional features; all off by default, so this yields nothing
     if job := localextra.job(t, original or t, strict):
         yield job
-    if job := _basic(t, strict):
+    if job := _command(t, strict) or _more(t):
         yield job
-    elif found := muscle.match(original or t):
-        yield lambda: muscle.replay(found[0], found[2])
     elif saved := scripts.match(original or t):
         yield lambda: scripts.replay(*saved)
+
+
+def _plain_jobs(t, original):
+    """While the live model listens the PC does only what needs no guessing: a stop, a whole-sentence "open X" or "close X",
+    and the exact switches and commands the model has no tool for (chess, game mode, volume ...)."""
+    from . import features, windowcmd
+    yield from features.jobs(t, original or t)
+    if job := _command(t, strict=True):
+        yield job
+    elif t.startswith("close ") and (job := windowcmd.job(t)):
+        yield job
+
+
+def plain(text) -> bool:
+    """Would the PC do these words itself while Live runs? Looks only."""
+    t = _bare(text)
+    return bool(names.would_answer(text) or (ENABLED and t and next(_plain_jobs(t, text), None)))
+
+
+def try_plain(text):
+    answered = names.answer(text)  # "Chrome or Chromecast?" -> "Chrome"
+    if answered is not None or not ENABLED:
+        return answered
+    return next((reply for job in _plain_jobs(_bare(text), text) if (reply := job()) is not None), None)
 
 
 def _run(t, original=""):
@@ -169,17 +185,11 @@ def _scroll(t, way):
     return "Scrolled."
 
 
-def _basic(t, strict=False):
+def _command(t, strict=False):
     if stopflag.is_stop_phrase(t):
         return lambda: "Okay, stopped."  # nothing is running (this is a new request): a stop flag now would only block the next real request
-    if re.fullmatch(TIME, t):
-        return lambda: "It is " + time_tool.get_time().split(", ")[-1] + "."
-    if re.fullmatch(DATE, t):
-        return lambda: "It is " + time_tool.get_time().rsplit(", ", 1)[0] + "."
-    if overlay.show_me_on() and re.search(r"\b(volume|mute|unmute|louder|quieter|scroll)\b", t):
+    if overlay.show_me_on() and re.search(r"\b(volume|mute|unmute|louder|quieter)\b", t):
         return lambda: "Show-me mode is on, so I did not press anything. Say stop show me and ask again."
-    if m := re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t):
-        return lambda: _timer(t, m)
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(up|louder)|turn (?:it|the volume) up|volume up", t):
         return lambda: _volume_step(t, "up")
     if re.fullmatch(r"(?:turn )?(?:the )?(?:volume )?(down|quieter)|turn (?:it|the volume) down|volume down", t):
@@ -188,8 +198,6 @@ def _basic(t, strict=False):
         return _mute
     if m := re.fullmatch(r"(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent)?", t):
         return lambda: _level(max(0, min(100, int(m.group(1)))))
-    if m := re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t):
-        return lambda: _scroll(t, m.group(1))
     m = re.fullmatch(r"(?:open|go to|launch|start)(?: up)? (?:the )?([a-z0-9' ]{2,60}?)( website| site| app| application| game| program)?"
                      r"(?: on (?:my|the) (?:pc|computer|laptop))?(?: for me)?(?: please)?", t)
     if m:
@@ -209,6 +217,21 @@ def _basic(t, strict=False):
         if strict and names.resolve(name, _known())[0] not in ("act", "ask"):
             return None
         return lambda: _open_the_app(t, name) if wants_app else _open(t, name)
+    return None
+
+
+def _more(t):
+    """More that needs no model: used only when the live model is not the one listening."""
+    if re.fullmatch(TIME, t):
+        return lambda: "It is " + time_tool.get_time().split(", ")[-1] + "."
+    if re.fullmatch(DATE, t):
+        return lambda: "It is " + time_tool.get_time().rsplit(", ", 1)[0] + "."
+    if overlay.show_me_on() and t.startswith("scroll "):
+        return lambda: "Show-me mode is on, so I did not press anything. Say stop show me and ask again."
+    if m := re.fullmatch(rf"(?:set|start|put|make)(?: me)?(?: a| an)? timer (?:for |of )?{_NUM} (second|minute|hour)s?", t):
+        return lambda: _timer(t, m)
+    if m := re.fullmatch(r"scroll (up|down)(?: a bit| a little| some| more)?", t):
+        return lambda: _scroll(t, m.group(1))
     return None
 
 

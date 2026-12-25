@@ -6,7 +6,7 @@ A step names a control by its words, never by a number or a position. Words you 
 import json
 import re
 
-from .. import config, confirm, health, muscle, routines
+from .. import config, confirm, health, routines
 from .. import result as res
 
 REPLAYABLE = ("web_open", "web_click", "web_type", "web_press", "web_play", "web_look")
@@ -28,9 +28,14 @@ def _write(jobs) -> None:
     health.write_json(path(), jobs)
 
 
+def words_of(text) -> str:
+    text = re.sub(r"^\W*(?:(?:ok|okay|hey jarvis|jarvis|please|can you|could you)\W+)*", "", (text or "").strip(), flags=re.I)
+    return " ".join(text.lower().split()).strip(" .!?")
+
+
 def compile_steps(words: str, steps, watched: bool = False):
     """(template, steps), or None when it must not be saved."""
-    said = muscle.words_of(words)
+    said = words_of(words)
     if not said or routines.SECRET.search(said):
         return None
     out, blank = [], None
@@ -41,7 +46,7 @@ def compile_steps(words: str, steps, watched: bool = False):
         if any(routines.SECRET.search(str(v)) for v in args.values()):
             return None
         if name == "web_type" and not watched:
-            typed = muscle.words_of(str(args.get("text", "")))
+            typed = words_of(str(args.get("text", "")))
             if not typed or typed not in said or (blank and blank != typed):
                 return None  # words you did not say may be private: never saved
             blank, args["text"] = typed, "{text}"
@@ -87,7 +92,7 @@ def learn(req):
 
 def match(words, jobs=None):
     """(template, blank) for the script these words name exactly, else None."""
-    said = muscle.words_of(words)
+    said = words_of(words)
     for template in (load() if jobs is None else jobs):
         pattern = re.escape(template).replace(re.escape("{text}"), "(.+)")
         if found := re.fullmatch(pattern, said):

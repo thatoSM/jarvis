@@ -343,9 +343,8 @@ Everything that is not on these two lists, he just does.
 - After `-Mode enrol`, a yes to delete, send, buy, install or run must be in your voice.
 - Once a day your database, rules and settings are copied to `data\backup` (7 days kept, never `.env`). A broken one is restored at start.
 
-## Two hearings
-For a command, Google's words and Whisper's words are compared. He uses the one the PC can do, and asks "X or Y?" once when both fit but differ.
-Words in a language you did not speak are never answered. "No, I said ..." is remembered for next time (never for delete or send).
+## What the PC does before the model
+While Live runs, only a whole-sentence stop, "open X", "close X" and the exact switches and PC commands (chess coach, game mode, volume, brightness ...) are done without the model. Every other sentence goes to the model, which uses its tools.
 
 ## Browser agent
 
@@ -359,12 +358,6 @@ Jarvis has his own Chrome window with its own profile (`data\chrome-profile`), s
 - **Offers:** at most one small notification every 45 minutes, never during games. "No more offers" stops them.
 - **Why:** the app's Why page shows what he saw and chose.
 - **Off:** "turn off browser agent".
-
-## Muscle memory
-A job of two steps or more that worked is saved in `data\muscle.json` by app and control name, never by screen position.
-Next time it runs with no Google call; the first replay is its check. Say "undo that" to reverse it. He starts it before you finish talking
-only after that undo has worked once. Nothing that asks yes or no, and no password or words you did not say, is ever saved.
-Delete `data\muscle.json` to make him forget.
 
 ## Tests: 20 sample commands
 

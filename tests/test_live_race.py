@@ -49,7 +49,6 @@ class Race(unittest.TestCase):
         commands = {"open notepad": "Opened Notepad.", "open youtube": "Opened YouTube.", "what time is it": "It is 12:00."}
         clean = lambda text: text.strip().lower().rstrip(".?!")  # noqa: E731
         self.s.local_matcher = lambda text: clean(text) in commands
-        self.s.local_reads_only = lambda text: "time" in text
         self.s.local_handler = lambda text: self.done.append(clean(text)) or commands[clean(text)]
         self.s.local_speak = self.said.append
 
