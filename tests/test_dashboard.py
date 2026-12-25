@@ -398,7 +398,7 @@ class ToolTests(unittest.TestCase):
         self.answer = False
         self.assertIn("said no", self.act("close_program", "zorblax.exe"))
         self.assertEqual(self.host.asked_to_close, [])
-        self.assertIn("Close zorblax.exe? It is using 1200 megabytes in 2 process", self.questions[0])
+        self.assertIn("Close zorblax and lose any unsaved work?", self.questions[0])
         confirm.begin_turn()
         self.answer = True
         self.assertIn("Asked 2 zorblax.exe", self.act("close_program", "zorblax"))  # ".exe" optional

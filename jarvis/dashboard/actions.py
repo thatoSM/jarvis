@@ -37,7 +37,7 @@ def check_close(host, target):
 
 def ask_close(host, target):
     p = _running_app(_snapshot(), target)
-    return f"Close {p['name']}? It is using {p['rss'] / MB:.0f} megabytes in {p['count']} process(es). Unsaved work in it will be lost."
+    return f"Close {p['name'].removesuffix('.exe')} and lose any unsaved work?"
 
 
 def run_close(host, target):

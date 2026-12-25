@@ -77,7 +77,7 @@ stale prefix dropped, settle delay). The wake/VAD reset lives in `WakeListener.r
 | Cooldown | `VoiceLoop` | `SPEAK_COOLDOWN` seconds of ignoring the mic after he finishes (before FOLLOWUP, IDLE, and a yes/no answer). |
 | Transcript trust | `guard.py`, `Transcriber.transcribe_checked` | too quiet / too short / low confidence / phantom phrase -> nothing reaches the model. Only "unclear" real speech gets `Sorry, say that again?` (once per wake, LISTENING only; follow-up windows stay silent). |
 | Wake | `WakeListener.wait_for_wake_word` | `WAKE_FRAMES` blocks in a row >= `WAKE_THRESHOLD`; each wake is logged to `data/wake-triggers.csv`. |
-| Read-back | `confirm.ask` | every `@destructive` question starts with `I heard: "<transcript>".`; a yes must be <= 6 words with no "no". |
+| Read-back | `confirm.ask` | every `@destructive` question is the action alone (your words are not read back); a yes must be <= 6 words with no "no". |
 | Idle reset | `Brain.reset_if_idle`, `memory.reset_context` | after `CONTEXT_IDLE_SECONDS` the chat context is cleared (rows stay in the database). |
 | State colour | `status.py` -> `data/state.txt` -> tray poller | `_enter()` publishes idle/listening/thinking; the Speaker publishes speaking. |
 | Interruption log | `interruptlog.py` | one JSON line per reply with outcome and trigger numbers. |

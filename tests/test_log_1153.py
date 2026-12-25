@@ -143,7 +143,7 @@ class LogReplay(unittest.TestCase):
         gemini = self.run_it("send hello to the group", [("pc_type", {"text": "hello", "x": 400, "y": 300, "press_enter": True})],
                              "Sent.", desk)
         self.assertEqual(len(self.asked), 1, gemini.responses)
-        self.assertIn("send hello to the group", self.asked[0])  # the words that started it, although "On it." ended the turn
+        self.assertIn('Type "hello"', self.asked[0])  # the action, in one question: your request is not read back
         self.assertEqual([n for n, _a in desk.done], ["Type"])
 
     def test_close_four_tabs_behind_the_front_one_and_speak_once(self):
