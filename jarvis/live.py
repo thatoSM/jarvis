@@ -25,6 +25,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from .talkover import TalkOver
 from . import ack, checkpoint, chesstalk, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, muscle, names
@@ -240,6 +241,7 @@ class MicSource:
     def __init__(self, mic, muted=lambda: False, gain=True):
         self.mic, self.muted = mic, muted
         self.auto_gain = AutoGain(block_seconds=0.128) if gain else None  # your mic is quiet: lift it like the wake model does
+        self.overheard = None  # (pcm, muted): every block, so this PC can hear a new chess move over his voice
         self._stop = threading.Event()
         self._thread = None
 
@@ -258,9 +260,13 @@ class MicSource:
             with self.mic.listen("int16") as stream:
                 while not self._stop.is_set():
                     parts = [stream.read(512)[0].reshape(-1) for _ in range(4)]  # 4 x 32 ms = 128 ms per message
-                    if self.muted():
-                        continue
+                    muted = self.muted()
                     block = np.concatenate(parts)
+                    if self.overheard is not None:
+                        loud = self.auto_gain.apply(block, learn=False) if self.auto_gain is not None else block
+                        self.overheard(loud.astype(np.int16).tobytes(), muted)
+                    if muted:
+                        continue
                     if self.auto_gain is not None:
                         block = self.auto_gain.apply(block)
                     on_chunk(block.astype(np.int16).tobytes())
@@ -602,6 +608,7 @@ class LiveSession:
         self._running = None  # (loop, conversation, say) of the conversation in progress
         self._reading = False  # one of our lines is being read: the main connection's sound is not played over it
         self._line_lock = None
+        self._coach_lines = set()  # the tasks reading (or waiting to read) a chess line
         self._local_talking = False  # the local voice is speaking: no Live sound plays
         self._local_lock = threading.Lock()
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
@@ -665,6 +672,40 @@ class LiveSession:
         except RuntimeError:  # the conversation has just ended
             return None
 
+    def _cut_coach(self, player, say):
+        """A new move from you: what the coach is still saying, or waiting to say, is dropped."""
+        lines = [t for t in self._coach_lines if not t.done()]
+        for task in lines:
+            task.cancel()
+        self._coach_lines.clear()
+        if lines:
+            player.clear()
+            self._last_audio_end = 0.0  # no echo to wait out: your next words go straight through
+            if self.captions is not None:
+                self.captions.clear()
+            say("[live] your new move: the old answer is cut off")
+
+    def _talked_over(self, convo, player, audio, say):
+        """On the loop: you spoke while he was talking. This PC hears it; only a new chess move does anything."""
+        saying = " ".join([t for at, t in self._said if self.clock() - at < config.ECHO_MEMORY_SECONDS])
+
+        async def run():
+            try:
+                text = hearing.fix(await asyncio.to_thread(self._hear, audio) or "")
+                job = await asyncio.to_thread(self.coach.overheard, text, saying)
+            except Exception as err:
+                say(f"(live: could not check what you said over him: {err})")
+                return
+            if job is not None and not convo.done and not stopflag.is_stopped():
+                say(f"(live: chess. You said {text!r} over him)")
+                self._cut_coach(player, say)
+                convo.stage, convo.local_due = None, None
+                self._take(convo, player, text, say, lambda _words: job())
+
+        task = asyncio.get_running_loop().create_task(run())
+        convo.checks.add(task)
+        task.add_done_callback(convo.checks.discard)
+
     def _queue_line(self, convo, text, say, verdict=False):
         """On the loop: read `text` as a task of its own."""
         task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True, verdict=verdict))  # the subtitle always shows it
@@ -673,6 +714,9 @@ class LiveSession:
 
     async def _line(self, convo, text, say, caption=False, verdict=False):
         """Read one line in the Live voice; the local voice only when Google cannot or has not started in time."""
+        if verdict:  # a chess line: your next move cancels it
+            self._coach_lines.add(asyncio.current_task())
+            asyncio.current_task().add_done_callback(self._coach_lines.discard)
         convo.lines += 1
         convo.deadline = None
         ready = self.clock()
@@ -926,6 +970,12 @@ class LiveSession:
         gate = speakerid.StreamGate(verifier, self.clock, say=say) if verifier is not None else None  # speaker lock: see StreamGate
 
         vad = self.vad_factory() if self.vad_factory else None
+        if self.vad_factory and self.transcribe is not None and self.coach is not None:
+            talk = TalkOver(self.vad_factory(), lambda audio: loop.call_soon_threadsafe(self._talked_over, convo, player, audio, say))
+
+            def overheard(pcm, is_muted):  # on the mic thread
+                talk.feed(pcm, is_muted and (player.busy() or self._reading) and not confirm.is_asking() and self._coach_on())
+            source.overheard = overheard
 
         def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
             self._recent.append(chunk)
@@ -1524,6 +1574,8 @@ class LiveSession:
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
         convo.pc_hold = False
         convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
+        if self._coach_lines and self._coach_on() and chesstalk.names_a_move(text):
+            self._cut_coach(player, say)
         if self.local_matcher is not None and convo.answer.started is not None:
             player.clear()  # his "On it." stops here: the PC's answer is the only one
             convo.play_end = convo.last_chunk_start = float("-inf")

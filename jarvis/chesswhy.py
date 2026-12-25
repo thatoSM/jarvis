@@ -458,7 +458,7 @@ def explain(said, board, mine_line, best_line, scores, label, about, second=None
     mine_pos, best_pos = after(board, mine), after(board, best)
 
     if move is None and phrase:
-        return f"No: {phrase} is not a legal move here. {best_sentence(board, best) if not same else ''}".strip()
+        return coach.NOT_LATEST
 
     # you say another move is better, or ask why not that one
     if move is not None and move not in (mine,) and kind in ("better", "", "attacked"):

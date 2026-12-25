@@ -90,7 +90,7 @@ class Wording(Coach):
 
     def test_far_ahead_says_still_winning_and_never_good(self):
         said = self.text(900, 1150)
-        self.assertTrue(said.startswith("Still winning. Knight to c3."), said)
+        self.assertEqual(said, "Still winning. It costs about 2.5 pawns.")
         self.assertNotIn("good", said.lower())
 
     def test_not_ahead_is_an_inaccuracy(self):
@@ -98,45 +98,6 @@ class Wording(Coach):
 
     def test_a_small_cost_is_still_good(self):
         self.assertTrue(self.text(20, 70).startswith("Good. "))
-
-
-class FinalVerdict(Coach):
-    def unsettled(self):
-        real = chesscoach.analyse
-        said = []
-        first = mock.patch.object(chesscoach, "analyse", lambda b, s=None, stop=None: (real(b, s, stop)[0], stop is not None))
-        first.start()
-        self.addCleanup(first.stop)
-        notify = mock.patch.object(chesscoach, "notify", said.append)
-        notify.start()
-        self.addCleanup(notify.stop)
-        return said
-
-    def wait(self):
-        for thread in __import__("threading").enumerate():
-            if thread.name == "chess-final":
-                thread.join(10)
-
-    def test_it_is_said_by_itself(self):
-        said = self.unsettled()
-        self.assertIn("still checking", self.say("my move is bishop to d3"))
-        self.wait()
-        self.assertEqual(len(said), 1)
-        self.assertNotIn("still checking", said[0])
-        self.assertTrue(ack.split_verdict(said[0])[0], said[0])
-
-    def test_not_after_you_have_moved_on(self):
-        said = self.unsettled()
-        with chesscoach._lock:  # held: the final look cannot finish before your next sentence
-            self.say("my move is bishop to d3")
-            chesscoach._moved_on()
-        self.wait()
-        self.assertEqual(said, [])
-
-    def test_not_when_the_game_went_on(self):
-        board = chesscoach.read_page().board
-        self.moves = CENTRE + " 6. Bd3 Be7 7. Nf3"
-        self.assertFalse(chesscoach._still_here(board, chess.Move.from_uci("f1d3")))
 
 
 class FakeReader:
@@ -159,7 +120,7 @@ class Voice(unittest.TestCase):
         player = mock.Mock(busy=lambda: False, write=lambda data: log.append(("play", len(data))))
         convo = mock.Mock(lines=0, tools_active=0, turn_done=True)
         session.clock, session.captions, session._player, session._turn = time.monotonic, None, player, None
-        session._said, session._reading, session.verdict_clips = [], False, clips
+        session._said, session._reading, session.verdict_clips, session._coach_lines = [], False, clips, set()
         session._reader = FakeReader(log)
         if fail:
             async def read(*a):

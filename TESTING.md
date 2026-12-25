@@ -882,14 +882,14 @@ git pull
 ```
 1. Say "turn on chess coach". It only acts while a chess page is in front: switch to another tab and talk about a move, and he answers as usual.
 2. **Spar.** Open your drill page in Chrome, on Spar, and play a few moves.
-3. Say "my move is knight f3 because it develops". The label and best move should appear on the subtitle bar and be spoken.
+3. Say "my move is knight f3 because it develops". Expected: only the verdict word and one short reason, on the subtitle bar and spoken. Time it: the aim is under 2 s.
 4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
 5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
 6. **Refusals.** Open any game between two people (for example on lichess.org/tv) and say "hint": Jarvis must refuse. Do the same on a BOT's game.
 7. **Leaving.** Switch to another window and say "hint": it must say your game page is not in front.
 8. **One voice.** In a Live conversation say a move, then "open Notepad": only his normal voice, never two voices at once.
 9. **Why.** After a verdict say "why": one or two sentences. Say "show me the line" for the moves.
-10. **Wrong move.** Name a move that is not legal: he says the last move he sees and asks if you played yours.
+10. **Wrong move.** Name a move that does not fit the board: he reads it again, then says "I can't see the latest board."
 11. **Coach off.** Turn it off, then ask "is knight c3 okay?": he says the coach is off and offers to turn it on.
 
 With the coach on he ignores talk that is not chess, a command or a clear question.
@@ -899,7 +899,7 @@ With the coach on he ignores talk that is not chess, a command or a clear questi
 1. "Why?"
 2. "Why not knight to c3?" (any move you considered)
 3. "That pawn is already defended." or "My bishop is blocked." (say one that is right and one that is wrong)
-4. Right after their move, say yours fast: he may say "I am still checking for the best one" and name it later.
+4. While he is answering "why?", say your next move: he should stop and judge the new one (try speakers and headphones).
 
 Every answer starts with "You're right" or "No" when you stated something.
 

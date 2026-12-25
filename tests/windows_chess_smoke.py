@@ -72,7 +72,7 @@ def main():
             reply = chesscoach.try_local("my move is bishop c4", "my move is bishop c4")
             took = time.monotonic() - began
             print(f"verdict in {took:.3f}s: {reply}")
-        assert reply.status == "ok" and "bishop to c4" in reply.lower(), str(reply)
+        assert reply.status == "ok" and chesscoach._last["mine"][0].uci() == "f1c4", str(reply)  # the move judged; the words no longer name it
         assert took < 1.0, f"the text took {took:.2f}s"
         open_.append(show(folder, "person", "Play mxolisi_m (1532) • lichess.org", f"<p>mxolisi_m 1532</p>{MOVES}"))
         assert not chesscoach.step()

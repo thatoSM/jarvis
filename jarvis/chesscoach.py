@@ -27,10 +27,11 @@ WATCH_TITLES = re.compile(r"repertoire|drill|claude|lichess|chess\.com", re.I)  
 TIE = 20  # centipawns: a smaller gap than this is a tie
 STABLE_DEPTH, STABLE_RUN = 14, 4  # a best move is "settled" once this deep and unchanged this many depths
 SETTLE = 1.2  # seconds more, when you ask about a verdict whose best move was not settled yet
-FINAL = 4.0  # seconds at most to settle a verdict that was given as "still checking"
 DEAR = 1.0  # pawns: a move that costs this much is never called good
 AHEAD = 150  # centipawns: still this far up after your move = still winning
 CHECKING = 0.9  # seconds: past this a "why" says "Checking."
+REREADS = (0.0, 0.4)  # seconds to wait before each new read of a board your move does not fit
+NOT_LATEST = "I can't see the latest board."
 WHY_WINDOW = 300.0  # "why?" means the chess move only this long after a verdict
 PIECES = {"knight": 2, "bishop": 3, "rook": 4, "queen": 5, "king": 6, "pawn": 1}
 NAMES = {value: name for name, value in PIECES.items()}
@@ -40,7 +41,7 @@ MY_MOVE = re.compile(r"\b(?:my move is|i(?:'m| am)? going to (?:play|push|move)|
 REASON = re.compile(r"\b(?:because|since|so that|as it|as he|which|cause)\b", re.I)
 
 _last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None, "scores": None, "text": "", "about": "", "named": None, "seq": 0}
-notify = None  # main.py sets it: speaks a line that is not the answer to a sentence ("Checking.", "I looked deeper: ...")
+notify = None  # main.py sets it: speaks a line that is not the answer to a sentence ("Checking.")
 _hints = {"fen": None, "step": 0}
 _engine = {"it": None}
 _cache = {}  # fen -> {"lines": [...], "deep": bool, "moves": {uci: (score, line, best)}}: only for that position
@@ -349,10 +350,7 @@ def step() -> bool:
             return True
         judged = _last["board"]
         if judged is not None and judged.fen() in _cache and not _cache[judged.fen()]["deep"]:
-            deepen(judged)  # the best move of your last verdict may still change
-            changed = looked_deeper()
-            if changed and notify and not _asking.is_set():
-                notify(changed)
+            deepen(judged)  # so "why?" names a settled best move; nothing is said until you ask
             return True
         entry = _cache[board.fen()]
         if not entry["deep"]:
@@ -577,21 +575,31 @@ def _find_move(said, board):
     return board, moves
 
 
+def _read_again(said):
+    """The board read afresh until your move fits it, or the last try: (position, board, moves). The browser can hand out
+    an old copy of the page for a moment."""
+    for pause in REREADS:
+        time.sleep(pause)
+        found = read_page(fresh=True)
+        board, moves = _find_move(said, found.board)
+        if moves:
+            break
+    return found, board, moves
+
+
 def verdict(said: str):
     _moved_on()
     found = read_page()
     board, moves = _find_move(said, found.board)
     if not moves and chesstalk.names_a_move(said):
-        found = read_page(fresh=True)  # the board may have moved on since what we read
-        board, moves = _find_move(said, found.board)
+        found, board, moves = _read_again(said)
     if found.over and board.fen() == found.board.fen():
         return _said(res.asked, "That game is over, so there is no move to judge.")
     if not moves:
         if not chesstalk.names_a_move(said):
             return _said(res.asked, "I did not catch a move. Say the piece and the square.")
-        if said_knight(said):
-            return _knight_question(said, found.board)
-        return _said(res.asked, f"That is not a legal move here. {_last_seen(found.board)} Did you play yours on the board?")
+        # WHY never "illegal": you play on the real board, so a move that does not fit means this copy of it is behind
+        return _said(res.asked, NOT_LATEST)
     if len(moves) > 1:
         import chess
         froms = sorted({chess.square_name(m.from_square) for m in moves})
@@ -601,42 +609,57 @@ def verdict(said: str):
     return judge(board, moves[0])
 
 
-def _knight_question(said: str, board):
-    """You said knight and no knight can do that. Never read as a pawn move instead: ask."""
-    squares = re.findall(r"[a-h][1-8]", chesstalk.normalise(said))
-    where = f" to {squares[-1]}" if squares else " like that"
-    return _said(res.asked, f"A knight cannot move{where} here. {_last_seen(board)} Which move did you mean?")
-
-
-def _last_seen(board) -> str:
-    """"The last move I see is knight takes d5, by Black." """
-    if not board.move_stack:
-        return "I see no moves yet."
-    before = board.copy()
-    move = before.pop()
-    return f"The last move I see is {speak(before, move)}, by {'White' if before.turn else 'Black'}."
-
-
 def judge(board, move):
-    seq = _moved_on()
-    text, what, named, lines, my_line, scores = _verdict_text(board, move)
-    changed = looked_deeper()  # about the move before this one, if it changed and you were not told yet
+    _moved_on()
+    text, about, what, named, lines, my_line, scores = _verdict_text(board, move)
     _last.update(at=time.monotonic(), board=board, best=lines[0][2], mine=my_line, info=what, scores=scores, text=text,
-                 about=text, named=named)
-    if named is None and notify:
-        threading.Thread(target=_final_verdict, args=(board, move, seq), daemon=True, name="chess-final").start()
-    return _said(res.ok, f"{changed} {text}".strip(), ("Stockfish",))
+                 about=about, named=named)
+    return _said(res.ok, text, ("Stockfish",))
 
 
 def _moved_on() -> int:
-    """You have asked for something newer: a final verdict still being worked out is not said any more."""
+    """You have asked for something newer."""
     _last["seq"] += 1
     return _last["seq"]
 
 
+def _short_drawback(board, move) -> str:
+    wrong = drawback(board, move)
+    if wrong.startswith("leaves the "):
+        return f"Your {wrong.split()[2]} can be taken."
+    return "It shuts in your bishop." if wrong else ""
+
+
+def _reason(board, move, best, top, what, named, my_score, my_line, best_score) -> str:
+    """One reason of 8 words or fewer, or "". Anything longer waits until you ask "why?"."""
+    if top:
+        if what == "great" and named is not None:
+            return "It is the only good move."
+        text = idea(board, move)
+        return "" if text == "Stockfish likes it best" else f"{text[0].upper()}{text[1:]}."
+    if named is None:  # Stockfish has not settled: only what the board itself shows
+        return _short_drawback(board, move)
+    if my_score.is_mate() and my_score.mate() < 0:
+        return "It allows mate."
+    after = board.copy()
+    after.push(move)
+    if len(my_line) > 1 and after.is_capture(my_line[1]):
+        taken = after.piece_type_at(my_line[1].to_square) or 1
+        if VALUE[taken] >= 3 and sacrifices(board, my_line):
+            return f"You lose your {NAMES[taken]}."
+    if _short_drawback(board, move):
+        return _short_drawback(board, move)
+    if board.gives_check(best) or board.is_capture(best):
+        return f"You missed a {'check' if board.gives_check(best) else 'capture'}."
+    if best_score.is_mate() or my_score.is_mate():
+        return "You missed a forced mate."
+    return f"It costs about {abs(best_score.score() - my_score.score()) / 100:.1f} pawns."
+
+
 def _verdict_text(board, move):
-    """(what you hear, label, the best move named, lines, your line, (your score, the best score)). The first word is the
-    verdict: it is pre-recorded (jarvis/ack.py), so you hear it before the rest has been read."""
+    """(what you hear, what "why?" is about, label, the best move named, lines, your line, (your score, the best score)).
+    You hear the verdict word and at most one short reason. The word is pre-recorded (jarvis/ack.py), so it starts while
+    the reason is still being read."""
     my_score, my_line, best_score = score_for(board, move)
     lines = lines_for(board)
     best_move = lines[0][0]
@@ -644,7 +667,6 @@ def _verdict_text(board, move):
     what = label(board, move, lines, my_score, my_line)
     tie = move != best_move and tied(best_score, my_score)
     _count(board.fen(), move == best_move or tie)
-    name = speak(board, move).capitalize()
     top = move == best_move or tie or what in ("best", "great", "brilliant")
     mates = my_score.is_mate() or best_score.is_mate()
     cost = 0.0 if top or mates else (best_score.score() - my_score.score()) / 100
@@ -652,58 +674,14 @@ def _verdict_text(board, move):
     lead = what.capitalize()
     if what == "good" and cost >= DEAR:  # WHY: far ahead or far behind, a big loss hardly moves the winning chances
         lead = "Still winning" if ahead else "Inaccuracy"
-    winning = " You are still winning." if ahead and lead != "Still winning" and cost >= DEAR else ""
-    named = best_move
-    if not is_settled(board):  # no best move is named while Stockfish may still change it
-        named = None
-        first = "Good" if top else lead
-        text = f"{first}. {name}.{winning} I am still checking for the best one."
-    elif tie:
-        text = f"Good. {name} is just as good as {speak(board, best_move)}."
-    elif top:
-        only = what == "great"
-        first = f"{lead if what != 'good' else 'Best'}: {name[0].lower() + name[1:]} is {'the only good move' if only else 'the move'}."
-        reason = idea(board, move)
-        second = "" if reason in ("it is mate", "it gives check") else f" {reason.capitalize()}."
-        text = first + second
-    else:
-        text = (f"{lead}. {name}. {with_idea(board, best_move, 'Best is ' + speak(board, best_move))} "
-                f"{missed(board, move, best_move, my_score, my_line, best_score)}{winning}")
-    return text, what, named, lines, my_line, (my_score, best_score)
-
-
-def _final_verdict(board, move, seq):
-    """After "still checking": look on until the best move settles, then say the verdict, unless you have moved on."""
-    try:
-        deadline = time.monotonic() + FINAL
-        while time.monotonic() < deadline and _last["seq"] == seq:
-            if _asking.is_set():  # you never wait for this
-                time.sleep(0.05)
-                continue
-            with _lock:
-                lines, done = analyse(board, max(0.2, deadline - time.monotonic()),
-                                      lambda firsts: stable(firsts) or _asking.is_set() or _last["seq"] != seq)
-                if lines and (done or not _asking.is_set()):
-                    _cache[board.fen()] = {"lines": lines, "moves": {}, "deep": False, "settled": True}
-                    if done:
-                        break
-        if _last["seq"] != seq or not _chess_in_front() or not _still_here(board, move):
-            return
-        with _lock:
-            text, what, named, lines, my_line, scores = _verdict_text(board, move)
-        if _last["seq"] != seq:
-            return
-        _last.update(at=time.monotonic(), best=lines[0][2], mine=my_line, info=what, scores=scores, text=text, about=text, named=named)
-        notify(text)
-    except Exception as err:  # a background thread: the verdict you already have stands
-        print(f"(chess: no final verdict: {err})")
-
-
-def _still_here(board, move) -> bool:
-    """The page is where the verdict left it: your move not yet played, or played and at most answered."""
-    now = list(read_page().board.move_stack)
-    was = list(board.move_stack)
-    return now[:len(was)] == was and len(now) <= len(was) + 2 and (len(now) == len(was) or now[len(was)] == move)
+    named = best_move if is_settled(board) else None  # no best move is named while Stockfish may still change it
+    if tie or (top and (named is None or what == "good")):
+        lead = "Good" if tie or named is None else "Best"
+    reason = _reason(board, move, best_move, top, what, named, my_score, my_line, best_score)
+    text = f"{lead}. {reason}".strip()
+    best = f" Best is {speak(board, best_move)}." if named is not None and named != move else ""
+    about = f"{speak(board, move).capitalize()}.{best} {reason}".strip()
+    return text, about, what, named, lines, my_line, (my_score, best_score)
 
 
 def looked_deeper() -> str:
@@ -798,6 +776,14 @@ def why(said=""):
             _last["about"] = text
             return _said(res.ok, text, ("the board",))
         board = _last["board"]
+        move, phrase = chesswhy.named_move(said, board)
+        if phrase and move is None:
+            now = read_page(fresh=True).board
+            if now.fen() != board.fen() and chesswhy.named_move(said, now)[0] is not None:
+                board_, moves = _find_move(said, now)
+                if len(moves) == 1:
+                    return judge(board_, moves[0])
+            return _said(res.asked, NOT_LATEST)
         unnamed = _last["named"] is None
         settle(board)
         changed = looked_deeper()
@@ -1008,7 +994,7 @@ def _either(first: str, second: str, one, two):
     # WHY: one hearing says knight and no knight can go there: the other hearing's pawn move must not be judged in its place
     for said, mine_, board_, other in ((first, moves1, board1, moves2), (second, moves2, board2, moves1)):
         if said_knight(said) and not mine_ and all(board2.piece_type_at(m.from_square) == 1 for m in other):
-            return _knight_question(said, board)
+            return verdict(said)
     if not moves1 and not moves2:
         return one()
     if not moves1:
@@ -1064,6 +1050,21 @@ def sure(google: str):
     if len(moves) != 1 or (found.over and board.fen() == found.board.fen()):
         return None
     return _run(lambda: judge(board, moves[0]))
+
+
+def overheard(text: str, saying: str):
+    """Heard by this PC while he was still talking: the job that judges it when it is a new move from you, else None.
+    `saying` is what he is saying, so his own words coming back through the mic are never taken for yours."""
+    if not text or not listening() or not chesstalk.names_a_move(text) or _asks_why(text):
+        return None
+    ask = _ask(_plain(text), text)
+    if ask is None or getattr(ask, "func", ask) in (why, show_line, hint, look, score, judge_last, wait_for_rest):
+        return None
+    if not MY_MOVE.search(text):  # he never says "my move is"; anything else must not be made of his words
+        square = re.compile(chesstalk.SQUARE)
+        if _plain(text) in _plain(saying) or set(square.findall(chesstalk.normalise(text))) & set(square.findall(chesstalk.normalise(saying))):
+            return None
+    return _run(ask)
 
 
 def for_him(text: str) -> bool:
