@@ -175,7 +175,10 @@ def play(page, rng, timing, label, limit, seen):
         found, late = read_jarvis(page)
         seen["positions"] += 1
         seen["late"] = max(seen["late"], late)
-        move = pick(found.board, rng)
+        expected = page.page.evaluate("sp.inBook ? sp.bookLine[sp.sans.length] || null : null")  # your opening's next move
+        seen["book"] |= bool(expected)
+        seen["book_ended"] |= seen["book"] and not expected
+        move = found.board.parse_san(expected) if expected else pick(found.board, rng)
         end = time.monotonic() + 2.0  # you think for a moment; the coach gets ready, as it does at home
         while time.monotonic() < end and chesscoach.step():
             pass
@@ -190,10 +193,6 @@ def play(page, rng, timing, label, limit, seen):
         seen["castled"] |= found.board.is_castling(move)
         seen["promoted"] |= bool(move.promotion)
         page.move(move)
-        if page.page.evaluate("!!sp.inBook"):
-            seen["book"] = True
-        elif seen["book"]:
-            seen["book_ended"] = True
 
 
 def windows(args) -> int:
@@ -238,8 +237,9 @@ def windows(args) -> int:
         page.close()
     print(f"{args.channel}: {seen['positions']} positions read from the window title, 0 wrong; the title was at most {seen['late']:.2f} s behind")
     missing = [name for name in ("castled", "promoted", "book_ended") if not seen[name]]
+    fast = timing is None or timing.report()
     assert not missing, f"never happened: {missing}"
-    return 0 if timing is None or timing.report() else 1
+    return 0 if fast else 1
 
 
 if __name__ == "__main__":
