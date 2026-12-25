@@ -391,7 +391,8 @@ class _Convo:
         self.turn_done = False  # Google finished SENDING the answer (turn_complete); it may still be playing for many seconds
         self.quiet_since = None  # when playback really ended after that
         self.last_voice_at = float("-inf")  # last mic block that sounded like speech (seen locally, no transcript needed)
-        self.loudest = 0.0  # the loudest mic block since his voice last played, for the closing line
+        # for the closing line, since his voice last played: loudest mic block, when the mic reopened, the boost then
+        self.loudest, self.mic_open_at, self.mic_last_at, self.boost = 0.0, 0.0, float("-inf"), 1.0
         self.held_for_speech = None  # since when talk has been keeping a line open that was due to close
         self.spoke_at = float("-inf")  # the same, as judged by the voice detector: it hears a quiet mic too
         self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
@@ -975,6 +976,10 @@ class LiveSession:
             self._recent.append(chunk)
             level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
             convo.loudest = 0.0 if player.busy() else max(convo.loudest, float(level))
+            now = self.clock()
+            if now - convo.mic_last_at > 0.5:  # no blocks arrive while the mic is shut
+                convo.mic_open_at = now
+            convo.mic_last_at, convo.boost = now, getattr(getattr(source, "auto_gain", None), "gain", 1.0)
             if level > config.LIVE_VOICE_LEVEL:
                 convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
             for out in (gate.feed(chunk) if gate else [chunk]):
@@ -1226,7 +1231,8 @@ class LiveSession:
         last = max(convo.last_voice_at, convo.spoke_at)
         heard = "no speech heard on this line" if last == float("-inf") else f"speech last heard {now - last:.1f} s before"
         # WHY the level: it tells apart "you were not talking" from "the mic was too low to count"
-        mic = f", loudest since he spoke {getattr(convo, 'loudest', 0.0):.4f} (speech counts from {config.LIVE_VOICE_LEVEL})"
+        mic = (f", mic open {now - getattr(convo, 'mic_open_at', now):.1f} s, loudest {getattr(convo, 'loudest', 0.0):.4f} "
+               f"(speech counts from {config.LIVE_VOICE_LEVEL}), boost {getattr(convo, 'boost', 1.0):.1f}x")
         return f"[live] closing on silence: {heard}{mic}"
 
     def _countdown(self, convo, player, now):
