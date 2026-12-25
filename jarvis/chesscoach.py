@@ -673,33 +673,34 @@ def _short_drawback(board, move) -> str:
     wrong = drawback(board, move)
     if wrong.startswith("leaves the "):
         return f"Your {wrong.split()[2]} can be taken."
-    return "It shuts in your bishop." if wrong else ""
+    return "Shuts in your bishop." if wrong else ""
 
 
 def _reason(board, move, best, top, what, named, my_score, my_line, best_score) -> str:
     """One reason of 8 words or fewer, or "". Anything longer waits until you ask "why?"."""
     if top:
         if what == "great" and named is not None:
-            return "It is the only good move."
-        text = idea(board, move)
+            return "Only good move."
+        text = "it develops a piece" if (text := idea(board, move)) == "it brings a piece into the game" else text
+        text = text.removeprefix("it is ").removeprefix("it ")  # said aloud, every word costs time
         return "" if text == "Stockfish likes it best" else f"{text[0].upper()}{text[1:]}."
     if named is None:  # Stockfish has not settled: only what the board itself shows
         return _short_drawback(board, move)
     if my_score.is_mate() and my_score.mate() < 0:
-        return "It allows mate."
+        return "Allows mate."
     after = board.copy()
     after.push(move)
     if len(my_line) > 1 and after.is_capture(my_line[1]):
         taken = after.piece_type_at(my_line[1].to_square) or 1
         if VALUE[taken] >= 3 and sacrifices(board, my_line):
-            return f"You lose your {NAMES[taken]}."
+            return f"Loses your {NAMES[taken]}."
     if _short_drawback(board, move):
         return _short_drawback(board, move)
     if board.gives_check(best) or board.is_capture(best):
-        return f"You missed a {'check' if board.gives_check(best) else 'capture'}."
+        return f"Missed a {'check' if board.gives_check(best) else 'capture'}."
     if best_score.is_mate() or my_score.is_mate():
-        return "You missed a forced mate."
-    return f"It costs about {abs(best_score.score() - my_score.score()) / 100:.1f} pawns."
+        return "Missed a forced mate."
+    return f"Costs {abs(best_score.score() - my_score.score()) / 100:.1f} pawns."
 
 
 def _verdict_text(board, move):

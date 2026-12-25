@@ -91,7 +91,7 @@ class Wording(Coach):
 
     def test_far_ahead_says_still_winning_and_never_good(self):
         said = self.text(900, 1150)
-        self.assertEqual(said, "Still winning. It costs about 2.5 pawns.")
+        self.assertEqual(said, "Still winning. Costs 2.5 pawns.")
         self.assertNotIn("good", said.lower())
 
     def test_not_ahead_is_an_inaccuracy(self):

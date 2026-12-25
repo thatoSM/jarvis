@@ -143,7 +143,7 @@ class Timing:
         from jarvis import voices
         self.voice = voices.load_piper()
         list(self.voice.synthesize("Ready."))  # the first run loads the model, as at Jarvis's start
-        self.first, self.full = [], []
+        self.first, self.full, self.said = [], [], []
 
     def add(self, thought, text):
         from jarvis.tts import split_sentences
@@ -157,11 +157,14 @@ class Timing:
             length += sum(len(c.audio_int16_array) / c.sample_rate for c in chunks)
         self.first.append(first)
         self.full.append(first + length)
+        self.said.append((round(first + length, 2), text))
 
     def report(self) -> bool:
         first, full = statistics.median(self.first), statistics.median(self.full)
         print(f"first sound: median {first:.2f} s, worst {max(self.first):.2f} s (limit {FIRST_SOUND:.0f} s)")
         print(f"full reply spoken: median {full:.2f} s, worst {max(self.full):.2f} s (limit {FULL_REPLY:.0f} s)")
+        for took, text in sorted(self.said, reverse=True)[:6]:
+            print(f"  long: {took:.2f} s {text!r}")
         return first <= FIRST_SOUND and full <= FULL_REPLY
 
 
