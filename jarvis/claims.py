@@ -28,7 +28,7 @@ LINES = {"act": "I did not actually do that: nothing was run.",
          "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
 
 
-# "I'll keep an eye out and close it once it launches": a promise to act later. The only later thing a tool can start is a timer.
+# "I'll keep an eye out and close it once it launches": a promise to act later. Only a timer or a window watch can back it.
 _ILL = r"\bI(?:'ll| will| shall|'m going to| am going to|'m gonna)\b"
 _WHEN = r"\b(?:when|once|whenever|as soon as|the moment)\s+(?!you\b|your\b|you're\b|I\b|I'm\b|I've\b)"
 _LATER = re.compile(
@@ -48,7 +48,10 @@ def _later(sentence: str, ran: set) -> bool:
     found = _LATER.search(sentence)
     if not found or sentence.rstrip().endswith("?") or _LATER_NOT.search(sentence[:found.end()]):
         return False
-    return "set_timer" not in ran or bool(_HANDS.search(sentence))
+    verbs = {v.lower() for v in _HANDS.findall(sentence)}
+    if "close_when_appears" in ran and verbs <= {"close"}:
+        return False
+    return not ran & {"set_timer", "tell_when_appears"} or bool(verbs)
 
 
 def _kind(verb):

@@ -234,6 +234,8 @@ PC_PROMPT = (
     "Do all the tool calls for one request first and then answer ONCE; never repeat an answer you already gave for it. If a tool gives no result, say so at once. "
     "For the time or the date ALWAYS call get_time; never answer from memory. "
     "set_timer can open one website when it ends (then_open_website); it can do nothing else when a timer ends, so never promise more. "
+    "For 'when X opens, close Y' call close_when_appears, and for 'tell me when X opens' call tell_when_appears. Nothing else can be watched: "
+    "never say you will watch, wait or remind unless one of these or set_timer has just run. "
     "For FACTS (match times, scores, weather, who someone is, prices) call web_search FIRST and answer from it; never use the PC or a browser for a fact. "
     "If a search finds nothing for a name, the name was probably misheard: try one or two similar-sounding names (for example Svidler was really Sindarov) "
     "and say which name you used. "
