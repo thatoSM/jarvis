@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_live as tl  # noqa: E402
 from jarvis import config, confirm, live  # noqa: E402
 
-SPEED = 20.0  # fake seconds per real second: a 20 s answer plays for 1 real second
+SPEED = 8.0  # fake seconds per real second. WHY not faster: a busy CI machine stalling 0.1 s was worth 2 fake seconds and failed this
 
 
 class Clock:
