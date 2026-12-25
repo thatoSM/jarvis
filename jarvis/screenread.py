@@ -539,7 +539,7 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
     if chess := chess_refusal(question, front):
         on_sentence(chess)
         return chess
-    why = sight.is_sensitive(front)
+    why = sight.picture_block(front)
     if why:
         refusal = f"I did not look: {why}."
         on_sentence(refusal)
@@ -620,7 +620,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     front = (title or sight.foreground_title)()
     if chess := chess_refusal(question, front):
         return res.refused(chess, "sensitive", chess)
-    why = sight.is_sensitive(front)
+    why = sight.picture_block(front)
     if why:
         return res.refused(f"I did not look: {why}. Open something else, or tell me what it says.", "sensitive")
     if (told := from_text(question)) is not None:

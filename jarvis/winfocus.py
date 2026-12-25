@@ -32,6 +32,32 @@ def windows():
     return out
 
 
+def on_screen():
+    """(title, (left, top, right, bottom), hides what is under it) of every window that is not minimised, front to back."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    import os
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    dwm = ctypes.windll.dwmapi
+    left, top, width, height = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))  # all monitors together
+    out = []
+    for hwnd, title in windows():
+        cloaked, box, pid = wintypes.DWORD(), wintypes.RECT(), wintypes.DWORD()
+        dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+        if user32.IsIconic(hwnd) or cloaked.value:  # cloaked = on another virtual desktop
+            continue
+        # the real edges: GetWindowRect adds invisible borders, which would seem to hide more than they do
+        if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(box), ctypes.sizeof(box)):
+            user32.GetWindowRect(hwnd, ctypes.byref(box))
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        see_through = user32.GetWindowLongW(hwnd, -20) & (0x80000 | 0x20)  # layered or click-through, like our own overlay
+        rect = (max(box.left, left), max(box.top, top), min(box.right, left + width), min(box.bottom, top + height))
+        out.append((title, rect, not see_through and pid.value != os.getpid()))
+    return out
+
+
 def _raise(hwnd):
     import ctypes
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32

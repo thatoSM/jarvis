@@ -113,6 +113,42 @@ def field(x=None, y=None):
         return None
 
 
+def selected():
+    """The text selected in the box with the cursor: "" when nothing is, None when Windows cannot say."""
+    if not _ready():
+        return ""  # off Windows and in tests there is no screen, so nothing of yours is selected
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        ui, automation = _automation()
+        element = automation.GetFocusedElement()
+        words = _pattern(ui, element, _TEXT, "IUIAutomationTextPattern")
+        if words is None:  # the older Notepad's box has no text pattern: ask the box itself
+            return _edit_selected(element.CurrentNativeWindowHandle, element.CurrentClassName)
+        ranges = words.GetSelection()
+        return "".join(ranges.GetElement(i).GetText(200) for i in range(ranges.Length))
+    except Exception as err:
+        print(f"(could not check for selected text: {type(err).__name__}: {str(err)[:100]})")
+        return None
+
+
+def _edit_selected(hwnd, kind):
+    """The same answer for a plain Windows edit box, which tells where its selection starts and ends."""
+    if not hwnd or not str(kind).lower().startswith(("edit", "richedit")):
+        return None
+    import ctypes
+    from ctypes import wintypes
+    send = ctypes.WinDLL("user32").SendMessageTimeoutW
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                     ctypes.POINTER(ctypes.c_size_t)]
+    answer = ctypes.c_size_t()
+    # 0xB0 = EM_GETSEL: start in the low half, end in the high half. A hung window gets 0.5 s.
+    if not send(hwnd, 0xB0, 0, 0, 0x0002, 500, ctypes.byref(answer)) or (answer.value & 0xFFFFFFFF) == 0xFFFFFFFF:
+        return None
+    start, end = answer.value & 0xFFFF, (answer.value >> 16) & 0xFFFF
+    return "" if start == end else "selected text"
+
+
 def inside(box, x: int, y: int) -> bool:
     left, top, right, bottom = box["rect"]
     return left <= x <= right and top <= y <= bottom

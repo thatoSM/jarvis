@@ -107,6 +107,9 @@ jobs:
       - name: The window that is read - a page titled "Jarvis ..." in front of a smaller window
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_window_smoke.py
+      - name: Your text and secret files - selected text in Notepad and a .env window behind are both seen
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_guard_smoke.py
       - name: Chess coach - the real Stockfish download, then a real verdict from a page in a real browser
         shell: cmd
         env:

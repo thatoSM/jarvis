@@ -198,7 +198,7 @@ def _cap(text: str, limit: int = LOOK_CHARS) -> str:
 _spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # seconds spent in server calls since the last log line
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
-_NO_SCREEN = ("stopped", "cancelled", "paused", "show_me")  # reasons after which nothing more is read from the screen
+_NO_SCREEN = ("stopped", "cancelled", "paused", "show_me", "sensitive")  # reasons after which nothing more is read from the screen
 _BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode", "person_game", "wrong_window")
 
 
@@ -363,7 +363,7 @@ def preread() -> bool:
     from .. import gamemode
     title = sight.foreground_title()
     if (gamemode.why() is not None or stopflag.is_stopped() or overlay.show_me_on() or not pcmcp.running() or sight.wants_screenshot()
-            or sight.is_sensitive(title) or fileguard.refusal_for_secret(title)):
+            or sight.is_sensitive(title) or fileguard.refusal_for_secret(title) or fileguard.visible_secret()):
         return False
     with _pre_lock:
         if _pre is not None and (_pre["thread"].is_alive() or time.monotonic() - _pre["at"] <= config.PC_FRESH_SECONDS):
@@ -401,6 +401,10 @@ def _preread_text():
 def _read_screen(dom: bool, cap: int, ahead: bool = False) -> str:
     """Take a snapshot, remember its elements, and return the text (or an error / stop text). The one place that reads the screen."""
     global _last_dom
+    if secret := fileguard.visible_secret():
+        forget_screen()
+        return res.refused(f"PAUSED: I can see a secret file on screen ('{secret}'). Close or minimise it, then ask again.",
+                           "sensitive", "I did not look: a secret file is on screen. Close or minimise it first.")
     _last_dom = bool(dom)
     shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
     text = None
@@ -831,6 +835,10 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     request.clicked_on(field[3] if field else "")
     if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
         press_enter, note = False, "\n" + winsearch.NOT_OPENED
+    # clear=True in a document has already asked its own question
+    no = None if clear and _type_reason(text, x, y, press_enter, clear) else _keep_selection()
+    if no is not None:
+        return no
     typed = res.of(_do_type(text, x, y, press_enter, clear))
     done = _finish("type", typed, before=before, typed=text, check=True,
                    confirmed="the box shows the typed text" if typed.checked == FIELD_SHOWS else "")
@@ -1023,6 +1031,8 @@ def pc_press(keys: str) -> str:
     Args:
         keys: Keys joined by +, for example 'ctrl+l'.
     """
+    if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
+        return no
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
@@ -1071,12 +1081,14 @@ def _type_in_notepad(text: str) -> str:
     handle = winfocus.front()
     quick = fastpc.field() if fastpc.on() else None  # the editor already has the cursor: no PowerShell needed
     if _readable(quick):
-        return _type_in_editor(text, quick)
+        return _keep_selection() or _type_in_editor(text, quick)
     _log_cursor("in Notepad before typing")
     area = uia.text_area(handle)
     if area is None:
         return res.failed("I could not put the cursor in Notepad's text area, so I did not type.", "no_cursor")
     print(f"[cursor] typing into: {area.get('name') or 'unnamed'!r}")
+    if (no := _keep_selection()) is not None:
+        return no
     request = confirm.current()
     words = _squash(text)
     if words in request.unconfirmed:
@@ -1112,6 +1124,20 @@ def _type_in_editor(text: str, box: dict):
     request.unconfirmed.add(words)
     return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
                            "not_read_back", say="I could not confirm the text in Notepad.")
+
+
+def _replace_question():
+    """The yes/no before typing or pasting over selected text in your document, or None."""
+    if overlay.show_me_on():
+        return None
+    words = confirm.current().words or intent.heard()
+    return fileguard.replace_question(sight.foreground_title(), words, fastpc.selected)
+
+
+def _keep_selection():
+    """None = nothing of yours gets replaced, or you said yes. Else the refusal."""
+    question = _replace_question()
+    return confirm.permission(question) if question else None
 
 
 USE_KEYBOARD = ("I did not click: Calculator is typed on the keyboard, not clicked. Call pc_type_window with window 'Calculator' and "
@@ -1223,6 +1249,8 @@ def pc_type_window(window: str, text: str) -> str:
         if fresh:
             _note_tab(before="Untitled")  # Notepad renames the tab after its first line
         return done
+    if (no := _keep_selection()) is not None:
+        return no
     quick = fastpc.field() if fastpc.on() else None
     if _readable(quick) and not _control_chars(text):
         stopping, shown = _enter_words(None, None, text, quick["text"])
@@ -1497,6 +1525,8 @@ def pc_steps(steps: list[str]) -> str:
                 return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_type.")
             if _is_notepad(front_window(element_at(a["x"], a["y"]))):
                 return stop(i, "in Notepad call pc_type_window with window 'Notepad' instead of x, y.")
+            if _replace_question():
+                return stop(i, "it would replace selected text, which needs the user's yes/no. Do this step alone with pc_type.")
             result = _do_type(a["text"], a["x"], a["y"])
         elif kind == "click":
             if i == 1 and (problem := _click_precheck(a["x"], a["y"])):
@@ -1510,6 +1540,8 @@ def pc_steps(steps: list[str]) -> str:
                 return stop(i, problem)
             if _key_needs_question(a["keys"]):
                 return stop(i, "it needs the user's yes/no. Do this step alone with pc_press.")
+            if fileguard.replaces(a["keys"]) and _replace_question():
+                return stop(i, "it would replace selected text, which needs the user's yes/no. Do this step alone with pc_press.")
             result = _do_press(a["keys"])
         elif kind == "scroll":
             result = _do_scroll(a["direction"], a["amount"])
