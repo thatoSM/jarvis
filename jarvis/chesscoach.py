@@ -700,7 +700,7 @@ def _reason(board, move, best, top, what, named, my_score, my_line, best_score) 
         return f"Missed a {'check' if board.gives_check(best) else 'capture'}."
     if best_score.is_mate() or my_score.is_mate():
         return "Missed a forced mate."
-    return f"Costs {abs(best_score.score() - my_score.score()) / 100:.1f} pawns."
+    return ""  # WHY no pawn count: speaking it took the typical reply past 3 s. The word already says how bad it was
 
 
 def _verdict_text(board, move):

@@ -91,14 +91,14 @@ class Wording(Coach):
 
     def test_far_ahead_says_still_winning_and_never_good(self):
         said = self.text(900, 1150)
-        self.assertEqual(said, "Still winning. Costs 2.5 pawns.")
+        self.assertEqual(said, "Still winning.")
         self.assertNotIn("good", said.lower())
 
     def test_not_ahead_is_an_inaccuracy(self):
-        self.assertTrue(self.text(-500, -250).startswith("Inaccuracy. "))
+        self.assertEqual(self.text(-500, -250), "Inaccuracy.")
 
     def test_a_small_cost_is_still_good(self):
-        self.assertTrue(self.text(20, 70).startswith("Good. "))
+        self.assertEqual(self.text(20, 70), "Good.")
 
 
 class FakeReader:
