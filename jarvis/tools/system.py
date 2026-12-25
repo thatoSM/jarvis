@@ -17,7 +17,7 @@ def system_check(refresh: bool = False) -> str:
     """
     if not intent.asked_about_pc():
         return res.refused(intent.NOT_ASKED, "not_asked")
-    return res.ok(checks.spoken_summary(CACHE.get(refresh=bool(refresh))), "scanned this PC")
+    return _report(checks.spoken_summary(CACHE.get(refresh=bool(refresh))))
 
 
 def system_details(topic: str, filter: str = "") -> str:
@@ -30,7 +30,11 @@ def system_details(topic: str, filter: str = "") -> str:
     """
     if not intent.asked_about_pc():
         return res.refused(intent.NOT_ASKED, "not_asked")
-    return res.ok(checks.details(CACHE.get(), topic, filter), "scanned this PC")
+    return _report(checks.details(CACHE.get(), topic, filter))
+
+
+def _report(text):
+    return res.ok(text if intent.about_pc() else intent.QUIET_NOTE + text, "scanned this PC", say=text)
 
 
 def _precheck(action: str, target: str = ""):

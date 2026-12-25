@@ -300,11 +300,21 @@ class UrgentTests(unittest.TestCase):
 
 
 class QuietToolTests(unittest.TestCase):
-    """The model must not volunteer PC news: the report tools only answer when the user's words are about the PC."""
+    """The small model on this PC must not volunteer PC news: its report tools only answer when the words are about the PC."""
     def tearDown(self):
         intent.set_user_text(None)
+        intent.set_local(False)
+
+    def test_googles_models_are_never_refused_by_a_word_list(self):  # 25 Dec 11:43:44
+        from jarvis.tools import system as tools
+        intent.set_user_text("You said you'd keep an eye on the red client when League of Legends launches")
+        answer = tools.system_details("apps", "Riot")
+        self.assertNotEqual(answer, intent.NOT_ASKED)
+        self.assertTrue(answer.startswith(intent.QUIET_NOTE))
+        self.assertNotIn(intent.QUIET_NOTE, answer.say)  # the note is for the model, never read out
 
     def test_other_questions_get_a_refusal_not_the_report(self):
+        intent.set_local(True)
         from jarvis.tools import system as tools
         for text in ["what time is it", "tell me a joke", "who wrote Dune", "open notepad", "remind me about milk"]:
             intent.set_user_text(text)
