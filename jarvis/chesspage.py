@@ -27,6 +27,11 @@ BOT = "That opponent is a BOT account, where engine help is not allowed, so I gi
 UNCLEAR = "I cannot tell that this is a computer game or an analysis board, so I give no analysis, hints or labels."
 
 
+NO_BOARD = "I can't see the board."
+# what your Spar page writes in its tab title (chess-coach, spTitle): the board now, up to 2 moves back, and an end mark
+_SPAR_TITLE = re.compile(r"Repertoire drill; SPAR; ply=(\d+); last=([^;\s]+); state=(play|over); fen=([^;]+); base=([^;]+); moves=([^;\s]+); END(?!\w)")
+
+
 CHESS_PICTURE = "I do not judge chess from a picture of the screen. Turn on the chess coach and ask it."
 
 
@@ -48,6 +53,11 @@ def picture_refusal(title: str) -> str:
     return why_blocked(title, "") if kind(title) == "blocked" else CHESS_PICTURE
 
 
+def without_board(title: str) -> str:
+    """The Spar tab title with the board taken out: for anything that goes to a model."""
+    return re.sub(r"Repertoire drill; SPAR;.*?(?:END|$)", "Opening repertoire drill", title or "")
+
+
 def without_moves(text: str) -> str:
     """A screen list with the move notation and positions blanked: a model never gets a board to advise on."""
     text = _FEN.sub("[chess position]", text or "")
@@ -62,9 +72,18 @@ class Refused(Unclear):
     """Not allowed here. The message is the whole sentence to say."""
 
 
+class NoBoard(Unclear):
+    """No proven current board. The message is the whole sentence to say."""
+
+    def __init__(self, why=""):
+        super().__init__(NO_BOARD)
+        self.why = why  # for the log only
+
+
 class Position:
-    def __init__(self, board, sans, over=False):
-        self.board, self.sans, self.over = board, sans, over
+    def __init__(self, board, sans, over=False, ply=None, source="page"):
+        self.board, self.sans, self.over, self.source = board, sans, over, source
+        self.ply = len(sans) if ply is None else ply
 
 
 def page_title(title: str) -> str:
@@ -115,7 +134,7 @@ def read(title: str, text: str) -> Position:
     if what == "blocked":
         raise Refused(why_blocked(title, text))
     if what == "other":
-        return _spar(text)
+        return _spar(title)
     if what == "lichess-ai":
         level = _LICHESS_AI.fullmatch(page_title(title)).group(1)
         # the page itself must say so too: a title can be left over from the page before
@@ -223,37 +242,37 @@ def _icons_possible(sans) -> bool:
     return False
 
 
-def _spar(text: str) -> Position:
-    """Your Spar page: the move list sits after its Resign button."""
+def _spar(title: str) -> Position:
+    """Your Spar page: the board comes from the tab title and nowhere else. Anything not exactly right is NoBoard."""
     import chess
-    if "Spar" not in text or "Resign" not in text:
-        raise Unclear("I do not see your Spar page or a computer chess game in front")
-    part = text[text.rfind("Resign") + len("Resign"):]
-    # WHY: under the moves come the opponent's name, dates and "+6.3", which would be read as move numbers
-    part = re.split(r"Game check|How the mentor|Final position|(?i:\bopponent\b)", part)[0].replace("(book ends)", " ")
-    shown = re.search(r"Start position:\s*" + _FEN.pattern, part)
-    board = _board(shown.group(1)) if shown else chess.Board()
-    if shown:
-        part = part[shown.end():]
-    start = re.search(r"(?<![\d.])(\d+)\.(\.\.)?", part)
-    if not start:
-        # WHY the button text: it only reads like this while a game is running. A "Win it" or "Hold it" game shows its
-        # own start position; if its line were missing the normal one would be wrong, so that stays refused.
-        running = "Abandon and start the next game" in text and not re.search(r"Now (?:win|hold) it|(?:Stockfish|They) played \S", text)
-        if shown or running:
-            return Position(board, [])
-        raise Unclear("I see no moves yet, so I cannot be sure of the position")
-    if not shown and (start.group(1) != "1" or start.group(2)):
-        raise Unclear("this game starts from a set position and the Spar page does not show it")
-    sans = []
-    for token in re.sub(r"\d+\.(\.\.)?", " ", part[start.start():]).split():
-        if not re.fullmatch(_SAN, token):
-            break  # the plan text under the list
-        try:
-            board.push_san(token)
-        except ValueError:
-            raise Unclear(f"the move list does not add up at move {board.fullmove_number}")
-        sans.append(token)
-    if not sans:
-        raise Unclear("I could not read the move list")
-    return Position(board, sans, board.is_game_over())
+    found = _SPAR_TITLE.match(page_title(title))
+    if not found:
+        raise NoBoard("the tab title carries no board")
+    ply, last, state, fen, base, moves = found.groups()
+    ply = int(ply)
+    ucis = [] if moves == "-" else moves.split(",")
+    if len(ucis) != min(ply, 2):
+        raise NoBoard(f"{len(ucis)} moves in the title at ply {ply}")
+    try:
+        board, now = chess.Board(base), chess.Board(fen)
+        sans, move = [], None
+        for uci in ucis:
+            move = chess.Move.from_uci(uci)
+            if move not in board.legal_moves:
+                raise NoBoard(f"{uci} is not legal in the title's base position")
+            sans.append(board.san(move))
+            board.push(move)
+        # WHY parse the page's own notation: it may name more of a square than needed, and that is still the same move
+        if (move is None and last != "-") or (move is not None and _last_move(board, last) != move):
+            raise NoBoard(f"last={last} is not the last move")
+    except ValueError as err:
+        raise NoBoard(str(err))
+    if not now.is_valid() or board.fen() != now.fen():
+        raise NoBoard("the moves in the title do not lead to its position")
+    return Position(board, sans, state == "over" or board.is_game_over(), ply=ply, source="tab title")
+
+
+def _last_move(board, san):
+    before = board.copy()
+    before.pop()
+    return before.parse_san(san)

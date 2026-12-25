@@ -250,6 +250,11 @@ The decision (`decide`) is a pure function, so the tests need no mic or Whisper.
 - The offline model is a small 3B model, and small models invent. Two guards: (1) a request about the screen or a click ("solve this", "what's on my screen", "click...") is refused with a fixed sentence BEFORE the model runs; (2) if it still writes "I can see your screen...", that sentence is dropped and replaced by the refusal. It also has no `pc_*` tools at all.
 - Interview line: "I do not ask a model to be honest about what it cannot do; I remove the capability and check its output in code."
 
+## A board you can prove: `jarvis/chesspage.py`
+- Reading a whole page to rebuild a board failed quietly: an old or cut-off copy still looks like a valid board. Now your Spar page writes one line in its tab title (the board, up to two moves back, an `END` mark) and `_spar` refuses it unless the two moves really lead to that board.
+- `parse_move` used to drop a file you named when no piece fitted (`... or moves`). "Rook f1 to d1" then became the a1 rook. Never widen a filter to get an answer.
+- Interview line: "I made the source of truth small enough to check, and made every doubt end in no answer."
+
 ## Final exercise: the whole trip
 
 On paper, list the nine files above in order and write one sentence for each. Then pick **one** thing you dislike about Jarvis (too eager to wake? too slow to answer?) and find the single constant in `config.py` that controls it. Change it in your scratch branch, run `.\run.ps1 -Mode tests` to be sure nothing broke, and try it by voice.

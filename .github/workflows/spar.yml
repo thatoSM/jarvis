@@ -1,0 +1,64 @@
+name: Spar board
+
+# Jarvis reads the Spar board from the tab title only. This checks the REAL page (thatoSM/chess-coach, branch gh-pages):
+# 200 random games with 0 mismatches, then whole games in real Chrome and Edge on Windows, with the reply times.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/spar.yml"
+      - "jarvis/chess*.py"
+      - "jarvis/live.py"
+      - "jarvis/uia.py"
+      - "tests/spar_real.py"
+  workflow_dispatch:
+
+env:
+  GEMINI_API_KEY: "fake-key-for-ci"
+  PYTHONUTF8: "1"
+
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: thatoSM/chess-coach
+          ref: gh-pages
+          path: spar-page
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-ci.txt playwright
+      - run: playwright install --with-deps chromium
+      - name: 200 random games, board checked at every ply
+        run: python tests/spar_real.py games --spar spar-page
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [chrome, msedge]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: thatoSM/chess-coach
+          ref: gh-pages
+          path: spar-page
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the libraries
+        run: python -m pip install -r requirements.txt playwright
+      - name: Download the voice
+        run: python -m piper.download_voices en_GB-alan-medium --download-dir voices
+      - name: Whole games in ${{ matrix.channel }}
+        timeout-minutes: 20
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -u tests\spar_real.py windows --spar spar-page --channel ${{ matrix.channel }} --timing

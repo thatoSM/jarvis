@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 
-from . import config
+from . import chesspage, config
 from .winproc import NO_WINDOW
 
 _SCRIPT = r'''
@@ -136,7 +136,8 @@ def tabs(handle):
     if found is None:
         return None
     names = found.get("tabs") or []
-    return [names] if isinstance(names, str) else [str(n) for n in names]
+    # WHY: your Spar page's title carries the board, and tab names are shown to a model
+    return [chesspage.without_board(str(n)) for n in ([names] if isinstance(names, str) else names)]
 
 
 def select_tab(handle, index: int) -> bool:

@@ -93,6 +93,7 @@ WORDS_WAIT = 0.4  # seconds such a call waits for the transcript
 QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
 STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
 ALREADY_DONE = "Already done by the PC. Say nothing."
+SPEAKING_GRACE, SPEAKING_HOLD_MAX = 1.5, 10.0  # seconds: a pause inside your sentence; the most talk can delay closing
 PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a TV must not hold it for ever)
 _IGNORE = object()
 IGNORE_HOLDS = 5.0  # seconds an ignored turn stays ignored if Google never ends it
@@ -174,7 +175,7 @@ def _in_front() -> str:
     title = sight.foreground_title().strip()
     if not title or sight.is_sensitive(title) and not chesspage.chess_title(title):
         return ""
-    return f"\nThe window in front when the user woke you: {title[:120]!r}. 'This', 'here' and 'the page' mean that."
+    return f"\nThe window in front when the user woke you: {chesspage.without_board(title)[:120]!r}. 'This', 'here' and 'the page' mean that."
 
 
 def live_config(types, tools=None, handle=None, recap="", language=None):
@@ -395,6 +396,8 @@ class _Convo:
         self.turn_done = False  # Google finished SENDING the answer (turn_complete); it may still be playing for many seconds
         self.quiet_since = None  # when playback really ended after that
         self.last_voice_at = float("-inf")  # last mic block that sounded like speech (seen locally, no transcript needed)
+        self.held_for_speech = None  # since when talk has been keeping a line open that was due to close
+        self.spoke_at = float("-inf")  # the same, as judged by the voice detector: it hears a quiet mic too
         self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
         self.last_chunk_start = float("-inf")  # when the newest audio chunk starts playing: its words are shown then
         self.caption_queue = []  # (show_at, spoken text so far): Gemini's text arrives before the voice, the bar waits for the voice
@@ -1092,7 +1095,9 @@ class LiveSession:
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
                         and not waiting_for_google and not self._owes_answer(convo) and not convo.lines and not convo.deciding
                         and not convo.waiting
-                        and not convo.confirming):
+                        and not convo.confirming
+                        and not self._still_speaking(convo, now)):
+                    say(self._speech_before_close(convo, now))
                     convo.why_closed = (f"you said goodbye: {convo.last_words[:120]!r}" if convo.ending
                                         else f"silence after {convo.last_words[:120]!r}")
                     break
@@ -1100,7 +1105,7 @@ class LiveSession:
                 age = now - convo.start
                 task_running = convo.tool_running or now - convo.last_tool_end < config.LIVE_TASK_GRACE
                 # WHY: LIVE_MAX_SECONDS is for a chat that drags on, it must not cut a PC task in half
-                if (age > config.LIVE_MAX_SECONDS and not task_running and not player.busy()) or age > config.LIVE_HARD_SECONDS:
+                if (age > config.LIVE_MAX_SECONDS and not task_running and not player.busy() and not self._still_speaking(convo, now)) or age > config.LIVE_HARD_SECONDS:
                     convo.why_closed = "time limit"
                     break
         finally:
@@ -1179,6 +1184,7 @@ class LiveSession:
         x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         for i in range(0, len(x) - 511, 512):
             if float(vad.process(x[i:i + 512])) >= CLEAR_SPEECH_PROB:
+                convo.spoke_at = self.clock()
                 if convo.phrase_voiced == 0.0:
                     convo.phrase_messages = convo.messages
                 convo.phrase_voiced += 512 / SEND_RATE
@@ -1206,6 +1212,20 @@ class LiveSession:
         if ended is None and now - convo.phrase_at >= PHRASE_MAX_SECONDS:
             ended = convo.phrase_ended = now
         return ended is not None and now - ended >= self.unheard_seconds and self._may_reconnect_silent(convo)
+
+    def _still_speaking(self, convo, now):
+        """You were heard a moment ago, so the line stays open. A TV can only hold it for SPEAKING_HOLD_MAX."""
+        if now - max(convo.last_voice_at, convo.spoke_at) >= SPEAKING_GRACE:
+            convo.held_for_speech = None
+            return False
+        if convo.held_for_speech is None:
+            convo.held_for_speech = now
+        return now - convo.held_for_speech < SPEAKING_HOLD_MAX
+
+    def _speech_before_close(self, convo, now):
+        last = max(convo.last_voice_at, convo.spoke_at)
+        heard = "no speech heard on this line" if last == float("-inf") else f"speech last heard {now - last:.1f} s before"
+        return f"[live] closing on silence: {heard}"
 
     def _countdown(self, convo, player, now):
         """The follow-up countdown starts when the voice has REALLY stopped (not at turn_complete, which comes while a long answer

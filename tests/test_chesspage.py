@@ -75,15 +75,6 @@ class Allowed(unittest.TestCase):
         with self.assertRaises(chesspage.Unclear):
             chesspage.read("Play Stockfish level 3 • lichess.org", "Stockfish level 3\n1. e4 e5 2. Nf3 Nc6 3. Bb9 Nf6")
 
-    def test_spar_set_position(self):
-        head = "Spar\nStockfish 10:00\nAbandon and start the next game Replay this position Resign\n"
-        fen = "4k3/8/8/8/8/8/4P3/4K3 b - - 0 41"
-        found = chesspage.read("", head + f"Start position: {fen}\n41... Kd7 42. e4 Kd6\nPlan")
-        self.assertEqual((found.sans, found.board.fullmove_number), (["Kd7", "e4", "Kd6"], 43))
-        self.assertEqual(chesspage.read("", head + f"Start position: {fen}\n").board.fen(), fen)
-        with self.assertRaises(chesspage.Unclear):
-            chesspage.read("", head + "41... Kd7 42. e4 Kd6")
-
 
 class Gate(unittest.TestCase):
     """Through the coach itself: a refused page never gets Stockfish, and nothing about moves is said."""

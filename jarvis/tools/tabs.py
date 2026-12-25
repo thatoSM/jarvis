@@ -5,7 +5,7 @@ import re
 import sys
 import time
 
-from .. import config, confirm, overlay, sight, stopflag, uia, winfocus
+from .. import chesspage, config, confirm, overlay, sight, stopflag, uia, winfocus
 from ..confirm import permission
 from .. import result as res
 from ..tool_schema import as_list
@@ -118,7 +118,7 @@ def _not_found(wanted: str, tabs, maybe=()) -> str:
 
 def _in_front(name: str) -> bool:
     """The page in front is this tab: its title starts with the tab's name (the browser's own name does not count)."""
-    return bool(name) and _plain(pc.page_title(sight.foreground_title())).startswith(_plain(name)[:40])
+    return bool(name) and _plain(pc.page_title(chesspage.without_board(sight.foreground_title()))).startswith(_plain(name)[:40])
 
 
 def _select(index: int, name: str) -> bool:

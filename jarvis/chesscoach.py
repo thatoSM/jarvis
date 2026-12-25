@@ -17,7 +17,7 @@ import time
 
 from . import chesspage, chesstalk, config, names, sight, uia, winfocus
 from . import result as res
-from .chesspage import Unclear
+from .chesspage import NoBoard, Unclear
 
 MOVETIME, DEEPTIME = 0.6, 5.0  # seconds: the best lines at once, then the deeper look while you are still thinking
 CHECKTIME, PRETIME, QUICK = 0.5, 0.5, 0.15  # one move you named; one scored in advance; one when nothing was ready
@@ -44,6 +44,7 @@ _last = {"at": 0.0, "board": None, "best": None, "mine": None, "info": None, "sc
 notify = None  # main.py sets it: speaks a line that is not the answer to a sentence ("Checking.")
 _hints = {"fen": None, "step": 0}
 _engine = {"it": None}
+_seen = {}  # fen -> (ply, where it was read): for the log line of each verdict
 _cache = {}  # fen -> {"lines": [...], "deep": bool, "moves": {uci: (score, line, best)}}: only for that position
 _lock = threading.RLock()  # one Stockfish, one question at a time
 _asking = threading.Event()  # you are waiting for an answer: the background stands back
@@ -69,28 +70,62 @@ def said_knight(said: str) -> bool:
     return bool(re.search(r"\bknight\b", re.sub(r"\b(?:takes?|captures?) (?:(?:the|their|his) )?knight\b", "takes", text)))  # the one taken is not yours
 
 
-def parse_move(said: str, board):
-    """(legal moves that fit your words). One = understood; several = which one; none = not legal here."""
+_PIECE_WORDS = "knight|bishop|rook|queen|king|pawn"
+
+
+def named_from(text: str) -> str:
+    """Where you said the piece stands: "f1", "f" or "1". "" when you did not say. `text` is already normalised."""
+    squares = re.findall(r"[a-h][1-8]", text)
+    if len(squares) > 1:
+        return squares[-2]
+    for pattern in (rf"\b(?:{_PIECE_WORDS}) (?:on |from )?(?:the )?([a-h1-8])\b(?! (?:{_PIECE_WORDS}))",  # "rook a d1", "rook f to d1"
+                    rf"\b(?:the|my) ([a-h]) (?:{_PIECE_WORDS})\b", rf"\b([b-h]) (?:{_PIECE_WORDS})\b",  # "the f rook"; "a rook" is just a rook
+                    r"\bfrom (?:the )?([a-h1-8])\b", r"\b([a-h]) (?:takes|captures)\b"):
+        if found := re.search(pattern, text):
+            return found[1]
+    return ""
+
+
+def _stands(move, where: str) -> bool:
     import chess
-    text = REASON.split(chesstalk.normalise(said))[0]
-    # "a8 and promote to a queen": a pawn move. The piece named after promote or make is never the one that moves
-    promoted = _PROMOTION.search(text)
+    name = chess.square_name(move.from_square)
+    return name[1] == where if where.isdigit() else name.startswith(where)
+
+
+# "d3 to protect e4", "bishop c4 attacking f7": the square after these is why, not where. Only cut after a square
+_PURPOSE = re.compile(r"(?<=[a-h][1-8])\W.*?\b(?:to (?:protect|defend|attack|support|guard|cover|control|stop|threaten|hit|target|pressure|block)|"
+                      r"(?:protect|defend|attack|support|guard|cover|control|threaten|hitt|target)(?:ing|s))\b.*", re.S)
+
+
+def _words(said: str) -> str:
+    text = _PURPOSE.sub("", REASON.split(chesstalk.normalise(said))[0])
     text = _PROMOTION.sub(" ", text)
     text = re.sub(r"\b(?:captures?|take)\b", "takes", text).replace("takes back", "takes")
-    text = _knight_word(re.sub(r"[,.!?]", " ", text))
+    return _knight_word(re.sub(r"[,.!?]", " ", text))
+
+
+def parse_move(said: str, board):
+    """(legal moves that fit your words). One = understood; several = which one; none = not on this board.
+    Every square and file you name must fit: nothing you said is ever dropped to make a move fit."""
+    import chess
+    # "a8 and promote to a queen": a pawn move. The piece named after promote or make is never the one that moves
+    promoted = _PROMOTION.search(REASON.split(chesstalk.normalise(said))[0])
+    text = _words(said)
     if re.search(r"\bcastl|\bo ?-? ?o\b", text):
         long_side = bool(re.search(r"queen|long|o-o-o", text))
-        moves = [m for m in board.legal_moves if board.is_castling(m) and (chess.square_file(m.to_square) == 2) == long_side]
-        return moves
+        return [m for m in board.legal_moves if board.is_castling(m) and (chess.square_file(m.to_square) == 2) == long_side]
     squares = re.findall(r"[a-h][1-8]", text)
-    piece = next((PIECES[w] for w in re.findall(r"knight|bishop|rook|queen|king|pawn", text)), None)
-    if piece is None:
+    piece = next((PIECES[w] for w in re.findall(_PIECE_WORDS, text)), None)
+    where = named_from(text)
+    if piece is None and len(squares) < 2 and not where and "takes" not in text:
         for token in re.findall(r"\b(?:[nbrqk]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[qrbn])?)\b", text):  # "nf3", "exd5"
             for san in (token, token[0].upper() + token[1:]):
                 try:
                     return [board.parse_san(san)]
                 except ValueError:
                     pass
+            if len(token) > 2:
+                return []  # "rfd1" and no rook on f can go there: never the pawn to d1
     if not squares:
         file = re.search(r"\b([a-h]) pawn\b", text)  # "push the d pawn"
         if not file:
@@ -98,24 +133,17 @@ def parse_move(said: str, board):
         return [m for m in board.legal_moves if board.piece_type_at(m.from_square) == chess.PAWN
                 and chess.square_name(m.from_square)[0] == file[1] and m.promotion in (None, chess.QUEEN)]
     to, takes = chess.parse_square(squares[-1]), "takes" in text
-    if piece is None and not takes:
+    if piece is None and not takes and not where:
         piece = 1
     moves = [m for m in board.legal_moves if m.to_square == to and (piece is None or board.piece_type_at(m.from_square) == piece)]
     if takes:
         moves = [m for m in moves if board.is_capture(m)]
-        file = re.search(r"\b([a-h]) takes\b", text)  # "c takes d3" is the c pawn, never the bishop on c4
-        if file and piece is None:
-            moves = [m for m in moves if board.piece_type_at(m.from_square) == chess.PAWN
-                     and chess.square_name(m.from_square)[0] == file[1]] or moves
-    if len(moves) > 1:  # "rook a d1", "the knight on b1 to d2"
-        before = text[: text.rfind(squares[-1])]
-        hint = re.findall(r"\b([a-h])([1-8])?\b", before)
-        if hint:
-            file, rank = hint[-1]
-            moves = [m for m in moves if chess.square_name(m.from_square).startswith(file + rank)] or moves
+        if piece is None and len(where) == 1:  # "c takes d3" is the c pawn, never the bishop on c4
+            moves = [m for m in moves if board.piece_type_at(m.from_square) == chess.PAWN]
+    if where:
+        moves = [m for m in moves if _stands(m, where)]
     promotion = PIECES[promoted[1]] if promoted else chess.QUEEN
-    chosen = [m for m in moves if m.promotion in (None, promotion)]
-    return chosen or moves
+    return [m for m in moves if m.promotion in (None, promotion)]
 
 
 def recapture(board, move) -> bool:
@@ -144,19 +172,13 @@ def speak(board, move) -> str:
 
 
 # ---------- the page -> a board ----------
-def extract(text: str):
-    """The board and moves from the Spar page's text. Raises Unclear."""
-    found = chesspage.read("", text)
-    return found.board, found.sans
-
-
 def front():
     """(handle, title) of the window in front."""
     return winfocus.front(), sight.foreground_title()
 
 
 def page(fresh=False):
-    """(title, text) of the browser page in front. Never brings a window forward: you must be on the page yourself."""
+    """(title, text) of the browser page in front. On Spar the title is the board, so the page's text is never read."""
     handle, title = front()
     if sys.platform == "win32" and not (winfocus.is_browser(title) and chesspage.chess_title(title)):
         # bring the game forward instead of giving up
@@ -166,6 +188,8 @@ def page(fresh=False):
             raise Unclear("your game page is not in front")
     if chesspage.kind(title) == "blocked" and chesspage.why_blocked(title, "") == chesspage.PERSON:
         return title, ""  # a person's game is not even read
+    if chesspage.kind(title) == "other":
+        return title, ""
     if fresh:
         _reader.close()  # a reader that has been running a while may be looking at an old copy of the page
         text = uia.page_text(handle)
@@ -178,14 +202,26 @@ def page(fresh=False):
     return title, text
 
 
-def read_page(fresh=False):
-    """The position in front, after the check that help is allowed there. Runs again for every question and every move."""
-    title, text = page(fresh=True) if fresh else page()
+def read_page(fresh=False, quiet=False):
+    """The position in front, after the check that help is allowed there. Runs again for every question and every move.
+    Lichess and Chess.com are read from the page's text, so two reads must agree."""
     try:
-        return chesspage.read(title, text)
+        title, text = page(fresh=True) if fresh else page()
+        found = chesspage.read(title, text)
+        if chesspage.kind(title) != "other":
+            again = chesspage.read(*page())
+            if again.board.fen() != found.board.fen():
+                raise NoBoard("two reads of the page disagree")
     except chesspage.Refused:
         _forget()
         raise
+    except NoBoard as err:
+        if not quiet or _seen.get("why") != err.why:  # the watcher looks twice a second: say it once
+            print(f"[chess] no board: {err.why}"[:200])
+        _seen["why"] = err.why
+        raise
+    _seen[found.board.fen()] = (found.ply, found.source)
+    return found
 
 
 # ---------- Stockfish ----------
@@ -336,7 +372,7 @@ def step() -> bool:
             close()  # you left the page
         return False
     try:
-        found = read_page()
+        found = read_page(quiet=True)
     except Unclear:
         return False
     if found.over or found.board.is_game_over():
@@ -612,9 +648,19 @@ def verdict(said: str):
 def judge(board, move):
     _moved_on()
     text, about, what, named, lines, my_line, scores = _verdict_text(board, move)
+    ply, source = _seen.get(board.fen(), (None, None))
+    if ply is None:  # the position before the last move or two
+        ply, source = next(((p - 1, s) for p, s in (_seen.get(_after(board, m), (None, None)) for m in board.legal_moves) if p), (board.ply(), "history"))
+    print(f"[chess] verdict: fen={board.fen()} | ply={ply} | source={source} | move={board.san(move)} | said={text!r}")
     _last.update(at=time.monotonic(), board=board, best=lines[0][2], mine=my_line, info=what, scores=scores, text=text,
                  about=about, named=named)
     return _said(res.ok, text, ("Stockfish",))
+
+
+def _after(board, move) -> str:
+    after = board.copy(stack=False)
+    after.push(move)
+    return after.fen()
 
 
 def _moved_on() -> int:
@@ -627,33 +673,34 @@ def _short_drawback(board, move) -> str:
     wrong = drawback(board, move)
     if wrong.startswith("leaves the "):
         return f"Your {wrong.split()[2]} can be taken."
-    return "It shuts in your bishop." if wrong else ""
+    return "Shuts in your bishop." if wrong else ""
 
 
 def _reason(board, move, best, top, what, named, my_score, my_line, best_score) -> str:
     """One reason of 8 words or fewer, or "". Anything longer waits until you ask "why?"."""
     if top:
         if what == "great" and named is not None:
-            return "It is the only good move."
-        text = idea(board, move)
+            return "Only good move."
+        text = "it develops a piece" if (text := idea(board, move)) == "it brings a piece into the game" else text
+        text = text.removeprefix("it is ").removeprefix("it ")  # said aloud, every word costs time
         return "" if text == "Stockfish likes it best" else f"{text[0].upper()}{text[1:]}."
     if named is None:  # Stockfish has not settled: only what the board itself shows
         return _short_drawback(board, move)
     if my_score.is_mate() and my_score.mate() < 0:
-        return "It allows mate."
+        return "Allows mate."
     after = board.copy()
     after.push(move)
     if len(my_line) > 1 and after.is_capture(my_line[1]):
         taken = after.piece_type_at(my_line[1].to_square) or 1
         if VALUE[taken] >= 3 and sacrifices(board, my_line):
-            return f"You lose your {NAMES[taken]}."
+            return f"Loses your {NAMES[taken]}."
     if _short_drawback(board, move):
         return _short_drawback(board, move)
     if board.gives_check(best) or board.is_capture(best):
-        return f"You missed a {'check' if board.gives_check(best) else 'capture'}."
+        return f"Missed a {'check' if board.gives_check(best) else 'capture'}."
     if best_score.is_mate() or my_score.is_mate():
-        return "You missed a forced mate."
-    return f"It costs about {abs(best_score.score() - my_score.score()) / 100:.1f} pawns."
+        return "Missed a forced mate."
+    return ""  # WHY no pawn count: speaking it took the typical reply past 3 s. The word already says how bad it was
 
 
 def _verdict_text(board, move):
@@ -971,6 +1018,8 @@ def _run(ask):
             return ask()
         except chesspage.Refused as err:
             return _said(res.failed, str(err), ("the page in front",))
+        except NoBoard as err:
+            return _said(res.failed, str(err), (err.why or "no board", "the tab title"))
         except Unclear as err:
             text = str(err)
             return _said(res.failed, f"I cannot judge that: {text}.", (text, "the page and Stockfish"))
@@ -991,6 +1040,11 @@ def _either(first: str, second: str, one, two):
         start, moves = _find_move(match.group(1) if match and match.group(1).strip() else said, board)
         found.append((start, moves))
     (board1, moves1), (board2, moves2) = found
+    # WHY: a square or file either hearing caught must fit: the other one may have dropped it
+    for said, mine_, other in ((first, moves1, moves2), (second, moves2, moves1)):
+        where = named_from(_words(said))
+        if where and not mine_ and other and not all(_stands(m, where) for m in other):
+            return verdict(said)
     # WHY: one hearing says knight and no knight can go there: the other hearing's pawn move must not be judged in its place
     for said, mine_, board_, other in ((first, moves1, board1, moves2), (second, moves2, board2, moves1)):
         if said_knight(said) and not mine_ and all(board2.piece_type_at(m.from_square) == 1 for m in other):
