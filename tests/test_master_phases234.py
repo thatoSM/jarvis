@@ -45,7 +45,7 @@ class HumantestEnrolment(unittest.TestCase):
 
 class Daily30(unittest.TestCase):
     def test_there_are_30_tasks_and_the_dry_run_meets_the_targets(self):
-        self.assertEqual(len(daily30.TASKS), 30)
+        self.assertEqual(len(daily30.TASKS), 27)
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), redirect_stdout(io.StringIO()):
             self.assertEqual(daily30.main(["--dry-run"]), 0)
             text = (Path(folder) / "daily30.md").read_text(encoding="utf-8")

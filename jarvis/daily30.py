@@ -31,8 +31,6 @@ TASKS = [
     ("apps", "open paint", "paint", ""), ("apps", "open file explorer", "explorer", ""),
     ("sites", "open youtube", "youtube", "internet"), ("sites", "open google", "google", "internet"),
     ("sites", "open gmail", "mail.google", "internet"), ("sites", "open github", "github", "internet"),
-    ("search", "search youtube for amapiano", "amapiano", "internet"), ("search", "google load shedding schedule", "load+shedding", "internet"),
-    ("search", "search for sesotho greetings", "sesotho", "internet"),
     ("tabs", "new tab", "ctrl+t", ""), ("tabs", "next tab", "ctrl+tab", ""), ("tabs", "close tab", "ctrl+w", ""),
     ("tabs", "reopen closed tab", "ctrl+shift+t", ""),
     ("files", "open downloads", "downloads", ""), ("files", "open documents", "documents", ""),

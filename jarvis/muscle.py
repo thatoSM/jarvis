@@ -139,13 +139,13 @@ def undo_steps(steps):
         if name == "pc_wait_for":
             continue
         if name == "pc_type_window":
-            back.append({"tool": "pc_press", "args": {"keys": "ctrl+z"}})
+            back.append({"tool": "pc_press", "args": {"keys": "ctrl+z", "target": args["window"]}})
         elif name == "pc_press" and args.get("keys", "").lower().replace(" ", "") in ("ctrl+t", "ctrl+n"):
-            back.append({"tool": "pc_press", "args": {"keys": "ctrl+w"}})
+            back.append({"tool": "pc_press", "args": {"keys": "ctrl+w", "target": args.get("target", "")}})
         elif name == "open_website":
-            back.append({"tool": "pc_press", "args": {"keys": "ctrl+w"}})
+            back.append({"tool": "pc_press", "args": {"keys": "ctrl+w", "target": "browser"}})
         elif name == "open_app":
-            back.append({"tool": "pc_press", "args": {"keys": "alt+f4"}})  # asks you first if it holds unsaved work
+            back.append({"tool": "pc_press", "args": {"keys": "alt+f4", "target": args.get("app_name", "")}})  # asks you first if it holds unsaved work
         else:
             return None
     return back or None

@@ -48,12 +48,11 @@ class SearchOnTheTaskbar(unittest.TestCase):
             found.assert_called_once()
             web.assert_not_called()
 
-    def test_typing_only_goes_to_the_model_and_a_web_search_still_works(self):
+    def test_typing_only_goes_to_the_model_and_so_does_a_web_search(self):
         with mock.patch.object(apps, "open_website", return_value="Opened it.") as web:
             self.assertIsNone(localcmd.try_local("search for notepad in the windows search bar"))
             web.assert_not_called()
-            localcmd.try_local("search for cats")
-            web.assert_called_once()
+            self.assertIsNone(localcmd.try_local("search for cats"))  # a question for the model, never a page
 
     def test_only_the_clock_app_passes(self):
         with mock.patch.object(cases, "_wait", lambda test, seconds=8.0: test()):

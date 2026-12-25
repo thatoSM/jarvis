@@ -47,22 +47,31 @@ def _windows(host, name):
     return [window[0]] if window else []
 
 
+def _named(target):
+    """The program "close X" means: one of the big ones by its own name, else whatever you called it."""
+    app = _running_app(_snapshot(), target)
+    return app["name"] if app else target.strip()
+
+
 def check_close_window(host, target):
-    if why := check_close(host, target):
+    # WHY not only the big programs: "close Duolingo" closes its window, as the X button does, however small it is
+    if _running_app(_snapshot(), target) and (why := check_close(host, target)):
         return why
-    name = _running_app(_snapshot(), target)["name"]
+    name = _named(target)
+    if {name.lower(), name.lower() + ".exe"} & set(hostmod.PROTECTED_PROGRAMS):
+        return f"{name} is a protected program. I never close that."
     if not _windows(host, name):
         return f"{name} has no window: it is a background process. I only stop one of those if you ask me to stop it."
     return None
 
 
 def ask_close(host, target):
-    return f"Close {_running_app(_snapshot(), target)['name'].removesuffix('.exe')}?"
+    return f"Close {_named(target).removesuffix('.exe')}?"
 
 
 def run_close(host, target):
     """Only asks the windows to close, as their X button does: the program can still ask about unsaved work."""
-    name = _running_app(_snapshot(), target)["name"]
+    name = _named(target)
     if why := windowcmd._blocked():
         return res.failed(why, "not_now", say=why)
     shut = [windowcmd.shut(handle) for handle in _windows(host, name)]

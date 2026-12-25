@@ -34,7 +34,6 @@ LAUNCHER_SECONDS = 18.0  # game launchers are slow to show a window (and this st
 LAUNCHERS = ("league of legends", "riot client", "steam", "epic games launcher", "valorant", "battle.net", "ea", "ubisoft connect")
 RELATED_WINDOWS = {"league of legends": ("riot client",), "valorant": ("riot client",)}
 BROWSERS = ("chrome", "google chrome", "msedge", "edge", "microsoft edge", "firefox", "brave")
-NO_NEW_TAB = "I did not open anything: you asked to close or switch a tab."
 _can_verify = sys.platform == "win32" and not config.UNDER_TEST  # tests switch it on with a fake window list
 
 
@@ -109,11 +108,6 @@ def open_app(app_name: str) -> str:
     key = app_name.strip().lower()
     if problem := _check_app(app_name):
         return problem
-    if intent.tab_only() and key in BROWSERS:
-        return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
-    if intent.search_type_only():
-        from .. import winsearch
-        return winsearch.type_only(app_name) if _can_verify else res.refused("I did not open anything: you asked me only to type in search.", "asked_only_type", say="I did not open anything: you asked me only to type in search.")
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
@@ -181,24 +175,12 @@ def windows_search(query: str) -> str:
     query = clean_name(query)
     if problem := _check_app(query):
         return problem
-    if intent.search_type_only():
-        return winsearch.type_only(query)
     return winsearch.run(query)
 
 
 def _check_url(url: str):
     if not re.match(r"^https?://[^\s]+$", url.strip(), re.I):
         return res.refused("I can only open web addresses that start with http:// or https://.", "bad_address", say="I can only open web addresses.")
-
-
-def _app_asked_for(url: str):
-    """The installed app you named as an app ("open my YouTube app"), when this address is its website."""
-    said = intent.heard().lower()
-    host = re.sub(r"^https?://(www\.|web\.|open\.|mail\.)?", "", url.strip().lower()).split("/")[0]
-    for name in re.findall(r"\b(\w+) (?:app|application)\b", said):
-        if host.split(".")[0] == name and names.key(name) in {names.key(n) for n in names.installed()}:
-            return name
-    return None
 
 
 _NEXT_TO = re.compile(r"\b(?:next to|beside|alongside|side by side with|in the same (?:window|browser) as)\b(.*)|"
@@ -230,15 +212,6 @@ def open_website(url: str) -> str:
     """
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
-    missed, words = confirm.current().tab_missed, confirm.current().words.lower()
-    if missed and re.search(r"[/.]search\b|[?&](q|query|search_query)=", url) and not re.search(r"\b(search|google|look up)\b", words):
-        text = f"You asked for an open tab called {missed}, so I did not search the web for it. Which tab do you mean?"
-        return res.refused(f"{text} Ask the user this and wait.", "tab_missed", say=text)
-    if intent.tab_only():
-        return res.refused(NO_NEW_TAB, "asked_tab", say=NO_NEW_TAB)
-    if (app := _app_asked_for(url)):
-        return res.refused(f"The user asked for the {app} app, not the website. Call open_app with '{app}'.", "asked_app",
-                           say=f"You asked for the {app} app, so I did not open the website.")
     request = confirm.current()
     if title := _beside(url.strip(), intent.heard() or request.words):
         actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that tab if you do not want it.")

@@ -40,10 +40,13 @@ NO_ANSWER = "Sorry, I did not get an answer to that. Please ask me again."
 ANSWERED, DONE, FAILED, ASKED = "answered", "done", "failed", "asked"
 
 
+_ADDRESS = re.compile(r"\b(?:https?://(?:www\.)?|www\.)([\w-]+)(?:\.[\w-]+)*(?:[/?#][^\s]*[^\s.,!?)])?/?")
+
+
 def clean(req, text: str, whole: bool = True) -> str:
     """`text` without positions, tool names or plans, and with the time and figures exactly as the PC gave them.
     `whole` is False for one sentence of a longer answer: then only a WRONG time or number is replaced."""
-    out = _COORDS.sub("", text or "")
+    out = _ADDRESS.sub(r"\1", _COORDS.sub("", text or ""))  # a web address is never said or captioned: only the site's name
     pattern = _PLAN if req is not None and (req.strict or req.calls) else _TOOL_NAMES
     if pattern.search(out):
         out = " ".join(s for s in _SENTENCES.split(out.strip()) if not pattern.search(s))
@@ -148,7 +151,8 @@ def answer(req, text: str) -> str:
 
 def local(reply) -> str:
     """What a command done on this PC may say: a failure in its plain sentence, never words meant for the model."""
-    if isinstance(reply, res.Result) and (reply.status not in (res.OK, res.PARTIAL) or re.search(r"pc_|tell the user", reply, re.I)):
+    # WHY: a tool's own sentence for you wins; the rest of its text is notes for the model and is never said
+    if isinstance(reply, res.Result) and (reply._say or reply.status not in (res.OK, res.PARTIAL) or re.search(r"pc_|tell the user", reply, re.I)):
         text = reply.say
     else:
         text = str(reply or "")

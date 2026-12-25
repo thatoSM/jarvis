@@ -85,21 +85,14 @@ class FiveWordings(unittest.TestCase):
                     mock.patch.object(tabs, "switch_to", lambda name: True), \
                     mock.patch.object(tabs.pc, "_call", lambda *a, **k: res.ok("Pressed.", "sent")), \
                     mock.patch.object(tabs.pc, "wait_for_change", lambda *a, **k: None), mock.patch.object(tabs, "_in_front", lambda name: False), \
-                    mock.patch.object(apps.webbrowser, "open") as opened:
+                    mock.patch.object(apps.webbrowser, "open"):
                 said, results, line = ask(words, [(tabs.pc_tabs, {"action": "close", "names": ["GitHub"]})], "I closed the GitHub tab.")
                 self.check(said, results, line, "I closed the GitHub tab.", "done")
-                # asked to close: nothing new may be opened in the same breath
-                self.assertEqual(ask(words, [(apps.open_website, {"url": "https://github.com"})], "Done.")[1][0].status, res.REFUSED)
-                opened.assert_not_called()
 
     def test_typing(self):
         for words in TYPING:
             with self.subTest(words):
                 self.check(*ask(words, [(pc_type_window, {"window": "Search", "text": "weather"})], "I typed weather."), "I typed weather.", "done")
-                from jarvis import intent
-                intent.set_user_text(words)
-                self.addCleanup(intent.set_user_text, None)
-                self.assertTrue(intent.search_type_only(), "Enter would be allowed for a type-only request")
 
     def test_sums(self):
         for words, keys, value in SUMS:

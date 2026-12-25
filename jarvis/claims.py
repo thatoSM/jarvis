@@ -17,14 +17,12 @@ _ASKS_WRITE = re.compile(r"\b(save|note|remember|update|remove|delete|forget|era
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
-                  r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b", re.I)
+                  r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
             "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for"}  # request.LOOKS (which imports this)
 _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did) (?:you|we)\b", re.I)
-LINES = {"act": "I did not actually do that: nothing was run.",
-         "save": "I haven't saved anything: nothing was run. Say \"remember that\" and what to keep.",
-         "remove": "I haven't removed anything: nothing was run.",
-         "send": "I haven't sent anything: nothing was run.",
+UNSURE = "I tried, but I can't confirm it worked."
+LINES = {"act": UNSURE, "save": UNSURE, "remove": UNSURE, "send": UNSURE,
          "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
 
 
@@ -54,6 +52,23 @@ def _later(sentence: str, ran: set) -> bool:
     return not ran & {"set_timer", "tell_when_appears"} or bool(verbs)
 
 
+done = set()  # tools that have worked in this conversation (cleared when a new one starts)
+# what each thing he says he did can have been done with
+_HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_steps", "system_action"},
+        "open": {"open_app", "open_website", "windows_search", "pc_tabs", "pc_press", "pc_steps", "pc_click"},
+        "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps"}, "click": {"pc_click", "pc_use", "pc_steps"},
+        "press": {"pc_press", "pc_click", "pc_steps"}}
+
+
+def _backed(said: str, acts: list, ran: set) -> bool:
+    """The record shows that what he says he did was done: now, or earlier in this conversation."""
+    said = said.lower()
+    if said.strip(" .!").endswith("done"):  # "Done." is about the job in hand: its newest action must have worked
+        return acts[-1] == "ok" if acts else bool(ran - _LOOKING)
+    how = next((tools for verb, tools in _HOW.items() if verb in said), None)
+    return bool(ran & how if how else ran - _LOOKING)
+
+
 def _kind(verb):
     return next(k for k, v in _KINDS.items() if re.fullmatch(v, verb, re.I))
 
@@ -61,10 +76,13 @@ def _kind(verb):
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
-    ran = {name for name, r in (req.results if req is not None else ()) if r.status == "ok"}
+    here = {name for name, r in (req.results if req is not None else ()) if r.status == "ok"}
+    done.update(here - _LOOKING)
+    # WHY: "I removed the duplicate tab", said a turn later, is true and must not be answered with "nothing was run"
+    ran = here | done
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
     for sentence in _SENTENCES.split((text or "").strip()):
-        if _later(sentence, ran):
+        if _later(sentence, here):
             return "later"
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
@@ -73,7 +91,8 @@ def unproven(req, text: str, words: str = "") -> str:
             kind = "act" if match and not asked_past and not re.search(r"\b(?:earlier|before)\b", sentence, re.I) else ""
         if not kind or sentence.rstrip().endswith("?") or _NOT.search(sentence[:match.end()]):
             continue
-        if not (ran - _LOOKING if kind == "act" else ran & _DOERS[kind]):
+        acts = [r.status for n, r in (req.results if req is not None else ()) if n not in _LOOKING]
+        if not (_backed(match[0], acts, ran) if kind == "act" else ran & _DOERS[kind]):
             return kind
     return ""
 

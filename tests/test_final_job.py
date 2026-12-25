@@ -76,7 +76,9 @@ class YourSentences(Base):
     def test_open_notepad_and_a_new_tab_never_types_into_edge(self):
         """15:04 "open Notepad and open a new tab and then write my name five times": ctrl+n went to Edge."""
         self.front(EDGE)
-        confirm.current().target = "notepad"
+        named = mock.patch.object(pc._aim, "name", "notepad", create=True)
+        named.start()
+        self.addCleanup(named.stop)
         with mock.patch.object(winfocus, "windows", lambda: [(1, EDGE), (2, NOTEPAD)]), \
                 mock.patch.object(winfocus, "focus", lambda match, wait=0.3: False):
             result = pc._call("Shortcut", {"shortcut": "ctrl+n"})
@@ -86,13 +88,6 @@ class YourSentences(Base):
                 mock.patch.object(winfocus, "focus", lambda match, wait=0.3: brought.append(match(NOTEPAD)) or True):
             pc._call("Shortcut", {"shortcut": "ctrl+n"})
         self.assertEqual((brought, len(self.sent())), ([True], 1))
-
-    def test_opening_an_app_names_the_window_meant(self):
-        req = request.Request("open notepad")
-        req.record("open_app", {"app_name": "notepad"}, res.ok("Opened notepad.", "a new window appeared"))
-        self.assertEqual(req.target, "notepad")
-        req.record("open_website", {"url": "https://x.test"}, res.ok("Opened.", "x"))
-        self.assertEqual(req.target, "browser")
 
     def test_press_windows_r_and_run_command_prompt_asks(self):
         self.screen("Run", '(100,100) edit "Open"  [action: type]\n')
