@@ -9,6 +9,11 @@ VERDICTS = ("Best", "Good", "Great", "Brilliant", "Inaccuracy", "Mistake", "Blun
 _LEAD = re.compile(rf"({'|'.join(VERDICTS)})[.:]\s*(.*)", re.S)
 
 
+class Line(str):
+    """A line to speak that may carry more words for the captions."""
+    caption = ""
+
+
 def split_verdict(line):
     """("Mistake", "Rook to d1. Best is ...") from a chess verdict; ("", line) for any other line."""
     found = _LEAD.match(line)

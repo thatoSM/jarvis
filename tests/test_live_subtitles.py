@@ -45,7 +45,7 @@ class FakeCaptions:
     def live_heard(self, text, final=False):
         self.heard.append((self.clock(), text, final))
 
-    def live_reply(self, text, seconds=0.0):
+    def live_reply(self, text, seconds=0.0, full=False):
         self.reply.append((self.clock(), text))
 
     def clear(self):
