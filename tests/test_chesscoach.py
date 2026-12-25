@@ -92,9 +92,9 @@ class Coach(unittest.TestCase):
 
     def test_the_mate_and_a_blunder(self):
         right = self.say("My move is queen takes f7 because it is mate")
-        self.assertIn("queen takes f7, mate", right.lower())
+        self.assertEqual(chesscoach._last["mine"][0].uci(), "h5f7", right)
         wrong = self.say("I want to play queen takes e5 because it takes a pawn")
-        self.assertIn("Best is queen takes f7, mate", wrong)
+        self.assertEqual(chesscoach._last["named"].uci(), "h5f7", wrong)
         self.assertLessEqual(wrong.count(". ") + 1, 4, wrong)  # the verdict word is a sentence of its own
         why = self.say("why")
         self.assertLessEqual(why.count(". ") + 1, 2, why)

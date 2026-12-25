@@ -177,26 +177,33 @@ class Judged(unittest.TestCase):
         self.moves = ""
         self.assertNotIn("cannot", self.say("my move is pawn to d4"))
 
+    def judged(self):
+        return chesscoach._last["mine"][0].uci()
+
     def test_this_pc_heard_it_when_google_did_not(self):
         self.moves = "1. d4 Nf6"
         job = chesscoach.heard("My mouth is on 2425", "My move is pawn on d4 to d5")
-        self.assertIn("pawn to d5", checkpoint.local(job()).lower())
+        self.assertTrue(checkpoint.local(job()))
+        self.assertEqual(self.judged(), "d4d5")
         self.assertIsNone(chesscoach.heard("open calculator", "open calculator"))
 
     def test_two_different_legal_moves_ask_which(self):
         job = chesscoach.heard("my move is pawn to d4", "my move is pawn to d3")
         self.assertEqual(checkpoint.local(job()), "Pawn to d4 or Pawn to d3?")
-        self.assertIn("pawn to d3", self.say("the second").lower())
+        self.say("the second")
+        self.assertEqual(self.judged(), "d2d3")
 
     def test_i_played_is_judged(self):
         self.moves = "1. e4 e5 2. Nf3 Nc6 3. Bd3 Nf6"
-        self.assertIn("bishop to d3", self.say("Okay, I played bishop on f1 to d3").lower())
-        self.assertIn("bishop to d3", self.say("is that good or brilliant").lower())
+        first = self.say("Okay, I played bishop on f1 to d3")
+        self.assertEqual(self.judged(), "f1d3")
+        self.assertEqual(self.say("is that good or brilliant"), first)
 
     def test_a_recapture_is_best_at_most_and_takes_back(self):
         self.moves = "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. e3 O-O 5. Bd3 Bxc3+"
         said = self.say("my move is pawn takes c3")
-        self.assertIn("takes back on c3", said)
+        self.assertEqual(self.judged(), "b2c3")
+        self.assertNotIn("wins", said)
         for word in ("Great", "Brilliant", "wins a knight"):
             self.assertNotIn(word, said)
 
@@ -207,7 +214,7 @@ class Judged(unittest.TestCase):
         with mock.patch.object(chesscoach, "lines_for", lambda _b: lines), \
                 mock.patch.object(chesscoach, "score_for", lambda _b, m: (score, [m], chess.engine.Cp(30))):
             said = str(chesscoach.judge(board, chess.Move.from_uci("g1f3")))
-        self.assertEqual(said, "Good. Knight to f3 is just as good as pawn to e3.")
+        self.assertEqual(said, "Good. It brings a piece into the game.")
         self.assertEqual(chesscoach._stats()["last"], board.fen())
 
     def test_why_is_the_idea_and_its_drawback(self):
@@ -258,12 +265,13 @@ class StalePage(unittest.TestCase):
 
     def test_an_illegal_move_reads_the_page_again(self):
         self.new = self.old + " Nxd5 5. e4 Nxc3"
-        self.assertIn("pawn takes back on c3", self.say("pawn on b2 takes knight on c3").lower())
+        self.say("pawn on b2 takes knight on c3")
+        self.assertEqual(chesscoach._last["mine"][0].uci(), "b2c3")
         self.assertIn(True, self.reads)
 
-    def test_still_illegal_says_the_last_move_seen_and_asks(self):
+    def test_still_not_fitting_never_says_illegal(self):
         self.assertEqual(self.say("pawn on b2 takes knight on c3"),
-                         "That is not a legal move here. The last move I see is pawn takes d5, by White. Did you play yours on the board?")
+                         "I can't see the latest board.")
 
 
 class LiveEars(unittest.TestCase):

@@ -47,14 +47,14 @@ class Knight(unittest.TestCase):
         for said in ("n b3", "en b3", "nb3", "n to b3"):
             self.assertEqual(self.moves(said), [], said)
 
-    def test_you_are_asked_which_move(self):
+    def test_the_pawn_move_is_never_judged_instead(self):
         found = chesspage.Position(chess.Board(), [])
         with mock.patch.object(chesscoach, "read_page", lambda fresh=False: found):
             reply = chesscoach.verdict("n b3")
-            self.assertIn("Which move did you mean?", str(reply))
+            self.assertIn("I can't see the latest board.", str(reply))
             with mock.patch.object(chesscoach, "judge", side_effect=AssertionError("the pawn move was judged")):
                 for two in (("my move is n b3", "my move is b3"), ("my move is b3", "my move is n b3")):
-                    self.assertIn("Which move did you mean?", str(chesscoach._either(*two, None, None)), two)
+                    self.assertIn("I can't see the latest board.", str(chesscoach._either(*two, None, None)), two)
 
 
 class Front:

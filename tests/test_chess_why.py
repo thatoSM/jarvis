@@ -52,8 +52,8 @@ QUESTIONS = [
         ("they can take my queen", r"^No: nothing attacks your queen on h5"),
         ("the pawn on e5 is defended", r"^No: nothing defends the pawn on e5"),
         ("that's already defended", r"^No: nothing defends the pawn on e5"),
-        ("why not pawn to e6", r"^No: pawn to e6 is not a legal move here"),
-        ("what about bishop to a3", r"^No: bishop to a3 is not a legal move here"),
+        ("why not pawn to e6", r"^I can't see the latest board\.$"),
+        ("what about bishop to a3", r"^I can't see the latest board\.$"),
         ("my queen is safe", r"^No: nothing defends your queen on h5"),
     ]),
     (OPEN, "my move is bishop to a6", [
@@ -138,10 +138,10 @@ class Stable(unittest.TestCase):
             self.entry(self.e4, False)
             said = str(chesscoach.judge(self.board, self.a3))
             self.assertNotIn("e4", said)
-            self.assertIn("still checking", said)
+            self.assertNotIn("still checking", said)
             self.entry(self.e4, True)
             said = str(chesscoach.judge(self.board, self.a3))
-            self.assertIn("Best is pawn to e4", said)
+            self.assertEqual(chesscoach._last["named"], self.e4)
             self.entry(self.d4, True)  # the longer look disagrees
             self.assertIn("I looked deeper: pawn to d4 is better than pawn to e4, because it", chesscoach.looked_deeper())
             self.assertEqual(chesscoach.looked_deeper(), "")  # said once

@@ -8,6 +8,7 @@ _SPOKEN = dict(zip("one two three four five six seven eight".split(), "12345678"
 PIECE = r"(?:knight|bishop|rook|queen|king|pawn)s?"
 SQUARE = r"\b[a-h][1-8]\b"
 _FILE_PAWN = r"\b[a-h] pawn\b"
+_WRITTEN = r"\b(?:[nbrqk][a-h1-8]?x?|[a-h]x)[a-h][1-8]\b"  # "bxc3", "nf3": the hearing writes moves like this too
 _CASTLE = r"\bcastl(?:e|es|ing)\b|\bo-o(?:-o)?\b"
 # these start something else: a sentence that opens a site or sets a timer is never a chess move
 _OTHER = re.compile(r"^(?:(?:please|jarvis|hey|okay|ok|now|can you|could you)[\s,.!;:-]+)*(?:open|launch|go to|search|google|turn|switch|set|"
@@ -37,7 +38,7 @@ def names_a_move(text: str) -> bool:
     t = normalise(text)
     if re.search(_UNITS, (text or "").lower()):
         return False
-    return bool(re.search(SQUARE, t) or re.search(_FILE_PAWN, t) or re.search(_CASTLE, t))
+    return bool(re.search(SQUARE, t) or re.search(_WRITTEN, t) or re.search(_FILE_PAWN, t) or re.search(_CASTLE, t))
 
 
 def is_talk(text: str) -> bool:
