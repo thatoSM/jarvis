@@ -150,15 +150,12 @@ class At1306Tabs(unittest.TestCase):
         self.assertEqual(tabs.pc_tabs("switch", ["half a song"]).status, res.OK)
         self.assertEqual(self.switched, ["Hafiz song - Google Search"])
 
-    def test_no_match_names_the_closest_tab_and_does_not_search(self):
+    def test_no_match_names_the_closest_tab(self):
         self.open_tabs("Inbox", "Clock", "Harvest - video site")
         self.r.tool(tabs.pc_tabs)
-        self.r.tool(apps.open_website)
         self.r.hears("Can you open the Zephyr tab in my browser?")
         first = self.r.calls("pc_tabs", action="switch", names=["Zephyr"])
         self.assertIn("The closest is", first)
-        second = self.r.calls("open_website", url="https://www.google.com/search?q=Zephyr")
-        self.assertIn("did not search", second)
 
 
 class At1307Speed(unittest.TestCase):

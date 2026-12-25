@@ -589,8 +589,6 @@ def _click_precheck(x, y, button="left", double=False):
         return refusal
     if _in_calculator(seen):
         return USE_KEYBOARD
-    if intent.search_type_only():
-        return res.refused("I did not click: you asked me only to type in search.", "asked_only_type", say="I did not click: you asked me only to type in search.")
     if fastpc.on() and seen is not None and fastpc.still_there(seen[3], x, y):
         _judged[(int(x), int(y))] = (seen[3], time.monotonic())
         return None
@@ -630,12 +628,18 @@ def _app_trouble(windows_before):
     return ""
 
 
+def _searching() -> bool:
+    """You asked for a search box, so an unnamed spot is not a send arrow. "Search it and send it" still asks."""
+    said = intent.heard().lower()
+    return "search" in said and not re.search(r"\b(send|reply|post)\b", said)
+
+
 def _click_risk(x, y, button="left", double=False):
     """None = just click. Otherwise why we ask: only what is on the ASK FIRST list."""
     el = element_at(x, y)
     if el is None:
         # an unnamed spot in a chat or mail window can be the send arrow
-        return "that may be the send button" if myrules.talk_window(front_window()) else None
+        return "that may be the send button" if myrules.talk_window(front_window()) and not _searching() else None
     if button == "right":
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
     if category := myrules.asks_for(el[3]):
@@ -830,11 +834,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         clear: True to wipe the field first.
     """
     before = _before_shot()
-    note = ""
     field = element_at(x, y)
     request.clicked_on(field[3] if field else "")
-    if press_enter and intent.search_type_only():  # "type it in the search bar" means type and stop
-        press_enter, note = False, "\n" + winsearch.NOT_OPENED
     # clear=True in a document has already asked its own question
     no = None if clear and _type_reason(text, x, y, press_enter, clear) else _keep_selection()
     if no is not None:
@@ -842,7 +843,7 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
     typed = res.of(_do_type(text, x, y, press_enter, clear))
     done = _finish("type", typed, before=before, typed=text, check=True,
                    confirmed="the box shows the typed text" if typed.checked == FIELD_SHOWS else "")
-    return done.with_text(done + note)
+    return done
 
 
 def _do_type(text, x, y, press_enter=False, clear=False) -> str:
@@ -983,10 +984,6 @@ def _norm_keys(keys: str) -> str:
 def _key_refusal(keys: str):
     if refusal := _person_game():
         return refusal
-    if _norm_keys(keys) in ("ctrl+t", "ctrl+n", "ctrl+shift+n") and intent.tab_only():
-        return res.refused("I did not press it: you asked to close or switch a tab, not to open one.", "asked_tab", say="I did not press it: you asked to close or switch a tab, not to open one.")
-    if _norm_keys(keys) in ("enter", "return") and intent.search_type_only():
-        return res.refused("I did not press Enter: you asked me only to type in search.", "asked_only_type", say="I did not press Enter: you asked me only to type in search.")
     if _norm_keys(keys) in _ENTER_KEYS and myrules.bank_page(front_window()):
         return res.refused("I did not press Enter: on a bank or payment page it can pay, and I never do payments.", "money_page", say="I did not press Enter: on a bank or payment page it can pay, and I never do payments.")
     if _norm_keys(keys) in fileguard.TEXT_CHANGING_KEYS | {"enter", "ctrl+s"}:

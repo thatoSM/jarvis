@@ -15,7 +15,6 @@ from jarvis.browser import engine
 from jarvis.tools import apps
 
 CLIP = b"\x07\x07" * 2400
-UPDATE = b"\x08\x08" * 2400
 ANSWER = b"\x03\x03" * 100
 LOOKUP = "Go to Wikipedia, search for Table Mountain, and tell me how high it is."
 NEXT_TO = "Can you YouTube and TikTok right next to the table mountain Wikipedia search?"
@@ -31,7 +30,6 @@ class Base(unittest.TestCase):
     def rig(self):
         r = replay.Replay(self)
         r.s.ack_clip = CLIP
-        r.s.update_clips = {line: UPDATE for line in (*live.UPDATES.values(), live.UPDATE_OTHER)}
         return r
 
     def heard(self, r, words):
@@ -102,34 +100,6 @@ class OnItAt2145(Base):
         self.assertEqual(r.p.queue, [])
         self.due(r, 0.6)
         self.assertEqual(r.p.queue, [CLIP])
-
-
-class UpdateAfterTenSeconds(Base):
-    def running(self, tool):
-        r = self.rig()
-        self.heard(r, LOOKUP)
-        r.c.request = r.s._request_for_call(r.c)
-        r.c.acting, r.c.tools_active, r.c.running_tool = {tool}, 1, tool
-        return r
-
-    def update(self, r, seconds):
-        r.t += seconds
-        r.s._update_due(r.c, r.t, r.lines.append)
-
-    def test_one_true_update_and_only_one(self):
-        r = self.running("web_lookup")
-        self.update(r, 8)
-        self.assertEqual(r.p.queue, [])
-        self.update(r, 2)
-        self.update(r, 10)
-        self.assertEqual(r.p.queue, [UPDATE])
-        self.assertIn("Jarvis: Still reading the page.", r.lines)
-
-    def test_none_when_the_job_has_ended(self):
-        r = self.running("web_lookup")
-        r.c.tools_active = 0
-        self.update(r, 20)
-        self.assertEqual(r.p.queue, [])
 
 
 class NextToAt2148(Base):

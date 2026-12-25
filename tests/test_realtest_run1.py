@@ -114,14 +114,6 @@ class Tabs(Base):
         for tail in (" - Memory usage - 18.8 MB", " \u2013 High memory usage - 1.2 GB", " - Audio playing", " - Sleeping tab"):
             self.assertEqual(tabs._name("GitHub" + tail), "GitHub", tail)
 
-    def test_close_a_tab_never_opens_a_browser_or_a_tab(self):
-        intent.set_user_text("Close the GitHub tab.")
-        with mock.patch.object(apps.webbrowser, "open") as web, mock.patch.object(apps.subprocess, "Popen") as popen:
-            apps.open_website("https://github.com")
-            apps.open_app("chrome")
-        web.assert_not_called()
-        popen.assert_not_called()
-        self.assertIn("did not press", pc._key_refusal("ctrl+t"))
 
 
 class Keyboard(Base):
@@ -253,17 +245,6 @@ class OneAnswer(Base):
 
 class Search(Base):
     """E. Type and stop; Enter only on an installed app."""
-
-    def test_type_in_the_search_bar_types_and_stops(self):
-        self.keyboard("")
-        self.patch(apps, "_can_verify", True)
-        intent.set_user_text("Type notepad in the Windows search bar.")
-        for call in (lambda: apps.windows_search("notepad"), lambda: apps.open_app("notepad")):
-            self.typed.clear()
-            self.assertIn("did not press Enter or open", call())
-            self.assertEqual(self.typed, ["notepad"])
-        self.assertNotIn("enter", self.pressed)
-        self.assertIn("did not press Enter", pc._key_refusal("enter"))
 
     def test_a_web_result_is_never_entered(self):
         self.keyboard("")

@@ -81,10 +81,6 @@ SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search"
 QUICK_TOOLS = {"open_app", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows"}
-# the one update for a long job, by what is running: recorded once in his voice, like "On it."
-UPDATES = {"web_lookup": "Still reading the page", "web_research": "Still reading the pages", "web_search": "Still searching",
-           "pc_read_screen": "Still reading the screen"}
-UPDATE_OTHER = "Still working on it"
 HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
@@ -446,8 +442,6 @@ class _Convo:
         self.waiting_turn = 0
         self.own_ack = False  # he is saying "On it." himself: none of it is played
         self.job_started = 0.0  # when the request in hand was asked for
-        self.updated = False  # it has had its one "still ..." update
-        self.running_tool = ""
         self.acked_clip = False  # the recorded "On it." has been played for the request in hand
         self.answer = _Answer()  # the answer arriving now
         self.keep_local = 0  # turn_complete messages still to come from a cut answer while we are replaying it
@@ -589,7 +583,6 @@ class LiveSession:
         self.net_check = None  # main.py sets it: a quick "is there internet?", asked while a conversation runs
         self.lost_internet = False
         self.verdict_clips = {}  # word -> "Mistake." in the Live voice
-        self.update_clips = {}  # "Still reading the page" and friends
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
@@ -874,6 +867,7 @@ class LiveSession:
     def converse(self, mic, prefix=None, say=print):
         """Wake word heard: talk with Gemini until the follow-up window closes. Returns the number of exchanges.
         Raises LiveUnavailable when nothing worked (the caller then uses the Whisper path)."""
+        claims_check.done.clear()  # what he says he did is judged by this conversation only
         try:
             return asyncio.run(self._converse(mic, prefix or [], say))
         except LiveUnavailable as err:
@@ -954,12 +948,6 @@ class LiveSession:
                     if not self.ack_clip and config.LIVE_ACK_TEXT:
                         async with self._line_lock:
                             self.ack_clip = ack.load(self.model) or await ack.record(self._reader, self.model, say)
-                    for word in (*UPDATES.values(), UPDATE_OTHER):
-                        if word not in self.update_clips:
-                            async with self._line_lock:
-                                clip = ack.load(self.model, word) or await ack.record(self._reader, self.model, say, word)
-                            if clip:
-                                self.update_clips[word] = clip
                     for word in ack.VERDICTS:
                         if word not in self.verdict_clips:
                             async with self._line_lock:  # taken one word at a time: a verdict can go in between
@@ -1083,7 +1071,6 @@ class LiveSession:
                     continue
                 convo.gate.due(now)
                 self._hold_due(convo, player, now, say)
-                self._update_due(convo, now, say)
                 self._flush_waiting(convo, player, say)
                 if convo.pc_hold and not self._maybe_pc(convo):
                     self._release(player, convo, say)
@@ -2349,23 +2336,6 @@ class LiveSession:
         convo.acked_clip = convo.acked = True
         self._play_clip(convo, player, self.ack_clip, config.LIVE_ACK_TEXT, say)
 
-    def _update_due(self, convo, now, say):
-        """A job past AGENT_PROGRESS_SECONDS: one short line about what is really running."""
-        req, player = convo.request, self._player
-        if (req is None or player is None or convo.updated or not convo.tools_active or now - convo.job_started < config.AGENT_PROGRESS_SECONDS
-                or convo.running_tool in QUICK_TOOLS or req.stopped or req.final or convo.ending or convo.local_handled
-                or (convo.job is not None and convo.job.replaced) or player.busy() or self._reading or self._local_talking
-                or stopflag.is_stopped() or confirm.is_asking()):
-            return
-        convo.updated = True
-        line = UPDATES.get(convo.running_tool, UPDATE_OTHER)
-        clip = self.update_clips.get(line)
-        if not clip:
-            self.soft_cue()
-            return
-        say(f"Jarvis: {line}.")
-        self._play_clip(convo, player, clip, line, say)
-
     def _play_clip(self, convo, player, clip, line, say):
         """A saved line goes into the same queue as his answers, so whatever comes next follows it."""
         now = self.clock()
@@ -2637,7 +2607,7 @@ class LiveSession:
             confirm.new_request_reset()
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
             convo.answered = False
-            convo.job_started, convo.updated = convo.last_user_text_at or self.clock(), False
+            convo.job_started = convo.last_user_text_at or self.clock()
         if convo.answer.started is not None or req.spoken or convo.acked_clip:
             convo.acked = True  # he has already said "On it."
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
@@ -2752,7 +2722,6 @@ class LiveSession:
                             if old is not None and old.req is not req and not old.replaced:
                                 self._cancel_job(old, print)
                         job = convo.job = self._job = _Job(req, req.words, self.clock())
-                    convo.running_tool = fc.name
                     if fc.name in REPEATABLE:
                         result = await self._run_one(fc, req)
                     else:

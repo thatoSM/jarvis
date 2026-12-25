@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 
 import conversation as conv  # fake SDK and sound library first
-from jarvis import config, confirm, live, main
+from jarvis import claims, config, confirm, live, main
 from jarvis import result as res
 from jarvis.tool_schema import to_ollama_tool  # noqa: F401  (tools keep their real names and arguments)
 
@@ -35,6 +35,7 @@ class Speaker:
 class Replay(conv.Conversation):
     def __init__(self, test, commands=None):
         super().__init__(test, commands)
+        claims.done.clear()
         self.ran, self.answers, self.listened, self.sent, self.results = [], [], [], [], []
         self.speaker = Speaker()
         self.marks = {}  # audio mark -> the sentence it was

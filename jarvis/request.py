@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from . import config, verify
+from . import claims, config, verify
 from . import pagetext
 from . import result as res
 
@@ -120,7 +120,6 @@ class Request:
         self.traced = False  # its line in data/traces.jsonl has been written
         self.fails = {}  # (tool, reason) -> how often
         self.clicked = False  # a click or key of this request changed the screen
-        self.tab_missed = ""  # a tab asked for that is not open: no web search stands in for it
         self.target = ""  # the app this request opened or switched to: keys go there and nowhere else
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
@@ -216,8 +215,9 @@ class Request:
                 if self.clicked and family == "input" and result.reason != "person_game" else result.say
         elif family and result.status == res.OK:
             self.problems.pop(family, None)
-            if family == "type":
-                self.problems.pop("input", None)
+            if name.startswith("pc_"):
+                # WHY: a job done another way (alt+f4 after "I will not close it") must never be denied
+                self.problems = {f: line for f, line in self.problems.items() if f in _NOT_BY_HAND}
         if result.status == res.OK:
             if name in ("pc_click", "pc_use", "pc_steps", "pc_press", "pc_type") and result.checked in CLICK_CHANGED:
                 self.clicked = True
@@ -247,6 +247,8 @@ class Request:
         name, result = self.results[-1]
         if name in READS:
             return _read_outcome(name, result)
+        if name in _STEPS and result.status == res.OK:  # one step worked: that does not show the whole job did
+            return claims.UNSURE
         return result.say
 
     # --- what is said back ---
@@ -266,6 +268,11 @@ class Request:
     def already_said(self, text: str) -> bool:
         new = _plain(text)
         return bool(new) and any(difflib.SequenceMatcher(None, new, _plain(old)).ratio() >= 0.75 or new in _plain(old) for old in self.spoken)
+
+
+# failures that a click or key cannot make good
+_NOT_BY_HAND = ("remember_fact", "add_note", "delete_note", "forget_fact", "clear_chat_history")
+_STEPS = ("pc_click", "pc_press", "pc_scroll", "pc_wait", "pc_wait_for")
 
 
 def _read_outcome(name, result) -> str:

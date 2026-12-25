@@ -130,14 +130,6 @@ class LogReplay(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assertNotIn("said no", str(gemini.responses))
 
-    def test_typing_in_the_windows_search_bar_needs_no_yes(self):
-        desk = FakePC("Search", [(300, 700, "edit", "Text input")])
-        gemini = self.run_it("type league of legends in the search bar",
-                             [("pc_type", {"text": "league of legends", "x": 300, "y": 700, "press_enter": True})], "Typed it.", desk)
-        self.assertEqual([n for n, _a in desk.done], ["Type"], gemini.responses)
-        self.assertFalse(desk.done[0][1]["press_enter"], "typed and stopped: Enter would open something")
-        self.assertEqual(self.asked, [])
-
     def test_a_send_after_on_it_is_still_asked_and_the_yes_counts(self):
         desk = FakePC("Chat - Google Chrome", [(400, 300, "edit", "Message")])
         gemini = self.run_it("send hello to the group", [("pc_type", {"text": "hello", "x": 400, "y": 300, "press_enter": True})],

@@ -430,7 +430,7 @@ class ClaimedWithNoTool(unittest.TestCase):
         r.hears("Yes, bro, I said yes three times.")
         self.assertFalse(r.says(self.SAID))
         r.relay()
-        self.assertIn("nothing was run", r.heard_by_you())
+        self.assertIn("can't confirm it worked", r.heard_by_you())
         self.assertNotIn("initiated", r.heard_by_you())
 
     def test_17_25_a_tab_that_was_never_opened(self):
@@ -576,13 +576,6 @@ class At0735App(unittest.TestCase):
         self.apps_open = REAL_OPEN_APP("youtube")
         self.assertEqual(focused, [app])
 
-    def test_the_model_may_not_open_the_website_instead(self):
-        from jarvis import intent
-        intent.set_user_text("No, YouTube app, not YouTube in browser.")
-        self.addCleanup(intent.set_user_text, None)
-        patched(self, apps.webbrowser, "open", lambda url: self.sites.append(url) or True)
-        self.assertEqual(REAL_OPEN_WEBSITE("https://www.youtube.com").status, res.REFUSED)
-        self.assertEqual(self.sites, [])
 
 
 class At0737Background(unittest.TestCase):

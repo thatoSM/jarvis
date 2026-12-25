@@ -5,7 +5,7 @@ import re
 import sys
 import time
 
-from .. import chesspage, config, confirm, overlay, sight, stopflag, uia, winfocus
+from .. import chesspage, config, overlay, sight, stopflag, uia, winfocus
 from ..confirm import permission
 from .. import result as res
 from ..tool_schema import as_list
@@ -108,12 +108,11 @@ def nearest(tabs, wanted: str) -> str:
 
 def _not_found(wanted: str, tabs, maybe=()) -> str:
     """Name the closest tab and ask. No web search for something that was meant to be an open tab."""
-    confirm.current().tab_missed = wanted
     named = " or ".join(t[:60] for t in maybe) or nearest(tabs, wanted)[:60]
     if not named:
         return res.failed(f"I could not find a tab called {wanted}.", "not_found", "the tab list")
     question = f"I could not find a tab called {wanted}. The closest is {named}. Do you mean that one?"
-    return res.asked(question + " Ask the user this. Do not open a search or a new page for it.", say=question)
+    return res.asked(question + " Ask the user this.", say=question)
 
 
 def _in_front(name: str) -> bool:
@@ -249,8 +248,6 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
         ask = f"The closest is {closest_left[:60]}. Do you mean that one?" if closest_left else "Which tab did you mean?"
         unclear = unclear or [ask]
         report += " " + " ".join(unclear)
-    if missing:
-        confirm.current().tab_missed = missing[0]
     if stuck:
         report += " I could not switch to " + ", ".join(stuck) + ", so I left it open."
     if not missing and not stuck:
@@ -320,8 +317,11 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
                 return res.asked("How many tabs from the end should I close?")
             extra = [_name(e) for e in tabs[-count:]]
         else:
+            # only the tabs you named. A site's name beside another name ("Beta Squad", "YouTube") does not widen it.
+            wanted = [n for n in names if _plain(n) not in ("youtube", "google", "github", "chrome")] or names
+            meant = [e for n in wanted for e in matches(tabs, n)] if names else tabs
             seen, extra = set(), []
-            for e in tabs:
+            for e in [e for e in tabs if e in meant]:
                 extra += [_name(e)] if _name(e) in seen else []
                 seen.add(_name(e))
         if not extra:

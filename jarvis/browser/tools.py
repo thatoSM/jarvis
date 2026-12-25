@@ -161,11 +161,6 @@ def web_open(address: str) -> str:
     url, refusal = guard.web_address(address)
     if refusal:
         return refusal
-    missed = confirm.current().tab_missed
-    if missed and re.search(r"[/.]search\b|[?&](q|query|search_query)=", url) and not re.search(r"\b(search|google|look up)\b", confirm.current().words.lower()):
-        text = f"You asked for an open tab called {missed}, so I did not search the web for it. Which tab do you mean?"
-        return res.refused(f"{text} Ask the user this and wait.", "tab_missed", say=text)
-
     def go(page):
         response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
         engine.settle(page)

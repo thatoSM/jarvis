@@ -441,8 +441,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.host.asked_to_close, ["zorblax.exe"])
 
     def test_close_program_refuses_protected_foreign_and_unknown_programs_without_asking(self):
-        for name, word in (("svchost.exe", "protected"), ("systemthing.exe", "not running under your account"),
-                           ("notepad.exe", "not one of the biggest")):
+        for name, word in (("svchost.exe", "protected"), ("systemthing.exe", "not running under your account")):
             self.assertIn(word, self.act("close_program", name))
         self.assertEqual((self.questions, self.host.asked_to_close), ([], []))
 

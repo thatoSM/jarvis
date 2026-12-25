@@ -29,10 +29,13 @@ def with_result(words, name, result):
 
 
 class NoFalseClaims(unittest.TestCase):
+    def setUp(self):
+        claims.done.clear()
+
     def test_the_log_lines_are_not_said_when_nothing_ran(self):
         for words, answer in LOG:
             for said in (checkpoint.answer(None, answer), checkpoint.sentence(Request(words), answer)):
-                self.assertIn("nothing was run", said, answer)
+                self.assertIn(claims.UNSURE, said, answer)
                 for claim in ("noted down", "have updated", "have removed", "securely saved"):
                     self.assertNotIn(claim, said)
 

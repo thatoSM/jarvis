@@ -228,7 +228,9 @@ SYSTEM_PROMPT = (
 PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
-    "(a web search is just open_website with the search address), a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "A question or 'search for ...' gets a SPOKEN answer from web_search, like 'Tomorrow will be 28 degrees and sunny.': open a results page only when they ask to see one. "
+    "Never say a web address or a note meant for you. One job uses one tab: do not open a second one for it. "
     "For browser tabs call pc_tabs ONCE with every tab name in the list (close, switch, close_right, close_duplicates, reopen); it works on tabs that are not in front. "
     "If open_app cannot open something, call windows_search. If a window that runs as administrator blocks a step, say to minimise it; never tell the user to close it. "
     "Do all the tool calls for one request first and then answer ONCE; never repeat an answer you already gave for it. If a tool gives no result, say so at once. "
@@ -274,10 +276,9 @@ AGENT_SECONDS = float(os.getenv("AGENT_SECONDS", "180"))  # one job may take thi
 AGENT_STEPS = int(os.getenv("AGENT_STEPS", "30"))  # and this many browser steps
 AGENT_LOOKUP_SECONDS = float(os.getenv("AGENT_LOOKUP_SECONDS", "25"))  # a simple "find this and tell me" job must answer in this time
 AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  # slower than this: the next free model (Google refuses less than 10)
-AGENT_PROGRESS_SECONDS = float(os.getenv("AGENT_PROGRESS_SECONDS", "10"))  # a job this long gets one short "still ..." line
 WEB_PROMPT = (
     " You also have your OWN browser window (web_* tools) that reads a page's buttons, links and text and never touches the "
-    "user's tabs. For one quick thing ('open youtube', 'search for x') keep using open_website. To FIND SOMETHING OUT from a "
+    "user's tabs. For one quick thing ('open youtube') keep using open_website. To FIND SOMETHING OUT from a "
     "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
     "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
     "call web_task ONCE with the whole job in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
