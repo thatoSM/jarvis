@@ -28,13 +28,13 @@ CUDA_PACKAGES = ("nvidia-cublas-cu12", "nvidia-cudnn-cu12")
 
 # key: (name, pack, about how many GB it downloads, what it is for, what happens if removed)
 PARTS = {
-    "packages": ("Python packages", "default", 0.6, "Jarvis itself", ""),
+    "packages": ("Python packages", "default", 0.9, "Jarvis itself", ""),
     "whisper_small": (f"Whisper {SMALL_WHISPER}", "default", 0.48, "hears you when Gemini Live is not used", "it downloads again the next time Jarvis needs it"),
     "captions": ("Whisper tiny.en", "default", 0.08, "live subtitles while you talk", "it downloads again if captions are on"),
     "voice": ("Piper voice", "default", 0.06, "his offline voice", "run setup again to get it back"),
     "wake": ("Wake word", "default", 0.01, "hears 'hey jarvis'", "it downloads again at the next start"),
     "speaker": ("Speaker model", "default", 0.03, "answers only your voice", "the voice lock is off until setup runs again"),
-    "pc_control": ("PC control helper", "default", 0.1, "clicks and typing (uv's download folder)", "it downloads again at the next PC task; other uv programs re-download too"),
+    "pc_control": ("PC control helper", "default", 0.45, "clicks and typing (uv's download folder)", "it downloads again at the next PC task; other uv programs re-download too"),
     "cuda": ("Graphics card files (CUDA)", "offline", 1.2, "runs the big Whisper model on an NVIDIA card", "the small Whisper model is used, on the processor"),
     "whisper_big": (f"Whisper {BIG_WHISPER}", "offline", 1.6, "more accurate hearing without Gemini", "the small Whisper model is used"),
     "llama": ("Local model llama3.2:3b", "offline", 2.0, "answers with no internet", "no chat without internet"),
@@ -134,20 +134,46 @@ def paths(key: str) -> list:
     return [p for p in found if p.exists()]
 
 
-def _bytes(path: Path, skip=()) -> int:
+def _files(path: Path, skip=()):
     if path.is_file():
-        return path.stat().st_size
-    total = 0
+        yield path
+        return
     for folder, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if Path(folder, d) not in skip]
-        for name in files:
-            file = Path(folder, name)
-            if file not in skip and not file.is_symlink():  # the model cache links to its own files: count them once
-                try:
-                    total += file.stat().st_size
-                except OSError:
-                    pass
+        yield from (Path(folder, name) for name in files if Path(folder, name) not in skip)
+
+
+def _bytes(path: Path, skip=()) -> int:
+    """Real disk use. The model cache links to its own files, some in a store beside the model's folder: each real file
+    counts once, and links that lead anywhere else (a venv's Python) do not count."""
+    total, seen = 0, set()
+    inside = (os.path.realpath(path), os.path.realpath(_hf_hub()))
+    for file in _files(path, skip):
+        real = os.path.realpath(file)
+        if real in seen or (file.is_symlink() and not real.startswith(inside)):
+            continue
+        seen.add(real)
+        try:
+            total += os.path.getsize(real)
+        except OSError:
+            pass
     return total
+
+
+def _delete(path: Path) -> None:
+    """Deletes one part's file or folder, and the model cache files it alone was linking to."""
+    hub = os.path.realpath(_hf_hub()) + os.sep
+
+    def targets(folder):
+        return {real for f in _files(folder) if (real := os.path.realpath(f)).startswith(hub)}
+
+    linked = targets(path)
+    shutil.rmtree(path) if path.is_dir() else path.unlink()
+    for other in _hf_hub().glob("models--*"):
+        linked -= targets(other)
+    for real in linked:
+        if os.path.isfile(real):
+            os.remove(real)
 
 
 def size(key: str) -> int:
@@ -241,7 +267,7 @@ def remove(key: str) -> str:
         return ""
     try:
         for path in paths(key):
-            shutil.rmtree(path) if path.is_dir() else path.unlink()
+            _delete(path)
     except OSError:
         return "Windows is still using these files: quit Jarvis from the tray and press Remove again."
     return ""

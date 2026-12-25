@@ -74,7 +74,7 @@ if ($Offline) {
     & $py -m jarvis.packs online  # remembers the choice, so nothing later promises offline chat
 }
 
-Step "3/7 Installing packages (about 0.6 GB, a few minutes)"
+Step "3/7 Installing packages (about 0.9 GB, a few minutes)"
 & $py -m pip install --upgrade pip --quiet
 Check "Upgrading pip" $noNet
 & $py -m pip install -r requirements.txt
@@ -125,8 +125,8 @@ Check "Downloading the wake word model" $noNet
 & $py -c "from jarvis import speakerid; print('Speaker model ready:', speakerid.ensure_model())"
 if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: the speaker model (26MB, for the speaker lock) did not download. Jarvis still works but answers any voice. Check the internet (it comes from github.com) and run .\setup.ps1 again." -ForegroundColor Yellow }
 
-# PC and browser control: Windows-MCP (MIT) runs in its own Python through uv (about 100 MB, once). Optional: without it Jarvis only loses the pc_* tools.
-Write-Host "Preparing PC control (Windows-MCP)..."
+# PC and browser control: Windows-MCP (MIT) runs in its own Python through uv (about 450 MB, once). Optional: without it Jarvis only loses the pc_* tools.
+Write-Host "Preparing PC control (Windows-MCP, about 450 MB)..."
 & $py -c "from jarvis import config; import sys; sys.exit(0 if config.PC_CONTROL else 3)"
 if ($LASTEXITCODE -eq 0) {
     $ver = & $py -c "from jarvis import config; print(config.PC_MCP_VERSION)"

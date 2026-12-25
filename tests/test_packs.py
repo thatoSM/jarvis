@@ -71,6 +71,23 @@ class Disk(unittest.TestCase):
         self.assertFalse(packs.whisper_cached(packs.BIG_WHISPER))
         self.assertTrue(packs.whisper_cached(packs.SMALL_WHISPER))
 
+    @unittest.skipIf(os.name == "nt", "making links needs developer mode on Windows")
+    def test_a_model_kept_in_the_shared_store_is_measured_and_removed(self):
+        hub = packs._hf_hub()
+
+        def linked(name, blob, n):
+            fake_file(hub / "shared" / blob, n)
+            here = packs.whisper_folder(name) / "snapshots" / "a" / "model.bin"
+            here.parent.mkdir(parents=True)
+            here.symlink_to(hub / "shared" / blob)
+
+        linked(packs.SMALL_WHISPER, "one", 500)
+        linked(packs.BIG_WHISPER, "two", 900)
+        self.assertEqual(packs.size("whisper_big"), 900)
+        self.assertEqual(packs.remove("whisper_big"), "")
+        self.assertFalse((hub / "shared" / "two").exists())
+        self.assertEqual(packs.size("whisper_small"), 500)
+
     def test_packages_and_unknown_parts_are_never_removed(self):
         for key in ("packages", "../..", "nothing"):
             self.assertIn("cannot be removed", packs.remove(key))
