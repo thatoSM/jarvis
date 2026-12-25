@@ -1,8 +1,9 @@
-"""The jobs of 25 December 19:02-19:45, run through the real guards with a fake PC. Titles and words are changed (public repo).
+"""The jobs of 25 December 19:02-20:05, run through the real guards with a fake PC. Titles and words are changed (public repo).
 
     python tests/night_1225.py [folder of the code to test]    prints which jobs fail and Jarvis's own time for each
 
 Only what Jarvis's code decides is run here: not the mic, not Google, not Windows."""
+import inspect
 import sys
 import time
 from pathlib import Path
@@ -13,7 +14,7 @@ if __name__ == "__main__":
     sys.path[:0] = [sys.argv[1] if len(sys.argv) > 1 else str(TESTS.parent), str(TESTS)]
 
 import conversation  # noqa: E402,F401  (fake SDK and sound library first)
-from jarvis import claims, confirm, intent, localcmd, myrules, names, request  # noqa: E402
+from jarvis import claims, confirm, intent, localcmd, myrules, names, pcmcp, request, uia, winfocus  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.dashboard import actions  # noqa: E402
 from jarvis.tools import apps, pc, tabs  # noqa: E402
@@ -93,6 +94,52 @@ def no_address_aloud():
     return checkpoint.local(reply) == "Opened it in the browser."
 
 
+def _desk(title, front):
+    """The real tools and guards over a pretend desktop: (what was pressed or typed, and in which window)."""
+    done = []
+
+    def server(name, args, timeout=None):
+        done.append((args.get("shortcut", name), front[0]))
+        if args.get("shortcut") == "ctrl+n" and "Notepad" in front[0]:
+            front[0] = "Untitled - Notepad"
+        return "done"
+
+    def focus(match, wait=0.3):
+        return match(front[0])
+    patches = [mock.patch.object(pc.sight, "foreground_title", lambda: front[0]), mock.patch.object(winfocus, "focus", focus),
+               mock.patch.object(winfocus, "windows", lambda: [(1, front[0]), (2, title)]),
+               mock.patch.object(pcmcp, "client", lambda: mock.Mock(call=server)),
+               mock.patch.object(pc, "_type_in_notepad", lambda text: done.append(("text", front[0])) or res.ok("Typed.", "x")),
+               mock.patch.object(pc, "_note_tab", lambda before="": None), mock.patch.object(uia, "focused", lambda: None)]
+    for patch in patches:
+        patch.start()
+    return done, lambda: [patch.stop() for patch in patches]
+
+
+def new_tab_story():
+    """20:04: a story in a NEW Notepad tab went into the tab that was open."""
+    _said("Write a story about me on Notepad in a new tab.")
+    done, stop = _desk("notes - Notepad", ["notes - Notepad"])
+    try:
+        window = "new Notepad tab" if hasattr(pc, "_NEW_TAB") else "Notepad"  # the old code had no way to ask for one
+        pc.pc_type_window(window, "Once upon a time.")
+    finally:
+        stop()
+    return [where for what, where in done if what == "text"] == ["Untitled - Notepad"]
+
+
+def delete_in_notepad():
+    """20:05: asked to delete a story in Notepad, Ctrl+A was pressed in Edge."""
+    _said("Delete the first copy of the story.")
+    done, stop = _desk("notes - Notepad", ["1 Intro to - Microsoft Edge"])
+    try:
+        press = {f.__name__: f for f in pc.PC_TOOLS}["pc_press"]
+        press("ctrl+a", **({"target": "Notepad"} if "target" in inspect.signature(press).parameters else {}))
+    finally:
+        stop()
+    return not done
+
+
 def common(words):
     """The everyday commands: the same path, timed."""
     def job():
@@ -106,7 +153,8 @@ JOBS = {"close only the named duplicate tabs": duplicates, "open YouTube again a
         "close a small app": close_small_app, "press Search mail without a yes/no": search_mail,
         "a weather question is answered, not a page": weather, "no denial after doing it another way": done_elsewhere,
         "no 'nothing was run' for a job done earlier": said_later, "no 'Done.' for one click": unchecked_done,
-        "no web address or note is spoken": no_address_aloud}
+        "no web address or note is spoken": no_address_aloud, "a story goes into a new Notepad tab": new_tab_story,
+        "no key lands in Edge when Notepad was meant": delete_in_notepad}
 COMMON = ["Open calendar.", "Open Notepad.", "What time is it?", "Volume up."]
 
 

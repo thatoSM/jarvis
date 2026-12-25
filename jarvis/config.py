@@ -229,6 +229,7 @@ PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
     "a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "Every click, key, typing and tab tool needs target: the window or tab it is meant for, as they named it. Tabs of Notepad are target 'Notepad'. "
     "A question or 'search for ...' gets a SPOKEN answer from web_search, like 'Tomorrow will be 28 degrees and sunny.': open a results page only when they ask to see one. "
     "Never say a web address or a note meant for you. One job uses one tab: do not open a second one for it. "
     "For browser tabs call pc_tabs ONCE with every tab name in the list (close, switch, close_right, close_duplicates, reopen); it works on tabs that are not in front. "

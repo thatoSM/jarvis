@@ -125,14 +125,14 @@ class LogReplay(unittest.TestCase):
 
     def test_type_1_plus_1_in_calculator_is_typed_without_a_false_refusal(self):
         desk = FakePC("Calculator", [(200, 200, "text", "Display is 0")])
-        gemini = self.run_it("type 1 + 1", [("pc_type", {"text": "1+1\n", "x": 200, "y": 200})], "Done, it shows 2.", desk)
+        gemini = self.run_it("type 1 + 1", [("pc_type", {"text": "1+1\n", "x": 200, "y": 200, "target": "Calculator"})], "Done, it shows 2.", desk)
         self.assertEqual([n for n, _a in desk.done], ["Type"], gemini.responses)
         self.assertEqual(self.asked, [])
         self.assertNotIn("said no", str(gemini.responses))
 
     def test_a_send_after_on_it_is_still_asked_and_the_yes_counts(self):
         desk = FakePC("Chat - Google Chrome", [(400, 300, "edit", "Message")])
-        gemini = self.run_it("send hello to the group", [("pc_type", {"text": "hello", "x": 400, "y": 300, "press_enter": True})],
+        gemini = self.run_it("send hello to the group", [("pc_type", {"text": "hello", "x": 400, "y": 300, "press_enter": True, "target": "Chat"})],
                              "Sent.", desk)
         self.assertEqual(len(self.asked), 1, gemini.responses)
         self.assertIn('Type "hello"', self.asked[0])  # the action, in one question: your request is not read back
@@ -142,7 +142,7 @@ class LogReplay(unittest.TestCase):
         words = ("Can you please close the tabs on the right of my browser? Four tabs specifically: "
                  "Speedtest, GitHub, Google, and YouTube.")
         desk = FakePC("Inbox - Google Chrome", tabs=["Inbox", "Speedtest by Ookla", "GitHub", "Google", "YouTube"])
-        calls = [("pc_close_tab", {"title_contains": t}) for t in ("Speedtest", "GitHub", "Google", "YouTube")]
+        calls = [("pc_close_tab", {"title_contains": t, "target": "browser"}) for t in ("Speedtest", "GitHub", "Google", "YouTube")]
         gemini = self.run_it(words, calls, "I have closed those four tabs for you.", desk)
         self.assertEqual(desk.tabs, ["Inbox"], gemini.responses)
         self.assertEqual(len(gemini.responses), 1, "the four results go back together")

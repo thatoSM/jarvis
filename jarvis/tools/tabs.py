@@ -25,17 +25,20 @@ def _plain(text) -> str:
 
 
 def _browser():
-    """Handle of the browser window in front (brought there first), else None."""
-    if sys.platform == "win32" and not config.UNDER_TEST:
-        winfocus.focus(winfocus.is_browser)
-        if not winfocus.is_browser(sight.foreground_title()):
-            return None
+    """Handle of the window the tabs are in, brought to the front first: the app named, else the browser. False when it will not come."""
+    match = pc._is_named(pc.aim()) if pc.aim() else winfocus.is_browser
+    real = sys.platform == "win32" and not config.UNDER_TEST
+    if real:
+        winfocus.focus(match)
+    if (real or pc.aim()) and not match(sight.foreground_title()):
+        return False
     return winfocus.front()
 
 
 def read_tabs() -> list:
-    """Tab names of the browser in front, left to right (asked again after every change)."""
-    return uia.tabs(_browser()) or []
+    """Tab names of that window, left to right (asked again after every change)."""
+    window = _browser()
+    return [] if window is False else uia.tabs(window) or []
 
 
 def matches(tabs, wanted: str):
@@ -117,11 +120,13 @@ def _not_found(wanted: str, tabs, maybe=()) -> str:
 
 def _in_front(name: str) -> bool:
     """The page in front is this tab: its title starts with the tab's name (the browser's own name does not count)."""
-    return bool(name) and _plain(pc.page_title(chesspage.without_board(sight.foreground_title()))).startswith(_plain(name)[:40])
+    title = chesspage.without_board(sight.foreground_title()).lstrip("*")  # Notepad stars a tab that is not saved
+    return bool(name) and _plain(pc.page_title(title)).startswith(_plain(name).lstrip("*")[:40])
 
 
 def _select(index: int, name: str) -> bool:
-    if not uia.select_tab(_browser(), index):
+    window = _browser()
+    if window is False or not uia.select_tab(window, index):
         return False
     end = time.monotonic() + 1.0
     while not _in_front(name) and time.monotonic() < end:  # the title follows a moment later
@@ -182,7 +187,7 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
     """Close one tab for each name in `wanted`. Asks once for all the doubtful ones together."""
     if overlay.show_me_on():
         return res.refused("Show-me mode is on, so I closed nothing. Tell the user to click the x on each tab, or press ctrl+w.", "show_me")
-    mine = [(n, t) for n in wanted if (t := _notepad_tab(n))]
+    mine = [(n, t) for n in wanted if (not pc.aim() or "notepad" in pc.aim().lower()) and (t := _notepad_tab(n))]
     if mine:
         results = [_close_notepad_tab(t) for _, t in mine]
         others = [n for n in wanted if n not in [m for m, _ in mine]]
@@ -230,7 +235,13 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
     for title in targets:
         if (stopped := stopflag.refusal()) is not None:
             return res.partial(f"Closed {closed} tabs, then stopped. {stopped}", "stopped") if closed else stopped
-        if not switch_to(title) or pc._blocked(pc._call("Shortcut", {"shortcut": "ctrl+w"})):
+        if not switch_to(title):
+            stuck.append(title[:40])
+            continue
+        if sight.foreground_title().startswith("*"):  # Notepad: its text is not saved
+            if (refused := permission(f"Close {title[:40]}? Its text is not saved.")) is not None:
+                return refused
+        if pc._blocked(pc._call("Shortcut", {"shortcut": "ctrl+w"})):
             stuck.append(title[:40])
             continue
         closed += 1
@@ -284,8 +295,8 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
     if overlay.show_me_on():
         return res.refused("Show-me mode is on, so I touched no tab. Tell the user what to click.", "show_me")
     if action == "reopen":
-        if sys.platform == "win32" and not winfocus.focus(winfocus.is_browser):
-            return res.failed("I could not bring a browser to the front, so I did not press anything.", "no_browser")
+        if _browser() is False:
+            return res.failed(f"I could not bring {pc.aim() or 'a browser'} to the front, so I did not press anything.", "no_browser")
         result = pc._call("Shortcut", {"shortcut": "ctrl+shift+t"})
         return result if pc._blocked(result) else res.ok("Reopened the last closed tab.", "the reopen key was sent")
     if action in ("close", "switch") and not names:

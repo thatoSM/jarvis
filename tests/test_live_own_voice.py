@@ -92,14 +92,15 @@ class CloseTabTests(unittest.TestCase):
             self.assertFalse(pc._tab_needs_question("Gmail"))
 
     def test_closes_with_ctrl_w_and_no_screen_read(self):
-        with mock.patch.object(pc.sight, "foreground_title", return_value="Inbox - Gmail - Google Chrome"), \
-                mock.patch.object(pc, "_call", return_value="ok") as call:
+        front = ["Inbox - Gmail - Google Chrome"]
+        with mock.patch.object(pc.sight, "foreground_title", lambda: front[0]), \
+                mock.patch.object(pc, "_call", side_effect=lambda *a: front.__setitem__(0, "New tab - Google Chrome") or "ok") as call:
             out = pc.pc_close_tab("Gmail")
         call.assert_called_once_with("Shortcut", {"shortcut": "ctrl+w"})
         self.assertIn("Closed", out)
 
     def test_is_a_tool(self):
-        self.assertIn(pc.pc_close_tab, pc.PC_TOOLS)
+        self.assertIn("pc_close_tab", [f.__name__ for f in pc.PC_TOOLS])
 
 
 class TimerActionTests(unittest.TestCase):

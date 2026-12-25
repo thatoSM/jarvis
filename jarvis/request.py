@@ -34,7 +34,6 @@ LOOKS = READS | {"pc_wait_for"}
 # Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.
 FINAL_REFUSALS = {"blocked_key", "blocked_app", "bad_name", "command_window", "password", "protected", "money_page", "sensitive",
                   "user_no", "no_yes", "person_game"}
-_OPENERS = {"open_app": "app_name", "windows_search": "query", "pc_type_window": "window"}
 # "go off", "switch off" said to him only ends the conversation: it never shuts anything down
 _DISMISSAL = re.compile(r"^\W*(?:(?:ok|okay|ight|aight|alright|right|cool|yeah|yo|hey|jarvis|you can|you may|please|just|now)\W+)*"
                         r"(?:go off|switch (?:yourself )?off|turn (?:yourself )?off|shut (?:yourself )?(?:off|down)|power down)"
@@ -74,7 +73,8 @@ def _named(name, args):
     _local.target = None
     if not target or args.get("button", "left") != "left" or args.get("double") or args.get("press_enter") or args.get("clear"):
         return name, args  # not a step it can learn
-    return "pc_use", {"control": target, "text": args.get("text", "")}
+    aimed_at = {"target": args["target"]} if args.get("target") else {}
+    return "pc_use", {"control": target, "text": args.get("text", ""), **aimed_at}
 
 
 def clicked_on(control: str) -> None:
@@ -120,7 +120,6 @@ class Request:
         self.traced = False  # its line in data/traces.jsonl has been written
         self.fails = {}  # (tool, reason) -> how often
         self.clicked = False  # a click or key of this request changed the screen
-        self.target = ""  # the app this request opened or switched to: keys go there and nowhere else
         self.unconfirmed = set()  # text typed but not read back: it is never typed a second time for this request
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
@@ -221,14 +220,6 @@ class Request:
         if result.status == res.OK:
             if name in ("pc_click", "pc_use", "pc_steps", "pc_press", "pc_type") and result.checked in CLICK_CHANGED:
                 self.clicked = True
-            if name in _OPENERS:
-                self.target = str((args or {}).get(_OPENERS[name], ""))
-                if self.target.lower() in ("chrome", "google chrome", "edge", "microsoft edge", "brave", "firefox", "search"):
-                    self.target = "" if self.target.lower() == "search" else "browser"
-            elif name in ("open_website", "pc_tabs"):
-                self.target = "browser"
-            elif name in ("pc_click", "pc_use"):
-                self.target = ""  # the click chose its own window
         if bad:
             key = (name, reason_of(result))
             self.fails[key] = self.fails.get(key, 0) + 1
@@ -236,7 +227,7 @@ class Request:
         if not name.startswith("web_"):  # the browser tools write their own "why" lines, with the page they saw
             from .browser import why
             why.set_task(self.words)
-            why.step(self.target, f"{name} {entry[1]}" if entry[1] else name, f"{result.status}: {entry[2]}")
+            why.step(str((args or {}).get("target", "")), f"{name} {entry[1]}" if entry[1] else name, f"{result.status}: {entry[2]}")
 
     def outcome(self) -> str:
         """One plain sentence about the last tool, for when nothing else said how it went."""

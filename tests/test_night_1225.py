@@ -3,7 +3,8 @@ import unittest
 from unittest import mock
 
 import night_1225 as night
-from jarvis import claims, fileguard, myrules
+from jarvis import claims, fileguard, myrules, uia
+from jarvis import result as res
 from jarvis.tools import pc
 
 
@@ -18,6 +19,24 @@ class TonightsJobs(unittest.TestCase):
         claims.done.clear()
         self.assertTrue(claims.unproven(None, "Done."))
         self.assertEqual(claims.honest(None, "I've closed it."), "I tried, but I can't confirm it worked.")
+
+
+class NamedTargets(unittest.TestCase):
+    def tool(self, name):
+        return {f.__name__: f for f in pc.PC_TOOLS}[name]
+
+    def test_every_action_tool_presses_nothing_without_a_target(self):
+        with mock.patch.object(pc, "_call") as call:
+            for name, args in (("pc_click", (1, 1)), ("pc_type", ("a", 1, 1)), ("pc_press", ("ctrl+a",)), ("pc_scroll", ()),
+                               ("pc_use", ("Save",)), ("pc_close_tab", ("Gmail",)), ("pc_tabs", ("close", ["Gmail"])), ("pc_steps", (["press tab"],))):
+                self.assertEqual(self.tool(name)(*args).reason, "no_target", name)
+        call.assert_not_called()
+
+    def test_tab_tools_only_look_inside_the_app_named(self):
+        with mock.patch.object(pc.sight, "foreground_title", lambda: "Mail - Microsoft Edge"), \
+                mock.patch.object(uia, "tabs", lambda h: ["1 Intro to"]), mock.patch.object(pc, "_call") as call:
+            self.assertFalse(self.tool("pc_tabs")("switch", ["1 Intro to"], target="Notepad").status == res.OK)
+        call.assert_not_called()
 
 
 class SafetyRulesThatStay(unittest.TestCase):

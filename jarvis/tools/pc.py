@@ -13,6 +13,8 @@ SAFE steps in one call, pc_wait_for waits for something to appear instead of sle
 import contextlib
 import csv
 import difflib
+import functools
+import inspect
 import json
 import re
 import sys
@@ -244,7 +246,31 @@ def _person_game(el=None):
     return res.refused(words, "person_game", words) if words else None
 
 
-_SHELL_WINDOWS = ("", "taskbar", "desktop", "program manager", "search", "start")
+_SHELL_WINDOWS = ("", "taskbar", "desktop", "program manager", "search", "start", "windows")
+_aim = threading.local()  # .name: the window or tab the model said the running tool is meant for
+
+
+def aim() -> str:
+    return getattr(_aim, "name", "")
+
+
+def aimed(fn):
+    """The tool as the model calls it: it must name the window or tab it is meant for, and nothing is pressed anywhere else."""
+    @functools.wraps(fn)
+    def call(*args, target: str = "", **kwargs):
+        if not str(target).strip():
+            return res.failed("Nothing was pressed: give target, the window or tab this is meant for.", "no_target",
+                              say="I did nothing, because I was not sure which window you meant.")
+        before, _aim.name = aim(), str(target).strip()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _aim.name = before
+    signature = inspect.signature(fn)
+    target = inspect.Parameter("target", inspect.Parameter.KEYWORD_ONLY, annotation=str)
+    call.__signature__ = signature.replace(parameters=[*signature.parameters.values(), target])
+    call.__doc__ = inspect.getdoc(fn) + "\n    target: The window or tab this is meant for, like 'Notepad', 'browser', 'YouTube' or 'desktop'. For tab tools: the app whose tabs these are, 'browser' or 'Notepad'. Required."
+    return call
 
 
 def _is_named(wanted: str):
@@ -256,24 +282,26 @@ def _is_named(wanted: str):
 
 
 def _right_window(name: str, args: dict, el=None):
-    """The window meant must be in front before every click, key and word. Brings it forward; a refusal when it will not come.
-    Meant = the window of the thing aimed at; for keys, the app this request just opened or switched to."""
-    if el is not None:
-        wanted = el[5] if len(el) > 5 else ""
-    else:
+    """The target must be in front before every click, key, word and scroll. Brings it forward; a refusal when it will not come."""
+    element = el[5] if el is not None and len(el) > 5 else ""
+    wanted = aim() or element  # no target = a call from inside Jarvis, which names the thing itself
+    if not wanted:
+        return None
+    front = sight.foreground_title()
+    refused = res.failed(f"I did not do it, and nothing was pressed: {wanted!r} is not in front.", "wrong_window",
+                         say="I stopped, because the right window was not in front.")
+    if wanted.lower() in _SHELL_WINDOWS:
         keys = str(args.get("shortcut", "")).lower()
-        if name != "Shortcut" or "win" in keys or keys in ("alt+tab", "esc"):
-            return None
-        wanted = confirm.current().target
-    if wanted.strip().lower() in _SHELL_WINDOWS:
-        return None
+        fits = element.lower() in _SHELL_WINDOWS if el is not None else \
+            "win" in keys or keys in ("alt+tab", "esc") or front.strip().lower() in _SHELL_WINDOWS
+        return None if fits or not aim() else refused
     match = _is_named(wanted)
-    if match(sight.foreground_title()) or not any(match(t) for _h, t in winfocus.windows()):
-        return None  # already in front, or no window goes by that name (a menu, a popup): nothing to bring forward
-    if winfocus.focus(match):
-        return None
-    return res.failed(f"I did not do it: {wanted!r} is not in front and Windows would not bring it forward.", "wrong_window",
-                      say="I stopped, because the right window was not in front.")
+    if not aim():  # inside Jarvis: a menu or popup has no window of its own to bring forward
+        return None if match(front) or not any(match(t) for _h, t in winfocus.windows()) or winfocus.focus(match) else refused
+    if element and not match(element) and not (match(front) and element.lower() in front.lower()):
+        return res.failed(f"I did not do it: that control is in {element[:40]!r}, not in {wanted!r}.", "wrong_window",
+                          say="I stopped, because that was in another window.")
+    return None if winfocus.focus(match) else refused
 
 
 def _guard(name: str, args: dict):
@@ -293,7 +321,7 @@ def _guard(name: str, args: dict):
         if health.window_is_elevated():
             return res.failed(f"PC control failed: {health.ELEVATED}", "elevated",
                               say="I could not do it: the window in front runs as administrator.")
-    if name in ("Click", "Type", "Shortcut"):  # last thing before the input: no yes, retry or batch gets past it
+    if name in _ACTIONS:  # last thing before the input: no yes, retry or batch gets past it
         loc = args.get("loc")
         el = element_at(*loc) if loc else None
         if refusal := _person_game(el):
@@ -1171,10 +1199,32 @@ def calculator_keys(text: str):
     return keys if keys.endswith("=") else keys + "="
 
 
+_NEW_TAB = re.compile(r"\s*(?:a )?new notepad(?: tab)?\s*", re.I)
+
+
+def _new_notepad_tab():
+    """Ctrl+N in Notepad, then check that an empty tab is really in front. None, or why nothing was typed."""
+    before, _aim.name = aim(), "Notepad"
+    try:
+        sent = _call("Shortcut", {"shortcut": "ctrl+n"})
+    finally:
+        _aim.name = before
+    if res.bad(sent):
+        return sent
+    end = time.monotonic() + 2.0
+    while not sight.foreground_title().lstrip("*").startswith("Untitled"):
+        if time.monotonic() > end:
+            return res.failed("I did not type: no new empty Notepad tab came up.", "no_window")
+        time.sleep(0.1)
+    _note_tab()
+    return None
+
+
 def _front_window_refusal(window: str, text: str):
     """Bring the window to the front and check it is safe to type there. A refusal text, or None."""
     if not window.strip() or not text:
         return res.failed("Say which window and what to type.", "bad_arguments")
+    window = "Notepad" if _NEW_TAB.fullmatch(window) else window
     if window.strip().lower() in ("search", "windows search"):
         return None  # typed by winsearch, which never presses Enter here
     if health.screen_locked():
@@ -1212,7 +1262,7 @@ def _window_type_reason(window: str, text: str):
 @destructive(lambda window, text: f'Type "{text[:60]}" into {window}? ({_window_type_reason(window, text)})', precheck=_front_window_refusal,
              ask_if=lambda window, text: not overlay.show_me_on() and _window_type_reason(window, text) is not None)
 def pc_type_window(window: str, text: str) -> str:
-    """Type on the keyboard into a window by its name: no x, y numbers and no pc_look needed. ALWAYS use this for Calculator (give the whole sum as keys, like '6*7=': it reads the display back to you), for Notepad (a new line in the text is just a new line) and for typing in Windows search (window 'Search': it never presses Enter).
+    """Type on the keyboard into a window by its name: no x, y numbers and no pc_look needed. When they ask for a NEW Notepad tab, give window 'new Notepad tab'. ALWAYS use this for Calculator (give the whole sum as keys, like '6*7=': it reads the display back to you), for Notepad (a new line in the text is just a new line) and for typing in Windows search (window 'Search': it never presses Enter).
 
     Args:
         window: Part of the window's title, like 'Calculator', 'Notepad' or 'Search'.
@@ -1224,6 +1274,10 @@ def pc_type_window(window: str, text: str) -> str:
         return res.refused("Show-me mode is on, so I typed nothing. Tell the user what to type.", "show_me")
     if window.strip().lower() in ("search", "windows search"):
         return winsearch.type_only(text)
+    if _NEW_TAB.fullmatch(window):
+        if (wrong := _new_notepad_tab()) is not None:
+            return wrong
+        window = "Notepad"
     title = sight.foreground_title()
     if not _named(window)(title):
         return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
@@ -1314,7 +1368,14 @@ def pc_close_tab(title_contains: str) -> str:
         from . import tabs
         return tabs.close([title_contains], front_title=title)
     result = _call("Shortcut", {"shortcut": "ctrl+w"})
-    return result if _blocked(result) else res.ok(f'Closed the tab "{title}". ' + result, "the close key was sent to that tab")
+    if _blocked(result):
+        return result
+    end = time.monotonic() + 1.0
+    while sight.foreground_title() == title:
+        if time.monotonic() > end:
+            return res.unconfirmed(f'I sent the close key, but "{title[:60]}" is still in front.', "still_open")
+        time.sleep(0.05)
+    return res.ok(f'Closed the tab "{title}".', "that title is gone from the front")
 
 
 # ---------- looking ----------
@@ -1571,12 +1632,7 @@ def _batch_other(kind: str, a: dict):
         if reason := _window_type_reason(a["window"], a["text"]):
             return res.refused(f"It needs the user's yes/no ({reason}). Do this step alone with pc_type_window.", "needs_question")
         return pc_type_window(a["window"], a["text"])
-    name = a["app"] if kind == "open" else "browser"
-    result = res.of(apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"]))
-    if not res.bad(result) and (request_now := confirm.current()) is not None:  # keys after this go to what was just opened
-        low = name.lower()
-        request_now.target = "browser" if low in ("chrome", "google chrome", "edge", "microsoft edge", "brave", "firefox", "browser") else name
-    return result
+    return res.of(apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"]))
 
 
 def pc_point(x: int, y: int, instruction: str) -> str:
@@ -1645,6 +1701,8 @@ def pc_use(control: str, text: str = "") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
+    if aim():
+        winfocus.focus(_is_named(aim()))
     for step, dom in enumerate((False, True, False, False)):
         if step >= 2:
             if _blocked(moved := res.of(_do_scroll("down", 5))):
@@ -1661,6 +1719,7 @@ def pc_use(control: str, text: str = "") -> str:
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
 
-PC_TOOLS = [pc_look, pc_read_screen, pc_use, pc_click, pc_type, pc_type_window, pc_press, pc_close_tab, pc_tabs, pc_scroll, pc_wait_for, pc_steps, pc_wait, pc_point, pc_show_me_how]
+PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, aimed(pc_press), aimed(pc_close_tab),
+            aimed(pc_tabs), aimed(pc_scroll), pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]
