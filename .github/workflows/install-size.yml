@@ -39,7 +39,9 @@ jobs:
         shell: powershell
         run: |
           curl.exe -sSL -o "$env:RUNNER_TEMP\OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
-          Start-Process -FilePath "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          # not -Wait: that also waits for the Ollama app the installer starts, which never ends
+          $setup = Start-Process -FilePath "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+          if (-not $setup.WaitForExit(600000)) { throw "the Ollama installer did not finish in 10 minutes" }
           Remove-Item "$env:RUNNER_TEMP\OllamaSetup.exe"
           $exe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
           if (-not (Test-Path $exe)) { throw "Ollama did not install" }
