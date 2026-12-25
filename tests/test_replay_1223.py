@@ -63,7 +63,7 @@ class At1924EndedByHimself(unittest.TestCase):
         self.assertIn("NOT ENDED", r.calls("conversation_control", action="end"))
         self.assertFalse(r.c.ending)
         self.assertTrue(r.says(self.ANSWER))
-        self.assertEqual(r.s._window(r.c), conversation.AFTER_JOB)
+        self.assertEqual(r.s._window(r.c), live.idle_seconds())
         log = (config.DATA_DIR / "conversation-decisions.jsonl").read_text(encoding="utf-8")
         self.assertIn("end refused", log)
         self.assertIn("Table Mountain", log)
