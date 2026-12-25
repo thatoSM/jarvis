@@ -42,7 +42,10 @@ class Step1(unittest.TestCase):
         self.assertGreater(len(said.caption), len(str(said)))  # the fuller explanation is shown, not spoken
 
     def test_bg5_is_not_called_good(self):
-        self.assertTrue(str(self.judge(BG5, "Bg5")).startswith("Inaccuracy. Better is "))
+        # the 4-second scores for that position (Nf3 +34, Bg5 -28). Fixed here: at the limit, a short search differs by machine
+        board = chess.Board(BG5)
+        lines = [(board.parse_san("Nf3"), chess.engine.Cp(34), []), (board.parse_san("e3"), chess.engine.Cp(33), [])]
+        self.assertEqual(chesscoach.label(board, board.parse_san("Bg5"), lines, chess.engine.Cp(-28), []), "inaccuracy")
 
     def test_your_reason_is_answered(self):
         self.assertIn("Yes, it develops a piece.", str(self.judge(BG5, "Bg5", "bishop to g5 because it develops")))
