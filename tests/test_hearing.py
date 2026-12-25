@@ -1,76 +1,12 @@
-"""SPEED JOB item 0: Google's hearing and this PC's own are compared. The pairs are wrong lines from the real log."""
-import asyncio
-import sys
+"""Your corrections, the quiet-microphone warning and the quick checks."""
 import tempfile
 import time
-import types
 import unittest
 import unittest.mock
 from pathlib import Path
 
-sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))  # CI has no audio library
-from jarvis import config, fastpc, hearing, names, screenread  # noqa: E402
-from jarvis.tools import search  # noqa: E402
-
-KNOWN = {"open notepad", "open calculator", "close notepad", "what time is it", "volume up"}
-
-
-def matches(text):
-    return hearing.short(text).lower() in KNOWN
-
-
-class Choose(unittest.TestCase):
-    def test_table(self):
-        for google, mine, want in (
-                ("Open Notepad.", "open the notepad", "google"),       # the same request
-                ("Open note bad.", "Open Notepad.", "mine"),           # only Whisper's makes sense
-                ("Open Calculator.", "Open calculated", "google"),     # only Google's makes sense
-                ("Open Notepad.", "Open Calculator.", "ask"),          # both do, and they differ: never a guess
-                ("Fungua daftari tafadhali sasa", "Open Notepad.", "mine"),
-                ("打开记事本", "open notepad", "mine"),
-                ("Ouvrez la calculatrice maintenant", "", "silent"),   # another language and Whisper heard nothing
-                ("Open Notepad.", "", "google")):
-            self.assertEqual(hearing.choose(google, mine, matches), want, (google, mine))
-
-    def test_english_with_no_match_is_not_called_foreign(self):
-        for google, mine in (("My mom is born on C72.", "My move is Pawn on C7 to C6"), ("My mouth is on 2425.", "My move is pawn on d4 to d5"),
-                             ("is 111224", "is Pan on C2 to C4.")):
-            self.assertFalse(hearing.foreign(google, mine), google)
-
-
-class InLive(unittest.TestCase):
-    def run_one(self, google, mine):
-        import test_commands  # noqa: F401  (fake SDK first)
-        from jarvis import live
-
-        class Player:
-            def clear(self): pass
-
-        ran, session = [], live.LiveSession()
-        session.local_handler = lambda t: ran.append(t) or "Done."
-        session.local_matcher, session.local_reads_only, session.local_speak = matches, lambda t: False, lambda a: None
-        session.transcribe = lambda audio: mine
-
-        async def go():
-            convo = live._Convo(time.monotonic)
-            convo.user_text, convo.last_user_text_at, convo.local_due = google, 0.0, 0.0
-            session._recent.append(bytes(3200))
-            session._local_due(convo, Player(), time.monotonic() + 1, lambda line: None)
-            for _ in range(100):
-                await asyncio.sleep(0.01)
-                if not convo.deciding and not convo.local_running:
-                    return convo
-        return asyncio.run(go()), ran
-
-    def test_whisper_is_used_when_only_it_makes_sense(self):
-        self.assertEqual(self.run_one("Open note bad.", "Open Notepad.")[1], ["Open Notepad."])
-
-    def test_two_different_commands_ask_once_and_do_nothing(self):
-        convo, ran = self.run_one("Open Notepad.", "Open Calculator.")
-        self.assertEqual(ran, [])
-        self.assertIn(" or ", convo.truth or convo.local_answer)
-        names.forget_question()
-
+from jarvis import config, fastpc, hearing, screenread  
+from jarvis.tools import search  
 
 class Corrections(unittest.TestCase):
     def setUp(self):

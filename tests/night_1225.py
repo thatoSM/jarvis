@@ -62,7 +62,21 @@ def search_mail():
 
 def weather():
     """A question must reach the model, to be answered aloud: not turned into a results page."""
-    return not localcmd.matches("Search for the weather in my area tomorrow.")
+    return not _mine("Search for the weather in my area tomorrow.")
+
+
+def _mine(words):
+    """Would the PC take these words itself while Live listens? (the old code had one test for that: matches)"""
+    return getattr(localcmd, "plain", localcmd.matches)(words)
+
+
+def model_first():
+    """Only a stop, a whole-sentence open or close and the exact switches are taken before the model hears them."""
+    _said("")
+    with mock.patch.object(names, "installed", lambda: ["notepad"]):
+        taken = [w for w in ("What time is it?", "Set a timer for five minutes.", "Go back.", "Open a new tab.",
+                             "Remember that my dog is Rex.", "Type hello in Notepad.") if _mine(w)]
+        return not taken and _mine("Stop.") and _mine("Open Notepad.")
 
 
 def done_elsewhere():
@@ -145,7 +159,7 @@ def common(words):
     def job():
         _said(words)
         with mock.patch.object(names, "installed", lambda: ["calendar", "notepad", "gmail"]):
-            return localcmd.matches(words)
+            return _mine(words)
     return job
 
 
@@ -154,8 +168,9 @@ JOBS = {"close only the named duplicate tabs": duplicates, "open YouTube again a
         "a weather question is answered, not a page": weather, "no denial after doing it another way": done_elsewhere,
         "no 'nothing was run' for a job done earlier": said_later, "no 'Done.' for one click": unchecked_done,
         "no web address or note is spoken": no_address_aloud, "a story goes into a new Notepad tab": new_tab_story,
-        "no key lands in Edge when Notepad was meant": delete_in_notepad}
-COMMON = ["Open calendar.", "Open Notepad.", "What time is it?", "Volume up."]
+        "no key lands in Edge when Notepad was meant": delete_in_notepad,
+        "a sentence reaches the model before the PC acts": model_first}
+COMMON = ["Open calendar.", "Open Notepad.", "Volume up."]  # the time is the model's job now
 
 
 def run(repeat=50):
