@@ -75,7 +75,7 @@ class Lists(Base):
         desk = FakePC("Paint", [(160, 811, "button", "Brush")])
         self.desktop(desk)
         self.patch(config, "PC_STATE_IN_REPLY", False)
-        reply = pc.pc_steps("click 160,811")
+        reply = pc.pc_steps("click Brush")
         self.assertIn("All 1 steps", reply)
         desk.done.clear()
         reply = pc.pc_steps("press ctrl+l, wait 1\nscroll down 3")
@@ -84,7 +84,7 @@ class Lists(Base):
     def test_text_left_over_after_a_click_is_refused_not_swallowed(self):
         desk = FakePC("Paint", [(160, 811, "button", "Brush")])
         self.desktop(desk)
-        reply = pc.pc_steps("click 160,811 press ctrl+s type 1,1 hello")
+        reply = pc.pc_steps("click Brush press ctrl+s type Box: hello")
         self.assertIn("Nothing was done", reply)
         self.assertEqual(desk.done, [])
 
@@ -146,7 +146,7 @@ class Keyboard(Base):
         desk = FakePC("Calculator", [(200, 200, "button", "One")])
         self.desktop(desk)
         self.assertIn("pc_type_window", pc.pc_click(200, 200))
-        self.assertIn("pc_type_window", pc.pc_steps(["click 200,200"]))
+        self.assertIn("pc_type_window", pc.pc_steps(["click One"]))
         self.assertEqual(desk.done, [])
 
     def test_two_lines_in_notepad_ask_nothing(self):

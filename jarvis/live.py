@@ -1953,8 +1953,6 @@ class LiveSession:
                 self._clear_stop_if_new_instruction(convo)
             convo.deadline = None
             convo.last_user_text_at = self.clock()
-            if not convo.ignored:
-                self._read_ahead(convo)
             if not convo.local_handled and (self.local_handler or self._cut):
                 convo.local_due = self.clock() + config.LIVE_LOCAL_SETTLE  # only when the words stop coming: "open youtube" may continue "and search cats"
             status.publish("thinking")
@@ -2058,14 +2056,6 @@ class LiveSession:
             convo.acked_clip = False
         if turn["first"] is None:
             turn["words"], turn["closed"] = self.clock(), False
-
-    def _read_ahead(self, convo):
-        """What you are saying looks like a PC task: read the front window now, so the first look is ready."""
-        if not config.PC_CONTROL or convo.local_handled or convo.tools_active:  # one user of the helper at a time
-            return
-        words = self._utterance(convo)
-        if intent.looks_pc_task(words) and not screenread.is_screen_question(words):
-            pc.preread()
 
     async def _finish_half(self, convo, say):
         """A reply that stopped half way, not by you: log it and have him finish the sentence, once."""

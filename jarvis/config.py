@@ -249,13 +249,13 @@ PC_PROMPT = (
     "Every action replies with a Check line and the new screen list, so do NOT call pc_look after an action. "
     "If the Check line says NOT VERIFIED, the step did not visibly work: never say it did. Try one different route, then tell the user honestly what failed. "
     "Use pc_look only at the start, or when a reply says the screen could not be read. Put several safe steps in one pc_steps call "
-    "(press, type, scroll, wait_for, and a final click). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
+    "(press, click and type by control NAME, scroll, wait_for). Never pause with a fixed wait: use pc_wait_for with the text or window you expect. "
     "If the user asks you to SHOW them how (\"show me how\", \"where is it\", \"walk me through\"), call pc_show_me_how(True) first: then you only POINT (pc_point with one short instruction, or the normal pc_* tools, which point and do nothing), never act; say what to do in one sentence, wait for them to say done, then pc_look. Call pc_show_me_how(False) when they ask you to do it yourself. "
     "When done, say only what the screen shows: tell the user the result, give the result in one or two spoken sentences (read the answer out if they asked for it). "
     "Never say \"On it\" or announce that you are starting: call the tool at once (the PC says \"On it\" itself when a job is slow). "
     "PLAN THE WHOLE JOB FIRST. A job with two or more actions goes in ONE pc_steps call, not one tool call per action: for example "
     "pc_steps(['open notepad', 'wait_window Notepad', 'window Notepad: buy milk']) or "
-    "pc_steps(['website https://youtube.com', 'wait_for Search', 'press /']). Call single tools one at a time only when the next "
+    "pc_steps(['website https://youtube.com', 'type Search: cats', 'press enter']). Call single tools one at a time only when the next "
     "step depends on what the screen shows. "
     "Click and type without asking. Never type a password or make a payment: tell the user to do that. "
     "Do only what was asked: if the user said type, do not press Enter. Do not clear or replace a document the user already has open "
@@ -357,7 +357,6 @@ OFFLINE_SCREEN = _flag("OFFLINE_SCREEN", True)  # offline "what is on my screen"
 SCREEN_STREAM = _flag("SCREEN_STREAM", True)  # plain screen questions (not maths) are spoken as the answer arrives (Whisper/text path; Live already streams)
 PC_FAST = sys.platform == "win32" and not UNDER_TEST  # check one point and compare a picture, not the whole desktop (jarvis/fastpc.py)
 PC_SETTLE = float(os.getenv("PC_SETTLE", "0.25"))  # seconds the screen gets to react before the reply's screen list is read
-PC_FRESH_SECONDS = float(os.getenv("PC_FRESH_SECONDS", "1.0"))  # a click re-reads the screen unless the list is younger than this (batches)
 PC_VERIFY = _flag("PC_VERIFY", True)  # after a click / typing / key, say whether the screen really changed (needs PC_STATE_IN_REPLY)
 PC_PICTURE_VERIFY = _flag("PC_PICTURE_VERIFY", True)  # an unchanged element list is also compared by screen PICTURE (Calculator digits are pixels, not list items)
 PC_VERIFY_WAIT = float(os.getenv("PC_VERIFY_WAIT", "0.8"))  # an unchanged screen is read once more after this long before it counts as "not verified"

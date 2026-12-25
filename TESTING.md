@@ -451,8 +451,9 @@ git pull
 3. Count the model calls: in the `[pc]` log a normal task should show `look` at most once, then actions only. If you see `look` after every action, the model is ignoring the screen in the reply: tell me and paste the log.
 4. Say "open YouTube and search for ros 2 tutorials". Expected: he waits with `wait_for` (the log shows a `wait_for` row, no fixed `wait`), and carries on as soon as the page is there.
 5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). A batch must NEVER ask a yes/no itself: with a draft email open say "type hi and press enter in the message box": he must stop and ask the normal question, alone.
-6. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
-7. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
+6. By name: "open YouTube, search Beta Squad, open the channel, play the newest video, in one tab". Then type something unsaved in Notepad and ask him to close it: the "Save changes?" box must be noticed, and he must ask you first.
+7. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
+8. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
 
 ### Verify steps (does he tell the truth about what worked?)
 

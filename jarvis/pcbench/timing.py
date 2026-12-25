@@ -20,6 +20,34 @@ def judge(times: dict, problems: list) -> list:
     return slow + problems
 
 
+def screen_checks(label: str, pc, pcmcp, fastpc) -> list:
+    """The old check (the helper reads the whole desktop) against the new one (the target window read here), on the same window."""
+    rows = []
+    for name, read in (("whole screen", lambda: pcmcp.client().call("Snapshot", {"use_dom": False, "use_vision": False})),
+                       ("target window", fastpc.read_window)):
+        took, found = [], 0
+        for _ in range(RUNS * 2):
+            began = time.perf_counter()
+            text = read()
+            took.append(time.perf_counter() - began)
+            pc.remember_screen(text or "")
+            found = len(pc._elements) if text else 0
+        rows.append((f"{label}: {name}", statistics.median(took), max(took), found))
+    return rows
+
+
+def dialog_seen(fastpc, send_keys, pc) -> str:
+    """Closing unsaved text must show its question in the window read. "" = it did."""
+    send_keys("alt+f4")
+    for _ in range(25):
+        time.sleep(0.2)
+        if "button \"Don't Save\"" in (text := fastpc.read_window() or "") or "button \"Don't save\"" in text:
+            send_keys("esc")
+            return ""
+    send_keys("esc")
+    return "the save question was not in the window read"
+
+
 def main() -> int:
     if not env.IS_WIN:
         print("The timing test needs Windows.")
@@ -29,7 +57,7 @@ def main() -> int:
     config.OVERLAY = False
     config.PC_CONTROL = True
     confirm.set_confirmer(lambda question: True)
-    times, problems = {}, []
+    times, problems, checks = {}, [], []
 
     def timed(name, step, proof=None):
         began = time.perf_counter()
@@ -79,6 +107,7 @@ def main() -> int:
             if (now := read_clipboard()) != MINE:
                 problems.append(f"the clipboard was not put back: it holds {now[:60]!r}")
             confirm.end_turn()
+            checks += screen_checks("web page", pc, pcmcp, fastpc)
             notepad = subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)
             try:
                 pc.pc_wait_for(window="Notepad", seconds=20)
@@ -86,6 +115,9 @@ def main() -> int:
                     confirm.begin_turn("type in Notepad")  # a new request, so the same words may be typed again
                     timed("paste into Notepad", lambda: notepad_step(pc, i))
                     confirm.end_turn()
+                checks += screen_checks("Notepad", pc, pcmcp, fastpc)
+                if problem := dialog_seen(fastpc, send_keys, pc):
+                    problems.append(f"Notepad: {problem}")
             finally:
                 notepad.kill()
         finally:
@@ -96,6 +128,9 @@ def main() -> int:
     print("\n| Step | typical s | worst s |\n|---|---|---|")
     for name, took in times.items():
         print(f"| {name} | {statistics.median(took):.2f} | {max(took):.2f} |")
+    print("\n| Screen check | typical s | worst s | things listed |\n|---|---|---|---|")
+    for name, typical, worst, found in checks:
+        print(f"| {name} | {typical:.2f} | {worst:.2f} | {found} |")
     failures = judge(times, problems)
     print("\n".join(["TIMING FAILED:"] + failures) if failures else f"TIMING PASSED: every step under {LIMIT} s typical.")
     return 1 if failures else 0
