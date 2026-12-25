@@ -14,6 +14,8 @@ screen or mishear you. To turn it off, put `PC_CONTROL=0` in `.env`.
 **Offline pack** (graphics card files, `large-v3-turbo`, the local Ollama models and an offline encyclopedia) is only
 downloaded if you say yes: `.\setup.ps1 -Offline`, or the app's **Storage** page, which also shows the size of every part and
 removes any of them. Setup prints each size before downloading. A PC that already has the big files keeps using them.
+Measured on a clean Windows machine: **online-only about 2.0 GB; with the Offline pack about 9.1 GB, plus the Ollama app
+(about 4 GB)**.
 
 **Without a graphics card:** speech is turned into text on the processor with a smaller model (`small.en`), which is slower and
 less accurate. Chat, tools and Gemini work the same. The optional offline model (Ollama) is slow without one. Not tested on a

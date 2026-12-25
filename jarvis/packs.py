@@ -9,6 +9,7 @@ files, the big Whisper model, local Ollama models and the encyclopedia) is only 
 What is used is decided by what is on disk, so a PC that already has the big files keeps using them.
 Only the standard library is imported at the top: setup.ps1 runs this before any package is installed."""
 import importlib.util
+from importlib import metadata
 import json
 import os
 import shutil
@@ -35,11 +36,11 @@ PARTS = {
     "wake": ("Wake word", "default", 0.01, "hears 'hey jarvis'", "it downloads again at the next start"),
     "speaker": ("Speaker model", "default", 0.03, "answers only your voice", "the voice lock is off until setup runs again"),
     "pc_control": ("PC control helper", "default", 0.45, "clicks and typing (uv's download folder)", "it downloads again at the next PC task; other uv programs re-download too"),
-    "cuda": ("Graphics card files (CUDA)", "offline", 1.2, "runs the big Whisper model on an NVIDIA card", "the small Whisper model is used, on the processor"),
+    "cuda": ("Graphics card files (CUDA)", "offline", 2.0, "runs the big Whisper model on an NVIDIA card", "the small Whisper model is used, on the processor"),
     "whisper_big": (f"Whisper {BIG_WHISPER}", "offline", 1.6, "more accurate hearing without Gemini", "the small Whisper model is used"),
     "llama": ("Local model llama3.2:3b", "offline", 2.0, "answers with no internet", "no chat without internet"),
     "embed": ("Notes search model", "offline", 0.27, "searches your notes by meaning with no internet", "notes are searched by words"),
-    "encyclopedia": ("Encyclopedia", "offline", 1.0, "Simple English Wikipedia with no internet", "facts come from the model's memory"),
+    "encyclopedia": ("Encyclopedia", "offline", 1.1, "Simple English Wikipedia with no internet", "facts come from the model's memory"),
     "qwen": ("Local model qwen3.5:4b", "extra", 3.4, "bigger offline model, if you ran modelbench", "llama3.2:3b answers instead"),
     "kokoro": ("Kokoro voice", "extra", 0.33, "optional second voice", "Piper speaks instead"),
     "chess": ("Stockfish", "extra", 0.1, "the chess coach's engine", "run chess-setup to get it back"),
@@ -240,8 +241,24 @@ def _python() -> str:
     return str(plain) if exe.name.lower() == "pythonw.exe" and plain.is_file() else str(exe)
 
 
+def _run(command) -> bool:
+    def handle(stream):
+        try:
+            return stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            return None
+    # WHY the handles are passed: with no new window Windows gives the program no output, and you could not see the progress
+    return subprocess.run(command, stdout=handle(sys.stdout), stderr=handle(sys.stderr), creationflags=NO_WINDOW).returncode == 0
+
+
 def _pip(*args) -> bool:
-    return subprocess.run([_python(), "-m", "pip", *args], creationflags=NO_WINDOW).returncode == 0
+    return _run([_python(), "-m", "pip", *args])
+
+
+def _nvidia_packages() -> list:
+    """Every installed nvidia-* package: the two asked for and whatever they pulled in."""
+    found = {d.metadata["Name"] for d in metadata.distributions() if str(d.metadata["Name"]).lower().startswith("nvidia-")}
+    return sorted(found) or list(CUDA_PACKAGES)
 
 
 def _delete_model(model: str) -> str:
@@ -262,7 +279,11 @@ def remove(key: str) -> str:
     if key in _OLLAMA_KEYS:
         return _delete_model(_OLLAMA_KEYS[key])
     if key == "cuda":
-        if not _pip("uninstall", "-y", *CUDA_PACKAGES) or cuda_installed():
+        _pip("uninstall", "-y", *_nvidia_packages())
+        try:
+            if (_site() / "nvidia").is_dir():
+                shutil.rmtree(_site() / "nvidia")  # pip leaves behind files it did not install itself
+        except OSError:
             return "Windows is still using these files: quit Jarvis from the tray and press Remove again."
         return ""
     try:
@@ -296,7 +317,7 @@ def install(say=print) -> int:
         say("No NVIDIA graphics card found, so the graphics card files and the big Whisper model are left out.")
     exe = ollama_exe()
     for key in ("llama", "embed"):
-        steps.append((key, lambda model=_OLLAMA_KEYS[key]: bool(exe) and subprocess.run([exe, "pull", model], creationflags=NO_WINDOW).returncode == 0))
+        steps.append((key, lambda model=_OLLAMA_KEYS[key]: bool(exe) and _run([exe, "pull", model])))
     steps.append(("encyclopedia", _download_encyclopedia))
     needed = sum(PARTS[k][2] for k, _ in steps if not size(k))
     free = shutil.disk_usage(ROOT).free / 1e9
@@ -327,7 +348,7 @@ def install(say=print) -> int:
 def plan() -> str:
     lines = ["Default install (online):"]
     lines += [f"  {p[0]:<28} about {p[2]} GB" for k, p in PARTS.items() if p[1] == "default"]
-    lines += [f"Offline pack, only if you say yes (about {offline_gb(has_nvidia_gpu())} GB more, plus the free Ollama app):"]
+    lines += [f"Offline pack, only if you say yes (about {offline_gb(has_nvidia_gpu())} GB more, plus the free Ollama app, about 4 GB):"]
     lines += [f"  {p[0]:<28} about {p[2]} GB" for k, p in PARTS.items() if p[1] == "offline" and (has_nvidia_gpu() or k not in ("cuda", "whisper_big"))]
     return "\n".join(lines)
 
