@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 
-from . import myrules, config, gamemode, gpumanager, sight
+from . import myrules, config, fastpc, fileguard, gamemode, gpumanager, sight
 from . import result as res
 
 LIMIT, EXPIRY = 100, 24 * 3600  # repeats and seconds, unless the rule says less
@@ -315,6 +315,9 @@ def fire(rule, happened: float, alert, send_input=send, where=front, **check) ->
             why = refusal(action, rule["app"]) or input_blocked(rule, *where(), **check)  # again: the window may have changed
             if not why and action["do"] == "type" and password() is not False:  # None = cannot tell, so no
                 why = "I cannot be sure the box is not a password box"
+            replacing = action["do"] == "type" or action["do"] == "press" and fileguard.replaces(action["value"])
+            if not why and replacing and fileguard.replace_question(where()[0], "", fastpc.selected):
+                why = "it would replace the text selected in your document"
             if why:
                 alert(f"{rule['name']}: I did not {action['do']}, {why}.")
                 done.append(f"blocked: {why}")

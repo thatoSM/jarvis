@@ -113,6 +113,24 @@ def field(x=None, y=None):
         return None
 
 
+def selected():
+    """The text selected in the box with the cursor: "" when nothing is, None when Windows cannot say."""
+    if not _ready():
+        return ""  # off Windows and in tests there is no screen, so nothing of yours is selected
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        ui, automation = _automation()
+        words = _pattern(ui, automation.GetFocusedElement(), _TEXT, "IUIAutomationTextPattern")
+        if words is None:
+            return None
+        ranges = words.GetSelection()
+        return "".join(ranges.GetElement(i).GetText(200) for i in range(ranges.Length))
+    except Exception as err:
+        print(f"(could not check for selected text: {type(err).__name__}: {str(err)[:100]})")
+        return None
+
+
 def inside(box, x: int, y: int) -> bool:
     left, top, right, bottom = box["rect"]
     return left <= x <= right and top <= y <= bottom

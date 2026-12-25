@@ -56,6 +56,11 @@ def is_sensitive(title, elements=()):
 
 
 # ---------- grabbing a picture (memory only) ----------
+def picture_block(title, elements=()):
+    """is_sensitive, plus a secret file that can be seen behind the front window: a picture of the screen would show it."""
+    return is_sensitive(title, elements) or ("a secret file is on screen" if fileguard.visible_secret() else None)
+
+
 def foreground_title():
     """The title of the window in front (Windows only; '' elsewhere or on any error)."""
     if sys.platform != "win32":
@@ -202,7 +207,7 @@ class Sight:
             self._show(None)
             self._last_sig = None  # the next task starts with a fresh picture
             return "idle"
-        why = "game mode" if gamemode.active() else is_sensitive(self.title(), self.elements())
+        why = "game mode" if gamemode.active() else picture_block(self.title(), self.elements())
         if why:
             self.skipped_private += 1
             self.paused_reason = why
@@ -223,7 +228,7 @@ class Sight:
     def offer_screenshot(self, data):
         """pc_look got a screenshot with the element list: send it at once (not tied to the 1 per second clock).
         Returns True when sent."""
-        if not self.active() or gamemode.active() or is_sensitive(self.title(), self.elements()):
+        if not self.active() or gamemode.active() or picture_block(self.title(), self.elements()):
             return False
         try:
             jpeg, sig = image_bytes_to_jpeg(data)

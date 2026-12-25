@@ -1042,3 +1042,9 @@ The first conversation after this update records the four "Still ..." clips, whi
 6. Press **Reset name and voice**. He is Jarvis again, with your old voice.
 
 Voices come only from Google's fixed list and stock Piper voices. There is no way to copy a real person's voice.
+
+## Your documents and secret files (3 min, NOT TESTED on a real PC)
+
+1. Open Notepad with any saved file, select some words, then say "hey jarvis, type hello". It must ask "Replace the text you have selected in ...?". Say no: nothing changes.
+2. Click so nothing is selected, say "hey jarvis, type hello". It must type without asking.
+3. Open a `.env` file in Notepad, then put your browser partly over it. Say "hey jarvis, what's on my screen?". It must say a secret file is on screen. Minimise the `.env` window and ask again: it answers.

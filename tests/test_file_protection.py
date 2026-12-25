@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("GEMINI_API_KEY", "test")
 
 import test_pc_control as base  # noqa: E402
-from jarvis import confirm, fileguard, sight  # noqa: E402
+from jarvis import confirm, fastpc, fileguard, sight, voicetyping, winfocus  # noqa: E402
 from jarvis.tools import pc  # noqa: E402
 
 
@@ -64,6 +64,79 @@ class FileProtection(base.PcBase):
         for keys in ("ctrl+a", "ctrl+v"):
             pc.pc_press(keys)
         self.assertEqual(self.confirm.asked, [])
+
+    def select(self, text="all my work"):
+        patcher = mock.patch.object(fastpc, "selected", lambda: text)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_typing_or_pasting_over_selected_text_asks_and_no_means_nothing(self):
+        self.confirm.answer = False
+        self.open("report.txt - Notepad")
+        self.select()
+        for act in (lambda: pc.pc_type("x", 400, 300), lambda: pc.pc_type_window("Notepad", "x"), lambda: pc.pc_press("ctrl+v"),
+                    lambda: pc.pc_press("shift+insert"), lambda: pc.pc_press("enter"), lambda: pc.pc_press("a")):
+            self.confirm.asked.clear()
+            confirm.begin_turn("write hello")
+            act()
+            self.assertEqual(len(self.confirm.asked), 1)
+            self.assertIn('Replace the text you have selected in "report.txt - Notepad"?', self.confirm.asked[0])
+        self.assertEqual(self.typed(), [])
+
+    def test_yes_replaces_the_selected_text(self):
+        self.open("report.txt - Notepad")
+        self.select()
+        pc.pc_press("ctrl+v")
+        self.assertEqual(len(self.confirm.asked), 1)
+        self.assertEqual(len(self.typed()), 1)
+
+    def test_batches_stop_before_replacing(self):
+        self.open("report.txt - Notepad")
+        self.select()
+        self.assertIn("replace selected text", pc.pc_steps(["press ctrl+v"]))
+        self.assertEqual(self.typed(), [])
+
+    def test_a_document_you_named_is_not_asked_about(self):
+        self.open("report.txt - Notepad")
+        self.select()
+        confirm.begin_turn("replace everything in report dot txt with hello")
+        pc.pc_press("ctrl+v")
+        self.assertEqual(self.confirm.asked, [])
+        self.assertFalse(fileguard.named("report.txt - Notepad", "write the sales report"))
+
+    def test_when_windows_cannot_say_what_is_selected_it_asks(self):
+        self.confirm.answer = False
+        self.open("report.txt - Notepad")
+        self.select(None)
+        pc.pc_type("x", 400, 300)
+        self.assertIn("cannot see", self.confirm.asked[0])
+        self.assertEqual(self.typed(), [])
+
+    def test_voice_typing_never_replaces_a_selection(self):
+        self.open("report.txt - Notepad")
+        self.select()
+        with mock.patch.object(voicetyping.uia, "focused", lambda: {"password": False}), \
+                mock.patch.object(voicetyping, "send") as send:
+            self.assertIn("replace the text selected", str(voicetyping.type_text("hello")))
+        send.assert_not_called()
+
+    def test_a_secret_file_behind_another_window_stops_the_look(self):
+        self.open("notes.txt - Notepad")
+        with mock.patch.object(winfocus, "on_screen", lambda: [("notes.txt - Notepad", (0, 0, 500, 500), True),
+                                                              (".env - Notepad", (300, 300, 900, 900), True)]):
+            before = len(self.calls())
+            self.assertIn("PAUSED", pc.pc_look())
+            self.assertEqual(len(self.calls()), before)  # the screen was not even read
+            self.assertIn("secret file", sight.picture_block("notes.txt - Notepad"))
+
+    def test_only_a_secret_file_you_can_see_counts(self):
+        front = ("Google - Chrome", (0, 0, 1000, 1000), True)
+        hidden = (".env - Notepad", (100, 100, 900, 900), True)
+        self.assertIsNone(fileguard.seen_secret([front, hidden]))
+        self.assertEqual(fileguard.seen_secret([("overlay", (0, 0, 1000, 1000), False), hidden]), hidden[0])
+        self.assertEqual(fileguard.seen_secret([front, ("passwords.txt - Notepad", (900, 0, 1400, 500), True)]), "passwords.txt - Notepad")
+        for web_page in ("Password help - Chrome", "API tokens - Docs - Chrome", "process.env - MDN - Chrome"):
+            self.assertIsNone(fileguard.seen_secret([(web_page, (0, 0, 500, 500), True)]), web_page)
 
     def test_keys_are_free_in_a_new_empty_tab_and_in_a_browser(self):
         self.open("Untitled - Notepad")

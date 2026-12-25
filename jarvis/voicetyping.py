@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import myrules, config, gamemode, health, sight, uia
+from . import myrules, config, fastpc, fileguard, gamemode, health, sight, uia
 from . import result as res
 from .winproc import NO_WINDOW
 
@@ -34,7 +34,11 @@ def refusal():
     box = uia.focused()
     if box is None or box.get("password", False) is None:
         return "I cannot tell which box has the cursor"
-    return "that is a password field" if box.get("password") else ""
+    if box.get("password"):
+        return "that is a password field"
+    if fileguard.replace_question(sight.foreground_title(), "", fastpc.selected):
+        return "typing would replace the text selected in your document"
+    return ""
 
 
 def send(text):
