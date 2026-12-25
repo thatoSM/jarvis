@@ -99,6 +99,26 @@ class Host:
                         "mine": info.get("username") == me})
         return out
 
+    def windows_of(self, name):
+        """Handles of the visible windows that belong to the program called `name`. Empty off Windows."""
+        import psutil
+        from .. import winfocus
+        found = winfocus.windows()
+        if not found:
+            return []
+        import ctypes
+        from ctypes import wintypes
+        out = []
+        for handle, _ in found:
+            pid = wintypes.DWORD()
+            ctypes.windll.user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            try:
+                if pid.value != os.getpid() and psutil.Process(pid.value).name().lower() == name.lower():
+                    out.append(handle)
+            except psutil.Error:
+                pass
+        return out
+
     def terminate_named(self, name):
         """Politely ask every program of yours with this exact name to close. Returns how many were asked."""
         import psutil

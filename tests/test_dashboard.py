@@ -14,7 +14,7 @@ try:
 except ImportError:
     from tests import test_commands  # noqa: F401
 
-from jarvis import config, confirm, intent, main  # noqa: E402
+from jarvis import windowcmd, config, confirm, intent, main  # noqa: E402
 from jarvis.dashboard import actions, checks, host as hostmod, probes, scanner  # noqa: E402
 from jarvis.tool_schema import to_ollama_tool  # noqa: E402
 from jarvis.tools import ALL_TOOLS, DESTRUCTIVE, system as system_tools  # noqa: E402
@@ -95,6 +95,9 @@ class FakeHost:
 
     def processes(self):
         return self.procs
+
+    def windows_of(self, name):
+        return [] if name in getattr(self, "windowless", ()) else [name]  # a "handle" per program with a window
 
     def terminate_named(self, name):
         self.asked_to_close.append(name)
@@ -408,10 +411,33 @@ class ToolTests(unittest.TestCase):
         self.answer = False
         self.assertIn("said no", self.act("close_program", "zorblax.exe"))
         self.assertEqual(self.host.asked_to_close, [])
-        self.assertIn("Close zorblax and lose any unsaved work?", self.questions[0])
+        self.assertIn("Close zorblax?", self.questions[0])
         confirm.begin_turn()
         self.answer = True
-        self.assertIn("Asked 2 zorblax.exe", self.act("close_program", "zorblax"))  # ".exe" optional
+        with mock.patch.object(windowcmd, "shut", lambda handle: True) as _:
+            self.assertIn("Closed zorblax", self.act("close_program", "zorblax"))  # ".exe" optional
+        self.assertEqual(self.host.asked_to_close, [])  # windows were closed; no process was ended
+
+    def test_close_never_ends_a_background_service(self):  # 25 Dec 11:43:52, RiotClientServices.exe
+        self.host.windowless = ("zorblax.exe",)
+        shut = []
+        with mock.patch.object(windowcmd, "shut", lambda handle: shut.append(handle) or True):
+            out = self.act("close_program", "zorblax")
+        self.assertIn("background process", out)
+        self.assertEqual((self.questions, shut, self.host.asked_to_close), ([], [], []))
+
+    def test_a_services_name_closes_the_apps_window_instead(self):
+        self.host.windowless = ("zorblax.exe",)
+        shut = []
+        with mock.patch.object(windowcmd, "find", lambda words: (7, "Zorblax") if words == "zorblax" else None), \
+                mock.patch.object(windowcmd, "shut", lambda handle: shut.append(handle) or True):
+            self.assertIn("Closed zorblax", self.act("close_program", "zorblax"))
+        self.assertEqual((shut, self.host.asked_to_close), ([7], []))
+
+    def test_stop_program_ends_the_processes_after_a_yes(self):
+        self.answer = True
+        self.assertIn("Asked 2 zorblax.exe", self.act("stop_program", "zorblax"))
+        self.assertIn("Stop zorblax completely", self.questions[0])
         self.assertEqual(self.host.asked_to_close, ["zorblax.exe"])
 
     def test_close_program_refuses_protected_foreign_and_unknown_programs_without_asking(self):
