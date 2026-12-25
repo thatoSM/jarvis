@@ -2,37 +2,46 @@ name: Windows setup
 
 # Runs the real setup.ps1 on a Windows machine (same Windows PowerShell 5.1 as your PC, but no GPU, mic or speakers)
 # and then checks the real libraries: CUDA DLLs, Piper, Whisper, wake word, silero-vad.
+# WHEN: it takes over 20 minutes, so not on every push. A draft pull request runs it only when setup, requirements or run files
+# change. Marking the pull request "ready for review" (do that just before merging) runs it for any change to Jarvis.
 on:
   pull_request:
-    paths:
-      - ".github/workflows/windows.yml"
-      - "setup.ps1"
-      - "run.ps1"
-      - "requirements*.txt"
-      - "jarvis/**"
-      - "tests/windows_smoke.py"
-      - "tests/windows_mcp_smoke.py"
-      - "tests/windows_practice_smoke.py"
-      - "tests/windows_look_smoke.py"
-      - "tests/windows_pythonw_smoke.py"
-      - "tests/windows_uia_smoke.py"
-      - "tests/windows_page_smoke.py"
-      - "tests/windows_checks_smoke.py"
-      - "tests/windows_window_smoke.py"
-      - "tests/windows_chess_smoke.py"
-      - "tests/windows_speed.py"
-      - "requirements-offline.txt"
-      - "tests/latency_smoke.py"
-      - "tests/test_doctor.py"
-      - "tests/test_dashboard.py"
-      - "install-autostart.ps1"
-      - "uninstall-autostart.ps1"
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    paths: [".github/workflows/windows.yml", "setup.ps1", "run.ps1", "requirements*.txt", "install-autostart.ps1", "uninstall-autostart.ps1"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  needed:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api --paginate "$FILES_URL" --jq '.[].filename')
+          want='^(setup\.ps1|run\.ps1|requirements[^/]*\.txt|(un)?install-autostart\.ps1|\.github/workflows/windows\.yml)$'
+          if [ "$DRAFT" = "false" ]; then want="$want|^jarvis/|^tests/(windows_|latency_smoke|test_doctor|test_dashboard)"; fi
+          if echo "$files" | grep -qE "$want"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+
   setup:
+    needs: needed
+    if: needs.needed.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
