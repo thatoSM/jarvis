@@ -20,6 +20,11 @@ class Closing(unittest.TestCase):
         self.assertFalse(self.still(self.convo(voice=100.5), 105))
         self.assertFalse(self.still(self.convo(), 101))
 
+    def test_the_two_closes_of_25_december(self):
+        # jarvis.log 13:48:44 and 13:50:19: the 30 s ran out 1.5 s and 2.2 s after a voice was last heard, and the line closed
+        for quiet in (1.5, 2.2):
+            self.assertTrue(self.still(self.convo(spoke=100.0), 100.0 + quiet), quiet)
+
     def test_a_tv_cannot_hold_it_for_ever(self):
         convo = self.convo(voice=100.0)
         self.assertTrue(self.still(convo, 100))
