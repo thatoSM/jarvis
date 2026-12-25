@@ -1,5 +1,7 @@
 """What still works with no internet, and what does not. The lists are checked against the real code by
 tests/test_offline_notice.py (it blocks the network and runs each "works" item), so they cannot quietly become untrue."""
+from . import packs
+
 
 WORKS = ["chat with the local model", "notes search", "screen reading", "PC actions like opening apps", "timers", "system status"]
 DOES_NOT = ["web search", "StudyStash search (your local notes are searched instead)"]
@@ -9,6 +11,12 @@ CAPABILITIES = "Still working offline: " + ", ".join(WORKS) + ". Not working off
 SPOKEN_OFFLINE = ("I'm offline. Still working: chat, notes search, screen reading, PC actions, timers and system status. "
                   "Not working: web search and StudyStash search.")
 SPOKEN_BACK = "Back online."
+NO_PACK = "I'm offline. Simple PC commands and timers still work. To chat without internet, add the Offline pack."
+
+
+def spoken_offline() -> str:
+    """Never promise local chat on an install that chose not to download a local model."""
+    return NO_PACK if packs.choice() is False else SPOKEN_OFFLINE
 
 PROMPT_OFFLINE = ("\nYou are OFFLINE right now (no internet) and run on a small local model. " + CAPABILITIES +
                   " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet."

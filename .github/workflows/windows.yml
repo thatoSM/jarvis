@@ -21,6 +21,7 @@ on:
       - "tests/windows_window_smoke.py"
       - "tests/windows_chess_smoke.py"
       - "tests/windows_speed.py"
+      - "requirements-offline.txt"
       - "tests/latency_smoke.py"
       - "tests/test_doctor.py"
       - "tests/test_dashboard.py"

@@ -1,5 +1,6 @@
 """Speech-to-text accuracy settings: big GPU model, CPU safety net, hotwords. All with a fake faster-whisper (no model download)."""
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -37,7 +38,7 @@ class Fake:
         self.module = types.SimpleNamespace(WhisperModel=Model)
 
 
-def make(fake, device="auto", gpu_info=None):
+def make(fake, device="auto", gpu_info=None, cuda=True):
     import importlib
     sys.modules.pop("jarvis.stt", None)  # other tests swap in a fake jarvis.stt; load the real one fresh
     stt = importlib.import_module("jarvis.stt")
@@ -45,7 +46,8 @@ def make(fake, device="auto", gpu_info=None):
     stt.WHISPER_MODEL, stt.WHISPER_BEAM, stt.WHISPER_DEVICE = "large-v3-turbo", 5, device
     with mock.patch.dict(sys.modules, {"faster_whisper": fake.module}), \
             mock.patch.object(gpu, "read", return_value=gpu_info), mock.patch.object(stt, "_add_nvidia_dll_dirs"), \
-            mock.patch.object(config, "WHISPER_BEAM", 5), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"):
+            mock.patch.object(config, "WHISPER_BEAM", 5), mock.patch.object(config, "WHISPER_MODEL", "large-v3-turbo"), \
+            mock.patch.object(stt.packs, "cuda_installed", return_value=cuda):
         return stt.Transcriber()
 
 
@@ -55,20 +57,35 @@ class Choice(unittest.TestCase):
         import json, os, subprocess
         env = {k: v for k, v in os.environ.items() if not k.startswith("WHISPER_")}
         env["GEMINI_API_KEY"] = "fake"
+        hub = tempfile.mkdtemp()
+        env["HF_HUB_CACHE"] = hub  # what is on disk decides the model, so the test says what is on disk
         code = ("import json; from jarvis import config as c; print(json.dumps([c.WHISPER_MODEL, c.WHISPER_DEVICE, c.WHISPER_CPU_MODEL, "
                 "c.WHISPER_COMPUTE, c.WHISPER_BEAM, c.WHISPER_HOTWORDS]))")
-        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
-                             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
-        model, device, cpu_model, compute, beam, hotwords = json.loads(out)
-        self.assertEqual((model, device, cpu_model, compute, beam), ("large-v3-turbo", "auto", "small.en", "int8_float16", 5))
+        def read():
+            out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
+                                 cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
+            return json.loads(out)
+
+        model, device, cpu_model, compute, beam, hotwords = read()
+        self.assertEqual((model, device, cpu_model, compute, beam), ("small.en", "auto", "small.en", "int8_float16", 5))
         for word in ("Jarvis", "YouTube", "Chrome", "Google"):
             self.assertIn(word, hotwords)
+        have = os.path.join(hub, "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", "snapshots", "x")
+        os.makedirs(have)
+        open(os.path.join(have, "model.bin"), "w").close()
+        self.assertEqual(read()[0], "large-v3-turbo")  # already on this PC (or the Offline pack): it is used
 
     def test_cool_gpu_with_room_gets_the_big_model(self):
         fake = Fake()
         t = make(fake, gpu_info=info())
         self.assertEqual(fake.built[0], ("large-v3-turbo", "cuda", "int8_float16"))
         self.assertEqual(t.device, "GPU")
+
+    def test_on_windows_without_the_graphics_card_files_the_gpu_is_not_tried(self):
+        fake = Fake()
+        with mock.patch.object(sys, "platform", "win32"), mock.patch("builtins.print"):
+            make(fake, gpu_info=info(), cuda=False)
+        self.assertEqual([b[1] for b in fake.built], ["cpu"])
 
     def test_hot_gpu_uses_small_on_cpu(self):
         fake = Fake()

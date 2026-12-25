@@ -7,7 +7,7 @@ import os
 import shutil
 import sys
 
-from . import identity
+from . import identity, packs
 from pathlib import Path
 
 try:
@@ -104,7 +104,7 @@ def _whisper_model():
         except Exception:
             # the first model is the one you asked for (FAIL); a missing CPU safety net only matters when the GPU is hot or full
             yield ("FAIL" if i == 0 else "WARN"), f"Whisper model {name} is not downloaded", (
-                "Connect to the internet and run .\\setup.ps1 again (large-v3-turbo is ~1.6GB, small.en ~500MB, once only)")
+                f"Connect to the internet and run .\\setup.ps1 again (about {1.6 if name == packs.BIG_WHISPER else 0.5} GB, once only)")
 
 
 def _whisper_loaded():
@@ -299,6 +299,9 @@ def _pc_control():
 
 def _ollama():
     from .ollama_brain import status
+    if config.PREFER_BACKEND != "ollama" and not packs.wants_offline():
+        print("[info] Offline pack not installed (answers need internet). To add it:  .\\setup.ps1 -Offline")
+        return
     running, installed = status()
     if not running:
         yield "WARN", f"Ollama is not running at {config.OLLAMA_URL} (only needed for --offline and as a fallback)", (

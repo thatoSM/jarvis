@@ -200,7 +200,7 @@ class Brain:
         if not self.offline:
             self.offline = True
             offline.set_offline(True)
-            self.pending_notice = offline.SPOKEN_OFFLINE
+            self.pending_notice = offline.spoken_offline()
 
     def _refresh_mode(self):
         """Offline = running on the local model AND there is no internet. Says so once when that changes."""
@@ -215,7 +215,7 @@ class Brain:
         if now_offline != self.offline:
             self.offline = now_offline
             offline.set_offline(now_offline)
-            self.pending_notice = offline.SPOKEN_OFFLINE if now_offline else offline.SPOKEN_BACK
+            self.pending_notice = offline.spoken_offline() if now_offline else offline.SPOKEN_BACK
 
     def take_notice(self):
         notice, self.pending_notice = self.pending_notice, None

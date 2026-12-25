@@ -2,7 +2,8 @@
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\setup.ps1
 # Safe to run again: it skips anything that is already done.
 # Every failure stops with a red message that says what is wrong and the exact fix.
-param([switch]$Offline)  # -Offline also checks Ollama and downloads the local model (optional, ~2.5GB)
+# -Offline adds the Offline pack (graphics card files, big Whisper model, local model, encyclopedia). -Online never asks.
+param([switch]$Offline, [switch]$Online)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -49,13 +50,37 @@ if (-not (Test-Path ".\venv\Scripts\python.exe")) {
 }
 $py = ".\venv\Scripts\python.exe"  # calling the venv's python directly means no Activate.ps1 / execution-policy problems
 
-Step "3/7 Installing packages (a few minutes, the CUDA libraries are big)"
+# Every part and its size, before anything big is downloaded (jarvis/packs.py needs no packages)
+Write-Host ""
+& $py -m jarvis.packs plan
+& $py -m jarvis.packs wants-offline
+$hadOffline = $LASTEXITCODE -eq 0
+$global:LASTEXITCODE = 0
+if (-not $Offline -and -not $Online -and -not $hadOffline -and -not $env:CI -and -not [Console]::IsInputRedirected) {
+    $Offline = (Read-Host "Add the Offline pack too? [y/N]") -match "^\s*y"
+}
+if ($Offline) {
+    # checked before any download, so you don't wait and then find out
+    $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
+    if (-not $ollama -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
+    if (-not $ollama) {
+        Fail "Ollama is not installed (needed for the Offline pack)." ("Install it free: run  winget install Ollama.Ollama  or download https://ollama.com/download/OllamaSetup.exe, " +
+            "finish the installer, close and reopen PowerShell, then run  .\setup.ps1 -Offline  again.")
+    }
+    Write-Host "Found Ollama: $ollama"
+} elseif ($hadOffline) {
+    Write-Host "Offline pack files are already on this PC: keeping and using them (nothing is removed)."
+} else {
+    & $py -m jarvis.packs online  # remembers the choice, so nothing later promises offline chat
+}
+
+Step "3/7 Installing packages (about 0.9 GB, a few minutes)"
 & $py -m pip install --upgrade pip --quiet
 Check "Upgrading pip" $noNet
 & $py -m pip install -r requirements.txt
-Check "Installing the packages in requirements.txt" ($noNet + " If the error mentions 'Microsoft Visual C++', install the 'Build Tools for Visual Studio' from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and retry. If it says 'No space left', free some disk space (you need about 5GB).")
+Check "Installing the packages in requirements.txt" ($noNet + " If the error mentions 'Microsoft Visual C++', install the 'Build Tools for Visual Studio' from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and retry. If it says 'No space left', free some disk space (you need about 3GB).")
 
-Step "4/7 Downloading the Piper voice (~60MB)"
+Step "4/7 Downloading the Piper voice (about 60 MB)"
 $voice = if ($env:PIPER_VOICE) { $env:PIPER_VOICE } else { "en_GB-alan-medium" }
 if (-not (Test-Path ".\voices\$voice.onnx")) {
     # piper_tts is the current module name; "piper" is the old one
@@ -92,16 +117,16 @@ if (-not $wantKokoro) {
     }
 }
 
-Step "5/7 Downloading the Whisper, wake-word and speaker models (large-v3-turbo ~1.6GB plus small.en ~500MB, once only)"
-& $py -c "from jarvis.config import whisper_models; from faster_whisper.utils import download_model; [(download_model(m), print('Whisper model ready:', m)) for m in whisper_models()]"
-Check "Downloading the Whisper models" ($noNet + " large-v3-turbo is about 1.6GB; if it keeps stopping halfway just run .\setup.ps1 again (it resumes). To skip it, put WHISPER_DEVICE=cpu in .env.")
+Step "5/7 Downloading the Whisper (about 0.5 GB), subtitle (80 MB), wake-word (10 MB) and speaker (26 MB) models, once only"
+& $py -c "from jarvis import config; from faster_whisper.utils import download_model; [(download_model(m), print('Whisper model ready:', m)) for m in config.whisper_models() + ([config.CAPTION_MODEL] if config.CAPTION_PARTIALS else [])]"
+Check "Downloading the Whisper models" ($noNet + " If it keeps stopping halfway just run .\setup.ps1 again (it resumes).")
 & $py -c "import openwakeword; openwakeword.utils.download_models(model_names=['hey_jarvis']); print('Wake word model ready')"
 Check "Downloading the wake word model" $noNet
 & $py -c "from jarvis import speakerid; print('Speaker model ready:', speakerid.ensure_model())"
 if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: the speaker model (26MB, for the speaker lock) did not download. Jarvis still works but answers any voice. Check the internet (it comes from github.com) and run .\setup.ps1 again." -ForegroundColor Yellow }
 
-# PC and browser control: Windows-MCP (MIT) runs in its own Python through uv (about 100MB, once). Optional: without it Jarvis only loses the pc_* tools.
-Write-Host "Preparing PC control (Windows-MCP)..."
+# PC and browser control: Windows-MCP (MIT) runs in its own Python through uv (about 450 MB, once). Optional: without it Jarvis only loses the pc_* tools.
+Write-Host "Preparing PC control (Windows-MCP, about 450 MB)..."
 & $py -c "from jarvis import config; import sys; sys.exit(0 if config.PC_CONTROL else 3)"
 if ($LASTEXITCODE -eq 0) {
     $ver = & $py -c "from jarvis import config; print(config.PC_MCP_VERSION)"
@@ -123,20 +148,11 @@ if (-not $hasKey) {
 }
 
 if ($Offline) {
-    Step "Optional: offline mode (Ollama + local model)"
-    $model = if ($env:OLLAMA_MODEL) { $env:OLLAMA_MODEL } else { "llama3.2:3b" }
-    $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
-    if (-not $ollama -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
-    if (-not $ollama) {
-        Fail "Ollama is not installed (needed for offline mode)." ("Install it free: run  winget install Ollama.Ollama  or download https://ollama.com/download/OllamaSetup.exe, " +
-            "finish the installer, close and reopen PowerShell, then run  .\setup.ps1 -Offline  again.")
-    }
-    Write-Host "Found Ollama: $ollama"
-    & $ollama pull $model
-    Check "Downloading the model $model" ($noNet + " Is Ollama running? Open the Ollama app from the Start menu. Is '$model' spelled right (see https://ollama.com/library)?")
-    Write-Host "Model ready: $model. Start offline mode with  .\run.ps1 -Mode text -Offline"
-} else {
-    Write-Host "`n(Optional offline mode, a local model with no internet: run  .\setup.ps1 -Offline )"
+    Step "Offline pack (each part says its size before it downloads)"
+    & $py -m jarvis.packs install
+    Check "Installing the Offline pack" ($noNet + " Is Ollama running? Open the Ollama app from the Start menu. Finished parts are skipped next time.")
+} elseif (-not $hadOffline) {
+    Write-Host "`n(Online-only install. To answer without internet later:  .\setup.ps1 -Offline  or the app's Storage page.)"
 }
 
 Step "7/7 Final check (python -m jarvis.doctor)"

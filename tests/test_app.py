@@ -76,7 +76,7 @@ class App(unittest.TestCase):
         api = appwindow.Api(brain_factory=Brain)
         self.assertTrue(api.ask("what is the capital of Lesotho"))
         self.assertEqual(self.wait(api)["answer"], "Lesotho's capital is Maseru.")
-        self.assertEqual(api.boot()["parts"], ["history"])
+        self.assertEqual(api.boot()["parts"], ["history", "storage"])  # Storage is always offered
         self.assertEqual(api.open_page("history")["data"][0]["heard"], "what is the capital of Lesotho")
 
     def test_a_destructive_tool_waits_for_your_click(self):

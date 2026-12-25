@@ -1,0 +1,79 @@
+name: Install size
+
+# How big Jarvis really is on a clean Windows machine: the default (online-only) install, then with the Offline pack added.
+# The runner has no graphics card, so the pack's CUDA files and big Whisper model are included by JARVIS_ASSUME_GPU=1.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/install-size.yml"
+      - "setup.ps1"
+      - "requirements*.txt"
+      - "jarvis/packs.py"
+      - "tests/whisper_sizes.py"
+      - "tests/install_size.py"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      JARVIS_SKIP_MODEL_CHECK: "1"  # the CI key is fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fake .env and free space before
+        shell: powershell
+        run: |
+          Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+          "FREE_BEFORE=$((Get-PSDrive C).Free)" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+      - name: Default install
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Online
+      - name: Measure the default install
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\install_size.py default
+      - name: Install the free Ollama app
+        shell: powershell
+        run: |
+          curl.exe -sSL -o "$env:RUNNER_TEMP\OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
+          # not -Wait: that also waits for the Ollama app the installer starts, which never ends
+          $setup = Start-Process -FilePath "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+          if (-not $setup.WaitForExit(600000)) { throw "the Ollama installer did not finish in 10 minutes" }
+          Remove-Item "$env:RUNNER_TEMP\OllamaSetup.exe"
+          $exe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+          if (-not (Test-Path $exe)) { throw "Ollama did not install" }
+      - name: Add the Offline pack
+        shell: powershell
+        env:
+          JARVIS_ASSUME_GPU: "1"
+        run: |
+          Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" -ArgumentList "serve" -WindowStyle Hidden
+          Start-Sleep -Seconds 10
+          powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Offline
+          if ($LASTEXITCODE -ne 0) { throw "setup -Offline failed" }
+      - name: Measure the offline install
+        shell: cmd
+        env:
+          JARVIS_ASSUME_GPU: "1"
+        run: .\venv\Scripts\python.exe tests\install_size.py offline
+      - name: The CUDA files are where Whisper looks, and the big model is now the default
+        shell: cmd
+        run: .\venv\Scripts\python.exe -c "from jarvis import config, packs; assert packs.cuda_installed(); assert config.WHISPER_MODEL == packs.BIG_WHISPER; print('OK')"
+      - name: Remove one part and see it go
+        shell: cmd
+        run: .\venv\Scripts\python.exe -c "from jarvis import packs; [print(k, repr(packs.remove(k)), packs.size(k)) for k in ('whisper_big', 'cuda', 'encyclopedia', 'embed')]; assert not any(packs.size(k) for k in ('whisper_big', 'cuda', 'encyclopedia', 'embed'))"
+
+  hearing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install faster-whisper piper-tts numpy python-dotenv
+      - name: Smallest Whisper that hears as well as small.en
+        run: python tests/whisper_sizes.py | tee -a "$GITHUB_STEP_SUMMARY"
