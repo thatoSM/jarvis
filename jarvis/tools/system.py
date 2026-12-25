@@ -50,13 +50,14 @@ def _question(action: str, target: str = ""):
 
 @destructive(_question, precheck=_precheck)
 def system_action(action: str, target: str = "") -> str:
-    """Change something on this PC after the user confirms. Actions: close_program (target: a big running program such as
-    chrome.exe), unload_ollama_models (frees video memory), clean_temp_files (target: age in days, default 7),
+    """Change something on this PC after the user confirms. Actions: close_program (closes the windows of a big running program such as
+    chrome.exe; background services keep running), stop_program (ends its processes: ONLY when the user asks to stop, kill or end
+    the service or process, never for "close"), unload_ollama_models (frees video memory), clean_temp_files (target: age in days, default 7),
     disable_startup_item or enable_startup_item (target: name of a startup item), open_folder (target: a project name or
     a drive letter). Look the target up with system_details first. Never ask the user to confirm yourself.
 
     Args:
-        action: One of close_program, unload_ollama_models, clean_temp_files, disable_startup_item, enable_startup_item, open_folder.
+        action: One of close_program, stop_program, unload_ollama_models, clean_temp_files, disable_startup_item, enable_startup_item, open_folder.
         target: What the action applies to (see the list above); empty when none is needed.
     """
     return actions.ACTIONS[action.strip().lower()]["run"](HOST, target)

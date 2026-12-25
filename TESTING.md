@@ -1057,3 +1057,7 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 ## Looking up programs is never refused
 1. With League or Steam open, say "close the Riot Client" (or "close Steam"). He should not answer that you did not ask about the computer.
 2. Say "tell me a joke". He should not mention disks or temperatures.
+
+## Close means the window
+1. With Discord or Steam open, say "Jarvis, close Discord". Answer yes. Its window goes; the program may stay by the clock.
+2. Say "Jarvis, stop Discord completely". Answer yes. It leaves the list by the clock too.

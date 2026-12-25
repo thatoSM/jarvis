@@ -2,10 +2,11 @@
 The model picks an action name and a target; it never supplies a command. A target must be something the scan
 discovered (an app that is running, a startup item that exists, a folder that is a project...). The yes/no question
 is built here from facts, and confirm.py asks it before `run` is called."""
+import re
 from pathlib import Path
 
 from . import host as hostmod
-from .. import result as res
+from .. import result as res, windowcmd
 from .scanner import CACHE
 
 MB = 1024 ** 2
@@ -35,12 +36,50 @@ def check_close(host, target):
     return None
 
 
+def _windows(host, name):
+    """The windows that "close X" means: the program's own, else (for "XServices" and the like) the window called X."""
+    handles = host.windows_of(name)
+    if handles:
+        return handles
+    stem = re.sub(r"(?i)(\.exe|services?|helper|background)+$", "", name).rstrip(" _-")
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem).lower()  # "RiotClient" is the window "Riot Client"
+    window = windowcmd.find(words) if len(words) > 2 else None
+    return [window[0]] if window else []
+
+
+def check_close_window(host, target):
+    if why := check_close(host, target):
+        return why
+    name = _running_app(_snapshot(), target)["name"]
+    if not _windows(host, name):
+        return f"{name} has no window: it is a background process. I only stop one of those if you ask me to stop it."
+    return None
+
+
 def ask_close(host, target):
-    p = _running_app(_snapshot(), target)
-    return f"Close {p['name'].removesuffix('.exe')} and lose any unsaved work?"
+    return f"Close {_running_app(_snapshot(), target)['name'].removesuffix('.exe')}?"
 
 
 def run_close(host, target):
+    """Only asks the windows to close, as their X button does: the program can still ask about unsaved work."""
+    name = _running_app(_snapshot(), target)["name"]
+    if why := windowcmd._blocked():
+        return res.failed(why, "not_now", say=why)
+    shut = [windowcmd.shut(handle) for handle in _windows(host, name)]
+    CACHE.get(refresh=True)
+    name = name.removesuffix(".exe")
+    if shut and all(shut):
+        return res.ok(f"Closed {name}.", "the window is gone", say=f"Closed {name}.")
+    line = f"I asked {name} to close, but it is still open. It may be asking you to save."
+    return res.unconfirmed(line, "still open", say=line)
+
+
+def ask_stop(host, target):
+    p = _running_app(_snapshot(), target)
+    return f"Stop {p['name'].removesuffix('.exe')} completely and lose any unsaved work?"
+
+
+def run_stop(host, target):
     p = _running_app(_snapshot(), target)
     n = host.terminate_named(p["name"])
     CACHE.get(refresh=True)
@@ -149,7 +188,8 @@ def run_folder(host, target):
 
 
 ACTIONS = {
-    "close_program": {"check": check_close, "ask": ask_close, "run": run_close, "target": "name of a big running program, e.g. chrome.exe"},
+    "close_program": {"check": check_close_window, "ask": ask_close, "run": run_close, "target": "name of a big running program, e.g. chrome.exe"},
+    "stop_program": {"check": check_close, "ask": ask_stop, "run": run_stop, "target": "as close_program; ends its processes"},
     "unload_ollama_models": {"check": check_unload, "ask": ask_unload, "run": run_unload, "target": "(none)"},
     "clean_temp_files": {"check": check_temp, "ask": ask_temp, "run": run_temp, "target": "age in days, default 7"},
     "disable_startup_item": {"check": lambda h, t: _check_startup(h, t, False), "ask": lambda h, t: f"Stop {t} from starting with Windows? It stays installed, and you can turn it back on.",
