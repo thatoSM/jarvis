@@ -28,7 +28,8 @@ if shutil.which("/usr/games/stockfish"):
 import chess  # noqa: E402
 import chess.engine  # noqa: E402
 
-from jarvis import checkpoint, chesscoach, features, localcmd  # noqa: E402
+from spar_title import spar_title  # noqa: E402
+from jarvis import checkpoint, chesscoach, features, localcmd, sight  # noqa: E402
 
 TITLE = "Opening repertoire drill"
 MAX_OWN_MOVES = 60
@@ -110,8 +111,9 @@ class RealSpar:
         self.page.goto(url + "/index.html")
         self.page.wait_for_function("typeof spNew === 'function' && typeof WINIT !== 'undefined'", timeout=60000)
         self.page.get_by_text("Spar", exact=True).first.click()
-        chesscoach.page = lambda fresh=False: (TITLE, self.page.evaluate("document.body.innerText"))
-        chesscoach.front = lambda: (1, TITLE)  # the background watcher sees it as the window in front
+        chesscoach.page = lambda fresh=False: (self.page.title(), "")  # the tab title is all Jarvis reads
+        chesscoach.front = lambda: (1, self.page.title())  # the background watcher sees it as the window in front
+        sight.foreground_title = lambda: self.page.title()
 
     def new_game(self, colour, kind):
         self.page.evaluate("""([colour, kind]) => {
@@ -153,7 +155,7 @@ STANDIN = """<!doctype html><meta charset="utf-8"><title>Opening repertoire dril
 <div id="moves"></div><div>OPPONENT</div><div>Stockfish 1320 · 50 above your Spar rating (1333, settling: 1/10 games)</div>
 <div>THIS GAME</div><div>Italian vs 3...Bc5 · you were +6.3 here on move 10</div><script>
 async function draw(){ const s = await (await fetch('state.json', {cache: 'no-store'})).json();
-  document.getElementById('status').textContent = s.status; document.getElementById('moves').innerHTML = s.moves; }
+  document.title = s.title; document.getElementById('status').textContent = s.status; document.getElementById('moves').innerHTML = s.moves; }
 setInterval(draw, 100); draw();</script>"""
 
 
@@ -176,7 +178,7 @@ class StandIn:
         self.process = subprocess.Popen([browser(), f"--user-data-dir={self.folder / 'profile'}", "--no-first-run",
                                          "--no-default-browser-check", "--disable-sync", "--new-window", "--start-maximized", url + "/index.html"])
         end = time.monotonic() + 60
-        while not winfocus.focus(lambda t: TITLE in t, wait=1.0):
+        while not winfocus.focus(lambda t: "epertoire drill" in t, wait=1.0):
             assert time.monotonic() < end, "the page did not come to the front"
             time.sleep(1)
         time.sleep(3)
@@ -188,7 +190,8 @@ class StandIn:
             number = f"{walk.fullmove_number}. " if walk.turn else (f"{walk.fullmove_number}... " if index == 0 else "")
             out += number + walk.san(move) + " "
             walk.push(move)
-        text = json.dumps({"status": "Your move.", "moves": out})
+        title = spar_title(self.stack.move_stack, self.start, self.stack.is_game_over(), browser="")
+        text = json.dumps({"status": "Your move.", "moves": out, "title": title})
         (self.folder / "state.tmp").write_text(text, encoding="utf-8")
         for _ in range(50):
             try:

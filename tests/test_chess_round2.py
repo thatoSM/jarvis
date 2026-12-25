@@ -10,6 +10,7 @@ import chess.engine
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
+from spar_title import spar_title
 from jarvis import ack, chesscoach, features, live, names, reader, sight
 
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
@@ -25,7 +26,7 @@ AT_2046 = "My move is A8 and promote to a queen."
 
 
 def spar(moves):
-    return "Spar\nStockfish 10:00\nYou 10:00\nAbandon and start the next game Rematch this line Resign\n" + moves + "\nPlan: castle early"
+    return spar_title(moves)
 
 
 @unittest.skipUnless(STOCKFISH, "no Stockfish here")
@@ -37,7 +38,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(names.forget_question)
         self.moves = CENTRE
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(sight, "foreground_title", lambda: TITLE),
-                      mock.patch.object(chesscoach, "page", lambda fresh=False: (TITLE, spar(self.moves)))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: (spar(self.moves), ""))):
             patch.start()
             self.addCleanup(patch.stop)
 

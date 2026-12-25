@@ -9,6 +9,7 @@ import numpy as np
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
+from spar_title import spar_title
 from jarvis import chesscoach, features, live, names, sight, talkover
 
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
@@ -18,7 +19,7 @@ NOW = OLD + " 5. e4 Nxc3"
 
 
 def spar(moves):
-    return "Spar\nStockfish 10:00\nYou 10:00\nAbandon and start the next game Rematch this line Resign\n" + moves + "\nPlan: castle early"
+    return spar_title(moves)
 
 
 @unittest.skipUnless(STOCKFISH, "no Stockfish here")
@@ -32,7 +33,7 @@ class Coach(unittest.TestCase):
 
         def page(fresh=False):
             self.reads.append(fresh)
-            return TITLE, spar(self.new if fresh else self.old)
+            return spar(self.new if fresh else self.old), ""
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(sight, "foreground_title", lambda: TITLE),
                       mock.patch.object(chesscoach, "page", page), mock.patch.object(chesscoach, "REREADS", (0.0, 0.0))):
             patch.start()

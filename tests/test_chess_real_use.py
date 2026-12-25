@@ -12,16 +12,16 @@ import chess.engine
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
+from spar_title import spar_title
 from jarvis import checkpoint, chesscoach, chesspage, chesstalk, config, features, live, localcmd, names, screenread, sight, stopflag
 
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
-HEAD = "Spar\nStockfish 10:00\nYou 10:00\nAbandon and start the next game Rematch this line Resign\n"
 FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 41"
 TITLE = "Opening repertoire drill - Google Chrome"
 
 
 def spar(moves):
-    return HEAD + moves + "\nPlan: castle early"
+    return spar_title(moves)
 
 
 class FeatureNames(unittest.TestCase):
@@ -102,26 +102,6 @@ class FileTakes(unittest.TestCase):
         self.assertEqual(chesscoach.parse_move("pawn to g8", board), [chess.Move.from_uci("g7g8q")])
         self.assertEqual(chesscoach.parse_move("pawn to g8 making a rook", board), [chess.Move.from_uci("g7g8r")])
 
-    def test_the_spar_list_ends_before_the_opponent_box(self):
-        below = "\nOPPONENT\nStockfish 1320 (1333)\nItalian vs 3...Bc5\nyou were +6.3 here on move 10. "
-        self.assertEqual(chesspage.read("", HEAD + below).board.fen(), chess.STARTING_FEN)
-        self.assertEqual(chesspage.read("", HEAD + f"Start position: {FEN}{below}").board.fen(), FEN)
-
-
-class FirstMove(unittest.TestCase):
-    def test_a_started_game_with_no_moves_is_the_normal_start(self):
-        self.assertEqual(chesspage.read("", HEAD + "Plan").board.fen(), chess.STARTING_FEN)
-
-    def test_a_win_it_game_keeps_its_own_start(self):
-        self.assertEqual(chesspage.read("", HEAD + f"Start position: {FEN}\nPlan").board.fen(), FEN)
-        with self.assertRaises(chesspage.Unclear):
-            chesspage.read("", HEAD + "Now win it against Stockfish. Plan")
-
-    def test_before_you_start_there_is_nothing_to_judge(self):
-        with self.assertRaises(chesspage.Unclear):
-            chesspage.read("", "Spar\nStart the game Rematch this line Resign\n")
-
-
 class Sentences(unittest.TestCase):
     def setUp(self):  # the coach only does anything over a chess page
         patch = mock.patch.object(sight, "foreground_title", lambda: "Analysis board • lichess.org - Google Chrome")
@@ -166,7 +146,7 @@ class Judged(unittest.TestCase):
         self.addCleanup(names.forget_question)
         self.moves = "1. e4 e5 2. Nf3 Nc6"
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(sight, "foreground_title", lambda: TITLE),
-                      mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", spar(self.moves)))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: (spar(self.moves), ""))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -254,7 +234,7 @@ class StalePage(unittest.TestCase):
 
         def page(fresh=False):
             self.reads.append(fresh)
-            return "Opening repertoire drill - Google Chrome", spar(self.new if fresh and self.new else self.old)
+            return spar(self.new if fresh and self.new else self.old), ""
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(chesscoach, "page", page),
                       mock.patch.object(sight, "foreground_title", lambda: TITLE)):
             patch.start()

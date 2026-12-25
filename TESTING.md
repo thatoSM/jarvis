@@ -881,7 +881,8 @@ git pull
 .\run.ps1
 ```
 1. Say "turn on chess coach". It only acts while a chess page is in front: switch to another tab and talk about a move, and he answers as usual.
-2. **Spar.** Open your drill page in Chrome, on Spar, and play a few moves.
+2. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
+   The tab's name must start with "Repertoire drill; SPAR; ply=" and the number must go up with every move.
 3. Say "my move is knight f3 because it develops". Expected: only the verdict word and one short reason, on the subtitle bar and spoken. Time it: the aim is under 2 s.
 4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
 5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
@@ -920,14 +921,33 @@ A person, a BOT account or anything unclear is refused. It only reads the page: 
   "I cannot tell that this is a computer game" on a computer game, send me the browser tab's exact title.
 - On an analysis board, go to the last move of the list (or the board must show its FEN).
 
-**Spar games from a set position** ("Win it") need one line changed in the Spar page, in `spMovesDraw`:
+**Where Spar's board comes from.** The page writes the board, last move and move count into the tab title, and Jarvis reads
+only that. On the claude.ai copy the title never changes, so he says "I can't see the board." To move your progress across,
+press **Export progress** on claude.ai and **Import progress** on the GitHub Pages copy.
 
-```js
-$('spMoves').innerHTML=s;
+**PC test for the board (25 December).**
+
+```powershell
+cd "C:\Users\Ryzen 5 PC\projects\jarvis"
+git checkout main
+git pull
+.\run.ps1
 ```
-becomes
-```js
-$('spMoves').innerHTML=(sp.startFen?'<span class="small">Start position: '+sp.startFen+'</span><br>':'')+s;
+1. Play a whole game on the GitHub Pages copy and say every move. Castle, and use "rook f1 to d1" style at least once.
+2. Name a wrong square on purpose ("rook f1 to d1" when only the a rook can go there): he must give no verdict.
+3. Keep talking past the point where he would go to sleep: he must stay until you stop.
+4. After the game, this shows the board used for every verdict and whether he heard you before closing:
+
+```powershell
+Select-String -Path logs\jarvis.log* -Pattern "\[chess\] verdict|\[chess\] no board|closing on silence" | Select-Object -Last 40
+```
+
+**Going back** to the version you marked stable (22 December, it has no chess coach), and returning:
+
+```powershell
+git fetch --tags
+git checkout stable-107
+git checkout main
 ```
 
 ## The Jarvis app (NOT TESTED on a real PC)

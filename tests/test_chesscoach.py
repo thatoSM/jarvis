@@ -8,10 +8,10 @@ import chess
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
+from spar_title import spar_title
 from jarvis import checkpoint, chess_setup, chesscoach, config, features, localcmd, sight
 
-PAGE = ("Spar\nYour mentor sets up every game\nStockfish 10:00\nYou 9:40\nStockfish played e5. Your move.\n"
-        "Abandon and start the next game Rematch this line Resign\n1. e4 e5 2. Bc4 (book ends) Nc6 3. Qh5 Nf6 \nPlan: castle early")
+PAGE = spar_title("1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6")
 
 
 def after(*sans):
@@ -43,19 +43,6 @@ class Words(unittest.TestCase):
         self.one("rook a d1", board, "Rad1")
 
 
-class Page(unittest.TestCase):
-    def test_move_list(self):
-        board, sans = chesscoach.extract(PAGE)
-        self.assertEqual(sans, ["e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6"])
-        self.assertEqual(board.turn, chess.WHITE)
-
-    def test_unclear_is_said_never_guessed(self):
-        for text in ("a news page 1. e4 e5", PAGE.split("\n1. e4")[0], PAGE.replace("1. e4 e5 2. Bc4", "1. e4 e5 2. Bc7"),
-                     PAGE.replace("1. e4 e5 2. Bc4 (book ends) Nc6 3. Qh5 Nf6", "23... Nf6 ")):
-            with self.assertRaises(chesscoach.Unclear, msg=text):
-                chesscoach.extract(text)
-
-
 class Switch(unittest.TestCase):
     def setUp(self):
         self.addCleanup(lambda: (config.DATA_DIR / "features.json").unlink(missing_ok=True))
@@ -83,7 +70,7 @@ class Coach(unittest.TestCase):
         self.addCleanup(chesscoach.close)
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: shutil.which("stockfish") or "/usr/games/stockfish"),
                       mock.patch.object(sight, "foreground_title", lambda: "Opening repertoire drill - Google Chrome"),
-                      mock.patch.object(chesscoach, "page", lambda fresh=False: ("Opening repertoire drill - Google Chrome", PAGE))):
+                      mock.patch.object(chesscoach, "page", lambda fresh=False: (PAGE, ""))):
             patch.start()
             self.addCleanup(patch.stop)
 
