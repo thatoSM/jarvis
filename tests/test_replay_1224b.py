@@ -176,7 +176,7 @@ class Talk(unittest.TestCase):
         self.turn("wait a sec", {"action": "hold"})
         self.assertEqual(self.r.s._window(self.r.c), 60)
         self.turn("okay", {"action": "stay", "seconds": 8})
-        self.assertEqual(self.r.s._window(self.r.c), 8)
+        self.assertEqual(self.r.s._window(self.r.c), 30)  # never shorter than your own setting (25 Dec, 19:42)
 
     def test_a_new_request_drops_the_running_job_and_a_side_remark_does_not(self):
         for words, drops in (("summarize this", True), ("open YouTube", True), ("how long will it take?", False), ("thanks", False),
