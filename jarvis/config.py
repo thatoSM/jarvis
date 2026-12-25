@@ -7,6 +7,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from . import packs
+
 load_dotenv()  # reads the local .env file into environment variables
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -55,8 +57,9 @@ BARGE_ECHO_MARGIN = float(os.getenv("BARGE_ECHO_MARGIN", "1.5"))  # your voice m
 BACKCHANNEL_MIN_SECONDS = float(os.getenv("BACKCHANNEL_MIN_SECONDS", "6"))  # you must have spoken this long
 BACKCHANNEL_COOLDOWN = float(os.getenv("BACKCHANNEL_COOLDOWN", "12"))  # minimum seconds between two of them
 BACKCHANNEL_PHRASES = [p.strip() for p in os.getenv("BACKCHANNEL_PHRASES", "mm-hm,uh-huh").split(",") if p.strip()]
-# Speech-to-text. Default: the big accurate model on the GPU; small.en on the CPU is the safety net.
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")  # ~1.6 GB download, once; about 1.5-2 GB of VRAM in int8_float16
+# Speech-to-text. small.en is all the default install downloads. With the Offline pack (or if it is already on disk)
+# the big model is used on the graphics card, about 1.5-2 GB of VRAM in int8_float16.
+WHISPER_MODEL = os.getenv("WHISPER_MODEL") or (packs.BIG_WHISPER if packs.whisper_cached(packs.BIG_WHISPER) else packs.SMALL_WHISPER)
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto").strip().lower()  # "auto" = GPU if it is cool and has room, else CPU; "cuda" = always try the GPU; "cpu" = never
 WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8_float16")  # int8 weights, fp16 maths: keeps VRAM small on a 6 GB card
 WHISPER_CPU_MODEL = os.getenv("WHISPER_CPU_MODEL", "small.en")  # used when the GPU is hot, full or missing (WHISPER_DEVICE=cpu uses WHISPER_MODEL instead)

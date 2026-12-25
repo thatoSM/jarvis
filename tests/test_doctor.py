@@ -40,6 +40,9 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(levels(doctor._env_key), [])
 
     def test_ollama_problems_are_warnings_with_a_fix(self):
+        wants = mock.patch.object(doctor.packs, "wants_offline", return_value=True)
+        wants.start()
+        self.addCleanup(wants.stop)
         with mock.patch("jarvis.ollama_brain.status", return_value=(False, False)):
             (level, what, fix), = doctor._ollama()
         self.assertEqual(level, "WARN")  # optional: Jarvis still runs on Gemini

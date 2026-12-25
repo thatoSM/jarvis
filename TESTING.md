@@ -134,7 +134,7 @@ Remove-Item Env:JARVIS_LIVE
 
 ## Offline mode - Ollama (10 min, needs your GPU)
 
-1. Install Ollama and the model (about 2.5GB download):
+1. Install Ollama and the Offline pack (setup prints each size first):
 
 ```powershell
 .\setup.ps1 -Offline
@@ -572,7 +572,7 @@ Jarvis will talk, and the test plays "people" and TV through your speakers while
 
 Needs your PC (GPU). Cloud and CI only run mocked tests, and CI uses `WHISPER_DEVICE=cpu` with `small.en` so it never downloads 1.6 GB.
 
-1. `git pull`, then `.\setup.ps1` (downloads large-v3-turbo about 1.6 GB and small.en about 500 MB, once; run it again if it stops, it resumes).
+1. `git pull`, then `.\setup.ps1 -Offline` (the Offline pack has large-v3-turbo, about 1.6 GB; run it again if it stops, it resumes).
 2. `.\run.ps1 -Mode doctor`. Look at the `[info] GPU` line: free VRAM must be at least 2200 MB with Ollama idle. If it warns, close GPU programs or wait for `OLLAMA_KEEP_ALIVE` (60 s) to free the llama3.2:3b model.
 3. `.\run.ps1 -Mode wake`. The first line should say Whisper large-v3-turbo on GPU. Say "Hey Jarvis, what time is it?" five times: the log must never show "Travis" or "Joes".
 4. In a second window run `nvidia-smi -l 2` while you talk to it and with a question that makes Ollama answer (`-Offline`). If VRAM used climbs above about 5800 MB of 6144, add `WHISPER_VRAM_MB=2800` to `.env`; Jarvis then uses the CPU model whenever space is short. Please paste me the numbers.

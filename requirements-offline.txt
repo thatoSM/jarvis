@@ -1,0 +1,4 @@
+# The Offline pack's Python part: CUDA 12 libraries for GPU Whisper (Windows pip wheels, about 1.2 GB to download).
+# Not installed by default. .\setup.ps1 -Offline (or the app's Storage page) installs it.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

@@ -5,7 +5,7 @@ from . import appdata
 from . import result as res
 
 PAGES = {"pc": "pc", "p c": "pc", "computer": "pc", "history": "history", "logs": "logs", "log": "logs", "memory": "memory", "rules": "rules",
-         "settings": "settings", "help": "help", "phone": "phone"}
+         "settings": "settings", "help": "help", "phone": "phone", "storage": "storage"}
 
 
 def _open_page(m):
@@ -25,7 +25,7 @@ def _show_all(everything):
 
 def job(t: str, original: str = ""):
     m = re.fullmatch(r"(?:open|show) (?:the )?(?:jarvis(?: app)?|your app|the app)", t) or \
-        re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|rules|phone|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
+        re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|rules|phone|storage|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
     if m:
         return lambda: _open_page(m)
     m = re.fullmatch(r"(show everything|hide unused parts) in (?:the )?(?:app|jarvis)", t)

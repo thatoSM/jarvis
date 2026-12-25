@@ -48,7 +48,9 @@ def _():
 
 @check("CUDA DLLs from the nvidia-* wheels are where stt.py looks")
 def _():
-    from jarvis import stt
+    from jarvis import packs, stt
+    if not packs.cuda_installed():
+        return "skipped: not installed (the default install is online-only)"
     stt._add_nvidia_dll_dirs()
     found = {}
     for want in ("cublas64_12.dll", "cudnn64_9.dll"):

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .browser import why
-from . import appdata, checkpoint, config, confirm, features, gamemode, identity, localcmd, memory, persona, phone, rules, trace
+from . import appdata, checkpoint, config, confirm, features, gamemode, identity, localcmd, memory, packs, persona, phone, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -29,6 +29,7 @@ class Api:
         self._job = {"state": "idle", "answer": "", "question": "", "proof": []}
         self._reply = threading.Event()
         self._test, self.on_change, self.first = None, None, ""
+        self._adding = {"running": False, "line": ""}
         self._yes = False
         self._lock = threading.Lock()
         confirm.set_confirmer(self._confirm)
@@ -82,6 +83,7 @@ class Api:
         return dict(self._job)
 
     def boot(self):
+        appdata.use("storage")  # always offered: you should not have to use it to find what takes the space
         return {"parts": appdata.visible(), "all": appdata.state()["all"], "open": self.first}
 
     # ---------- Settings > Assistant ----------
@@ -122,10 +124,41 @@ class Api:
             self.on_change()
         return {"problem": problem, **persona.info()}
 
+    # ---------- Storage ----------
+    def storage(self):
+        return {**packs.storage(), "adding": dict(self._adding)}
+
+    def remove_part(self, key):
+        problem = packs.remove(key)
+        return {**self.storage(), "problem": problem}
+
+    def add_offline(self):
+        """The Offline pack downloads in its own program; the page asks storage() how far it is."""
+        with self._lock:
+            if self._adding["running"]:
+                return False
+            self._adding = {"running": True, "line": "Starting..."}
+        threading.Thread(target=self._add, daemon=True, name="app-offline-pack").start()
+        return True
+
+    def _add(self):
+        line = "Could not start the download."
+        try:
+            with subprocess.Popen([packs._python(), "-m", "jarvis.packs", "install"], cwd=config.ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW) as job:
+                for text in job.stdout:  # text mode also splits the progress bars' carriage returns
+                    if text.strip():
+                        line = text.strip()[-200:]
+                        self._adding["line"] = line
+        except OSError as err:
+            line = f"That failed: {err}"
+        self._adding = {"running": False, "line": line}
+
     def open_page(self, name):
         appdata.use(name)
         data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
                 "settings": self.settings, "help": lambda: [], "rules": self.rules, "why": why.recent,
+                "storage": self.storage,
                 "phone": lambda: phone.info() if features.on("phone") else [["Phone", "switched off: turn it on in Settings"]]}.get(name)
         return {"name": name, "data": data() if data else [], "parts": appdata.visible()}
 

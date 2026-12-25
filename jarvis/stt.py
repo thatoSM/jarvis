@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from . import config, identity, gpumanager, followup, guard
+from . import config, identity, gpumanager, followup, guard, packs
 from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
@@ -87,6 +87,8 @@ class Transcriber:
         """(True, "") if the big model may load on the GPU now, else (False, why) - why is "" when CPU was simply asked for."""
         if WHISPER_DEVICE == "cpu":
             return False, ""
+        if sys.platform == "win32" and WHISPER_DEVICE == "auto" and not packs.cuda_installed():
+            return False, "The graphics card files are not installed (they come with the Offline pack)"
         from . import gpu
         info = gpu.read()
         if info is None:

@@ -1,5 +1,6 @@
 """Speech-to-text accuracy settings: big GPU model, CPU safety net, hotwords. All with a fake faster-whisper (no model download)."""
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -55,14 +56,23 @@ class Choice(unittest.TestCase):
         import json, os, subprocess
         env = {k: v for k, v in os.environ.items() if not k.startswith("WHISPER_")}
         env["GEMINI_API_KEY"] = "fake"
+        hub = tempfile.mkdtemp()
+        env["HF_HUB_CACHE"] = hub  # what is on disk decides the model, so the test says what is on disk
         code = ("import json; from jarvis import config as c; print(json.dumps([c.WHISPER_MODEL, c.WHISPER_DEVICE, c.WHISPER_CPU_MODEL, "
                 "c.WHISPER_COMPUTE, c.WHISPER_BEAM, c.WHISPER_HOTWORDS]))")
-        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
-                             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
-        model, device, cpu_model, compute, beam, hotwords = json.loads(out)
-        self.assertEqual((model, device, cpu_model, compute, beam), ("large-v3-turbo", "auto", "small.en", "int8_float16", 5))
+        def read():
+            out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
+                                 cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).stdout.strip().splitlines()[-1]
+            return json.loads(out)
+
+        model, device, cpu_model, compute, beam, hotwords = read()
+        self.assertEqual((model, device, cpu_model, compute, beam), ("small.en", "auto", "small.en", "int8_float16", 5))
         for word in ("Jarvis", "YouTube", "Chrome", "Google"):
             self.assertIn(word, hotwords)
+        have = os.path.join(hub, "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", "snapshots", "x")
+        os.makedirs(have)
+        open(os.path.join(have, "model.bin"), "w").close()
+        self.assertEqual(read()[0], "large-v3-turbo")  # already on this PC (or the Offline pack): it is used
 
     def test_cool_gpu_with_room_gets_the_big_model(self):
         fake = Fake()
