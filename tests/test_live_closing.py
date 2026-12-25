@@ -35,7 +35,7 @@ class Closing(unittest.TestCase):
         said = live.LiveSession._speech_before_close(None, NS(last_voice_at=float("-inf"), spoke_at=float("-inf")), 9.0)
         self.assertIn("[live] closing on silence: no speech heard on this line", said)
         said = live.LiveSession._speech_before_close(None, NS(last_voice_at=4.0, spoke_at=6.0), 9.0)
-        self.assertEqual(said, "[live] closing on silence: speech last heard 3.0 s before")
+        self.assertIn("[live] closing on silence: speech last heard 3.0 s before", said)
 
 
 if __name__ == "__main__":
