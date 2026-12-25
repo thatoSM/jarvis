@@ -102,10 +102,10 @@ class SecondHearing(unittest.TestCase):
         return asked[0]
 
     def test_a_different_number_is_read_out(self):
-        self.assertIn("two different things", self.ask("delete note 3", "Delete note eight."))
+        self.assertIn("I may have misheard you.", self.ask("delete note 3", "Delete note eight."))
 
     def test_the_same_words_need_no_extra_line(self):
-        self.assertNotIn("two different", self.ask("delete note 3", "Jarvis, delete note three."))
+        self.assertNotIn("misheard", self.ask("delete note 3", "Jarvis, delete note three."))
 
 
 class Mic(unittest.TestCase):

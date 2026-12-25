@@ -242,7 +242,7 @@ class ReadBackTests(unittest.TestCase):
         confirm.set_confirmer(lambda q: asked.append(q) or True)
         confirm.begin_turn("open notepad")
         self.assertTrue(confirm.ask("Open Notepad?"))
-        self.assertEqual(asked, ['I heard: "open notepad". Open Notepad?'])
+        self.assertEqual(asked, ['Open Notepad?'])
 
     def test_no_answer_or_silence_means_the_action_does_not_run(self):
         from jarvis.tools.apps import open_app

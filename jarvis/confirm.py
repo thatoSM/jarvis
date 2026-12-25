@@ -180,8 +180,8 @@ def permission(question: str):
     _asking = True
     look.waiting(True)
     try:
-        # Read back what was heard, then the action: a mishearing is caught here, before anything runs
-        spoken = f'I heard: "{req.words}". {question}' if req.words else question
+        # WHY your words are not read back: one short question is quicker to answer, and it names the action itself
+        spoken = question
         other = None
         if _second_opinion is not None:
             try:
@@ -189,7 +189,7 @@ def permission(question: str):
             except Exception as err:
                 print(f"(second hearing check failed: {err})")
         if other and disagree(req.words, other):
-            spoken = f'I heard two different things: "{req.words}" and "{other.strip()}". Check carefully. {question}'
+            spoken = f"I may have misheard you. {question}"
         yes = _confirmer(spoken)
         if _given_up():
             return refuse("the tool was given up while asking", COULD_NOT_ASK)

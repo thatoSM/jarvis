@@ -1014,6 +1014,9 @@ class LiveSession:
             for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
                 outq.put_nowait(out)
         def on_stop(reason):  # any thread: voice watcher, pynput listeners
+            if self._is_answer(reason):
+                say("[live] a yes/no is open: his name is part of your answer, not a stop")
+                return  # WHY: "Jarvis, ... yes" at 11:44:09 on 25 December stopped him instead of answering
             if self._is_call(reason, convo, player):
                 convo.called = True
                 say("[live] hey Jarvis: he is listening")
@@ -1174,6 +1177,12 @@ class LiveSession:
         return convo.exchanges
 
     # --- "hey jarvis" in an open line ---
+    @staticmethod
+    def _is_answer(reason):
+        """True when a yes/no is open and what was heard is your answer to it: only a clear "stop" or "cancel" stops him."""
+        return bool(confirm.is_asking() and reason.startswith("voice")
+                    and not re.search(r"\b(?:stop|cancel)\b", reason.partition(": ")[2], re.I))
+
     def _is_call(self, reason, convo, player):
         """True when "hey jarvis" is you calling him, not stopping him: he is neither speaking nor working."""
         if not reason.startswith("voice") or stopflag.is_stop_phrase(reason.partition(": ")[2].strip("'\"")):

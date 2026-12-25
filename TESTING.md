@@ -359,7 +359,7 @@ git pull
 1. **No self-interruption.** Ask "tell me a long story". Say nothing. Do it 5 times in a row, with the TV talking in the background. **Expected:** he never stops by himself, and he never answers the TV.
 2. **Wake word stops him.** During a long answer say "hey jarvis" clearly. **Expected:** he stops within about a second; then say your next request. Talking over him *without* the wake word must NOT stop him (that is on purpose).
 3. **Mishearing.** Mumble something unclear. **Expected:** "Sorry, say that again?" once, or silence. Stay silent for 10 seconds: **Expected:** no reply at all. The console shows `[hear] dropped (...)` for what the filter caught.
-4. **Read-back.** Say "open notepad". **Expected:** `I heard: "open notepad". Open Notepad? Say yes or no.` Say "yes": Notepad opens. Repeat and stay silent or say "no": nothing opens.
+4. **One short question.** Say "open notepad". **Expected:** `Open Notepad?` Say "yes": Notepad opens. Repeat and stay silent or say "no": nothing opens.
 5. **Idle reset.** Ask about volcanoes, wait 2 minutes, ask "what about the other one?". **Expected:** he does not know what you mean (console shows `context reset after being idle`). Asking within 2 minutes keeps the topic.
 6. **No chime, tray colours.** (Needs `.\install-autostart.ps1`.) **Expected:** no sound after "hey jarvis"; tray icon grey idle, green listening, blue thinking, orange speaking. `WAKE_CHIME=1` in `.env` brings the ding back.
 7. **If a cut-off still happens**, paste the last 5 lines of `data\interruptions.jsonl` (they name the trigger and its numbers), plus `data\wake-triggers.csv` if he woke when nobody spoke.
@@ -590,7 +590,7 @@ git pull
 
 1. Say "hey jarvis", then "what time is it". Expected: Gemini answers in its own voice, and the console shows `You: ...`, `Jarvis: ...` and `[live] first sound X s ...`.
 2. Wait 3 s, then ask "and what day is it?" with no wake word (the line stays open for `FOLLOWUP_SECONDS`). Expected: answered.
-3. Say "hey jarvis, open notepad". Expected: he asks `I heard: "...". Open notepad?` in the Piper voice, you say yes/no. No = nothing opens.
+3. Say "hey jarvis, open notepad". Expected: he asks `Open notepad?` in the Piper voice, you say yes/no. No = nothing opens.
 4. Say "hey jarvis, set a timer for ten seconds", then wait. Expected: the timer rings.
 5. Turn Wi-Fi off, say "hey jarvis, what time is it". Expected: `(live ears unavailable...)` or no Live attempt, and the Whisper path answers. Turn Wi-Fi back on.
 6. `.\run.ps1 -NoLive` goes back to Whisper only.

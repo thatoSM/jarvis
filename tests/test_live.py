@@ -211,7 +211,7 @@ class LiveTests(unittest.TestCase):
         s.converse(None, say=lambda *_: None)
         self.assertEqual(calls, ["time"])  # the user said no: delete never ran
         self.assertEqual(len(asked), 1)
-        self.assertIn('I heard: "delete the thing"', asked[0])  # read-back works with the Live transcript
+        self.assertNotIn("delete the thing", asked[0])  # one short question: your sentence is not read back
         got = {r.name: r.response["result"] for r in session.tool_responses}
         self.assertEqual(got["get_time"], "14:30")
         self.assertIn("said no", got["delete_thing"])
