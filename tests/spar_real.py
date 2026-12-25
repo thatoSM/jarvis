@@ -18,7 +18,7 @@ import chess  # noqa: E402
 from chess_selftest import serve  # noqa: E402
 from jarvis import chesscoach, chesspage, features, sight, winfocus  # noqa: E402
 
-FIRST_SOUND, FULL_REPLY = 1.0, 3.0  # seconds, typical (median)
+FIRST_SOUND, FULL_REPLY = 1.0, 5.0  # seconds, typical (median). The better move and a reason are never cut to save time
 CASTLES = "r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 6 8"
 PROMOTES = "7k/P7/8/8/8/8/6K1/8 w - - 0 60"
 

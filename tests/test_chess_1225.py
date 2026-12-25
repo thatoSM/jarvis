@@ -63,14 +63,16 @@ class StaleBoard(Coach):
 
 
 class Short(Coach):
-    def test_the_word_and_at_most_eight_more(self):
+    def test_the_word_the_better_move_and_one_short_reason(self):
         self.old = NOW
         for move in ("bxc3", "queen to d3", "bishop to d2", "knight to f3", "pawn to a3", "queen to b3", "bishop to h6", "king to d2"):
             said = self.say(f"my move is {move}")
-            word, _, reason = said.partition(". ")
+            word, _, rest = said.partition(". ")
             self.assertLessEqual(len(word.split()), 2, said)
-            self.assertLessEqual(len(reason.split()), 8, said)
-            self.assertLessEqual(reason.count("."), 1, said)
+            self.assertTrue(rest, said)  # never a bare "Mistake."
+            self.assertLessEqual(len(said.split()), 20, said)
+            if word not in ("Best", "Good", "Great", "Brilliant"):
+                self.assertIn("Better is ", said)
             self.assertNotIn("Best is", said)
 
     def test_why_still_explains(self):

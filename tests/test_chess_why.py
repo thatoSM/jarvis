@@ -127,7 +127,7 @@ class Stable(unittest.TestCase):
     def entry(self, best, settled):
         cp = chess.engine.Cp
         chesscoach._cache[self.board.fen()] = {"lines": [(best, cp(80), [best])], "moves": {self.a3.uci(): (cp(-60), [self.a3], cp(80))},
-                                               "deep": settled, "settled": settled}
+                                               "deep": settled, "settled": settled, "sure": {self.a3.uci()} if settled else set()}
 
     def test_settled_needs_depth_and_the_same_move(self):
         self.assertFalse(chesscoach.stable({d: self.e4 for d in range(1, 10)}))
@@ -135,7 +135,8 @@ class Stable(unittest.TestCase):
         self.assertTrue(chesscoach.stable({d: self.e4 for d in range(1, 17)}))
 
     def test_unsettled_names_no_best_move_then_says_when_it_changed(self):
-        with mock.patch.object(chesscoach, "_count", lambda *_: None):
+        # _look_deeper off: this is the answer given before the deeper look has happened
+        with mock.patch.object(chesscoach, "_count", lambda *_: None), mock.patch.object(chesscoach, "_look_deeper", lambda *_: None):
             self.entry(self.e4, False)
             said = str(chesscoach.judge(self.board, self.a3))
             self.assertNotIn("e4", said)

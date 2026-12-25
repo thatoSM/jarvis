@@ -657,7 +657,15 @@ class LiveSession:
         if self.announce(text, verdict=True) is None:
             print(f"(live: no conversation to say it in: {text})")  # one voice: never the local one instead
             if self.captions is not None:
-                self.captions.live_reply(text, _speaking_time(text))
+                self._show(text)
+
+    def _show(self, text):
+        """Put a line on the captions. A chess verdict also carries a fuller explanation that is shown, not spoken."""
+        more = getattr(text, "caption", "")
+        if more:
+            self.captions.live_reply(more, _speaking_time(more), full=True)
+        else:
+            self.captions.live_reply(text, _speaking_time(text))
 
     def announce(self, text, verdict=False):
         """Any thread: have `text` read by the Live voice. A future to wait on, or None (no conversation: speak it yourself)."""
@@ -732,7 +740,7 @@ class LiveSession:
                 if stopped():
                     return
                 if caption and self.captions is not None:
-                    self.captions.live_reply(text, _speaking_time(text))  # the words show at once
+                    self._show(text)  # the words show at once
                 player = self._player
                 # his own answer is finished first (a yes/no comes while a tool runs, when he is not answering)
                 until = self.clock() + 20
@@ -777,7 +785,7 @@ class LiveSession:
                         elif verdict or identity.voice() or await asyncio.to_thread(connectivity.reachable):
                             say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
                             if self.captions is not None:
-                                self.captions.live_reply(text, _speaking_time(text))
+                                self._show(text)
                         else:
                             say(f"(live: no internet, the local voice reads it: {err})")
                             self._reading = False
@@ -1670,7 +1678,11 @@ class LiveSession:
     def _local_finish(self, convo, text, answer, took, kind, say):
         bad = isinstance(answer, res.Result) and failed(answer)
         own_voice = getattr(answer, "own_voice", False)  # chess: never reworded by Gemini
+        more = getattr(answer, "caption", "")
         answer = checkpoint.local(answer) if answer else ""
+        if more and answer:
+            answer = ack.Line(answer)
+            answer.caption = more
         convo.local_answer = answer
         self.local_log.append(took)
         request.log_call("local command", {}, (answer or "no answer")[:160], bad or not answer)
@@ -1705,7 +1717,7 @@ class LiveSession:
             convo.local_answer = ""  # WHY: left behind, it was printed as the answer to the next ignored talk
         self._spoken_text, self._spoken_until = answer, self.clock() + 6.0
         if self.captions is not None:
-            self.captions.live_reply(answer, _speaking_time(answer))
+            self._show(answer)
         if convo.stage is not None:
             convo.stage["spoken"] = self.clock()
 
