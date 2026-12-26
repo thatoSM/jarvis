@@ -1102,3 +1102,10 @@ A correction never changes a safety rule: he still asks before send, pay and del
 4. "Every morning, open YouTube and tell me the weather in Sebokeng." **Expected:** "Saved the morning routine with 2 steps. It runs every day at 07:00 while I'm on."
 5. "Run my morning routine." **Expected:** YouTube opens, then a few seconds later the weather is said.
 6. "Every day at <two minutes from now>, open notepad", wait. **Expected:** Notepad opens by itself. Then "delete the day routine".
+
+## Clipboard (5 min, your PC, NOT TESTED on a real PC)
+1. Copy a paragraph from any page. Say "hey Jarvis, summarise what I copied". **Expected:** a short summary of that paragraph.
+2. Type `i has two cat` in Notepad, copy it, say "fix what I copied and copy it back", press Ctrl+V. **Expected:** the corrected sentence.
+3. Copy `one`, wait 2 minutes, copy `two`. Say "what did I copy 2 minutes ago?". **Expected:** `one`.
+4. Copy a password from your password manager, then say "what's on my clipboard?". **Expected:** he says it looks secret, and it is not in the history.
+5. Open the Privacy page, delete "Clipboard history", ask "what have I copied?". **Expected:** nothing in the history.

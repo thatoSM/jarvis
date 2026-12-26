@@ -98,6 +98,9 @@ jobs:
       - name: The new bar - opens, keeps out of focus, processor use
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_look_smoke.py
+      - name: Clipboard tools - read, write, history, and a "do not keep" copy
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_clipboard_smoke.py
       - name: Browser tabs read and selected through Windows itself
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_uia_smoke.py
