@@ -97,12 +97,14 @@ class Research(Base):
     def test_a_restart_starts_the_cut_off_job_again(self):
         gate = threading.Event()
         self.web(lambda p: gate.wait(5) and "SHORT: done")
-        jobs.start("solar panels")
+        first = jobs.start("solar panels")
+        self.addCleanup(first.cancel.set)  # or its thread speaks into the next test
         jobs._jobs.clear()  # the program ended
         jobs.restore()
         self.assertIn("starting again on solar panels", self.said[0])
         self.assertEqual([j.topic for j in jobs.active()], ["solar panels"])
         jobs.cancel()
+        first.cancel.set()
         gate.set()
 
     def test_a_quote_that_is_in_no_page_is_marked(self):
