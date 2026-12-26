@@ -116,7 +116,9 @@ def _learned_otherwise(t, original):
 
 def _jobs(t, original="", strict=False):
     """Every way of doing `t` on the PC, best first, as functions not yet called."""
-    from . import features, localextra, watchme
+    from . import features, localextra, quiet, watchme
+    if job := quiet.job(t):
+        yield job
     if job := watchme.job(t, original or t):
         yield job
     yield from features.jobs(t, original or t)  # optional features; all off by default, so this yields nothing
@@ -133,7 +135,9 @@ def _jobs(t, original="", strict=False):
 def _plain_jobs(t, original):
     """While the live model listens the PC does only what needs no guessing: a stop, a whole-sentence "open X" or "close X",
     and the exact switches and commands the model has no tool for (chess, game mode, volume ...)."""
-    from . import features, watchme, windowcmd
+    from . import features, quiet, watchme, windowcmd
+    if job := quiet.job(t):
+        yield job
     if job := watchme.job(t, original):
         yield job
     yield from features.jobs(t, original or t)

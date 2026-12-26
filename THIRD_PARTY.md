@@ -30,6 +30,12 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Groq (online service, optional backup brain) | Groq's API terms |
 | Your own wake model (`tools/train_wake.py`) | Trained with openWakeWord's public features (CC BY-NC-SA 4.0) and the Piper `libritts_r` voice (CC BY 4.0): personal, non-commercial use |
 
+## News watches (online services, nothing downloaded into the project)
+| Source | Terms |
+|---|---|
+| Google News RSS | Google allows its feeds for personal, non-commercial use only; each headline links to its publisher |
+| GDELT DOC 2.0 API | Free and open; credit [the GDELT Project](https://www.gdeltproject.org/) |
+
 ## Python packages
 
 | Package | Licence |
@@ -40,6 +46,7 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | pywebview (the Jarvis app window) | BSD-3-Clause |
 | pycaw, comtypes (volume control) | MIT |
 | livekit (only its WebRTC echo canceller) | Apache-2.0 |
+| Exo 2 and Rajdhani fonts (in `jarvis/app/fonts/`, the app's text) | SIL Open Font License 1.1, see `jarvis/app/fonts/OFL.txt` |
 | three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
 | mediapipe, OpenCV (optional camera, `requirements-camera.txt`), MediaPipe gesture model | Apache-2.0 |
 | Earth picture `jarvis/app/earth.jpg` (NASA imagery, via the three.js example textures, as in HoloLab) | three.js MIT; NASA imagery is public domain |

@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -79,9 +79,9 @@ ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
 SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
-QUICK_TOOLS = {"open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
+QUICK_TOOLS = {"read_clipboard", "copy_to_clipboard", "open_app", "open_file", "find_file", "open_website", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
-               "tell_when_appears", "close_when_appears", "stop_watching_windows"}
+               "tell_when_appears", "close_when_appears", "stop_watching_windows", "quiet_mode"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
@@ -308,7 +308,7 @@ class Player:
                 continue
             self._playing = True
             try:
-                samples = np.frombuffer(pcm, dtype=np.int16)
+                samples = quiet.silence(np.frombuffer(pcm, dtype=np.int16))
                 self.level = float(np.sqrt(np.mean((samples / 32768.0) ** 2))) if len(samples) else 0.0
                 look.now.voice(samples, RECV_RATE)
                 for at in range(0, len(samples), RECV_RATE // 50):  # 20 ms at a time, so the canceller stays in step
@@ -1054,7 +1054,7 @@ class LiveSession:
                 self._countdown(convo, player, now)
                 self._captions_due(convo, now)
                 req = convo.request
-                slow = convo.screen_seen or "get_time" in convo.acting or (req is not None and (req.problem() or req.figures or req.apart))  # checked whole
+                slow = "get_time" in convo.acting or (req is not None and (convo.screen_seen or (req.problem() or req.figures or req.apart)))  # checked whole
                 whole = not slow or (_WHOLE.search(convo.held_text) and now - convo.held_at >= HOLD_MAX)
                 if convo.held_since is not None and now - convo.held_since >= (HOLD_MAX if whole else HOLD_FAILED):
                     self._release(player, convo, say)
@@ -1242,7 +1242,8 @@ class LiveSession:
         heard = "no speech heard on this line" if last == float("-inf") else f"speech last heard {now - last:.1f} s before"
         # WHY the level: it tells apart "you were not talking" from "the mic was too low to count"
         mic = (f", mic open {now - getattr(convo, 'mic_open_at', now):.1f} s, loudest {getattr(convo, 'loudest', 0.0):.4f} "
-               f"(speech counts from {config.LIVE_VOICE_LEVEL}), boost {getattr(convo, 'boost', 1.0):.1f}x")
+               f"(speech counts from {config.LIVE_VOICE_LEVEL}), mic boost {getattr(convo, 'boost', 1.0):.1f}x for this PC's own ears only "
+               "(speech check, local Whisper); Google got your mic unboosted")
         return f"[live] closing on silence: {heard}{mic}"
 
     def _countdown(self, convo, player, now):
@@ -2256,7 +2257,7 @@ class LiveSession:
         if claims_check.asks_write(convo.user_text) and not convo.releasing:
             return "hold"  # "saved" and "sent" are checked against the tools before one word is played
         acted = req is not None and (req.figures or any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting))
-        if not (acted or convo.screen_seen):
+        if not (acted or (convo.screen_seen and req is not None)):  # WHY req: plain chat after a PC job was held 5 s
             return "play"  # no action behind this: answers stream exactly as before
         if convo.repeat:
             return "drop"

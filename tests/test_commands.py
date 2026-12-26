@@ -157,7 +157,7 @@ class CommandTests(unittest.TestCase):
     def test_destructive_tools_are_marked(self):
         # on Windows PC control is on by default, and its guarded tools are listed too
         pc_tools = ["pc_click", "pc_type", "pc_type_window", "pc_press", "pc_close_tab"] if "pc_click" in [t.__name__ for t in ALL_TOOLS] else []
-        self.assertCountEqual(DESTRUCTIVE, ["open_app", "forget_fact", "delete_note", "clear_chat_history", "system_action", "restart_jarvis"] + pc_tools)
+        self.assertCountEqual(DESTRUCTIVE, ["open_app", "forget_fact", "delete_note", "clear_chat_history", "system_action", "restart_jarvis", "use_plugin"] + pc_tools)
 
     def test_no_confirmer_still_means_no_for_a_risky_tool(self):
         confirm.set_confirmer(None)

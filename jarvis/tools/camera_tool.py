@@ -21,7 +21,15 @@ def camera_look(question: str) -> str:
     Args:
         question: what the user wants to know about what the camera sees.
     """
-    if not camera.status()["on"]:
+    if not camera.installed():
+        return camera.turn_on()  # offers the download
+    if (app := camera.holder()) and (problem := camera.busy(app)) is not None:
+        return problem
+    state = camera.status()
+    if state["error"]:
+        line = state["error"][:1].upper() + state["error"][1:].rstrip(".") + "."
+        return res.failed(line, "camera_error", say=line)
+    if not state["on"]:
         return res.failed("The camera is off. Say \"turn on the camera\" first.", "camera_off", say="The camera is off. Say turn on the camera first.")
     try:
         jpeg = camera.picture_file().read_bytes()

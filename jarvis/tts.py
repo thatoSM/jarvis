@@ -8,7 +8,7 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from . import identity, look, status, voices
+from . import identity, look, quiet, status, voices
 
 BACKCHANNEL_GAIN = 0.35  # quiet enough not to talk over you or to be picked up as speech
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -123,7 +123,7 @@ class Speaker:
         Returns its length in seconds."""
         self.prepare_backchannel(text)
         audio, rate = self._backchannels[text]
-        sd.play(audio, rate)  # returns at once; the user keeps talking
+        sd.play(quiet.silence(audio), rate)  # returns at once; the user keeps talking
         return len(audio) / rate
 
     def first_speech_seconds(self):
@@ -194,6 +194,7 @@ class Speaker:
                     if self._first_audio_at is None:
                         self._first_audio_at = time.perf_counter()
                     self._played.append(sentence)
+                    audio = quiet.silence(audio)  # quiet time: shown as usual, not heard
                     self._playing = (audio, rate, time.perf_counter())
                     sd.play(audio, rate)
                     look.now.voice(audio, rate)

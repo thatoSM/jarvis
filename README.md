@@ -285,6 +285,36 @@ nothing leaves the PC. Password boxes, `.env` and key files and terminals are ne
 replayed: he stops there and hands it to you. Steps are found by name, so a job that needs exact screen positions or dragging
 will not work.
 
+## Plugins (add your own tools)
+
+A plugin is one small Python file in the `plugins` folder. Its name, what it does and what it needs are at the top:
+
+```python
+PLUGIN = {"name": "dice", "what": "Rolls dice.", "permissions": []}  # name = the file name
+
+
+def run(text: str) -> str:  # text is what you asked for; what it returns is the answer
+    return "You rolled 4."
+```
+
+| Permission | What it allows |
+|---|---|
+| (none) | Working things out: `math`, `random`, `re`, `json`, `datetime` and the like |
+| `"files"` | Reading and writing your files. Never `.env`, Jarvis's own data, or writing into Jarvis's folder. Its own place is `DATA_DIR` |
+| `"internet"` | Web requests (`urllib.request`, `requests`, sockets) |
+| `"PC control"` | Running programs, keyboard and mouse. This means it can do **anything** on your PC |
+
+- Two examples: `dice` (no permissions) and `shopping` (files).
+- The app's **Plugins** page lists them. Say "turn on the dice plugin": Jarvis says what it asks for and waits for your yes.
+  Change the file and he asks again. "Turn off the dice plugin" needs no question.
+- A file that uses something it did not declare is never run. One that tries it while running is stopped and switched off.
+- Plugins need Gemini: the Groq backup and the offline model do not have them (their size limits are full).
+- **This is not a sandbox.** The checks catch mistakes and plain misbehaviour; someone who sets out to get round them in
+  Python may manage it. Only turn on code you have read or trust.
+
+## Quiet hours and do not disturb
+Say "quiet after 23:00" (ends at 07:00), "quiet from 22:00 to 06:00", "do not disturb", "do not disturb for an hour", "you can talk again" or "turn off quiet hours". The tray menu has **Do not disturb** too. He also goes quiet by himself while a call app (Teams, Zoom, Discord, WhatsApp, a browser and so on) uses the microphone, and during a full-screen game; "auto quiet off" stops that. In quiet time he still listens and answers, on screen only. Only a reminder you marked urgent is heard: "make that reminder urgent", or ask for an urgent reminder.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
@@ -309,6 +339,14 @@ git pull
 - **Your words.** `.\run.ps1 -Mode words -Add "name, project"`. Whisper gets them as hotwords and Gemini in its instructions. He also picks up names from your corrections and from words in your logged requests.
 - **Your wake word.** [WAKEWORD.md](WAKEWORD.md): record it, train it on Kaggle's free GPU, install it.
 - **Daily check.** When he starts with Windows he checks the microphone, wake word, Gemini, offline model and disk once a day, and says one sentence only if something got worse. `.\run.ps1 -Mode selfcheck` shows every line.
+
+## What you copied (clipboard)
+
+Copy some text, then say "summarise what I copied" (or translate, fix, explain). "Fix what I copied and copy it back" puts the result on the clipboard. "What did I copy 10 minutes ago?" reads the history.
+
+- History is up to 50 text copies from the last day, in `data\clipboard-history.jsonl`, only while Jarvis runs. `CLIPBOARD_HISTORY=0` in `.env` turns it off. The Privacy page deletes it.
+- Not stored and not read: copies a password manager marks or makes, copies from a window showing `.env` or a key file, and text that looks like a password, key or `.env` lines. A short simple password copied from somewhere else can slip through.
+- What he reads goes to the model that answers (Gemini when online). The Groq backup does not have these tools.
 
 ## Offline mode (Ollama)
 
@@ -362,6 +400,7 @@ Jarvis checks the connection before each request, and about twice a second durin
 | Timers (set, list, how long left, cancel) and reminders at a clock time | Fast rules, then the model | Kept through a restart |
 | Research with a cited report ("research heat pumps"), lookups "in the background" | Gemini free tier, else the offline model | Keep talking; he says when it is done. Needs the internet. NOT TESTED on a real PC |
 | Routines at a time: "every morning, open YouTube and tell me the weather" | Fast rules, then the model | Run while Jarvis is on, or up to 5 hours late. NOT TESTED on a real PC |
+| News watches: "watch for news about load shedding" | Fast rules, then the model | Google News RSS and GDELT, no key. Speaks only for a new story on two or more sites; cited list in the app. NOT TESTED on a real PC or the live feeds |
 | Find a file by name and open it | The model | Names only; secret files are left out |
 | Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
 | Facts about you (remember that my X is Y, what is my X) | Fast rules | |

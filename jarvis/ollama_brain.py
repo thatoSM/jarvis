@@ -13,6 +13,8 @@ from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_senten
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
 from .tools.jobs_tool import JOB_TOOLS
+from .tools.clipboard import CLIPBOARD_TOOLS
+from .tools.news_tool import NEWS_TOOLS
 
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 
@@ -20,10 +22,18 @@ MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 ONLINE_ONLY = ("web_search", "search_studystash", "open_website", "camera_look")  # not offered with no internet: a tool it cannot use only invites guessing
 
 
+# these descriptions are sent only when you speak of the thing: with every question they would not fit the small model's memory
+_ON_REQUEST = (
+    (re.compile(r"clipboard|\bcop(?:y|ie[ds]|ying)\b|\bpaste", re.I), tuple(f.__name__ for f in CLIPBOARD_TOOLS)),
+    (re.compile(r"\bnews\b|\bheadlines?\b|\bwatch", re.I), tuple(f.__name__ for f in NEWS_TOOLS)),
+    (re.compile(r"\bquiet|\bdisturb|\bsilent|\bsilence|\bhush|talk again|\burgent", re.I), ("quiet_mode",)),
+)
+
+
 def local_tool_functions():
     """WHY no pc_* and no web_* page tools: a small model claimed actions it never ran, and their long descriptions filled
-    most of its 4096-token memory and slowed every answer."""
-    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ != "camera_look"  # it needs Gemini
+    most of its 4096-token memory and slowed every answer. No use_plugin: that memory is full."""
+    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ not in ("camera_look", "use_plugin")  # the camera needs Gemini
             and f not in JOB_TOOLS  # they need the internet; routines work by voice without them
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
 
@@ -185,6 +195,10 @@ class OllamaBrain:
 
     def _request_body(self, messages):
         hidden = ONLINE_ONLY if offline.is_offline() or config.FORCE_OFFLINE else ()
+        said = " ".join([m.get("content") or "" for m in messages if m.get("role") == "user"][-2:])  # two: "yes, do that"
+        for words, names in _ON_REQUEST:
+            if not words.search(said):
+                hidden += names
         return {"model": self.model, "messages": messages, "stream": True,
                 "tools": [t for t in self.schemas if t["function"]["name"] not in hidden],
                 "think": False,  # thinking models would "think" for seconds before answering

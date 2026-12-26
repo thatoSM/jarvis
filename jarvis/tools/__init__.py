@@ -2,14 +2,18 @@
 import it here and add it to ALL_TOOLS. Gemini reads the hints/docstring to
 learn what the tool does, so keep them accurate."""
 from .. import config, offline
+from ..quiet import quiet_mode
 from .. import result as res
 from .apps import open_app, open_website, windows_search
 from .camera_tool import camera_look
 from .chess_tool import chess_coach
+from .clipboard import CLIPBOARD_TOOLS
 from .files import FILE_TOOLS
 from .jobs_tool import JOB_TOOLS
 from .memory_tools import clear_chat_history, forget_fact, learn_correction, recall_facts, remember_fact
+from .news_tool import NEWS_TOOLS
 from .notes import add_note, delete_note, list_notes, search_notes
+from .plugin_tool import use_plugin
 from .restart import restart_jarvis
 from .search import web_search
 from .studystash import search_studystash
@@ -30,8 +34,9 @@ ALL_TOOLS = [
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
-    set_timer, list_timers, cancel_timer, offline_help, restart_jarvis,
-    tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, camera_look, *FILE_TOOLS, *JOB_TOOLS,
+    set_timer, list_timers, cancel_timer, offline_help, restart_jarvis, quiet_mode,
+    tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, camera_look, use_plugin, *FILE_TOOLS, *JOB_TOOLS, *CLIPBOARD_TOOLS,
+    *NEWS_TOOLS,
 ]
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS
