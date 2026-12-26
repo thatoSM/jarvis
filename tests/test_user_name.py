@@ -28,6 +28,12 @@ class UserNameTests(unittest.TestCase):
     def test_prompt_forbids_transcript_names(self):
         self.assertIn("never save it", config.SYSTEM_PROMPT)
 
+    def test_every_brain_gets_the_same_way_of_speaking(self):
+        for local in (False, True):  # one personality, online and offline; the tone is the model's to judge, there are no modes
+            prompt = config.system_prompt(local)
+            self.assertIn("Say the outcome, not the process", prompt)
+            self.assertIn("only if a tool did it", prompt)
+
     def test_name_facts_are_refused(self):
         for key in ("name", "User Name", "my name"):
             self.assertTrue(memory_tools.remember_fact(key, "Travis").startswith("Not saved"))
