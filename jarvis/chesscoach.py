@@ -1383,21 +1383,6 @@ def sure(google: str):
     return _run(lambda: judge(board, moves[0], google))
 
 
-def overheard(text: str, saying: str):
-    """Heard by this PC while he was still talking: the job that judges it when it is a new move from you, else None.
-    `saying` is what he is saying, so his own words coming back through the mic are never taken for yours."""
-    if not text or not listening() or not chesstalk.names_a_move(text) or _asks_why(text):
-        return None
-    ask = _ask(_plain(text), text)
-    if ask is None or getattr(ask, "func", ask) in (why, show_line, hint, look, score, judge_last, wait_for_rest):
-        return None
-    if not MY_MOVE.search(text):  # he never says "my move is"; anything else must not be made of his words
-        square = re.compile(chesstalk.SQUARE)
-        if _plain(text) in _plain(saying) or set(square.findall(chesstalk.normalise(text))) & set(square.findall(chesstalk.normalise(saying))):
-            return None
-    return _run(ask)
-
-
 def for_him(text: str) -> bool:
     """Chess, a command or a clear question. With the coach on, everything else is left unanswered."""
     from . import localcmd

@@ -21,3 +21,4 @@ chess  # python-chess (GPL-3): the chess coach's board and its link to Stockfish
 pycaw; sys_platform == "win32"  # volume, per app too (Windows Core Audio)
 pywebview; sys_platform == "win32"  # the Jarvis app window (WebView2)
 comtypes; sys_platform == "win32"  # free: asks Windows what is under one point, without reading the whole screen
+livekit  # Apache-2.0: only its echo canceller (WebRTC, the one in web browsers), so you can talk over him. Nothing goes to LiveKit

@@ -1,6 +1,5 @@
 """25 December, 08:24-08:26. The game is the real one from the log: the coach read an old board and called bxc3 illegal.
 The other sentences are the rules asked for that day: a short answer, and a new move cuts off the old one."""
-import asyncio
 import shutil
 import unittest
 from unittest import mock
@@ -10,7 +9,7 @@ import numpy as np
 import test_commands  # noqa: F401  (installs the offline fakes)
 
 from spar_title import spar_title
-from jarvis import chesscoach, features, live, names, sight, talkover
+from jarvis import chesscoach, features, live, names, sight
 
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
 TITLE = "Opening repertoire drill - Google Chrome"
@@ -89,46 +88,6 @@ class Short(Coach):
             said = self.say("bxc3")
         self.assertNotIn("still checking", said)
         self.assertEqual(heard, [])
-
-
-class OverHisVoice(Coach):
-    def test_only_a_new_move_of_yours_counts(self):
-        self.old = NOW
-        saying = "best it takes back the knight"
-        self.assertIsNotNone(chesscoach.overheard("bxc3", saying))
-        self.assertIsNotNone(chesscoach.overheard("my move is b takes c3", saying))
-        for text in ("why", "it takes back the knight", "what time is it", ""):
-            self.assertIsNone(chesscoach.overheard(text, saying), text)
-        self.assertIsNone(chesscoach.overheard("it attacks the knight on c6", "it attacks the knight on c6"))
-
-    def test_a_sentence_is_cut_out_of_the_muted_sound(self):
-        class Vad:
-            def process(self, x):
-                return float(np.abs(x).max() > 0.1)
-        got = []
-        talk = talkover.TalkOver(Vad(), got.append)
-        loud, quiet = (np.full(2048, v, np.int16).tobytes() for v in (20000, 0))
-        for block in (quiet, loud, loud, loud, quiet, quiet, quiet, quiet):
-            talk.feed(block, True)
-        self.assertEqual(len(got), 1)
-        talk.feed(loud, False)  # not muted: the Live line has it
-        self.assertEqual(len(got), 1)
-
-
-class Cut(unittest.TestCase):
-    def test_a_new_move_drops_what_he_is_saying_and_what_waits(self):
-        async def run():
-            talking = live.LiveSession.__new__(live.LiveSession)
-            talking._coach_lines, talking.captions, talking._last_audio_end = set(), None, 5.0
-            tasks = [asyncio.create_task(asyncio.sleep(30)) for _ in range(2)]
-            talking._coach_lines.update(tasks)
-            player = mock.Mock()
-            talking._cut_coach(player, lambda _line: None)
-            await asyncio.gather(*tasks, return_exceptions=True)
-            player.clear.assert_called_once()
-            self.assertTrue(all(t.cancelled() for t in tasks))
-            self.assertEqual(talking._last_audio_end, 0.0)
-        asyncio.run(run())
 
 
 if __name__ == "__main__":

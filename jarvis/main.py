@@ -442,7 +442,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
-        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. Just talking over him does NOT stop him (headphones work best).")
+        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. In a Live conversation just talk over him.")
     if backchannel:
         backchannel.prepare()
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
@@ -472,6 +472,8 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
             speaker.divert_level, speaker.divert_stop = live.voice_level, live.hush
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
+        from .echo import TalkOver
+        live.echo_factory = lambda: TalkOver(SileroVAD(16000))  # you can talk over him
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:

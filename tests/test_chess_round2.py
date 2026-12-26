@@ -121,7 +121,7 @@ class Voice(unittest.TestCase):
         player = mock.Mock(busy=lambda: False, write=lambda data: log.append(("play", len(data))))
         convo = mock.Mock(lines=0, tools_active=0, turn_done=True)
         session.clock, session.captions, session._player, session._turn = time.monotonic, None, player, None
-        session._said, session._reading, session.verdict_clips, session._coach_lines = [], False, clips, set()
+        session._said, session._reading, session.verdict_clips, session._lines = [], False, clips, set()
         session._reader = FakeReader(log)
         if fail:
             async def read(*a):

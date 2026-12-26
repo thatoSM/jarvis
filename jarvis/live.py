@@ -25,7 +25,6 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
-from .talkover import TalkOver
 from . import ack, checkpoint, chesstalk, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -68,7 +67,7 @@ ALREADY_RUN = ("Not run again: this was already started before the connection dr
                "Tell the user in one sentence and ask them to check.")
 ACTION_MEMORY = 60.0  # seconds an action counts as "may just have happened" when the line is replaced
 CONNECT_TIMEOUT = 10.0
-CLEAR_SPEECH_PROB, CLEAR_SPEECH_SECONDS, PHRASE_END_SECONDS, PHRASE_MAX_SECONDS = 0.8, 0.5, 0.6, 10.0
+CLEAR_SPEECH_PROB, CLEAR_SPEECH_SECONDS, PHRASE_END_SECONDS = 0.8, 0.5, 0.6
 SILENT_RECONNECTS = 2  # per conversation
 ERROR_RECONNECTS = 3
 BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request before handing the results back together
@@ -232,13 +231,12 @@ def _sound(content):
 # ---------- audio in / out ----------
 class MicSource:
     """Reads the shared mic on a thread and hands 16-bit PCM bytes to `on_chunk`, lifted for this PC's own ears and as the mic
-    gave them for Google. Frames are dropped while `muted()`:
-    WHY: while he talks (or a tool waits for your yes/no) the mic would only hear his own voice."""
+    gave them for Google. Frames are dropped while `muted()`. While he is `talking()` only your voice is handed on, with his
+    taken out (`echo`, jarvis/echo.py); without that the mic would only hear himself, so the frames are dropped."""
 
-    def __init__(self, mic, muted=lambda: False, gain=True):
-        self.mic, self.muted = mic, muted
+    def __init__(self, mic, muted=lambda: False, gain=True, talking=lambda: False, echo=None):
+        self.mic, self.muted, self.talking, self.echo = mic, muted, talking, echo
         self.auto_gain = AutoGain(block_seconds=0.128) if gain else None  # your mic is quiet: lift it like the wake model does
-        self.overheard = None  # (pcm, muted): every block, so this PC can hear a new chess move over his voice
         self._stop = threading.Event()
         self._thread = None
 
@@ -257,15 +255,14 @@ class MicSource:
             with self.mic.listen("int16") as stream:
                 while not self._stop.is_set():
                     parts = [stream.read(512)[0].reshape(-1) for _ in range(4)]  # 4 x 32 ms = 128 ms per message
-                    muted = self.muted()
-                    block = np.concatenate(parts)
-                    if self.overheard is not None:
-                        loud = self.auto_gain.apply(block, learn=False) if self.auto_gain is not None else block
-                        self.overheard(loud.astype(np.int16).tobytes(), muted)
-                    if muted:
+                    block, talking = np.concatenate(parts), self.talking()
+                    lift = self.auto_gain.gain if self.auto_gain is not None else 1.0
+                    yours = self.echo.feed(block, talking, lift) if self.echo is not None else ([] if talking else None)
+                    if self.muted():
                         continue
-                    loud = self.auto_gain.apply(block) if self.auto_gain is not None else block
-                    on_chunk(loud.astype(np.int16).tobytes(), block.astype(np.int16).tobytes())
+                    for raw in [block] if yours is None else yours:
+                        loud = self.auto_gain.apply(raw) if self.auto_gain is not None else raw
+                        on_chunk(loud.astype(np.int16).tobytes(), raw.astype(np.int16).tobytes())
         except Exception as err:  # unplugged mic: the watchdog ends the conversation
             print(f"(live: microphone stopped: {err})")
 
@@ -275,6 +272,7 @@ class Player:
 
     def __init__(self):
         import sounddevice as sd
+        self.on_sound = None  # (samples, rate) of every piece as it goes to the speakers: what the echo canceller takes out
         self._q = queue.Queue()
         self._playing = False
         self.level = 0.0  # loudness (0-1) of the piece playing now, for echo handling
@@ -316,7 +314,11 @@ class Player:
                 samples = np.frombuffer(pcm, dtype=np.int16)
                 self.level = float(np.sqrt(np.mean((samples / 32768.0) ** 2))) if len(samples) else 0.0
                 look.now.voice(samples, RECV_RATE)
-                self._stream.write(pcm)
+                for at in range(0, len(samples), RECV_RATE // 50):  # 20 ms at a time, so the canceller stays in step
+                    piece = samples[at:at + RECV_RATE // 50]
+                    if self.on_sound is not None:
+                        self.on_sound(piece, RECV_RATE)
+                    self._stream.write(piece.tobytes())
             except Exception:
                 pass
             self._playing = False
@@ -394,6 +396,7 @@ class _Convo:
         # for the closing line, since his voice last played: loudest mic block, when the mic reopened, the boost then
         self.loudest, self.mic_open_at, self.mic_last_at, self.boost = 0.0, 0.0, float("-inf"), 1.0
         self.held_for_speech = None  # since when talk has been keeping a line open that was due to close
+        self.locked, self.source = False, None  # your voiceprint is used on this line; the microphone's reader
         self.spoke_at = float("-inf")  # the same, as judged by the voice detector: it hears a quiet mic too
         self.play_end = float("-inf")  # clock time when the audio queued so far has finished playing (estimated from its length)
         self.last_chunk_start = float("-inf")  # when the newest audio chunk starts playing: its words are shown then
@@ -600,7 +603,9 @@ class LiveSession:
         self._running = None  # (loop, conversation, say) of the conversation in progress
         self._reading = False  # one of our lines is being read: the main connection's sound is not played over it
         self._line_lock = None
-        self._coach_lines = set()  # the tasks reading (or waiting to read) a chess line
+        self._lines = set()  # the tasks reading (or waiting to read) one of our lines
+        self.echo_factory = None  # main.py sets it: the echo canceller, so you can talk over him
+        self._leaks = 0  # times his own words came back as yours although they were taken out
         self._local_talking = False  # the local voice is speaking: no Live sound plays
         self._local_lock = threading.Lock()
         self.local_log = []  # seconds from the end of your speech to the action (data/live-local.csv)
@@ -672,39 +677,28 @@ class LiveSession:
         except RuntimeError:  # the conversation has just ended
             return None
 
-    def _cut_coach(self, player, say):
-        """A new move from you: what the coach is still saying, or waiting to say, is dropped."""
-        lines = [t for t in self._coach_lines if not t.done()]
-        for task in lines:
+    def _talked_over(self, convo, player, say):
+        """You are saying something while he talks: he stops, and what he still had to say is dropped."""
+        say("[live] you talked over him: he stops")
+        now = self.clock()
+        self._keep_cut(convo, now)
+        for task in self._lines:
             task.cancel()
-        self._coach_lines.clear()
-        if lines:
-            player.clear()
-            self._last_audio_end = 0.0  # no echo to wait out: your next words go straight through
-            if self.captions is not None:
-                self.captions.clear()
-            say("[live] your new move: the old answer is cut off")
+        self._lines.clear()
+        player.clear()
+        convo.drop_audio = not convo.answer.complete  # the rest of that answer may still be on its way
+        convo.waiting, convo.caption_queue = [], []
+        convo.gate.clear()
+        convo.play_end = convo.last_chunk_start = float("-inf")
+        self._last_audio_end = 0.0
+        if self.captions is not None:
+            self.captions.clear()
 
-    def _talked_over(self, convo, player, audio, say):
-        """On the loop: you spoke while he was talking. This PC hears it; only a new chess move does anything."""
-        saying = " ".join([t for at, t in self._said if self.clock() - at < config.ECHO_MEMORY_SECONDS])
-
-        async def run():
-            try:
-                text = hearing.fix(await asyncio.to_thread(self._hear, audio) or "")
-                job = await asyncio.to_thread(self.coach.overheard, text, saying)
-            except Exception as err:
-                say(f"(live: could not check what you said over him: {err})")
-                return
-            if job is not None and not convo.done and not stopflag.is_stopped():
-                say(f"(live: chess. You said {text!r} over him)")
-                self._cut_coach(player, say)
-                convo.stage, convo.local_due = None, None
-                self._take(convo, player, text, say, lambda _words: job())
-
-        task = asyncio.get_running_loop().create_task(run())
-        convo.checks.add(task)
-        task.add_done_callback(convo.checks.discard)
+    def _keep_cut(self, convo, at):
+        """Remember the answer you cut, so "continue" can start that sentence again."""
+        last = self._last_answer
+        if last is not None and last.started is not None and (last.ends > at or (last is convo.answer and not last.complete)):
+            self._cut = (last, max(0.0, at - last.started), at)
 
     def _queue_line(self, convo, text, say, verdict=False):
         """On the loop: read `text` as a task of its own."""
@@ -714,9 +708,8 @@ class LiveSession:
 
     async def _line(self, convo, text, say, caption=False, verdict=False):
         """Read one line in the Live voice; the local voice only when Google cannot or has not started in time."""
-        if verdict:  # a chess line: your next move cancels it
-            self._coach_lines.add(asyncio.current_task())
-            asyncio.current_task().add_done_callback(self._coach_lines.discard)
+        self._lines.add(asyncio.current_task())
+        asyncio.current_task().add_done_callback(self._lines.discard)
         convo.lines += 1
         convo.deadline = None
         ready = self.clock()
@@ -845,6 +838,16 @@ class LiveSession:
     def mark_down(self, seconds=60):
         self._down_until = self.clock() + seconds
 
+    def _echo(self, say):
+        """The echo canceller, or None: then the microphone is shut while he talks, as before."""
+        if self.echo_factory is None or self._leaks >= 2:
+            return None
+        try:
+            return self.echo_factory()
+        except Exception as err:
+            say(f"(live: no echo canceller, so you cannot talk over him: {err})")
+            return None
+
     def _connector(self):
         if self._connect:
             return self._connect
@@ -954,22 +957,24 @@ class LiveSession:
         outq = asyncio.Queue()
 
         def muted():
-            # WHY a running tool no longer mutes: you must be able to say "no, do this instead" while it works.
-            # Only a yes/no question (answered through the local recorder) and his own voice mute the line.
-            return ((convo.tool_running and confirm.is_asking()) or player.busy() or self._local_busy > 0
-                    or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN)
+            # Only a yes/no question (answered through the local recorder) and the local voice mute the line.
+            return (convo.tool_running and confirm.is_asking()) or self._local_busy > 0
 
-        source = self._source_factory(mic, muted) if self._source_factory else MicSource(mic, muted)
+        def talking():
+            return player.busy() or self.clock() - self._last_audio_end < config.SPEAK_COOLDOWN
+
         verifier = speakerid.current()
         gate = speakerid.StreamGate(verifier, self.clock, say=say) if verifier is not None else None  # speaker lock: see StreamGate
+        convo.locked = gate is not None
+        if self._source_factory:
+            source = self._source_factory(mic, lambda: muted() or talking())
+        else:
+            # WHY only with your voiceprint: without it a TV would stop him in the middle of an answer
+            echo = self._echo(say) if gate is not None else None
+            player.on_sound = echo.played if echo is not None else None
+            source = MicSource(mic, muted, talking=talking, echo=echo)
 
         vad = self.vad_factory() if self.vad_factory else None
-        if self.vad_factory and self.transcribe is not None and self.coach is not None:
-            talk = TalkOver(self.vad_factory(), lambda audio: loop.call_soon_threadsafe(self._talked_over, convo, player, audio, say))
-
-            def overheard(pcm, is_muted):  # on the mic thread
-                talk.feed(pcm, is_muted and (player.busy() or self._reading) and not confirm.is_asking() and self._coach_on())
-            source.overheard = overheard
 
         def to_gemini(chunk, raw=None):  # runs on the mic thread; the gate holds a voice back until it has been checked
             self._recent.append(chunk)
@@ -1024,6 +1029,7 @@ class LiveSession:
             watchers.append(sight_obj)
         for w in watchers:
             w.start()
+        convo.source = source
         source.start(to_gemini)
         status.publish("listening")
         sender = asyncio.create_task(self._send(types, outq, convo))
@@ -1214,12 +1220,13 @@ class LiveSession:
             convo.phrase_at = convo.phrase_ended = None
             return False
         ended = convo.phrase_ended
-        if ended is None and now - convo.phrase_at >= PHRASE_MAX_SECONDS:
-            ended = convo.phrase_ended = now
         return ended is not None and now - ended >= self.unheard_seconds and self._may_reconnect_silent(convo)
 
     def _still_speaking(self, convo, now):
-        """You were heard a moment ago, so the line stays open. A TV can only hold it for SPEAKING_HOLD_MAX."""
+        """You were heard a moment ago, so the line stays open, however long you talk. Without your voiceprint it could be a TV,
+        and that can only hold it for SPEAKING_HOLD_MAX."""
+        if convo.locked and now - convo.spoke_at < SPEAKING_GRACE:
+            return True
         if now - max(convo.last_voice_at, convo.spoke_at) >= SPEAKING_GRACE:
             convo.held_for_speech = None
             return False
@@ -1528,8 +1535,6 @@ class LiveSession:
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
         convo.pc_hold = False
         convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
-        if self._coach_lines and self._coach_on() and chesstalk.names_a_move(text):
-            self._cut_coach(player, say)
         if self.local_matcher is not None and convo.answer.started is not None:
             player.clear()  # his "On it." stops here: the PC's answer is the only one
             convo.play_end = convo.last_chunk_start = float("-inf")
@@ -1703,9 +1708,7 @@ class LiveSession:
         if not stopflag.is_stopped() or at <= convo.handled_stop:
             return
         convo.handled_stop = at
-        last = self._last_answer
-        if last is not None and last.started is not None and (last.ends > at or (last is convo.answer and not last.complete)):
-            self._cut = (last, max(0.0, at - last.started), at)  # "continue" will start this sentence again
+        self._keep_cut(convo, at)
         player.clear()
         convo.drop_audio = True
         convo.waiting = []
@@ -1882,6 +1885,15 @@ class LiveSession:
         status.publish("listening")
         say(f"[live] {'new session' if fresh else 'resumed'} (reconnect {convo.reconnects}) on {self.model}")
 
+    def _leaked(self, player, convo, say):
+        """His own words came back although they were taken out. Twice: the speakers are too loud for it, and the old rule returns."""
+        if getattr(player, "on_sound", None) is None or not (player.busy() or self._reading):
+            return
+        self._leaks += 1
+        if self._leaks >= 2 and convo.source is not None and convo.source.echo is not None:
+            say("(live: his own voice comes back through the microphone, so it is shut while he talks from now on)")
+            convo.source.echo = None
+
     async def _on_content(self, content, player, convo, say):
         if getattr(content, "interrupted", False):
             say(f"[live] Google sent 'interrupted' after: {convo.model_text.strip()[-60:]!r}")
@@ -1894,11 +1906,14 @@ class LiveSession:
             convo.gate.clear()
         if it is not None and it.text and self.is_echo(it.text, self.his_words(convo)):
             say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
+            self._leaked(player, convo, say)
             it = None
         if it is not None and it.text:
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
+            if re.search(r"\w", it.text) and (player.busy() or self._reading):
+                self._talked_over(convo, player, say)
             self._not_finished(convo, say)
             self._meter(convo, say)
             convo.finished_for_you = False  # new words from you: the next half answer may be finished once too

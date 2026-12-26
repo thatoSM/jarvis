@@ -8,8 +8,8 @@ from jarvis import live
 
 
 class Closing(unittest.TestCase):
-    def convo(self, voice=float("-inf"), spoke=float("-inf")):
-        return NS(last_voice_at=voice, spoke_at=spoke, held_for_speech=None)
+    def convo(self, voice=float("-inf"), spoke=float("-inf"), locked=False):
+        return NS(locked=locked, last_voice_at=voice, spoke_at=spoke, held_for_speech=None)
 
     def still(self, convo, now):
         return live.LiveSession._still_speaking(None, convo, now)
@@ -30,6 +30,24 @@ class Closing(unittest.TestCase):
         self.assertTrue(self.still(convo, 100))
         convo.last_voice_at = 100 + live.SPEAKING_HOLD_MAX
         self.assertFalse(self.still(convo, 100 + live.SPEAKING_HOLD_MAX + 1))
+
+    def test_your_own_voice_holds_it_however_long_you_talk(self):
+        # jarvis.log 25 December 19:31:56 and 19:33:11: it closed 0.1 s and 0.0 s after speech was last heard
+        convo = self.convo(spoke=100.0, locked=True)
+        for second in range(120):
+            convo.spoke_at = 100.0 + second
+            self.assertTrue(self.still(convo, 100.0 + second), second)
+        self.assertFalse(self.still(convo, convo.spoke_at + live.SPEAKING_GRACE + 1))
+
+    def test_a_long_story_is_not_a_silent_line(self):
+        # 19:33:58: he had talked for 15 s, Google writes nothing down until you stop, and the line was replaced under him
+        s = live.LiveSession(connect=None, models=["m"], clock=lambda: 100.0)
+        convo = live._Convo(lambda: 100.0)
+        convo.phrase_at, convo.phrase_messages, convo.messages = 80.0, 3, 3
+        player = NS(busy=lambda: False)
+        self.assertFalse(s._unheard(convo, player, 100.0))
+        convo.phrase_ended = 90.0
+        self.assertTrue(s._unheard(convo, player, 100.0))
 
     def test_the_log_line(self):
         said = live.LiveSession._speech_before_close(None, NS(last_voice_at=float("-inf"), spoke_at=float("-inf")), 9.0)

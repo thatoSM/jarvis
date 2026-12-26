@@ -37,6 +37,7 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | python-chess (`chess`, chess coach) | GPL-3.0 |
 | pywebview (the Jarvis app window) | BSD-3-Clause |
 | pycaw, comtypes (volume control) | MIT |
+| livekit (only its WebRTC echo canceller) | Apache-2.0 |
 | three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
 | Stockfish (program, downloaded only if you run `-Mode chess-setup`) | GPL-3.0 |
 | piper-tts | GPL-3.0-or-later |
