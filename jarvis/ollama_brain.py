@@ -45,8 +45,7 @@ class OllamaBrain:
         self._touched = None  # monotonic time of the last question or warm-up
         local_tools = local_tool_functions()
         self.tools = {f.__name__: request.recorded(f) for f in local_tools}
-        self.tools["end_conversation"] = conversation.end_conversation
-        self.schemas = [to_ollama_tool(f) for f in (*local_tools, conversation.end_conversation)]
+        self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
 
     def load_history(self):
@@ -124,9 +123,16 @@ class OllamaBrain:
         answer = answer or "(no reply)"
         if fact and not used_tool and answer != offline.DONT_KNOW:
             answer = facts.label(answer)
+        if on_sentence and not used_tool:  # spoken, and your words were not a job
+            conversation.judge(lambda: self._signed_off(text))
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
         return answer
+
+    def _signed_off(self, text) -> bool:
+        messages = [{"role": "system", "content": conversation.SIGNED_OFF}, {"role": "user", "content": f'"{text}"'}]
+        said = "".join(chunk.get("message", {}).get("content") or "" for chunk in self._stream(messages, label=True))
+        return "done" in said.lower()
 
     def _one_round(self, messages, on_sentence, timings, start, question=False, acted=False):
         invented_sight, invented_action = [], []
@@ -190,8 +196,11 @@ class OllamaBrain:
                 "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
                 "options": ollama_api.options(self.model)}
 
-    def _stream(self, messages):
+    def _stream(self, messages, label=False):
         body = self._request_body(messages)
+        if label:  # one word is wanted: no tools, no variety
+            del body["tools"]
+            body["options"] |= {"temperature": 0, "num_predict": 12}
         try:
             response = self._post(body)
         except urllib.error.HTTPError as err:

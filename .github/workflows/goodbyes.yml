@@ -24,5 +24,10 @@ jobs:
           cache: pip
       - run: pip install -r requirements-ci.txt
       - run: curl -fsSL https://ollama.com/install.sh | sh
-      - run: ollama pull "$OLLAMA_MODEL"
+      - name: Download the model
+        run: |
+          # WHY started by hand: on some runners the installer cannot start it (no systemd)
+          curl -s 127.0.0.1:11434/api/tags >/dev/null || (nohup ollama serve > /tmp/ollama.log 2>&1 &)
+          for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull "$OLLAMA_MODEL"
       - run: python -m jarvis.humantest.realcheck talk --offline

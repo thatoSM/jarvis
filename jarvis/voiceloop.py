@@ -242,8 +242,8 @@ class VoiceLoop:
         if self.backchannel:
             turn.set("backchannels", self.backchannel.count)
         self._enter(State.REPLYING, "request")
+        conversation.begin_reply()
         answer = self.reply_fn(self.brain, text, self.speaker, turn, self.barge, self.wake_at)  # blocks until speech ends (or you interrupt)
-        ended = conversation.take_ended()  # the model judged that you said goodbye
         if stopflag.is_stopped():
             return self._after_stop()  # Esc twice, or "hey jarvis" while he was thinking or working
         if self.barge and self.barge.interrupted:
@@ -252,7 +252,7 @@ class VoiceLoop:
         elif config.FOLLOWUP_SECONDS > 0:  # also after a failure: say it again without "hey Jarvis"
             self.last_answer = answer or ""
             # after a goodbye only a moment, in case you carry on
-            self.window_seconds = min(config.FOLLOWUP_SECONDS, config.END_LINGER_SECONDS) if ended else config.FOLLOWUP_SECONDS
+            self.window_seconds = min(config.FOLLOWUP_SECONDS, config.END_LINGER_SECONDS) if conversation.take_ended() else config.FOLLOWUP_SECONDS
             self._enter(State.FOLLOWUP, "reply finished" if answer else "reply failed")  # the mic stayed closed until reply() returned, so he never heard himself
         else:
             self.sleep(config.SPEAK_COOLDOWN)  # same echo guard before the wake word listens again
