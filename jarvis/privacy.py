@@ -25,7 +25,7 @@ def stores() -> list:
         ("logs", "Logs", "What you said, what he did and said, timings and errors.",
          _data("traces*.jsonl", "tool-calls.jsonl", "actions.jsonl", "why.jsonl", "agent-tasks.jsonl", "model-calls.jsonl", "conversation-decisions.jsonl",
                "interruptions.jsonl", "gemini-failures.csv", "speaker-scores.csv", "wake-triggers.csv", "pc-steps*.csv", "screen-times.csv",
-               "live-local.csv", "live-stages.csv", "live-turns.csv", "selftest-latency.log", "failures", "hud.json", "app-samples.csv", "usage.json", "selfcheck.json")
+               "live-local.csv", "live-stages.csv", "live-turns.csv", "selftest-latency.log", "failures", "hud.json", "hud-research.json", "app-samples.csv", "usage.json", "selfcheck.json")
          + _root("logs")),
         ("voice", "Your voice", "Your voiceprint and the recordings made to set it up or test it.", _data("voiceprint.npz", "enrol-audio", "hearme", "selfcheck-hey.wav")),
         ("wake", "Wake word", "Your recordings of the wake word and the room, the zip made for Kaggle, and the model trained from them. "

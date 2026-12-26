@@ -17,7 +17,7 @@ import urllib.request
 from datetime import datetime
 from html.parser import HTMLParser
 
-from . import config, pagetext
+from . import config, hudpanels, pagetext
 from . import result as res
 from .winproc import NO_WINDOW
 
@@ -46,11 +46,13 @@ class Job:
         self.status, self.step = "waiting", "waiting its turn"
         self.cancel = threading.Event()
         self.ends = float("inf")
+        self.sources = []  # (title, address, text) read so far; the app lists them
 
     def check(self, step):
         if self.cancel.is_set():
             raise Cancelled
         self.step = step
+        hudpanels.publish_research(self)
 
     def left(self):
         """How much of its time is left, 1 to 0."""
@@ -277,7 +279,7 @@ def _work(job) -> str:
                                f"to research this question: {topic}"), 4) or queries
     most = SOURCES_DEEP if job.deep else SOURCES_QUICK
     enough, rounds = (PAGES_DEEP, 2) if job.deep else (PAGES_QUICK, 1)
-    sources, tried, done, answer = [], set(), [], None
+    sources, tried, done, answer = job.sources, set(), [], None
     for n in range(1, MAX_ROUNDS + 1):
         _gather(job, queries, sources, most - 3 if job.deep and n == 1 else most + 2 * (n > 2), tried)
         done += queries
@@ -374,6 +376,7 @@ def _run(job):
     except Exception as err:
         print(f"(job '{job.topic}' failed: {err})")
         job.status, line = "failed", f"I could not finish looking into {job.topic}."
+    hudpanels.publish_research(job)
     with _lock:
         _note()
     if line and not job.cancel.is_set():
@@ -406,6 +409,7 @@ def cancel(which: str = "") -> list:
         for job in hit:
             job.cancel.set()
             job.status = "cancelled"
+            hudpanels.publish_research(job)
         _note()
     _next()
     return [j.topic for j in hit]

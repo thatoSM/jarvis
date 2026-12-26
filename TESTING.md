@@ -1109,9 +1109,19 @@ A correction never changes a safety rule: he still asks before send, pay and del
 3. Copy `one`, wait 2 minutes, copy `two`. Say "what did I copy 2 minutes ago?". **Expected:** `one`.
 4. Copy a password from your password manager, then say "what's on my clipboard?". **Expected:** he says it looks secret, and it is not in the history.
 5. Open the Privacy page, delete "Clipboard history", ask "what have I copied?". **Expected:** nothing in the history.
+
 ## News watches (your PC, NOT TESTED on a real PC or against the live news feeds)
 1. Say "watch for news about load shedding". He answers that he is watching.
 2. After about a minute open the app: **News watches** (top left) lists headlines, each with its site and date. Click one: it opens in your browser.
 3. He stays quiet about what was already out. Later, a new story on two or more sites gets one short line (at most one an hour per topic; checked every 30 minutes, `NEWS_CHECK_MINUTES` in `.env`).
 4. "what news are you watching", "read my news watches", "stop watching news about load shedding".
 5. If nothing is listed, look in the window for `(news: ... did not answer: ...)` and send me that line.
+
+## HUD V2 (the app's screen) - needs your PC
+1. Start Jarvis, say "open Jarvis". Say "hey jarvis" and talk: the rings and dust move with your voice, then with his.
+2. Ask him to research something: the Research panel slides in with its stage and sources.
+3. "Set a timer for five minutes": Reminders appears. "How is the PC doing?": the System arcs appear.
+4. Menu > Earth: the HoloLab globe and system arcs stay on screen.
+5. Menu > Settings > Calm motion: nothing slides or spins quickly.
+6. Start a full-screen game: the app stops drawing until you close it.
+7. Check it is smooth: Task Manager > Performance > GPU should stay low while Jarvis is idle.
