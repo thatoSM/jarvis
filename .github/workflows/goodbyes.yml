@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ways: ['yesno,label']
+        ways: ['yesno,label', 'short,short+shots']
     env:
       OLLAMA_MODEL: "qwen3.5:4b"
       OLLAMA_FALLBACK_MODEL: "qwen3.5:4b"
