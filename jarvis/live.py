@@ -1883,7 +1883,7 @@ class LiveSession:
     # --- nothing you said is lost with the line ---
     def _owed(self, convo):
         """You said something in this exchange that has no answer yet, and nothing was done for it (that is never done twice)."""
-        return bool((convo.user_text.strip() or convo.spoke_at > convo.turn_from) and not convo.generated and not convo.ignored
+        return bool((convo.user_text.strip() or convo.spoke_at >= convo.turn_from) and not convo.generated and not convo.ignored
                     and not (convo.tools_active or convo.turn_actions or convo.local_handled or convo.ending or stopflag.is_stopped()))
 
     def _again(self, convo):
