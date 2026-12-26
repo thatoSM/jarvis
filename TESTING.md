@@ -1082,3 +1082,11 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 4. "Delete my logs" and then "yes" makes him forget all corrections.
 
 A correction never changes a safety rule: he still asks before send, pay and delete, and never touches passwords or .env.
+
+## Background jobs, research, routines at a time (15 min, your PC, NOT TESTED on a real PC)
+1. "Hey Jarvis, research whether a heat pump or a solar geyser is cheaper in South Africa." **Expected:** "I'm on it. Keep talking..."
+2. While it runs, say "what time is it". **Expected:** answered at once. "What are you working on?" names the research and its step.
+3. Within 10 minutes: **expected** one short line. Then "read me the report" and "open the report" (Notepad). Open two of the listed sources and check the facts are there.
+4. "Every morning, open YouTube and tell me the weather in Sebokeng." **Expected:** "Saved the morning routine with 2 steps. It runs every day at 07:00 while I'm on."
+5. "Run my morning routine." **Expected:** YouTube opens, then a few seconds later the weather is said.
+6. "Every day at <two minutes from now>, open notepad", wait. **Expected:** Notepad opens by itself. Then "delete the day routine".

@@ -249,6 +249,7 @@ PC_PROMPT = (
     "set_timer can open one website when it ends (then_open_website); it can do nothing else when a timer ends, so never promise more. "
     "For 'when X opens, close Y' call close_when_appears, and for 'tell me when X opens' call tell_when_appears. Nothing else can be watched: "
     "never say you will watch, wait or remind unless one of these or set_timer has just run. "
+    "To research something, or do a lookup 'in the background', call start_research or start_background_job and go on talking. "
     "For FACTS (match times, scores, weather, who someone is, prices) call web_search FIRST and answer from it; never use the PC or a browser for a fact. "
     "If a search finds nothing for a name, the name was probably misheard: try one or two similar-sounding names (for example Svidler was really Sindarov) "
     "and say which name you used. "

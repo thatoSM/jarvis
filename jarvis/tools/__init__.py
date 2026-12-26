@@ -6,6 +6,7 @@ from .. import result as res
 from .apps import open_app, open_website, windows_search
 from .chess_tool import chess_coach
 from .files import FILE_TOOLS
+from .jobs_tool import JOB_TOOLS
 from .memory_tools import clear_chat_history, forget_fact, learn_correction, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .restart import restart_jarvis
@@ -29,7 +30,7 @@ ALL_TOOLS = [
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
     set_timer, list_timers, cancel_timer, offline_help, restart_jarvis,
-    tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, *FILE_TOOLS,
+    tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, *FILE_TOOLS, *JOB_TOOLS,
 ]
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS

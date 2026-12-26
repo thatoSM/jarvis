@@ -265,6 +265,8 @@ Jarvis checks the connection before each request, and about twice a second durin
 |---|---|---|
 | Time, date, sums, percentages | Fast rules, no model | One sum at a time |
 | Timers (set, list, how long left, cancel) and reminders at a clock time | Fast rules, then the model | Kept through a restart |
+| Research with a cited report ("research heat pumps"), lookups "in the background" | Gemini free tier, else the offline model | Keep talking; he says when it is done. Needs the internet. NOT TESTED on a real PC |
+| Routines at a time: "every morning, open YouTube and tell me the weather" | Fast rules, then the model | Run while Jarvis is on, or up to 5 hours late. NOT TESTED on a real PC |
 | Find a file by name and open it | The model | Names only; secret files are left out |
 | Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
 | Facts about you (remember that my X is Y, what is my X) | Fast rules | |
