@@ -116,6 +116,7 @@ WORD_STOP = _flag("WORD_STOP", True)  # while he thinks or talks, Whisper also l
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
 BARGE_DEBUG = _flag("BARGE_DEBUG", False)  # 1 = print one line per audio frame while he talks, to paste when barge-in misbehaves
 # After he finishes talking, keep listening this many seconds without "hey jarvis". 0 = old behaviour (wake word every time).
+NEWS_CHECK_MINUTES = max(10.0, float(os.getenv("NEWS_CHECK_MINUTES", "30")))  # news watches: never more often than every 10 minutes
 FOLLOWUP_SECONDS = float(os.getenv("FOLLOWUP_SECONDS", "8"))
 FOLLOWUP_DEFAULT = 8.0
 TOOL_STILL_WORKING = float(os.getenv("TOOL_STILL_WORKING", "5"))  # Live: a tool running longer than this makes Jarvis say "Still working on it."

@@ -55,7 +55,8 @@ What each one does that Jarvis did not, and what was decided. Rule: free, works 
 | Long tasks in the background that resume after a restart | **Built** (`jarvis/jobs.py`). Read-only web jobs; a cut-off job starts again from the beginning, not from its last step |
 | Deep research that checks quotes against saved pages | **Built**: up to 10 minutes, numbered sources, numbers that point nowhere removed, quotes not found in the pages marked. Web pages only, no PDFs |
 | Scheduled briefings and routines | **Built**: "every morning, open X and tell me Y" |
-| News watches and check-ins that start by themselves | Not built. A routine can ask for the news at a set time |
+| News watches that speak by themselves | **Built** (`jarvis/news.py`): Google News RSS and GDELT, no key; one line only for a new story on two or more sites; cited list on the app's screen. Not tried against the live feeds or on a PC |
+| Check-ins that start by themselves | A routine can do it at a set time. Unprompted chat: not built |
 | Quiet hours | Not built |
 | Agents you define in Markdown files | Not built |
 | Plugins: drop a .py file into a folder | Not built on purpose: a stranger's code would run on your PC with your files |

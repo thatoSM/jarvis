@@ -7,10 +7,11 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 from .browser import why
-from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, packs, persona, phone, privacy, rules, trace
+from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, news, packs, persona, phone, privacy, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -164,6 +165,11 @@ class Api:
         self._adding = {"running": False, "line": line}
 
     # ---------- the HUD ----------
+    def open_news(self, url):
+        """A headline was clicked: only a link that is in the news list is opened, in your own browser."""
+        if any(row["url"] == url for row in news.latest()) and url.startswith(("http://", "https://")):
+            webbrowser.open(url)
+
     def hud(self):
         """Read about eight times a second while the HUD shows: two small files and nothing slow."""
         feed = hud.read()

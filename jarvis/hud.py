@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from . import config, status
+from . import config, news, status
 
 KEEP_STEPS = 6
 STALE = 180  # a step still "running" after this long is one whose program stopped
@@ -98,7 +98,8 @@ def read(now=None) -> dict:
     state = status.read() or "idle"
     if state != "waiting" and any(s.get("state") == "running" and now - s.get("at", 0) < STALE for s in steps):
         state = "acting"
-    return {"state": state, "heard": found.get("heard", ""), "answer": found.get("answer", ""), "steps": steps}
+    return {"state": state, "heard": found.get("heard", ""), "answer": found.get("answer", ""), "steps": steps,
+            "news": news.latest()}
 
 
 def delete():
