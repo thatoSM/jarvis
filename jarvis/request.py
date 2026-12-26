@@ -87,6 +87,8 @@ class Request:
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False
         self.long = 0.0  # how long the tool running now may take, when it says it needs longer than usual
+        self.say = None  # speaks one sentence now, while the request is still being worked on (the text path with a voice)
+        self.told_at = None  # a tool spoke its own answer: the number of results then, so the model does not say it again
         self.handed_back = False  # tool results have gone back to Google
         self.final = False  # it has had its answer
         self.asked = False  # a yes/no question was asked for this request

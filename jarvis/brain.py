@@ -258,6 +258,9 @@ class Brain:
         spoken = []  # sentences already handed to the voice by the backend that is trying
 
         def on_spoken(sentence):
+            req = confirm.current()
+            if req.told_at == len(req.results):
+                return  # a tool has just said its own answer aloud: the model's retelling of it is left out
             sentence = speechclean.scrub(sentence)  # a raw tool name is never read aloud
             sentence = checkpoint.sentence(confirm.current(), sentence) if sentence else ""
             if not sentence:
@@ -270,6 +273,7 @@ class Brain:
         # A backend that just failed is skipped for a while, unless that would leave nothing to try
         order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
         failed_sentence = ""
+        confirm.current().say = on_spoken if on_sentence else None
         for backend in order:
             if stopflag.cancelled():
                 raise Interrupted()  # stopped: do not try the next backend
