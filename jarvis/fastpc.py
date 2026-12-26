@@ -113,6 +113,27 @@ def field(x=None, y=None):
         return None
 
 
+_CELLS = (50029,)  # data item: a spreadsheet cell
+
+
+def in_document() -> bool:
+    """The cursor is in a document that can be edited, or on a spreadsheet cell, whatever the app is called."""
+    if not _ready():
+        return False
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        ui, automation = _automation()
+        element = automation.GetFocusedElement()
+        if element.CurrentControlType in _CELLS:
+            return _pattern(ui, element, _VALUE, "IUIAutomationValuePattern") is not None
+        box = _describe(ui, element)
+        return box["kind"] == "document" and box["text"] is not None
+    except Exception as err:
+        print(f"(could not see what has the cursor: {type(err).__name__}: {str(err)[:100]})")
+        return False
+
+
 def selected():
     """The text selected in the box with the cursor: "" when nothing is, None when Windows cannot say."""
     if not _ready():
@@ -122,6 +143,9 @@ def selected():
         comtypes.CoInitialize()
         ui, automation = _automation()
         element = automation.GetFocusedElement()
+        if element.CurrentControlType in _CELLS:  # a chosen cell: typing replaces all of it
+            value = _pattern(ui, element, _VALUE, "IUIAutomationValuePattern")
+            return (value.CurrentValue or "") if value is not None else None
         words = _pattern(ui, element, _TEXT, "IUIAutomationTextPattern")
         if words is None:  # the older Notepad's box has no text pattern: ask the box itself
             return _edit_selected(element.CurrentNativeWindowHandle, element.CurrentClassName)

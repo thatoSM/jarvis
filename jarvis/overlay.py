@@ -202,7 +202,7 @@ class TkOverlay:
         self._ensure(root)
         self._wipe()
         canvas, (w, h) = self._canvas, self._size
-        marker = "#ff2d55" if look.classic() else look.NEEDS_YES if look.now.waiting else look.NORMAL
+        marker = look.NEEDS_YES if look.now.waiting else look.NORMAL
         canvas.create_oval(x - RING, y - RING, x + RING, y + RING, outline=marker, width=5)
         canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=marker, outline="")
         lx = min(max(8, x + RING + 10), w - 360)

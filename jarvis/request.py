@@ -29,7 +29,7 @@ _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open",
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "web_look", "web_code", "web_see",
-         "web_research", "web_find", "web_lookup", "chess_coach", "find_file",
+         "web_research", "web_find", "web_lookup", "chess_coach", "find_file", "internet_speed",
          "learn_correction"}  # it only writes a note for next time: nothing you asked for is done by it
 # Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
 LOOKS = READS | {"pc_wait_for"}

@@ -8,6 +8,7 @@ from unittest import mock
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
+from jarvis.browser import engine
 from jarvis import checkpoint, confirm, features, localcmd, usage
 
 
@@ -66,11 +67,12 @@ class Usage(unittest.TestCase):
         self.assertIn("website", usage.why_slow({"signal": 90, "link": 200}, 3, 40))
         self.assertIn("not answering", usage.why_slow({}, 3, None))
 
-    def test_speed_test_only_after_yes(self):
-        with mock.patch("webbrowser.open") as opened:
-            self.say("speed test")
-            opened.assert_not_called()
-            self.assertIn("publishes your internet address", self.asked[-1])
+    def test_speed_test_says_the_number_it_read_or_that_it_has_none(self):
+        with mock.patch.object(engine, "on_page", lambda fn, timeout: ("48", "Mbps")):
+            self.assertIn("48 megabits per second", self.say("speed test"))
+        for broken in (mock.Mock(side_effect=TimeoutError("no answer")), lambda fn, timeout: ("", "")):
+            with mock.patch.object(engine, "on_page", broken):
+                self.assertIn("did not finish", self.say("speed test"))
 
     def test_nothing_is_counted_under_test_or_when_off(self):
         usage.start()

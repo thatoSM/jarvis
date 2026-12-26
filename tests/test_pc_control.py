@@ -499,23 +499,31 @@ class PcSpeed(PcBase):
             self.assertIn("between 1 and", pc.pc_steps(steps))
         self.assertEqual(len(self.calls()), before)
 
-    def test_batch_never_asks_it_stops_where_a_yes_no_would_be_needed(self):
+    def test_a_no_inside_a_job_ends_it_there(self):
         self.look()
+        self.confirm.answer = False
         out = pc.pc_steps(["press ctrl+l", "type Message: hello\nworld", "press tab"])
         self.assertIn("Stopped at step 2", out)
-        self.assertIn("pc_type", out)
         self.assertNotIn("Type", [t for t in self.tools()])  # nothing typed
         self.assertEqual(self.tools().count("Shortcut"), 1)  # step 3 not done
-        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(len(self.confirm.asked), 1)
 
-    def test_batch_stops_at_risky_keys_risky_clicks_unknown_fields_and_passwords(self):
+    def test_a_yes_inside_a_job_lets_it_carry_on(self):
         self.look()
-        cases = [(["press delete"], "pc_press"), (["click Send"], "pc_use"), (["type Password: secret"], "password")]
-        for steps, word in cases:
+        self.confirm.answer = True
+        out = pc.pc_steps(["press ctrl+l", "press delete", "press tab"])
+        self.assertIn("All 3 steps done", out)
+        self.assertEqual((len(self.confirm.asked), self.tools().count("Shortcut")), (1, 3))
+
+    def test_risky_keys_risky_clicks_and_passwords_inside_a_job(self):
+        self.confirm.answer = False
+        for steps, reason, questions in ((["press delete"], "user_no", 1), (["click Send"], "user_no", 1), (["type Password: secret"], "password", 0)):
+            confirm.begin_turn("do it")
+            self.look()
+            self.confirm.asked.clear()
             out = pc.pc_steps(steps)
             self.assertIn("Stopped at step 1", out)
-            self.assertIn(word, out)
-        self.assertEqual(self.confirm.asked, [])
+            self.assertEqual((out.reason, len(self.confirm.asked)), (reason, questions))
         self.assertNotIn("Click", self.tools())
         self.assertNotIn("Type", self.tools())
 
