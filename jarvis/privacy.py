@@ -21,7 +21,7 @@ def stores() -> list:
         ("corrections", "Corrections", "What you corrected, and the names and words he learned or you added.",
          _data("learned-corrections.jsonl", "corrections.json", "mistakes.jsonl", "test-cases.jsonl", "my-words.txt")),
         ("skills", "Skills and rules", "Your rules, routines, saved web steps, and the jobs you showed him with \"watch me\" (with their screenshots).",
-         _data("my-rules.txt", "rules.json", "routines.json", "browser-scripts.json", "skills.json", "skills")),
+         _data("my-rules.txt", "rules.json", "routines.json", "quiet.json", "browser-scripts.json", "skills.json", "skills")),
         ("logs", "Logs", "What you said, what he did and said, timings and errors.",
          _data("traces*.jsonl", "tool-calls.jsonl", "actions.jsonl", "why.jsonl", "agent-tasks.jsonl", "model-calls.jsonl", "conversation-decisions.jsonl",
                "interruptions.jsonl", "gemini-failures.csv", "speaker-scores.csv", "wake-triggers.csv", "pc-steps*.csv", "screen-times.csv",

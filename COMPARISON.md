@@ -57,7 +57,7 @@ What each one does that Jarvis did not, and what was decided. Rule: free, works 
 | Scheduled briefings and routines | **Built**: "every morning, open X and tell me Y" |
 | News watches that speak by themselves | **Built** (`jarvis/news.py`): Google News RSS and GDELT, no key; one line only for a new story on two or more sites; cited list on the app's screen. Not tried against the live feeds or on a PC |
 | Check-ins that start by themselves | A routine can do it at a set time. Unprompted chat: not built |
-| Quiet hours | Not built |
+| Quiet hours | **Built** (`jarvis/quiet.py`): "quiet after 23:00", "do not disturb" (also in the tray), and by itself in calls and full-screen games. Replies show as text; only reminders you marked urgent are heard. Not yet tried on a real PC |
 | Agents you define in Markdown files | Not built |
 | Plugins: drop a .py file into a folder | **Built** (`jarvis/plugins.py`): a manifest with permissions, one yes before a plugin is turned on, undeclared access refused, two examples. A guard, not a sandbox. Not tried on a real PC |
 | Many model providers (LM Studio, vLLM, OpenAI, OpenRouter and more) | Gemini and Ollama only. Groq is being added separately. The others are paid or repeat Ollama |
