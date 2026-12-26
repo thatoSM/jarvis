@@ -18,10 +18,8 @@ def spoken_offline() -> str:
     """Never promise local chat on an install that chose not to download a local model."""
     return NO_PACK if packs.choice() is False else SPOKEN_OFFLINE
 
-PROMPT_OFFLINE = ("\nYou are OFFLINE right now (no internet) and run on a small local model. " + CAPABILITIES +
-                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet."
-                  " Never invent a fact. If a question assumes something that is not true, say it is not true. If you are not sure,"
-                  " say you do not know. You cannot know news, weather, scores or prices: say so.")
+PROMPT_OFFLINE = ("\nYou are OFFLINE on a small local model: news, weather, scores, prices and web or StudyStash searches need the "
+                  "internet, so say so. Never invent a fact: if you are not sure, or the question assumes something untrue, say that.")
 
 _state = {"offline": False}
 
