@@ -61,3 +61,30 @@ def system_action(action: str, target: str = "") -> str:
         target: What the action applies to (see the list above); empty when none is needed.
     """
     return actions.ACTIONS[action.strip().lower()]["run"](HOST, target)
+
+
+def pc_setting(setting: str, value: str = "") -> str:
+    """Change or read one setting of this PC directly, without clicking. It reads the setting back and can be undone. Settings: 'volume' (0-100),
+    'volume of spotify' (0-100), 'mute' (on/off), 'brightness' (0-100), 'dark mode' (on/off), 'power plan' (part of its name), 'refresh rate',
+    'resolution' ('1920 by 1080'), 'wifi' and 'bluetooth' (on/off), 'network' (a saved one), 'screens' (extend, clone, external, internal),
+    'fans' (the name of a configuration saved in FanControl; leave value empty to hear their names), 'action speed' (how fast you click and
+    type: slow, normal, fast). Any other name opens that page of Windows Settings for you to finish with pc_use.
+
+    Args:
+        setting: Which setting, as in the list above.
+        value: What it should become. Leave empty to only read it.
+    """
+    from .. import control
+    try:
+        return control.setting(setting, value)
+    except Exception as err:
+        return res.failed(f"Windows would not do that, and I cannot say it happened: {str(err)[:100]}", "error", say="Windows would not do that.")
+
+
+def internet_speed() -> str:
+    """Measure the internet download speed now (a speed test, 10 to 45 seconds, no window opens) and return the number. Use web_search for anything else about the internet provider."""
+    from .. import usage
+    return usage.speed_test()
+
+
+internet_speed.give_up_seconds = 75

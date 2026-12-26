@@ -256,3 +256,86 @@ def try_local(t: str, original: str = ""):
     todo = job(t, original)
     return todo() if todo else None
 
+
+
+# ---------- the same for the model: a setting and a value, in any words you used ----------
+PACE = {"fast": 0.0, "normal": 0.4, "slow": 1.5}
+
+
+def _number(value):
+    found = re.search(r"\d+", value)
+    if not found:
+        raise ValueError("give a number")
+    return int(found.group())
+
+
+def _turned_on(value):
+    if value not in ("on", "off", "true", "false", "yes", "no"):
+        raise ValueError("give 'on' or 'off'")
+    return value in ("on", "true", "yes")
+
+
+def _size(value):
+    sides = re.findall(r"\d{3,4}", value)
+    if len(sides) != 2:
+        raise ValueError("give it like '1920 by 1080'")
+    return int(sides[0]), int(sides[1])
+
+
+def _pick(value, choices):
+    if value not in choices:
+        raise ValueError("give one of: " + ", ".join(choices))
+    return value
+
+
+def pace(value):
+    from . import config
+    config.PC_PACE = PACE[_pick(value, PACE)]
+    return _say(res.ok, f"I now work at {value} speed.", "the setting was changed")
+
+
+def _fans(value):
+    from . import fans
+    return fans.use(value)
+
+
+SETTINGS = {  # name: (what changes it, what reads it or None)
+    "volume": (lambda v: volume(_number(v)), lambda: windows().get_volume()),
+    "mute": (lambda v: mute(_turned_on(v)), lambda: windows().get_mute()),
+    "brightness": (lambda v: brightness(_number(v)), lambda: windows().get_brightness()),
+    "dark mode": (lambda v: dark_mode(_turned_on(v)), lambda: windows().get_dark()),
+    "power plan": (power_plan, lambda: ", ".join(windows().power_plans())),
+    "refresh rate": (lambda v: refresh_rate(hz=_number(v)), lambda: windows().get_mode()),
+    "resolution": (lambda v: refresh_rate(size=_size(v)), lambda: windows().get_mode()),
+    "wifi": (lambda v: radio("wifi", _turned_on(v)), lambda: windows().get_radio("wifi")),
+    "bluetooth": (lambda v: radio("bluetooth", _turned_on(v)), lambda: windows().get_radio("bluetooth")),
+    "network": (connect, lambda: windows().current_network()),
+    "screens": (lambda v: project(_pick(v, ("extend", "clone", "external", "internal"))), None),
+    "fans": (_fans, None),
+    "action speed": (pace, None),
+}
+
+
+def setting(name: str, value: str = ""):
+    """Change (or, with no value, read) one setting. Any other name opens that page of Windows Settings, and says it is not done yet."""
+    name, value = name.strip().lower().replace("wi-fi", "wifi"), value.strip().lower()
+    app = re.fullmatch(r"volume of (.+)", name)
+    write, read = (lambda v: app_volume(app.group(1), _number(v)), lambda: windows().get_app_volume(app.group(1))) if app else SETTINGS.get(name, (None, None))
+    if write and not value and read:
+        now = read()
+        if now is None:
+            return _say(res.failed, f"I cannot read the {name} on this PC.", "cannot be read", name)
+        return _say(res.ok, f"The {name} is {_on(now) if isinstance(now, bool) else now}.", f"read the {name}")
+    if write and (value or name == "fans"):
+        try:
+            reply = write(value)
+        except ValueError as err:
+            return res.failed(f"Nothing was changed: {err}.", "bad_arguments", say=f"I did not change the {name}.")
+        if reply is not None and reply.checked != "Windows took the command":  # that one only opened the Settings page
+            return reply
+    elif write:
+        return res.failed(f"Nothing was changed: say what the {name} should be.", "bad_arguments")
+    else:
+        windows().open_uri(PAGES.get(name, "ms-settings:"))
+    return res.partial(f"The {name} is NOT changed yet: I only opened Windows Settings. Finish it there with pc_use (type {name!r} in 'Find a setting' if this is not "
+                       "its page), then check that the switch moved.", "page_only", say=f"I opened Settings, but the {name} is not changed yet.")

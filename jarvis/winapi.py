@@ -3,6 +3,7 @@ import subprocess
 import sys
 import time
 
+from . import config
 from .winproc import NO_WINDOW
 
 WINDOWS = sys.platform == "win32"
@@ -225,6 +226,14 @@ def connect(name):
 
 
 # ---- the rest ----
+def clipboard_count():
+    """A number Windows raises at every copy. None when it cannot be asked."""
+    if not WINDOWS or config.UNDER_TEST:
+        return None
+    import ctypes
+    return ctypes.windll.user32.GetClipboardSequenceNumber()
+
+
 def lock():
     if not WINDOWS:
         return False

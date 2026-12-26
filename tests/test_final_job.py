@@ -206,7 +206,11 @@ class AnyApp(Base):
         with mock.patch.object(pc, "_read_screen", lambda dom, cap: looks.append(dom) or res.ok("screen", "read")), \
                 mock.patch.object(pc, "_do_scroll", lambda *a: scrolls.append(a) or res.ok("scrolled", "sent")):
             result = pc.pc_use("publish settings")
-        self.assertEqual((result.reason, looks, len(scrolls)), ("not_found", [False, True, False, False], 2))
+            self.assertEqual((result.reason, looks, len(scrolls)), ("not_found", [False, False, False], 2))  # no web page here to read
+            looks.clear()
+            with mock.patch.object(pc.sight, "foreground_title", lambda: "Zorp - Google Chrome"):
+                pc.pc_use("publish settings")
+            self.assertEqual(looks, [False, True, False, False])
 
 
 class NeverSaidNotDone(unittest.TestCase):

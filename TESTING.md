@@ -450,7 +450,7 @@ git pull
 2. Say "search google for weather in Springfield". Expected: he uses `open_website` with a search address (one step), not click-address-bar, type, Enter. The log shows no `look` rows after the page opens except possibly one at the start.
 3. Count the model calls: in the `[pc]` log a normal task should show `look` at most once, then actions only. If you see `look` after every action, the model is ignoring the screen in the reply: tell me and paste the log.
 4. Say "open YouTube and search for ros 2 tutorials". Expected: he waits with `wait_for` (the log shows a `wait_for` row, no fixed `wait`), and carries on as soon as the page is there.
-5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). A batch must NEVER ask a yes/no itself: with a draft email open say "type hi and press enter in the message box": he must stop and ask the normal question, alone.
+5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). With a draft email open say "type hi and press enter in the message box": he must ask the normal question before Enter, and a no must send nothing.
 6. By name: "open YouTube, search Beta Squad, open the channel, play the newest video, in one tab". Then type something unsaved in Notepad and ask him to close it: the "Save changes?" box must be noticed, and he must ask you first.
 7. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
 8. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
@@ -974,7 +974,14 @@ Run `.\setup.ps1`, then `.\run.ps1`, and say "turn on pc control". Then try, che
 "turn off bluetooth" (it must ask first), "connect to network <a saved one>", "night light" (opens Settings), "lock the pc".
 Time each from the end of your words: target under 1 second (Wi-Fi and Bluetooth use PowerShell and will be slower).
 
-**Fans are not built.** To build them safely send your FanControl configuration file (FanControl: menu, then save the current configuration; it holds fan curves, no passwords).
+## Any app, honestly (NOT TESTED on a real PC)
+
+1. **Fans:** in FanControl save two configurations, for example Quiet and Gaming. Say "make the fans quiet". Windows may ask you to allow FanControl: press Yes. He must say he told FanControl, not that it is done, because FanControl cannot be read back. Listen to the fans.
+2. **Speed:** "how fast is my internet right now". One number, no window. Compare it with fast.com yourself.
+3. **A drawing app or game menu:** open one, say "click <a button you can see>". He must click it, or say he cannot find it.
+4. **One job, two apps:** "open Notepad, type my shopping list: milk and bread, then open Calculator and work out 12 times 9".
+5. **Your text:** type a word in an Excel or Google Sheets cell, stay on it, say "type 5 here". He must ask before replacing it.
+6. **Slower:** "work slower", then "open Settings and turn on night light": each click is shown first. Then "work fast again".
 
 ## Usage, care and internet (NOT TESTED on a real PC)
 

@@ -9,7 +9,7 @@ from .notes import add_note, delete_note, list_notes, search_notes
 from .restart import restart_jarvis
 from .search import web_search
 from .studystash import search_studystash
-from .system import system_action, system_check, system_details
+from .system import internet_speed, pc_setting, system_action, system_check, system_details
 from .time_tool import get_time
 from .timers import cancel_timer, list_timers, set_timer
 from .watcher import close_when_appears, stop_watching_windows, tell_when_appears
@@ -32,7 +32,7 @@ ALL_TOOLS = [
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS
     ALL_TOOLS.extend(PC_TOOLS)
-    ALL_TOOLS.append(windows_search)
+    ALL_TOOLS.extend([windows_search, pc_setting, internet_speed])
 from ..browser.agent import BROWSER_TOOLS  # noqa: E402  Playwright itself is only loaded on the first web_* call
 ALL_TOOLS.extend(BROWSER_TOOLS)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)

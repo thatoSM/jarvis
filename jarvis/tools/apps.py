@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import subprocess
@@ -5,7 +6,7 @@ import sys
 import time
 import webbrowser
 
-from .. import actionlog, config, confirm, intent, names, overlay, winfocus
+from .. import actionlog, config, confirm, intent, names, overlay, sight, winfocus
 from .. import result as res
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
@@ -204,8 +205,39 @@ def _beside(url: str, words: str) -> str | None:
         return None
 
 
+BROWSER_SECONDS = 2.0  # the longest the browser gets to show that it took the address
+
+
+def _start_browser(url: str) -> bool:
+    """Your chosen browser (config.PC_BROWSER, Edge unless you changed it), else the Windows default. BROWSER is the usual override."""
+    if sys.platform == "win32" and not config.UNDER_TEST and config.PC_BROWSER != "default" and not os.getenv("BROWSER"):
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                program = winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{config.PC_BROWSER}.exe")
+                subprocess.Popen([program.strip('"'), url], creationflags=NO_WINDOW)
+                return True
+            except OSError:
+                continue
+    return webbrowser.open(url)
+
+
+def _browser_came(before) -> bool:
+    """A new window or a new title shows at once. After BROWSER_SECONDS a browser in front is enough: the page may have the same title."""
+    handles, front, title = before
+    end = time.monotonic() + BROWSER_SECONDS
+    while True:
+        now = sight.foreground_title()
+        if winfocus.is_browser(now):
+            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() >= end:
+                return True
+        elif time.monotonic() >= end:
+            return False
+        time.sleep(0.05)
+
+
 def open_website(url: str) -> str:
-    """Open a web address in the user's normal browser. Use this to go to a site, then pc_look to see the page.
+    """Open a web address in the user's browser (Edge, unless they chose another). Use this to go to a site, then pc_look to see the page.
 
     Args:
         url: The full address, starting with https://
@@ -217,10 +249,14 @@ def open_website(url: str) -> str:
         actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that tab if you do not want it.")
         return res.ok(f"Opened {url.strip()} in a new tab of Jarvis's own window, the same window as the page {title!r}. "
                       "Use web_look if you need to see it.", "a new tab in the same window", say=f"Opened it next to {title}.")
-    if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
+    before = {h for h, _t in winfocus.windows()}, winfocus.front(), sight.foreground_title()
+    if not _start_browser(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
     request.apart = True
+    if _can_verify and not _browser_came(before):
+        return res.unconfirmed(f"I asked the browser to open {url.strip()}, but no browser window came to the front. Do not say it is open.", "no_window",
+                               say="I asked the browser to open it, but I don't see it.")
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
                   "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
                   "the browser took the address", say="Opened it in the browser.")

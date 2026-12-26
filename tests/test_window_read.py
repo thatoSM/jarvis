@@ -98,7 +98,7 @@ class Dialogs(Base):
             reply = pc.aimed(pc.pc_steps)(["click File"], target="story - Notepad")
             self.assertIn("Do you want to save changes?", reply)
             stopped = pc.aimed(pc.pc_steps)(["click Don't save"], target="story - Notepad")
-        self.assertIn("yes/no", stopped)
+        self.assertEqual((stopped.reason, len(self.asked)), ("user_no", 1))
         self.assertEqual(app.clicked, ["File"])
 
     def test_only_the_apps_own_dialog_counts_as_the_app(self):
