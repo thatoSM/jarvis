@@ -22,6 +22,12 @@ def _words(text: str) -> list:
     return re.findall(r"[a-z0-9]+", t.replace("'", ""))
 
 
+def said_so_far(line: str, heard: str) -> bool:
+    """Is what has been heard the start of the line, word for word? Three words at least, or one odd word would open the gate."""
+    said = _words(heard)
+    return len(said) >= 3 and _words(line)[:len(said)] == said
+
+
 def same(line: str, heard: str) -> bool:
     """Did he say this line? Piece names, squares, labels and numbers must be exactly the same, in the same order."""
     a, b = _words(line), _words(heard)
@@ -99,20 +105,21 @@ class LineReader:
             sound = self.make_audio(content)
             if sound:
                 self.marks.setdefault("sound", self.clock() - began)
-            if playing:
-                if len(_words(heard)) > len(_words(line)) + 1:  # he goes on after the line: that is not played
-                    sound = []
-                for data in sound:
-                    play(data)
-            else:
-                held += sound
-                if held and same(line, heard):
+            held += sound
+            # WHY piece by piece: waiting for the whole line kept you in silence for 4-10 s (PC log, 26 Dec)
+            whole = same(line, heard) or (playing and len(_words(heard)) > len(_words(line)) + 1)
+            if held and (whole or said_so_far(line, heard)):
+                if not playing:
                     playing = True
                     self.marks["checked"] = self.clock() - began
+                if len(_words(heard)) <= len(_words(line)) + 1:  # he goes on after the line: that is not played
                     for data in held:
                         play(data)
+                held = []
             if getattr(content, "turn_complete", False):
                 break
+        if held and playing:
+            say(f"(live: reading stopped before the end, at {heard.strip()[-60:]!r})")
         if not playing:
             say(f"(live: not playing his reading {heard.strip()[:80]!r}: the line is {line[:80]!r})")
         return playing
