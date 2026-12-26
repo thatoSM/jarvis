@@ -1102,3 +1102,10 @@ A correction never changes a safety rule: he still asks before send, pay and del
 4. "Every morning, open YouTube and tell me the weather in Sebokeng." **Expected:** "Saved the morning routine with 2 steps. It runs every day at 07:00 while I'm on."
 5. "Run my morning routine." **Expected:** YouTube opens, then a few seconds later the weather is said.
 6. "Every day at <two minutes from now>, open notepad", wait. **Expected:** Notepad opens by itself. Then "delete the day routine".
+
+## News watches (your PC, NOT TESTED on a real PC or against the live news feeds)
+1. Say "watch for news about load shedding". He answers that he is watching.
+2. After about a minute open the app: **News watches** (top left) lists headlines, each with its site and date. Click one: it opens in your browser.
+3. He stays quiet about what was already out. Later, a new story on two or more sites gets one short line (at most one an hour per topic; checked every 30 minutes, `NEWS_CHECK_MINUTES` in `.env`).
+4. "what news are you watching", "read my news watches", "stop watching news about load shedding".
+5. If nothing is listed, look in the window for `(news: ... did not answer: ...)` and send me that line.
