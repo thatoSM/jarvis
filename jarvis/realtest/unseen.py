@@ -39,7 +39,7 @@ UNSEEN = [
            ("What is the title of this page?", says(r"mdn|mozilla")), ("Search this site for flexbox.", front("flex")),
            ("What does this page say?", says(r"mdn|web|css|html|javascript"))),
     *_site("duck", "https://duckduckgo.com/",
-           ("Type weather Sebokeng in the search box and press enter.", front("weather")),
+           ("Type weather London in the search box and press enter.", front("weather")),
            ("What is the title of this page?", says(r"duck")), ("Open a new tab.", front("New"))),
     *_site("clock", "https://www.timeanddate.com/",
            ("What is the title of this page?", says(r"time|date")), ("Click World Clock.", front("World Clock")),

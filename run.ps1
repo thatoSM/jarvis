@@ -10,6 +10,7 @@
 #   .\run.ps1 -Mode cleanlog  delete speech heard before "hey jarvis" from old logs (asks first)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode realtest  80 spoken requests checked on your PC, under 20 minutes (-Unseen: 30 requests in apps with no special code); report in data\realtest\REPORT.md
+#   .\run.ps1 -Mode setup     the guided setup again: key, names, microphone, voices (Enter keeps what you have)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
@@ -33,7 +34,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck", "scorecard")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "setup", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck", "scorecard")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -126,6 +127,12 @@ if ($Mode -eq "realtest") {
     if ($Unseen) { $more += "--unseen" }
     if ($Noise) { $more += "--noise" }
     & $py -m jarvis.testmode realtest @more
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "setup") {
+    & $py -m jarvis.firstrun --again
+    & $py -m jarvis.firstrun --offline-check
     exit $LASTEXITCODE
 }
 
@@ -256,10 +263,10 @@ if ($Mode -eq "selftest") {
 
 # Modes that talk to Gemini need the key; --latency and --offline do not (Ollama is local).
 if ($Mode -ne "latency" -and -not $Offline) {
-    $hasKey = (Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet)
-    if (-not $hasKey) {
-        Write-Host "GEMINI_API_KEY is empty. Open .env in Notepad, paste your key after the = sign, save, and try again." -ForegroundColor Yellow
-        Start-Process notepad.exe ".env"
+    $hasKey = { (Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet) }
+    if (-not (& $hasKey)) { & $py -m jarvis.firstrun }  # asks for what is missing
+    if (-not (& $hasKey)) {
+        Write-Host "GEMINI_API_KEY is empty, so Jarvis cannot start online. Run this again when you have a key, or add -Offline." -ForegroundColor Yellow
         exit 1
     }
 }

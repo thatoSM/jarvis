@@ -18,6 +18,14 @@ Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the fi
 
 Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every model call's time is in `data\model-calls.jsonl`.
 
+## Guided setup (needs a real microphone and key)
+
+1. `.\run.ps1 -Mode setup`. Press Enter at every question. Pass: it says what you have now, and nothing changes.
+2. Run it again and answer y only at "Your microphone". Read the sentence at GO. Pass: it names the microphone you talk into.
+3. Answer y at "The assistant's voice" and type 1. Pass: you hear that voice. Answer n and press Enter to keep your own.
+4. Pass at the end: `Offline hearing and voice: work.`, and `Offline chat: works.` if you have the Offline pack.
+5. On another PC, if you can: the one line from the README. This is the only full test of a new user with a real key.
+
 ## 0. Before you start
 
 Open PowerShell in the project folder, then:
@@ -27,7 +35,7 @@ git pull
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-When Notepad opens `.env`, paste your key after `GEMINI_API_KEY=`, save and close. Then check the code itself works:
+It asks only what is still missing (key, names, microphone, voices). Enter skips a question. Then check the code itself works:
 
 ```powershell
 .\run.ps1 -Mode tests

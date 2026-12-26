@@ -17,24 +17,48 @@ function Fail($problem, $fix) {
 }
 # Native programs don't throw in PowerShell, so every one is followed by a check of its exit code.
 function Check($what, $fix) { if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE). The error is printed above." $fix } }
+# Somebody sits in front of this window, or left their answers in a file
+$guided = $env:JARVIS_SETUP_ANSWERS -or (-not $env:CI -and -not [Console]::IsInputRedirected)
+# Download an installer, check who signed it, run it, and give back its exit code
+function Install-Signed($url, $signer, $options, [switch]$Admin) {
+    $file = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileName($url))
+    $ProgressPreference = "SilentlyContinue"  # the progress bar makes the download many times slower
+    try {
+        Invoke-WebRequest $url -OutFile $file -UseBasicParsing
+        $signed = Get-AuthenticodeSignature $file
+        if ($signed.Status -ne "Valid" -or $signed.SignerCertificate.Subject -notmatch $signer) { throw "the download is not signed by $signer" }
+        $how = if ($Admin) { @{ Verb = "RunAs" } } else { @{} }
+        return (Start-Process $file -ArgumentList $options -Wait -PassThru @how).ExitCode
+    } finally { Remove-Item $file -ErrorAction SilentlyContinue }
+}
 $noNet = "Check your internet connection (open any website), turn off a VPN if you use one, then try again."
 
 Step "1/7 Looking for Python 3.12"
 $pyExe = $null
 $pyArgs = @()
 $otherVersions = @()
-# "py -3.12" is the Windows launcher; plain "python" is the fallback
-foreach ($try in @(@("py", "-3.12"), @("python"))) {
+$ownPython = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # where python.org's installer puts it
+foreach ($round in 1, 2) {
+    # "py -3.12" is the Windows launcher; plain "python" is the fallback
+    foreach ($try in @(@("py", "-3.12"), @("python"), @($ownPython))) {
+        try {
+            $extra = @($try | Select-Object -Skip 1)  # splatting an empty array passes nothing
+            $version = & $try[0] @extra --version 2>&1
+            if ("$version" -match "Python 3\.12") { $pyExe = $try[0]; $pyArgs = $extra; break }
+            if ("$version" -match "^Python \d") { $otherVersions += "$version" }
+        } catch { }
+    }
+    if ($pyExe -or $round -eq 2) { break }
+    Write-Host "Not found. Installing it from python.org, for your user only (about 27 MB). Other Python versions are left alone."
     try {
-        $extra = @($try | Select-Object -Skip 1)  # splatting an empty array passes nothing
-        $version = & $try[0] @extra --version 2>&1
-        if ("$version" -match "Python 3\.12") { $pyExe = $try[0]; $pyArgs = $extra; break }
-        if ("$version" -match "^Python \d") { $otherVersions += "$version" }
-    } catch { }
+        $code = Install-Signed "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe" "Python Software Foundation" `
+            "/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0 Shortcuts=0"
+        if ($code -ne 0) { Write-Host "The Python installer stopped with code $code." -ForegroundColor Yellow }
+    } catch { Write-Host "Python could not be installed: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 if (-not $pyExe) {
     $seen = if ($otherVersions) { "Only found: " + ($otherVersions -join ", ") + ". " } else { "" }
-    Fail "Python 3.12 not found. $seen" ("Install Python 3.12 from https://www.python.org/downloads/release/python-3129/ " +
+    Fail "Python 3.12 not found. $seen" ("Install Python 3.12 from https://www.python.org/downloads/release/python-31210/ " +
         "(tick 'Add python.exe to PATH' on the first screen), close and reopen PowerShell, then run setup again. " +
         "If you already installed it, turn off the Microsoft Store 'python.exe' app alias: Windows Settings > Apps > Advanced app settings > App execution aliases.")
 }
@@ -56,7 +80,7 @@ Write-Host ""
 & $py -m jarvis.packs wants-offline
 $hadOffline = $LASTEXITCODE -eq 0
 $global:LASTEXITCODE = 0
-if (-not $Offline -and -not $Online -and -not $hadOffline -and -not $env:CI -and -not [Console]::IsInputRedirected) {
+if (-not $Offline -and -not $Online -and -not $hadOffline -and $guided -and -not $env:JARVIS_SETUP_ANSWERS) {
     $Offline = (Read-Host "Add the Offline pack too? [y/N]") -match "^\s*y"
 }
 if ($Offline) {
@@ -72,6 +96,13 @@ if ($Offline) {
     Write-Host "Offline pack files are already on this PC: keeping and using them (nothing is removed)."
 } else {
     & $py -m jarvis.packs online  # remembers the choice, so nothing later promises offline chat
+}
+
+# The speech libraries need Microsoft's C++ files. Most PCs have them; a freshly installed Windows does not.
+if (-not (Test-Path "$env:SystemRoot\System32\msvcp140.dll")) {
+    Write-Host "Installing Microsoft's Visual C++ files (about 25 MB). Windows asks for permission: click Yes."
+    try { $code = Install-Signed "https://aka.ms/vs/17/release/vc_redist.x64.exe" "Microsoft Corporation" "/install /quiet /norestart" -Admin } catch { $code = $_.Exception.Message }
+    if (-not (Test-Path "$env:SystemRoot\System32\msvcp140.dll")) { Fail "Microsoft's Visual C++ files did not install ($code)." "Download and run https://aka.ms/vs/17/release/vc_redist.x64.exe" }
 }
 
 Step "3/7 Installing packages (about 0.9 GB, a few minutes)"
@@ -134,18 +165,17 @@ if ($LASTEXITCODE -eq 0) {
     if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: could not prepare Windows-MCP (PC control). Jarvis still works without it. Check the internet and run .\setup.ps1 again, or set PC_CONTROL=0 in .env." -ForegroundColor Yellow } else { Write-Host "PC control ready." }
 }
 
-Step "6/7 Checking your .env file"
+Step "6/7 Your settings"
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
     Write-Host "Created .env from .env.example"
 }
-$hasKey = Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet
-if (-not $hasKey) {
-    Write-Host "GEMINI_API_KEY is empty. Notepad is opening .env so you can paste it." -ForegroundColor Yellow
-    Start-Process notepad.exe ".env"
-} else {
-    Write-Host "GEMINI_API_KEY is set."
+if ($guided) {
+    # Asks only what is still missing. It never overwrites an answer you gave before.
+    & $py -m jarvis.firstrun
 }
+if (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet) { Write-Host "GEMINI_API_KEY is set." }
+else { Write-Host "GEMINI_API_KEY is empty. To add it:  powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode setup" -ForegroundColor Yellow }
 
 if ($Offline) {
     Step "Offline pack (each part says its size before it downloads)"
@@ -155,7 +185,9 @@ if ($Offline) {
     Write-Host "`n(Online-only install. To answer without internet later:  .\setup.ps1 -Offline  or the app's Storage page.)"
 }
 
-Step "7/7 Final check (python -m jarvis.doctor)"
+Step "7/7 Final checks"
+Write-Host "Offline check (the internet is blocked for this check only)..."
+& $py -m jarvis.firstrun --offline-check
 & $py -m jarvis.doctor
 $doctorFailed = $LASTEXITCODE -ne 0
 
@@ -171,4 +203,6 @@ if (-not $env:CI -and -not [Console]::IsInputRedirected -and -not (Get-Scheduled
         if ($LASTEXITCODE -ne 0) { Write-Host "Not installed. Everything else is; try again later with .\install-autostart.ps1" -ForegroundColor Yellow }
     }
 }
-Write-Host "Setup finished. Start Jarvis with:  .\run.ps1  (say hey jarvis; .\run.ps1 -Menu to pick a mode)" -ForegroundColor Green
+Write-Host "Setup finished. Start him with these two lines:" -ForegroundColor Green
+Write-Host "    cd '$PSScriptRoot'"
+Write-Host "    powershell -ExecutionPolicy Bypass -File .\run.ps1"

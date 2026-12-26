@@ -73,7 +73,7 @@ def main():
         for name, before, after in zip(("Click", "Key press", "Wait for a window"), slow, fast):
             row(name, before, after)
         old, new = [], []
-        for query in ("Sebokeng", "speed of light", "who wrote Macbeth"):
+        for query in ("London", "speed of light", "who wrote Macbeth"):
             old.append(timed(lambda: one_source(query))[0])
             new.append(timed(lambda: search.web_search(query))[0])
         row("Web search", old, new)

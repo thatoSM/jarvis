@@ -1,0 +1,98 @@
+name: First run
+
+# A new user's PC: no Python, no Jarvis, a user folder with a space in its name. The one install line runs, the guided setup gets its
+# answers from a file, and then the same line runs again on top.
+# NOT proven here: a real microphone, a real voice, a real Gemini key, Windows' own permission question. The runner has none of them.
+on:
+  pull_request:
+    paths: [".github/workflows/first-run.yml", "install.ps1", "setup.ps1", "run.ps1", "requirements.txt", "jarvis/firstrun.py", "jarvis/identity.py",
+            "jarvis/persona.py", "jarvis/micpick.py", "jarvis/enrol.py", "jarvis/packs.py", "jarvis/doctor.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-pc:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take Python off this machine and pack this branch the way GitHub's download does
+        run: |
+          git archive --format=zip --prefix=jarvis-main/ -o "$env:RUNNER_TEMP\branch.zip" HEAD
+          if (Test-Path C:\Windows\py.exe) { Rename-Item C:\Windows\py.exe py-hidden.exe }
+          foreach ($key in "HKLM:\SOFTWARE\Python", "HKLM:\SOFTWARE\WOW6432Node\Python", "HKCU:\SOFTWARE\Python") { Remove-Item $key -Recurse -Force -ErrorAction SilentlyContinue }
+          $clean = "C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0"
+          $jarvis = "$env:RUNNER_TEMP\New User\Jarvis"
+          "CLEAN_PATH=$clean", "JARVIS_HOME=$jarvis", "JARVIS_ZIP=$env:RUNNER_TEMP\branch.zip", "JARVIS_SETUP_ANSWERS=$env:RUNNER_TEMP\answers.txt" |
+            Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          $env:PATH = $clean
+          foreach ($name in "python", "py", "git") { if (Get-Command $name -ErrorAction SilentlyContinue) { throw "$name is still here" } }
+
+      - name: 1. The install line, with a made-up key that Google must refuse
+        run: |
+          $ErrorActionPreference = "Continue"
+          $env:PATH = $env:CLEAN_PATH
+          # key (refused), no key, name, mic: yes, try again: no, assistant's name, voice 1, use it (no mic, so no question about your voice)
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value "made-up-key-0000000000", "", "Sam", "y", "n", "Athena", "1", "y"
+          $line = "Get-Content -Raw '$PWD\install.ps1' | Invoke-Expression; 'the window is still open'"
+          powershell -NoProfile -Command $line 2>&1 | Tee-Object -Variable lines | Out-Host
+          $out = $lines | Out-String
+          foreach ($want in "Installing it from python.org", "Google refused that key", "no microphone", "Kore it is", "Offline hearing and voice: work",
+                            "GEMINI_API_KEY is empty", "SETUP NOT FINISHED", "the window is still open") {
+            if ($out -notmatch $want) { throw "not in the output: $want" }
+          }
+          if ($out -match "made-up-key") { throw "the key was shown" }
+          Set-Location $env:JARVIS_HOME
+          if ((& .\venv\Scripts\python.exe --version) -notmatch "3\.12") { throw "wrong Python" }
+          $env_ = Get-Content .env -Raw
+          if ($env_ -match "made-up-key") { throw "a refused key was saved" }
+          if ($env_ -notmatch "(?m)^JARVIS_USER_NAME=Sam") { throw "the name was not saved" }
+          $identity = Get-Content data\identity.json -Raw | ConvertFrom-Json
+          if ($identity.name -ne "Athena" -or $identity.voice -ne "Kore") { throw "the assistant's name or voice was not saved" }
+          if (-not (Test-Path "voices\$($identity.offline_voice).onnx")) { throw "the offline voice is missing" }
+          exit 0
+
+      - name: 2. Again, now with a key; what was there must survive
+        run: |
+          $ErrorActionPreference = "Continue"
+          $env:PATH = $env:CLEAN_PATH
+          $env:JARVIS_SKIP_MODEL_CHECK = "1"  # there is no real key here
+          Set-Location $env:JARVIS_HOME
+          Add-Content .env "FOLLOWUP_SECONDS=12"
+          Set-Content data\voiceprint.npz "a voice"
+          Set-Content data\my-rules.txt "a rule"
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value "made-up-key-1111111111", "n"
+          Get-Content -Raw "$env:GITHUB_WORKSPACE\install.ps1" | Invoke-Expression 2>&1 | Tee-Object -Variable lines | Out-Host
+          $out = $lines | Out-String
+          if ($out -notmatch "Setup finished") { throw "setup did not finish" }
+          if ($out -match "made-up-key") { throw "the key was shown" }
+          if ($out -match "Another name") { throw "it asked for the name again" }
+          $env_ = Get-Content .env -Raw
+          foreach ($want in "GEMINI_API_KEY=made-up-key-1111111111", "JARVIS_USER_NAME=Sam", "FOLLOWUP_SECONDS=12") {
+            if ($env_ -notmatch "(?m)^$want") { throw "missing from .env: $($want.Split('=')[0])" }
+          }
+          if ((Get-Content data\voiceprint.npz) -ne "a voice" -or (Get-Content data\my-rules.txt) -ne "a rule") { throw "data was changed" }
+          if ((Get-Content data\identity.json -Raw | ConvertFrom-Json).name -ne "Athena") { throw "the name was lost" }
+          exit 0
+
+      - name: 3. The questions on request, Enter for everything - not one byte of the settings changes
+        run: |
+          $ErrorActionPreference = "Continue"
+          $env:PATH = $env:CLEAN_PATH
+          Set-Location $env:JARVIS_HOME
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value ""
+          $files = ".env", "data\identity.json", "data\voiceprint.npz"
+          $before = (Get-FileHash $files).Hash -join ","
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 -Mode setup
+          if ($LASTEXITCODE -ne 0) { throw "the offline check failed" }
+          if (((Get-FileHash $files).Hash -join ",") -ne $before) { throw "a setting changed" }
+          exit 0
