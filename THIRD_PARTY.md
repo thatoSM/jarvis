@@ -27,6 +27,8 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | `nomic-embed-text` (optional, notes search) | Apache-2.0 |
 | Kokoro-82M (optional voice) | Apache-2.0 |
 | Gemini (online service, not downloaded) | Google's API terms |
+| Groq (online service, optional backup brain) | Groq's API terms |
+| Your own wake model (`tools/train_wake.py`) | Trained with openWakeWord's public features (CC BY-NC-SA 4.0) and the Piper `libritts_r` voice (CC BY 4.0): personal, non-commercial use |
 
 ## Python packages
 

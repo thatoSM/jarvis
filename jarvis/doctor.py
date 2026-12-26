@@ -209,6 +209,14 @@ def _gemini_model():
         "(GEMINI_MODEL is the main one, GEMINI_FALLBACK_MODEL the backup). Other errors: check your key and internet")
 
 
+def _groq():
+    if not config.GROQ_API_KEY:
+        return  # optional
+    from .firstrun import check_groq
+    if check_groq(config.GROQ_API_KEY) == "refused":
+        yield "WARN", "Groq refused GROQ_API_KEY, so there is no backup brain", "Make a new key at https://console.groq.com/keys and run .\\run.ps1 -Mode setup"
+
+
 def _looks_not_found(text):
     low = text.lower()
     return "not found" in low or "not supported for" in low or "404" in low
@@ -354,7 +362,7 @@ def _python():
 def run() -> int:
     identity.filter_console()
     problems = {"FAIL": 0, "WARN": 0}
-    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _live, _live_voice, _speaker, _pc_control, _ollama, _gpu, _audio):
+    for check in (_python, _packages, _kokoro, _voice, _whisper_model, _whisper_loaded, _mic_gain, _wake_models, _env_key, _gemini_model, _groq, _live, _live_voice, _speaker, _pc_control, _ollama, _gpu, _audio):
         for level, what, fix in check():
             problems[level] += 1
             print(f"[{level}] {what}\n       Fix: {fix}")

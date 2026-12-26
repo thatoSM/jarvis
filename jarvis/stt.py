@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from . import config, identity, gpumanager, followup, guard, packs
+from . import config, identity, gpumanager, followup, guard, packs, words
 from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
@@ -172,7 +172,7 @@ class Transcriber:
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /
         compression numbers Whisper gives each segment decide whether to believe it."""
-        return self._hear(audio, config.WHISPER_HOTWORDS)
+        return self._hear(audio, words.hotwords(config.WHISPER_HOTWORDS))
 
     def _hear(self, audio, hotwords, quiet=False) -> guard.Heard:
         peak = followup.peak_level(audio) if len(audio) else 0.0
