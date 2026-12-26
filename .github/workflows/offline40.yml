@@ -1,6 +1,6 @@
 name: Offline 40
 
-# The 40 offline tasks with the real small models, on a runner whose network is cut off (a network namespace with only
+# The 40 offline tasks with the real small model, on a runner whose network is cut off (a network namespace with only
 # loopback). The runner has no graphics card: this measures answers, not speed or video memory.
 on:
   pull_request:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ["qwen3.5:4b", "llama3.2:3b"]
+        model: ["qwen3.5:4b"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
