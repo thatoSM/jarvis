@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
+from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, quiet, runtime, speakerid, stages, status, stopflag, trace
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -28,7 +28,7 @@ def _still_working(speaker):
         import numpy as np
         import sounddevice as sd
         from .live import soft_tick
-        sd.play(np.frombuffer(soft_tick(), dtype=np.int16), 24000)
+        sd.play(quiet.silence(np.frombuffer(soft_tick(), dtype=np.int16)), 24000)
     except Exception:
         pass
 
@@ -250,6 +250,8 @@ def timer_notifier(speaker):
             while speaker.is_speaking():
                 time.sleep(0.5)
             speaker.speak(text)
+            if quiet.is_urgent():
+                speaker.wait()  # sound stays allowed until the last word of it has played
     return ring
 
 

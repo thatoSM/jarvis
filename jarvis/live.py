@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -81,7 +81,7 @@ SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search"
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
-               "tell_when_appears", "close_when_appears", "stop_watching_windows"}
+               "tell_when_appears", "close_when_appears", "stop_watching_windows", "quiet_mode"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
@@ -308,7 +308,7 @@ class Player:
                 continue
             self._playing = True
             try:
-                samples = np.frombuffer(pcm, dtype=np.int16)
+                samples = quiet.silence(np.frombuffer(pcm, dtype=np.int16))
                 self.level = float(np.sqrt(np.mean((samples / 32768.0) ** 2))) if len(samples) else 0.0
                 look.now.voice(samples, RECV_RATE)
                 for at in range(0, len(samples), RECV_RATE // 50):  # 20 ms at a time, so the canceller stays in step

@@ -56,7 +56,7 @@ What each one does that Jarvis did not, and what was decided. Rule: free, works 
 | Deep research that checks quotes against saved pages | **Built**: up to 10 minutes, numbered sources, numbers that point nowhere removed, quotes not found in the pages marked. Web pages only, no PDFs |
 | Scheduled briefings and routines | **Built**: "every morning, open X and tell me Y" |
 | News watches and check-ins that start by themselves | Not built. A routine can ask for the news at a set time |
-| Quiet hours | Not built |
+| Quiet hours | **Built** (`jarvis/quiet.py`): "quiet after 23:00", "do not disturb" (also in the tray), and by itself in calls and full-screen games. Replies show as text; only reminders you marked urgent are heard. Not yet tried on a real PC |
 | Agents you define in Markdown files | Not built |
 | Plugins: drop a .py file into a folder | Not built on purpose: a stranger's code would run on your PC with your files |
 | Many model providers (LM Studio, vLLM, OpenAI, OpenRouter and more) | Gemini and Ollama only. Groq is being added separately. The others are paid or repeat Ollama |

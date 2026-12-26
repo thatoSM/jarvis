@@ -285,6 +285,9 @@ nothing leaves the PC. Password boxes, `.env` and key files and terminals are ne
 replayed: he stops there and hands it to you. Steps are found by name, so a job that needs exact screen positions or dragging
 will not work.
 
+## Quiet hours and do not disturb
+Say "quiet after 23:00" (ends at 07:00), "quiet from 22:00 to 06:00", "do not disturb", "do not disturb for an hour", "you can talk again" or "turn off quiet hours". The tray menu has **Do not disturb** too. He also goes quiet by himself while a call app (Teams, Zoom, Discord, WhatsApp, a browser and so on) uses the microphone, and during a full-screen game; "auto quiet off" stops that. In quiet time he still listens and answers, on screen only. Only a reminder you marked urgent is heard: "make that reminder urgent", or ask for an urgent reminder.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
