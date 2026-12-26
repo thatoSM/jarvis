@@ -296,10 +296,8 @@ class LiveFlow(unittest.TestCase):
 
 
 class Models(unittest.TestCase):
-    def test_gemini_4_live_is_tried_first_and_the_old_models_stay_as_fallback(self):
-        self.assertEqual(config.LIVE_MODELS[0], "gemini-4-live")
-        self.assertIn("gemini-3.1-flash-live-preview", config.LIVE_MODELS)
-        self.assertIn("gemini-2.5-flash-native-audio-preview-12-2025", config.LIVE_MODELS)
+    def test_one_model_unless_the_env_file_says_more(self):
+        self.assertEqual(config.LIVE_MODELS, ["gemini-4-live"])
 
     def test_quota_or_permission_errors_fall_to_the_next_model_and_the_bad_one_is_skipped_for_an_hour(self):
         from tests.test_live import FakeConnect

@@ -874,7 +874,7 @@ class LiveSession:
         """Try the models in order until one connects. Only 'model not found / not supported' moves on to the next."""
         connector = self._connector()
         last = None
-        for name in ([self.model] if self.model else []) + [m for m in self.models if m != self.model]:
+        for name in [self.model] if self.model else self.models:  # one model from the first conversation until you quit
             if self._bad.get(name, 0) > self.clock():
                 continue
             types = self._types()
@@ -906,8 +906,7 @@ class LiveSession:
             except Exception as err:
                 last = err
                 text = str(err).lower()
-                # WHY quota / permission / billing also move on: gemini-4-live may not be free on every key. Jarvis never
-                # enables billing: it just uses the next model on the list (and does not retry this one for an hour).
+                # WHY quota / permission / billing too: Jarvis never enables billing. Without a model he uses Whisper for an hour.
                 if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument", "quota",
                                            "429", "exhausted", "permission", "403", "billing", "free tier", "not available")):
                     say(f"(live: model {name} is not available: {str(err)[:120]})")

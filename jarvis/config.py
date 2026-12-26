@@ -20,7 +20,7 @@ GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
-LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live,gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025").split(",") if m.strip()]  # tried in order. The last two are free on the Gemini API pricing page; gemini-4-live is NOT on that page (a third-party site says free): if your key may not use it, Live skips it (quota/permission/not found) and falls to the next, never to a paid call
+LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live").split(",") if m.strip()]  # one model, so his hearing and voice never change during an evening. More than one in .env = tried in order at the start only
 LIVE_VOICE = os.getenv("LIVE_VOICE", "").strip()  # a Gemini Live voice name, e.g. Kore or Puck. Empty = Gemini's default voice (unchanged). Hear them: run.ps1 -Mode voices
 # Google decides when you have finished speaking. HIGH + a short silence = a faster answer, but a pause can end your turn.
 LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()  # HIGH, LOW, or empty = Google's default
