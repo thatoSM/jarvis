@@ -2,6 +2,7 @@
 The real install on a clean Windows machine is .github/workflows/first-run.yml."""
 import contextlib
 import io
+import os
 import re
 import tempfile
 import unittest
@@ -86,6 +87,7 @@ class TheKey(Base):
     def test_what_google_says_decides(self):
         class Refused(Exception):
             code = 400
+        os.environ.pop("JARVIS_SKIP_MODEL_CHECK", None)
         for error, expected in ((Refused(), "refused"), (OSError("no internet"), "unknown")):
             client = mock.Mock()
             client.models.list.side_effect = error
@@ -96,6 +98,28 @@ class TheKey(Base):
         with mock.patch("sys.stdin.isatty", return_value=True, create=True), mock.patch("getpass.getpass", return_value="\x16"), \
                 mock.patch.object(firstrun, "clipboard", return_value=KEY + "\n"):
             self.assertEqual(firstrun.Asker().secret("Paste"), KEY)
+
+
+    def test_the_client_is_still_open_when_it_asks(self):
+        """The real library closes a client that nobody holds; every key then looked "not checked"."""
+        os.environ.pop("JARVIS_SKIP_MODEL_CHECK", None)
+        closed = []
+
+        class Client:
+            def __init__(self, api_key):
+                self.models = Models()
+
+            def __del__(self):
+                closed.append(1)
+
+        class Models:
+            def list(self):
+                return iter(["m"]) if not closed else self.fail()
+
+            def fail(self):
+                raise RuntimeError("closed")
+        with mock.patch("google.genai.Client", Client):
+            self.assertEqual(firstrun.check_key(KEY), "ok")
 
 
 class TheGuide(Base):

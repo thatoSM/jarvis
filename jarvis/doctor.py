@@ -115,7 +115,7 @@ def _whisper_loaded():
         print("[info] Whisper: no start recorded yet (start Jarvis once)")
         return
     print(f"[info] Whisper at last start ({when}): {text}")
-    if kind == "CPU fallback" and config.WHISPER_DEVICE != "cpu":
+    if kind == "CPU fallback" and config.WHISPER_DEVICE != "cpu" and packs.wants_offline():  # the online install always uses the small model
         yield "WARN", f"Whisper is on the weaker CPU model: {text}", (
             "Close other GPU programs / let the GPU cool, then Restart Jarvis from the tray. Or set WHISPER_DEVICE=cpu to make it deliberate")
 
@@ -315,11 +315,11 @@ def _gpu():
     from . import gpu
     info = gpu.read()
     if info is None:
-        if config.WHISPER_DEVICE in ("cuda", "auto"):
+        if config.WHISPER_DEVICE == "cuda" or (config.WHISPER_DEVICE == "auto" and packs.wants_offline()):
             yield "WARN", f"WHISPER_DEVICE={config.WHISPER_DEVICE} but nvidia-smi found no NVIDIA GPU: Whisper will use the CPU model ({config.WHISPER_CPU_MODEL}), which mishears more", (
                 "Update your NVIDIA driver (https://www.nvidia.com/drivers)")
         else:
-            print("[info] No NVIDIA GPU found by nvidia-smi (fine: WHISPER_DEVICE=cpu)")
+            print(f"[info] No NVIDIA GPU found by nvidia-smi (fine: he hears you with {config.WHISPER_CPU_MODEL} on the processor)")
         return
     free = info.total_mb - info.used_mb
     print(f"[info] GPU {info.name}: {info.temp_c} C, VRAM {info.used_mb}/{info.total_mb} MB used ({free} MB free). Whisper {config.WHISPER_MODEL} wants about {config.WHISPER_VRAM_MB} MB free, WHISPER_DEVICE={config.WHISPER_DEVICE}")
