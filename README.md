@@ -1,5 +1,67 @@
 # Jarvis
 
+**A free voice assistant for Windows that hears you, answers, and does things on your PC.**
+
+*Demo video (2 minutes): not recorded yet.*
+
+## Scorecard
+
+Ten points decide whether it is finished. A point passes only after real use on a real PC. Automatic tests with made-up
+cases show no failure, but that is not proof, so every point is still **unproven**.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | Hearing: first time, with TV or noise, can be interrupted | Unproven |
+| 2 | Talking: any words, ends when you mean it | Unproven |
+| 3 | Starts safe preparation while you are still talking | Unproven |
+| 4 | Controls any app | Unproven |
+| 5 | Helps with what is in front of you, never in a real game | Unproven |
+| 6 | Never says "done" unless checked, asks before risky steps | Unproven |
+| 7 | Recovers from lost internet, works offline | Unproven (offline goodbyes can be missed) |
+| 8 | Starts by itself at logon, no terminal | Unproven |
+| 9 | Learns from "that was wrong" | Unproven (offline: 14 of 18 corrections noticed on a test machine) |
+| 10 | Holds up over a whole evening | Unproven |
+
+Check it on your own logs: `.\run.ps1 -Mode scorecard`.
+
+## Before and after
+
+Measured on test machines on 26 December 2026, **not on a real PC**.
+
+| Measure | Before | After |
+|---|---|---|
+| Wait after a short sentence | 1.6 s | 0.6 s |
+| Wait after a long sentence | 2.2 s | 1.2 s |
+| One screen check during a PC job | 0.25 s | 0.04 s |
+| 40 offline tasks: passed, time each | 38 of 40, 14.8 s | 39 of 40, 9.9 s |
+| PC control benchmark passes | 87 of 102 | 87 of 102 (no change) |
+| Time for a whole PC job | Unproven | Unproven |
+| Failed actions in real use | 14 of 39 (replay of one evening, 25 December) | Unproven |
+
+## Install
+
+Run `JarvisSetup.exe` and follow the questions. Get it from GitHub > Actions > **Installer** > the newest green run >
+**JarvisSetup**. It is not code-signed, so Windows may say "Windows protected your PC": click **More info**, then
+**Run anyway**. Details and the one-line install are under [Quick start](#quick-start-any-windows-10-or-11-pc).
+
+## How it works
+
+```mermaid
+flowchart LR
+  Mic[Microphone] --> Wake["Wake word (on your PC)"]
+  Wake --> Lock["Speaker lock (optional)"]
+  Lock -->|online| Live[Gemini Live]
+  Lock -->|otherwise| Whisper["Whisper (on your PC)"]
+  Whisper --> Brain["Gemini, then Groq (optional), then Ollama (on your PC)"]
+  Live --> Tools["Tools with checks and yes/no"]
+  Brain --> Tools
+  Tools --> PC["Apps, screen, files, web, notes"]
+  Live --> Voice[Speaker and app]
+  Brain --> Voice
+```
+
+## What it is
+
 A voice assistant for **Windows**. Say "hey jarvis", then ask.
 
 **What he does:** answers questions, reads your screen when you ask, opens apps and websites, sets timers, keeps notes and facts,
@@ -20,6 +82,8 @@ Measured on a clean Windows machine: **online-only about 2.0 GB; with the Offlin
 **Without a graphics card:** speech is turned into text on the processor with a smaller model (`small.en`), which is slower and
 less accurate. Chat, tools and Gemini work the same. The optional offline model (Ollama) is slow without one. Not tested on a
 PC with no graphics card.
+
+**Groq (only if you add `GROQ_API_KEY`):** the text of what you said and the context are sent to Groq when Gemini cannot answer.
 
 **What is sent to Google:**
 - Your voice after the wake word, when Gemini Live is used.
