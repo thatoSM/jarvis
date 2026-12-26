@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, intent, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, intent, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -38,24 +38,15 @@ class OllamaError(RuntimeError):
 
 class OllamaBrain:
     name = "ollama"
-    preferred = None  # the model asked for; self.model is what the current request really uses
 
     def __init__(self, host=None, model=None):
         self.host = (host or config.OLLAMA_URL).rstrip("/")
-        self.model = self.preferred = model or config.OLLAMA_MODEL
+        self.model = model or config.OLLAMA_MODEL
         self._touched = None  # monotonic time of the last question or warm-up
         local_tools = local_tool_functions()
         self.tools = {f.__name__: request.recorded(f) for f in local_tools}
         self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
-
-    def _on_card(self):
-        """Is this model already loaded (its memory is then already counted as used)?"""
-        try:
-            with urllib.request.urlopen(self.host + "/api/ps", timeout=1) as response:
-                return any(m.get("name") == self.model and m.get("size_vram") for m in json.load(response).get("models", []))
-        except Exception:
-            return False
 
     def load_history(self):
         self.history = [
@@ -75,9 +66,7 @@ class OllamaBrain:
 
         def load():
             try:
-                body = {"model": self.model, "keep_alive": config.OLLAMA_KEEP_ALIVE, "prompt": ""}
-                request = urllib.request.Request(self.host + "/api/generate", json.dumps(body).encode(), {"Content-Type": "application/json"})
-                urllib.request.urlopen(request, timeout=config.OLLAMA_TIMEOUT).close()
+                self._post(self._request_body([])).close()  # the same settings as a question, or it would be loaded twice
             except Exception:
                 pass  # not running or no such model: the real question will say so, with the fix
         threading.Thread(target=load, daemon=True).start()
@@ -192,46 +181,28 @@ class OllamaBrain:
         finally:
             intent.set_local(False)
 
-    def _pick_model(self):
-        """The preferred model when it fits on the card now, else the small fallback. Whisper is never pushed off the card."""
-        preferred, small = self.preferred or self.model, config.OLLAMA_FALLBACK_MODEL
-        self.model = preferred
-        card = gpu.read()
-        if card is None:  # no NVIDIA card: Ollama decides by itself
-            return None
-        ok, why = (gpumanager.heavy_work_allowed(card) if self._on_card() else gpumanager.fits(self.model, card))
-        if not ok and self.model != small:
-            print(f"(Offline brain: using {small} instead of {self.model}: {why}.)")
-            self.model = small
-            ok, why = (gpumanager.heavy_work_allowed(card) if self._on_card() else gpumanager.fits(self.model, card))
-        return None if ok else why
-
-    def _request_body(self, messages, why):
+    def _request_body(self, messages):
         hidden = ONLINE_ONLY if offline.is_offline() or config.FORCE_OFFLINE else ()
-        body = {"model": self.model, "messages": messages, "stream": True,
+        return {"model": self.model, "messages": messages, "stream": True,
                 "tools": [t for t in self.schemas if t["function"]["name"] not in hidden],
                 "think": False,  # thinking models would "think" for seconds before answering
                 "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
-                "options": {"num_ctx": config.OLLAMA_NUM_CTX, "temperature": 0.3}}
-        if why:
-            body["options"]["num_gpu"] = 0  # run on the processor instead of running out of video memory
-            print(f"(Offline model on the processor: {why}.)")
-        return body
+                "options": ollama_api.options(self.model)}
 
     def _stream(self, messages):
-        body = self._request_body(messages, self._pick_model())
+        body = self._request_body(messages)
         try:
             response = self._post(body)
         except urllib.error.HTTPError as err:
             detail = err.read().decode("utf-8", "replace")
-            if err.code == 404 and self.model != config.OLLAMA_FALLBACK_MODEL:  # not downloaded: the small one answers
+            if err.code == 404 and self.model != config.OLLAMA_FALLBACK_MODEL:  # not downloaded: an older install has the small one
                 print(f"(Offline brain: {self.model} is not downloaded, using {config.OLLAMA_FALLBACK_MODEL}.)")
                 body["model"] = config.OLLAMA_FALLBACK_MODEL
                 try:
                     response = self._post(body)
                 except urllib.error.HTTPError:
                     raise self._http_error(err, detail) from None  # neither is there: name the one that was asked for
-                self.model = self.preferred = body["model"]
+                self.model = body["model"]
             elif err.code == 400 and "think" in detail:  # this model has no thinking mode: ask again without it
                 body.pop("think")
                 response = self._post_checked(body)
@@ -252,7 +223,14 @@ class OllamaBrain:
     def _post(self, body):
         request = urllib.request.Request(self.host + "/api/chat", json.dumps(body).encode(),
                                          {"Content-Type": "application/json"})
-        return urllib.request.urlopen(request, timeout=config.OLLAMA_TIMEOUT)
+        try:
+            return urllib.request.urlopen(request, timeout=config.OLLAMA_TIMEOUT)
+        except urllib.error.HTTPError:
+            raise
+        except urllib.error.URLError:
+            if not ollama_api.start():
+                raise
+            return urllib.request.urlopen(request, timeout=config.OLLAMA_TIMEOUT)
 
     def _post_checked(self, body):
         try:

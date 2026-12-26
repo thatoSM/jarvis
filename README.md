@@ -199,9 +199,9 @@ git pull
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
 
-Setup (free): install Ollama from https://ollama.com/download, then `ollama pull llama3.2:3b` (2.0 GB) and run `python -m jarvis --offline`.
+Setup (free): install Ollama from https://ollama.com/download, then `ollama pull qwen3.5:4b` (3.4 GB) and run `python -m jarvis --offline`.
 
-**Which offline model.** `.\run.ps1 -Mode modelbench` loads Whisper large-v3-turbo first and then measures on your card. `qwen3.5:4b` (Apache 2.0, about 3.4 GB to download, asked first) becomes the offline brain only if the total stays under 5.8 GB with all of it on the card; the result is saved in `data\offline-model.json`. Otherwise it stays `llama3.2:3b`, and Whisper is never made smaller to make room. While running, if there is not enough room (another program is using the card) or the model is missing, `llama3.2:3b` answers instead and the log says so. `OLLAMA_MODEL` in `.env` overrides all of this.
+**Which offline model.** `.\run.ps1 -Mode modelbench` measures how much video memory it takes on your card, beside Whisper. The offline brain is `qwen3.5:4b` (Apache 2.0). Before every load Jarvis looks at the card: as many layers as fit under 5.8 GB go on it and the rest run on the processor (slower, same model); during a game or above the heat limit all of it runs on the processor. If Ollama is installed but closed, Jarvis starts it without a window. `llama3.2:3b` answers only when `qwen3.5:4b` is not downloaded. `OLLAMA_MODEL` in `.env` overrides the choice.
 
 **Facts.** Offline answers about the world either quote the offline encyclopedia and name the article, or start with "From memory, not checked:". The encyclopedia is optional: `.\run.ps1 -Mode encyclopedia` asks, then downloads Simple English Wikipedia without pictures (about 1 GB, CC BY-SA 4.0) and its reader `libzim` (GPL-3.0). A small model can still be wrong from memory; the label is there so you know to check.
 
@@ -300,7 +300,7 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 
 ## GPU-safe defaults
 
-Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU (int8), the offline model is `llama3.2:3b` (nothing over 4B by default), Ollama frees the model 60 s after the last question (`OLLAMA_KEEP_ALIVE`), and the avatar only opens with `--avatar`. `.\run.ps1 -Mode doctor` prints the GPU temperature and VRAM (read with `nvidia-smi`) and warns at 80 C (`GPU_WARN_C`).
+Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU (int8), the offline model is `qwen3.5:4b` (nothing over 4B by default, and only the part that fits goes on the card), Ollama frees the model 60 s after the last question (`OLLAMA_KEEP_ALIVE`), and the avatar only opens with `--avatar`. `.\run.ps1 -Mode doctor` prints the GPU temperature and VRAM (read with `nvidia-smi`) and warns at 80 C (`GPU_WARN_C`).
 
 ## Speech notes
 

@@ -117,8 +117,8 @@ class OllamaWarmTests(unittest.TestCase):
             if LOADS:
                 break
             threading.Event().wait(0.05)
-        self.assertEqual([path for path, _ in LOADS], ["/api/generate"])
-        self.assertEqual(LOADS[0][1]["prompt"], "")  # empty prompt = load only, generate nothing
+        self.assertEqual([path for path, _ in LOADS], ["/api/chat"])
+        self.assertEqual(LOADS[0][1]["messages"], [])  # no messages = load only, generate nothing
         self.assertEqual(LOADS[0][1]["model"], "fake:1b")
 
     def test_warm_failure_is_silent(self):

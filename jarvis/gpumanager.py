@@ -41,6 +41,21 @@ def heavy_work_allowed(info=None, gaming=None):
     return True, ""
 
 
+def need_mb(model):
+    """Video memory `model` takes: measured on this PC by modelbench, else the table."""
+    measured = config.offline_verdict()
+    if measured.get("model") == model and measured.get("model_mb"):
+        return measured["model_mb"]
+    return next((mb for name, mb in NEED_MB.items() if model.startswith(name)), 3000)
+
+
+def layers_on_card(model, blocks, info):
+    """How many of the model's layers may go on the card: None = all of them. The rest runs on the processor, so the same
+    model answers whatever else is using the card, and the desktop always keeps its share."""
+    room, need = info.total_mb - (6144 - LIMIT_MB) - info.used_mb, need_mb(model)
+    return None if room >= need else int(blocks * max(0, room) / need)
+
+
 def fits(model, info=None, gaming=None):
     """(True, "") when `model` may be loaded on the graphics card now, else (False, why)."""
     info = info or gpu.read()
@@ -49,13 +64,7 @@ def fits(model, info=None, gaming=None):
     ok, why = heavy_work_allowed(info, gaming)
     if not ok:
         return False, why
-    measured = config.offline_verdict()
-    if measured.get("model") == model and measured.get("model_mb"):  # a real number from this PC beats the table
-        total = info.used_mb + measured["model_mb"]
-        if total > LIMIT_MB:
-            return False, f"{model} would take video memory use to {total} MB, over {LIMIT_MB}"
-        return True, ""
-    need = next((mb for name, mb in NEED_MB.items() if model.startswith(name)), 3000)
+    need = need_mb(model)
     free = info.total_mb - info.used_mb
     if free < need + SPARE_MB:
         return False, f"only {free} MB of video memory is free and {model} needs about {need}"

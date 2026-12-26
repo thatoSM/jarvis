@@ -11,7 +11,7 @@ from jarvis import config, doctor, gpu
 
 class Defaults(unittest.TestCase):
     def test_defaults_are_gpu_safe(self):
-        self.assertEqual(config.OLLAMA_MODEL, "llama3.2:3b")
+        self.assertEqual(config.OLLAMA_MODEL, "qwen3.5:4b")
         self.assertEqual(config.OLLAMA_KEEP_ALIVE, "60s")
         # Whisper defaults are checked in tests/test_stt_accuracy.py (CI overrides them by environment)
         self.assertEqual(config.GPU_WARN_C, 80)
