@@ -344,11 +344,11 @@ class Pictures(Base):
     def test_the_sight_sign_is_left_out_of_screenshots(self):
         import sys
 
-        from jarvis import sight, tkhost, winhide
+        from jarvis import sight, tkhost
         self.patch(tkhost, "toplevel", lambda root: mock.MagicMock(winfo_screenwidth=lambda: 1920, winfo_reqwidth=lambda: 300))
         self.patch(tkhost, "on_shutdown", lambda fn: None)
         with mock.patch.dict(sys.modules, {"tkinter": mock.MagicMock()}), \
-                mock.patch.object(winhide, "leave_out_of_pictures", create=True) as left_out:
+                mock.patch.object(tkhost, "leave_out_of_pictures") as left_out:
             sight.TkSign()._apply(None, "on", "")
         left_out.assert_called_once()
 

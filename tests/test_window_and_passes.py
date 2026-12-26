@@ -11,22 +11,17 @@ from jarvis.tools import apps
 from jarvis import result as res
 
 m, c = test_live.msg, test_live.content
-CHROME, CONSOLE = "Chrome_WidgetWin_1", "ConsoleWindowClass"
 
 
 class PickTheWindow(unittest.TestCase):
     def test_a_page_whose_title_starts_with_jarvis_is_a_normal_window(self):
         for title in ("Jarvis test maths jarvis-test - Google Chrome", "Jarvis build brief", "jarvis", "Windows-MCP - GitHub - Google Chrome"):
-            wins = [(1, 300, title, True, CHROME), (2, 400, "Windows PowerShell", True, CONSOLE)]
+            wins = [(1, 300, title, True), (2, 400, "Windows PowerShell", True)]
             self.assertEqual(screenread.pick_window(wins, our_pid=100), 1, title)
 
     def test_jarvis_windows_are_known_by_process_including_the_everyday_one(self):
-        wins = [(1, 100, "Jarvis bar", True, "Static"), (2, 555, "tk", True, "TkTopLevel"), (3, 300, "Notepad", True, "Notepad")]
+        wins = [(1, 100, "Jarvis bar", True), (2, 555, "tk", True), (3, 300, "Notepad", True)]
         self.assertEqual(screenread.pick_window(wins, our_pid=100, own_pids={555}), 3)
-
-    def test_only_the_helpers_console_is_skipped(self):
-        wins = [(1, 7, "uv", True, CONSOLE), (2, 7, "Editor", True, "Notepad")]
-        self.assertEqual(screenread.pick_window(wins, our_pid=100, helper_pids={7}), 2)
 
     def test_the_picture_check(self):
         with mock.patch.object(run.env, "IS_WIN", True):

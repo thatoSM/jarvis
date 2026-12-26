@@ -12,4 +12,3 @@ Ideas that cannot be done with free software alone. Nothing here is built yet.
 
 ## From the PC log (not started)
 - Screen reading speaks only after the whole JSON answer; streaming the first sentence needs a different prompt format.
-- winhide.py (hide by class) is now only a backup; confirm on Windows 11 with Windows Terminal as default that no console appears at all.

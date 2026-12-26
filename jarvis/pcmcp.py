@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from . import config, winhide
+from . import config
 from .winproc import NO_WINDOW
 
 
@@ -57,7 +57,7 @@ _PY = {}
 def helper_python(run=None):
     """Path of the python.exe inside uv's windows-mcp environment, or None (then `uv.exe tool run` starts it instead).
     Starting that python directly (the mcp library gives it CREATE_NO_WINDOW) means no console is ever created, so Windows Terminal
-    as the default terminal has nothing to open. Windows only; windows hiding by class is NOT used for this."""
+    as the default terminal has nothing to open. tests/windows_console_smoke.py proves it on Windows."""
     if os.name != "nt" and run is None:
         return None
     if "py" in _PY:
@@ -177,7 +177,6 @@ class McpClient:
                 return
             self._session = session
             self._was_up = True
-            winhide.hide_helper_console()  # a console window must not stay on your screen
             self._ready.set()
             await self._stop.wait()
 

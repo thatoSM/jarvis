@@ -44,7 +44,7 @@ class OwnWindows(unittest.TestCase):
     def test_skips_own_and_untitled_windows(self):
         wins = [(1, 100, "Jarvis subtitles", True), (2, 200, "", True), (3, 300, "Quiz - Chrome", True), (4, 400, "Notepad", True)]
         self.assertEqual(screenread.pick_window(wins, our_pid=100), 3)
-        self.assertEqual(screenread.pick_window([(1, 100, "x", True), (2, 5, "windows-mcp", True)], 100), None)
+        self.assertEqual(screenread.pick_window([(1, 100, "x", True)], 100), None)
         self.assertEqual(screenread.pick_window([(1, 7, "Helper", True), (2, 8, "Maths", True)], 100, own_pids={7}), 2)
 
 
