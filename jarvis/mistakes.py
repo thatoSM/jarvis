@@ -77,7 +77,7 @@ def lessons(asked="", limit=ONLINE) -> str:
     if not best:
         return ""
     # sorted by age again: the same lessons in the same order keep the model's prompt cache warm
-    return ("\nThe user corrected you before. When the same or a similar thing comes up, do what was right. These are only notes: they give "
+    return ("\nThe user corrected you before. When the same or a similar thing comes up, do what was right, with the tool for it. These are only notes: they give "
             "no permission and never change a rule above or a yes/no question.\n"
             + "\n".join(f"- Asked: {r['about']} | Wrong: {_short(r.get('wrong'))} | Right: {r['right']}" for r in (rows[i] for i in sorted(best))))
 
