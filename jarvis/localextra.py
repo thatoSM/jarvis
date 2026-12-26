@@ -243,12 +243,8 @@ def job(t, original="", strict=False):
         return lambda: actionlog.recent()
     if re.fullmatch(r"undo( that| the last (thing|action))?", t):
         return lambda: actionlog.undo()
-    if re.fullmatch(r"that (was|is) wrong", t):
-        return lambda: mistakes.wrong()
-    if m := re.fullmatch(r"fix that(?:,)?(?: it should be| i meant| i said)?(.*)", t):
-        return lambda: mistakes.fix(m.group(1).strip())
     if re.fullmatch(r"delete (my |the )?logs", t):
-        return lambda: mistakes.delete_all() if confirm.ask("Delete the mistake log, saved test cases and action history?") else "Okay, I kept them."
+        return lambda: mistakes.delete_all() if confirm.ask("Delete the logs, the action history and what I learned from your corrections?") else "Okay, I kept them."
     # WHY not when strict: "click X" by name may find nothing and pass the words on, so it is never a full match for Live
     if (offline.is_offline() or config.FORCE_OFFLINE) and facts.needs_live_news(t):
         return lambda: facts.NO_LIVE_NEWS

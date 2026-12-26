@@ -23,8 +23,7 @@ class OwnDatabase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
         for obj, name, value in [(memory, "DB_PATH", self.dir / "t.db"), (memory, "_db", None),
-                                 (config, "ACTION_LOG_FILE", self.dir / "a.jsonl"), (config, "MISTAKE_LOG_FILE", self.dir / "m.jsonl"),
-                                 (config, "TEST_CASES_FILE", self.dir / "c.jsonl")]:
+                                 (config, "ACTION_LOG_FILE", self.dir / "a.jsonl"), (config, "CORRECTIONS_FILE", self.dir / "c.jsonl")]:
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -104,16 +103,12 @@ class LocalTasks(OwnDatabase):
         self.assertEqual(memory.db().execute("SELECT COUNT(*) FROM notes").fetchone()[0], 0)
         self.assertFalse(config.ACTION_LOG_FILE.exists())
 
-    def test_mistake_log_is_opt_in_and_fix_that_saves_a_case(self):
-        mistakes.note("open crome", "Opened Chromecast.")
-        self.assertIn("off", self.run_quietly("that was wrong")[0])
-        self.assertFalse(config.MISTAKE_LOG_FILE.exists())
-        self.run_quietly("fix that, it should be open chrome")
-        self.assertEqual(mistakes.cases()[0]["meant"], "open chrome")
+    def test_delete_my_logs_removes_the_corrections_after_a_yes(self):
+        mistakes.save("no, chrome", "open crome", "opened Chromecast", "open Chrome")
         self.run_quietly("delete my logs", yes=False)
-        self.assertTrue(config.TEST_CASES_FILE.exists())
+        self.assertTrue(config.CORRECTIONS_FILE.exists())
         self.run_quietly("delete my logs", yes=True)
-        self.assertFalse(config.TEST_CASES_FILE.exists())
+        self.assertFalse(config.CORRECTIONS_FILE.exists())
 
 
 class OfflineControl(unittest.TestCase):

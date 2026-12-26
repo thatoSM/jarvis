@@ -4,7 +4,7 @@ learn what the tool does, so keep them accurate."""
 from .. import config, offline
 from .. import result as res
 from .apps import open_app, open_website, windows_search
-from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
+from .memory_tools import clear_chat_history, forget_fact, learn_correction, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .restart import restart_jarvis
 from .search import web_search
@@ -22,7 +22,7 @@ def offline_help() -> str:
 
 ALL_TOOLS = [
     get_time, open_app, open_website, web_search,
-    remember_fact, recall_facts,
+    remember_fact, recall_facts, learn_correction,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,

@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, intent, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, intent, mistakes, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -100,7 +100,7 @@ class OllamaBrain:
             del self.history[:-config.HISTORY_LIMIT]
             return offline.SCREEN_REFUSAL
         fact = facts.is_fact_question(text)
-        if fact and (found := encyclopedia.answer(text)):  # quoted from the article, not written by the model
+        if fact and not mistakes.corrected(text) and (found := encyclopedia.answer(text)):  # quoted from the article, not written by the model
             if on_sentence:
                 on_sentence(found)
             self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": found}]
@@ -114,7 +114,7 @@ class OllamaBrain:
                     labelled.append(True)
                     sentence = facts.label(sentence)
                 speak(sentence)
-        messages = [{"role": "system", "content": config.system_prompt(local=True)}, *self.history,
+        messages = [{"role": "system", "content": config.system_prompt(local=True, asked=text)}, *self.history,
                     {"role": "user", "content": text}]
         answer = ""
         for _ in range(MAX_TOOL_ROUNDS):

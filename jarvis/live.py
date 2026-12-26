@@ -2178,7 +2178,7 @@ class LiveSession:
                 memory.save_message("user", user, asked)  # action flag: this exchange asked a yes/no
                 memory.save_message("model", model, asked)
                 self._history.append((user, model))
-                mistakes.note(user, model)  # so "that was wrong" knows what it was about in Live too
+                mistakes.note(user, model)  # so a correction knows what it was about
                 convo.exchanges += 1
         if user and not convo.ignored:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))

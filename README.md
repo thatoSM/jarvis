@@ -105,7 +105,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/voiceloop.py` - the loop as an explicit state machine (see `docs/VOICE_LOOP.md`); `jarvis/runtime.py` - one-instance lock and quiet start-up; `jarvis/selftest.py` - `-Mode selftest`; `jarvis/gain.py` - quiet-mic boost for the wake word
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
-- `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
+- `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`, and `learn_correction`: tell him in any words that something was wrong and he does it right the next time (`jarvis/mistakes.py`, kept in `data\learned-corrections.jsonl` on your PC)
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by word first, then by meaning via Ollama)
 - `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`)
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes

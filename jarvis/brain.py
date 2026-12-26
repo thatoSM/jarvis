@@ -130,7 +130,8 @@ class GeminiBrain:
             if screenread.is_screen_question(text):
                 level = "minimal"  # the screen tool does the careful thinking itself: two more slow rounds around it add nothing
             self.last_thinking = level
-            return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
+            return base.model_copy(update={"system_instruction": config.system_prompt(),  # a correction or fact saved since the chat began
+                                           "thinking_config": types.ThinkingConfig(thinking_level=level)})
         except Exception:
             return None  # an SDK change must never break asking: fall back to the chat's own settings
 

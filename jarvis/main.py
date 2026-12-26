@@ -91,8 +91,7 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             answer = checkpoint.NO_ANSWER  # every request ends in something said
         trace.write(confirm.current() if local is None else None, text, answer, "local command" if local is not None else "text")
         print(f"Jarvis: {answer}")
-        if not correction.parse(text) and not text.lower().startswith(("fix that", "that was wrong", "that is wrong")):
-            mistakes.note(text, answer)
+        mistakes.note(text, answer)
         if speaker:
             # WHY the barge check: you may have talked over him while a tool ran, before any sentence streamed.
             # Speaking the whole answer now would play the old reply over your new request.

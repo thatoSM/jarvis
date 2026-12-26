@@ -1,5 +1,5 @@
 """"Record my failures": OFF unless RECORD_FAILURES=1. While on, the last 30 s of microphone sound is held in memory and nothing
-is written until you say "that was wrong". Then that sound, the end of the log and what was said go to data/failures/ on this PC.
+is written until you correct him, in any words (jarvis/mistakes.py). Then that sound, the end of the log and what was said go to data/failures/ on this PC.
 The folder is git-ignored, never sent anywhere, emptied after 30 days, and removed by "delete my logs"."""
 import json
 import shutil
@@ -53,7 +53,7 @@ def start(mic):
 
     thread = threading.Thread(target=run, daemon=True, name="failure-ring")
     thread.start()
-    print("(Recording failures is ON: say 'that was wrong' to keep the last 30 seconds on this PC.)")
+    print("(Recording failures is ON: tell him what was wrong to keep the last 30 seconds on this PC.)")
     return thread
 
 

@@ -1060,3 +1060,11 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 ## Close means the window
 1. With Discord or Steam open, say "Jarvis, close Discord". Answer yes. Its window goes; the program may stay by the clock.
 2. Say "Jarvis, stop Discord completely". Answer yes. It leaves the list by the clock too.
+
+## Learning from corrections (3 min, NOT TESTED on a real PC)
+1. Say "hey Jarvis, open my music". Whatever he opens, say in your own words that it should be another app ("nah, my music is on Spotify").
+2. He puts it right. Then run `Get-Content data\learned-corrections.jsonl -Tail 1`: one line with what went wrong and what is right.
+3. Restart Jarvis and say "hey Jarvis, open my music" again. He should open the right one the first time, online and offline.
+4. "Delete my logs" and then "yes" makes him forget all corrections.
+
+A correction never changes a safety rule: he still asks before send, pay and delete, and never touches passwords or .env.

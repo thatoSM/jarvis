@@ -5,7 +5,7 @@ Only exact, short phrases match, so a long sentence that merely contains "open" 
 import re
 import sys
 
-from . import confirm, correction, names, overlay, stopflag
+from . import confirm, correction, mistakes, names, overlay, stopflag
 from .browser import scripts
 from . import hearing
 from . import result as res
@@ -109,12 +109,19 @@ def _correct(meant):
     return f"{undone} {done}".strip()
 
 
+def _learned_otherwise(t, original):
+    """You corrected what was done for these very words: the model does it now, knowing what was right. Only for jobs it has tools for."""
+    return bool(re.match(r"(?:open|go to|launch|start)\b", t) or scripts.match(original or t)) and mistakes.corrected(original or t)
+
+
 def _jobs(t, original="", strict=False):
     """Every way of doing `t` on the PC, best first, as functions not yet called."""
     from . import features, localextra
     yield from features.jobs(t, original or t)  # optional features; all off by default, so this yields nothing
     if job := localextra.job(t, original or t, strict):
         yield job
+    if _learned_otherwise(t, original):
+        return
     if job := _command(t, strict) or _more(t):
         yield job
     elif saved := scripts.match(original or t):
@@ -126,6 +133,8 @@ def _plain_jobs(t, original):
     and the exact switches and commands the model has no tool for (chess, game mode, volume ...)."""
     from . import features, windowcmd
     yield from features.jobs(t, original or t)
+    if _learned_otherwise(t, original):
+        return
     if job := _command(t, strict=True):
         yield job
     elif t.startswith("close ") and (job := windowcmd.job(t)):
