@@ -11,10 +11,6 @@ jobs:
   offline:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        ways: ['yesno,label', 'short,short+shots']
     env:
       OLLAMA_MODEL: "qwen3.5:4b"
       OLLAMA_FALLBACK_MODEL: "qwen3.5:4b"
@@ -34,4 +30,4 @@ jobs:
           curl -s 127.0.0.1:11434/api/tags >/dev/null || (nohup ollama serve > /tmp/ollama.log 2>&1 &)
           for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
           ollama pull "$OLLAMA_MODEL"
-      - run: python tools_tmp/probe.py '${{ matrix.ways }}'
+      - run: python -m jarvis.humantest.realcheck talk --offline

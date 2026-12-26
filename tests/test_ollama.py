@@ -99,12 +99,12 @@ class OllamaTests(unittest.TestCase):
         self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()})  # never the pc_* or web page tools
 
     def test_after_a_spoken_answer_the_model_is_asked_whether_you_signed_off(self):
-        for verdict, ended in (("Yes.", True), ("No", False)):
+        for verdict, ended in (("Done.", True), ("more", False)):
             conversation.begin_reply()
             brain = self.brain()
             answer = brain._stream
-            with mock.patch.object(brain, "_stream", side_effect=lambda m: iter([{"message": {"content": verdict}}])
-                                   if "Was I signing off" in m[-1]["content"] else answer(m)):
+            with mock.patch.object(brain, "_stream", side_effect=lambda m, label=False: iter([{"message": {"content": verdict}}])
+                                   if label else answer(m)):
                 brain.ask("nah I'm sorted", on_sentence=lambda s: None)
                 self.assertEqual(conversation.take_ended(), ended)
         conversation.begin_reply()

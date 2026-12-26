@@ -76,10 +76,12 @@ def end_conversation() -> str:
     return "Say ONE short goodbye and nothing else."
 
 
-# WHY a question of its own: the small offline model said goodbye back in words but called end_conversation for only 8 of 30 goodbyes
-SIGNED_OFF = ('My last message was: "{}". Was I signing off there: saying goodbye, going away, telling you that I need nothing more, or '
-              "letting you rest? It is no if I asked or told you to do anything else, or was talking about something else. Answer with "
-              "one word, yes or no.")
+# WHY a question of its own, without the chat or the tools: asked inside the chat, the small offline model recognised 1 of 30
+# goodbyes (0 of 30 with another wording). Asked like this: 28 of 30, with 3 of 30 lookalikes taken as goodbyes (26 December).
+SIGNED_OFF = ("You label the last thing a person said to a voice assistant. done = they are leaving, saying goodbye, or need nothing "
+              "more. more = they ask, tell or correct something, or keep talking. Reply with one word: done or more. Examples: "
+              '"bye" = done. "thanks, I have what I came for" = done. "time for me to sleep" = done. "what is sleep" = more. '
+              '"thanks, next question" = more. "stop the music" = more.')
 
 
 def judge(ask) -> None:
