@@ -1048,3 +1048,8 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 ## Close means the window
 1. With Discord or Steam open, say "Jarvis, close Discord". Answer yes. Its window goes; the program may stay by the clock.
 2. Say "Jarvis, stop Discord completely". Answer yes. It leaves the list by the clock too.
+
+## Files and reminders (3 min, your PC)
+1. "Hey Jarvis, which files did I change today?" **Expected:** real names from your folders, newest first.
+2. "Open <the name of one of your documents>." **Expected:** it opens. If several fit, he asks which one. Say a name with "password" in it: he refuses.
+3. "Remind me at <two minutes from now> to drink water." Close Jarvis, wait three minutes, start him again. **Expected:** "While I was off, you missed: drink water at ...".
