@@ -76,8 +76,10 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
                 return None  # half a sentence ("my move is"): wait for the rest
             answer = checkpoint.local(local) if local is not None else cancel.run(
                 lambda: _answer(brain, text, say if speaker else None), extra=lambda: bool(barge and barge.interrupted),
-                slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)), give_up=config.TOOL_GIVE_UP,
-                paused=confirm.is_asking, progress=lambda: len(spoken))
+                slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)),
+                # like Live: each tool gets its own time (a finished one starts the clock again), a browser job its own limit
+                give_up=lambda: max(config.TOOL_GIVE_UP, confirm.current().long),
+                paused=confirm.is_asking, progress=lambda: (len(spoken), len(confirm.current().results)))
         # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:

@@ -11,6 +11,5 @@ Ideas that cannot be done with free software alone. Nothing here is built yet.
 - **Offline-first:** it needs only your own Wi-Fi router, no internet.
 
 ## From the PC log (not started)
-- Text/Whisper path: tools slower than 5 s do not say "still working" and are not given up at 25 s (only Live does).
 - Screen reading speaks only after the whole JSON answer; streaming the first sentence needs a different prompt format.
 - winhide.py (hide by class) is now only a backup; confirm on Windows 11 with Windows Terminal as default that no console appears at all.

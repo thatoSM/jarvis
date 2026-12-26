@@ -86,6 +86,7 @@ class Request:
         self.turn_open = False  # the non-Live paths: open while one spoken request is being answered
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False
+        self.long = 0.0  # how long the tool running now may take, when it says it needs longer than usual
         self.handed_back = False  # tool results have gone back to Google
         self.final = False  # it has had its answer
         self.asked = False  # a yes/no question was asked for this request
@@ -281,10 +282,13 @@ def recorded(fn):
             given = dict(signature.bind_partial(*args, **kwargs).arguments)
         except TypeError:
             given = {}
+        req.long = getattr(fn, "give_up_seconds", 0.0)  # a browser job takes minutes
         try:
             value = res.of(fn(*args, **kwargs))
         except Exception as err:
             value = res.failed(f"Tool {name} failed: {err}", "error", say="That did not work.")
+        finally:
+            req.long = 0.0
         req.record(name, given, value)
         return value
 
