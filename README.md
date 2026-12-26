@@ -50,13 +50,31 @@ One bar at the bottom, above the taskbar: an orb that shows what he is doing by 
 | Problem | ![problem](docs/look/problem.png) |
 | He can see your screen | ![can see](docs/look/thinking-can-see.png) |
 
-## Quick start (Windows PowerShell)
+## Quick start (any Windows 10 or 11 PC)
+
+1. Press the Windows key, type `powershell`, press Enter.
+2. Paste this line and press Enter:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once: venv, packages, voice, models, .env
-.\run.ps1                                              # starts in wake word mode: say "hey jarvis"
-.\run.ps1 -Menu                                        # pick a mode: text / voice / wake / tests
+irm https://raw.githubusercontent.com/thatoSM/jarvis/main/install.ps1 | iex
 ```
+
+It puts Jarvis in a folder called `Jarvis` in your user folder, installs Python 3.12 if you do not have it, and downloads about 2 GB.
+Then it asks a few questions, and Enter skips any of them: your own free Gemini key (it opens the page and gives the steps), your name,
+the microphone, the assistant's name and voice, and whether he should learn your voice. It ends with a check that he can hear and
+speak with no internet. The key is typed by you, never shown, and saved only in `.env` on your PC.
+
+Every day after that:
+
+```powershell
+cd $HOME\Jarvis
+powershell -ExecutionPolicy Bypass -File .\run.ps1               # starts in wake word mode: say "hey jarvis"
+powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode setup   # go through the questions again; Enter keeps what you have
+```
+
+**To update** this kind of install, paste the first line again. Your key, settings, voice and data are kept.
+**From a git copy instead:** `powershell -ExecutionPolicy Bypass -File .\setup.ps1` in that folder does the same setup and asks only what is
+still missing. Do not run the install line as well, or you will have two copies.
 
 See `TESTING.md` for what to check on your PC.
 **New to the code? Read [LEARN.md](LEARN.md)**: it follows one spoken request from the microphone to the speaker, with a small exercise after each section (answers in `LEARN_ANSWERS.md`).

@@ -2,15 +2,18 @@
 The model's words are checked here against the tool record, never against what it says it did."""
 import re
 
+from . import config
+
 _KINDS = {"save": r"saved|noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
 _PC = {"pc_click", "pc_press", "pc_type", "pc_type_window", "pc_use", "pc_tabs"}
 _DOERS = {"save": _PC | {"remember_fact", "add_note"}, "remove": _PC | {"forget_fact", "delete_note", "clear_chat_history"}, "send": _PC}
 _ALL = "|".join(_KINDS.values())
+_WHO = re.escape(config.USER_NAME) + "|" if config.USER_NAME else ""  # "Noted Sam"
 _CLAIM = re.compile(
     rf"\bI(?:'ve|'m| have| am)?(?:\s+(?!you\b)[\w,]+){{0,4}}?\s+(?P<a>{_ALL})\b"                      # I have securely saved
     rf"|(?:\byour\b[^.!?]{{0,40}}?|\b(?:it|that)\b)(?:'s| is| has been| have been)(?:\s+\w+){{0,2}}?\s+(?P<b>{_ALL})\b"  # your number is now updated
-    rf"|^\W*(?:(?:ok|okay|done|sure|alright|got it)\W+)*(?P<c>saved|noted|updated|removed|deleted|sent)\b(?=\W*(?:$|,|thato|that|it\b))",  # "Noted."
+    rf"|^\W*(?:(?:ok|okay|done|sure|alright|got it)\W+)*(?P<c>saved|noted|updated|removed|deleted|sent)\b(?=\W*(?:$|,|{_WHO}that|it\b))",  # "Noted."
     re.I)
 _NOT = re.compile(r"\b(?:not|never|nothing|no)\b|n't\b|\b(?:should|shall|would|will|can|could|may) I\b|\bif\b", re.I)
 _ASKS_WRITE = re.compile(r"\b(save|note|remember|update|remove|delete|forget|erase|send)\b", re.I)
