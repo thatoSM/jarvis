@@ -11,8 +11,8 @@ import time
 from .. import config, confirm, conversation, pagetext
 from ..checkpoint import _PREAMBLE
 
-TARGET, NEEDED = 15.0, 8  # seconds a web job may take, and how many of the ten must pass
-LOCAL_AT = 7.0  # with no answer from Google by now, this PC starts writing one too: the first to finish is used
+TARGET, NEEDED = 10.0, 8  # seconds a web job may take, and how many of the ten must pass
+LOCAL_AT = 6.0  # with no answer from Google by now, this PC starts writing one too: the first to finish is used
 GAP_SECONDS, TALK_GAP_SECONDS = 20.0, 3.0  # WHY: spaced out so the test does not use up the free quota
 
 # (your words, what the spoken answer must contain: a regular expression)

@@ -2,6 +2,7 @@
 import functools
 import http.server
 import threading
+import time
 import unittest
 import unittest.mock
 
@@ -48,14 +49,33 @@ class Words(unittest.TestCase):
         self.assertIn("2019", ranked[0][1])
 
 
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """The made-up site, plus two addresses that behave like a slow evening."""
+
+    def do_GET(self):
+        if self.path == "/silent.html":  # nothing comes back
+            time.sleep(4)
+        elif self.path == "/half.html":  # the text is there at once, the rest of the page never comes
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(HILL.replace("</main>", "").encode() + b" " * 4096)
+            self.wfile.flush()
+            time.sleep(4)
+        else:
+            super().do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
 class Pages(unittest.TestCase):
     def setUp(self):
         folder = data_dir(self)
         for name, text in (("index.html", HOME), ("lamp.html", ITEM), ("search.html", SEARCH), ("results.html", RESULTS),
                            ("hill.html", HILL)):
             (folder / name).write_text(text, encoding="utf-8")
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
-        handler.func.log_message = lambda *a: None
+        handler = functools.partial(Handler, directory=str(folder))
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -88,6 +108,21 @@ class Pages(unittest.TestCase):
         self.assertIn("Elevation", value.say)
         self.assertIn("321 m", value.say)
 
+    def test_a_site_that_never_answers_is_given_up_on_in_time_and_he_says_so(self):
+        patched(self, lookup, "READ_SECONDS", 1.5)
+        began = time.monotonic()
+        value = lookup.web_lookup(self.url + "silent.html", "", "how high is it")
+        self.assertLess(time.monotonic() - began, 2.5)
+        self.assertEqual((value.status, value.reason), ("failed", "timeout"), value)
+        self.assertIn("did not get the answer", value.say)
+
+    def test_a_page_that_never_finishes_loading_is_read_as_far_as_it_got(self):
+        patched(self, lookup, "READ_SECONDS", 2.0)
+        began = time.monotonic()
+        value = lookup.web_lookup(self.url + "half.html", "", "how high is it")
+        self.assertLess(time.monotonic() - began, 3.0)
+        self.assertIn("321 m", value.say)
+
 
 class NobodyToAsk(unittest.TestCase):
     PAGE = res.ok("Page text", "read the page", say="It is 321 m. That is from the page Round Hill.")
@@ -101,6 +136,12 @@ class NobodyToAsk(unittest.TestCase):
         patched(self, ollama_api, "answer", lambda prompt, system="", timeout=None: asked.append(prompt) or "321 metres, from Round Hill.")
         self.assertEqual(lookup.local_answer("how high", self.PAGE), "321 metres, from Round Hill.")
         self.assertIn("Page text", asked[0])
+
+    def test_with_no_time_left_the_sentence_is_read_out_at_once(self):
+        patched(self, ollama_api, "answer", lambda *a, **k: self.fail("too late to ask a model"))
+        page = res.ok("Page text", "read the page", say="It is 321 m.")
+        page.answer_by = time.monotonic()
+        self.assertEqual(lookup.local_answer("how high", page), "It is 321 m.")
 
     def test_a_busy_gemini_is_not_asked_again_once_the_page_is_read(self):
         class Busy(Exception):

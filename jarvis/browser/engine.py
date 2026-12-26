@@ -8,6 +8,7 @@ import atexit
 import contextlib
 import queue
 import threading
+import time
 from concurrent.futures import Future
 
 from .. import config
@@ -258,9 +259,9 @@ def locator(page, element):
     return page.frames[element["frame"]].locator(f'[data-jarvis="{element["n"]}"]')
 
 
-def settle(page) -> None:
-    """Wait until the page has loaded and stopped changing for a moment."""
-    with contextlib.suppress(Exception):
-        page.wait_for_load_state("domcontentloaded", timeout=8000)
-    with contextlib.suppress(Exception):
-        page.wait_for_load_state("networkidle", timeout=1500)
+def settle(page, seconds: float = 9.5) -> None:
+    """Wait until the page has loaded and stopped changing for a moment, `seconds` at most."""
+    by = time.monotonic() + seconds
+    for state, longest in (("domcontentloaded", 8.0), ("networkidle", 1.5)):
+        with contextlib.suppress(Exception):  # WHY never 0: Playwright reads it as "wait for ever"
+            page.wait_for_load_state(state, timeout=max(1.0, min(longest, by - time.monotonic()) * 1000))

@@ -4,8 +4,8 @@ Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the fi
 
 ## Browser questions and ending a conversation (real brain)
 
-1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 15 s.
-2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 15 s.
+1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 10 s.
+2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 10 s.
 3. Say "ight that's it, you can go off". Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
 4. Say "that's it, that's the one". Pass: the line stays open.
 5. End again, and speak within 5 s of the goodbye. Pass: he carries on and remembers what you were talking about.
