@@ -52,6 +52,14 @@ One bar at the bottom, above the taskbar: an orb that shows what he is doing by 
 
 ## Quick start (any Windows 10 or 11 PC)
 
+**With the setup file:** run `JarvisSetup.exe`. It installs what is missing, asks whether he should also answer without
+internet (and with which free local model), makes Start menu shortcuts and then asks you a few questions. The file is not
+code-signed, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. To get the file:
+GitHub > Actions > Installer > the newest green run > **JarvisSetup** (or build it yourself: `.\installer\build.ps1`,
+needs the free Inno Setup 6). Uninstalling keeps your key, voice and data.
+
+**Or with one line:**
+
 1. Press the Windows key, type `powershell`, press Enter.
 2. Paste this line and press Enter:
 

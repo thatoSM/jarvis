@@ -3,7 +3,8 @@
 # Safe to run again: it skips anything that is already done.
 # Every failure stops with a red message that says what is wrong and the exact fix.
 # -Offline adds the Offline pack (graphics card files, big Whisper model, local model, encyclopedia). -Online never asks.
-param([switch]$Offline, [switch]$Online)
+# -InstallOllama gets the free Ollama app if the Offline pack needs it. -Model picks the local model (JarvisSetup.exe uses both).
+param([switch]$Offline, [switch]$Online, [switch]$InstallOllama, [ValidateSet("", "qwen3.5:4b", "llama3.2:3b")][string]$Model = "")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -20,7 +21,7 @@ function Check($what, $fix) { if ($LASTEXITCODE -ne 0) { Fail "$what failed (exi
 # Somebody sits in front of this window, or left their answers in a file
 $guided = $env:JARVIS_SETUP_ANSWERS -or (-not $env:CI -and -not [Console]::IsInputRedirected)
 # Download an installer, check who signed it, run it, and give back its exit code
-function Install-Signed($url, $signer, $options, [switch]$Admin) {
+function Install-Signed($url, $signer, $options, [switch]$Admin, [switch]$LeaveRunning) {
     $file = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileName($url))
     $ProgressPreference = "SilentlyContinue"  # the progress bar makes the download many times slower
     try {
@@ -28,7 +29,12 @@ function Install-Signed($url, $signer, $options, [switch]$Admin) {
         $signed = Get-AuthenticodeSignature $file
         if ($signed.Status -ne "Valid" -or $signed.SignerCertificate.Subject -notmatch $signer) { throw "the download is not signed by $signer" }
         $how = if ($Admin) { @{ Verb = "RunAs" } } else { @{} }
-        return (Start-Process $file -ArgumentList $options -Wait -PassThru @how).ExitCode
+        if (-not $LeaveRunning) { return (Start-Process $file -ArgumentList $options -Wait -PassThru @how).ExitCode }
+        # -Wait also waits for every program the installer starts, and Ollama's starts an app that never ends
+        $process = Start-Process $file -ArgumentList $options -PassThru @how
+        $null = $process.Handle  # without this Windows PowerShell loses the exit code
+        $process.WaitForExit()
+        return $process.ExitCode
     } finally { Remove-Item $file -ErrorAction SilentlyContinue }
 }
 $noNet = "Check your internet connection (open any website), turn off a VPN if you use one, then try again."
@@ -87,6 +93,14 @@ if ($Offline) {
     # checked before any download, so you don't wait and then find out
     $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     if (-not $ollama -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
+    if (-not $ollama -and $InstallOllama) {
+        Write-Host "Installing the free Ollama app from ollama.com, for your user only (a download of about 1 GB or more)."
+        try {
+            $code = Install-Signed "https://ollama.com/download/OllamaSetup.exe" "Ollama" "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" -LeaveRunning
+            if ($code -ne 0) { Write-Host "The Ollama installer stopped with code $code." -ForegroundColor Yellow }
+        } catch { Write-Host "Ollama could not be installed: $($_.Exception.Message)" -ForegroundColor Yellow }
+        if (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe") { $ollama = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }
+    }
     if (-not $ollama) {
         Fail "Ollama is not installed (needed for the Offline pack)." ("Install it free: run  winget install Ollama.Ollama  or download https://ollama.com/download/OllamaSetup.exe, " +
             "finish the installer, close and reopen PowerShell, then run  .\setup.ps1 -Offline  again.")
@@ -170,6 +184,7 @@ if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
     Write-Host "Created .env from .env.example"
 }
+if ($Model) { & $py -c "import sys; from jarvis import firstrun; firstrun.set_env('OLLAMA_MODEL', sys.argv[1])" $Model }
 if ($guided) {
     # Asks only what is still missing. It never overwrites an answer you gave before.
     & $py -m jarvis.firstrun
@@ -179,6 +194,7 @@ else { Write-Host "GEMINI_API_KEY is empty. To add it:  powershell -ExecutionPol
 
 if ($Offline) {
     Step "Offline pack (each part says its size before it downloads)"
+    & $py -c "from jarvis import ollama_api; ollama_api.start(60)"  # downloading a model needs Ollama running
     & $py -m jarvis.packs install
     Check "Installing the Offline pack" ($noNet + " Is Ollama running? Open the Ollama app from the Start menu. Finished parts are skipped next time.")
 } elseif (-not $hadOffline) {

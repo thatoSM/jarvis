@@ -21,3 +21,7 @@ logs/
 *.flac
 screenshots/
 engines/
+
+# built by installer/build.ps1
+installer/build/
+installer/out/

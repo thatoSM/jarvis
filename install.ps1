@@ -12,7 +12,7 @@ function Install-Jarvis {
     $home_ = if ($env:JARVIS_HOME) { $env:JARVIS_HOME } else { Join-Path $env:USERPROFILE "Jarvis" }
     $repo = "https://github.com/thatoSM/jarvis"
 
-    if ((Test-Path $home_) -and (Get-ChildItem $home_ -Force | Select-Object -First 1) -and -not (Test-Path (Join-Path $home_ "jarvis\firstrun.py"))) {
+    if ((Test-Path $home_) -and (Get-ChildItem $home_ -Force | Select-Object -First 1) -and -not (Test-Path (Join-Path $home_ "jarvis\firstrun.py")) -and -not (Test-Path (Join-Path $home_ ".jarvis-folder"))) {
         Write-Host "$home_ already exists and is not Jarvis, so nothing was changed. Choose another folder first:  `$env:JARVIS_HOME = 'C:\Jarvis'" -ForegroundColor Red
         return
     }
