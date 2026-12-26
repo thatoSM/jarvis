@@ -32,6 +32,7 @@ def stores() -> list:
          "A copy you uploaded to Kaggle is not removed from there.", _data("wake-train", "wake-model")),
         ("clipboard", "Clipboard history", "The text you copied in the last day. Passwords and .env text are never kept.",
          _data("clipboard-history.jsonl")),
+        ("plugins", "Plugins", "What your plugins saved (such as the shopping list) and which ones you turned on.", _data("plugin-data", "plugins.json")),
         ("research", "Research", "Reports from the jobs you asked for, and any job still to finish.", _data("research", "jobs.json")),
         ("browser", "His browser", "The separate Chrome or Edge he uses: history, cookies and the sites you signed in to.", _data("chrome-profile", "edge-profile")),
         ("camera", "Camera", "The one picture the camera panel shows. It is removed when the camera goes off.", _data("camera.jpg", "camera.json", "camera-stop")),
