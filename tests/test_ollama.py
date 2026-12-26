@@ -87,6 +87,15 @@ class OllamaTests(unittest.TestCase):
     def brain(self):
         return OllamaBrain(host=self.url, model="fake:1b")
 
+    def test_what_goes_with_every_question_leaves_room_to_think(self):
+        """Past the model's memory, Ollama refuses every question ("the prompt is longer than the context length"). A tool or a rule
+        that pushes this over the line has to be written shorter."""
+        SCRIPT["mode"] = "plain"
+        with mock.patch.object(config, "FORCE_OFFLINE", True):
+            self.brain().ask("hello there")
+        sent = json.dumps({k: REQUESTS[-1][k] for k in ("messages", "tools")}, ensure_ascii=False)
+        self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX)  # about 4 letters to a token
+
     def test_plain_answer_streams_sentences_and_timings(self):
         spoken, timings = [], {}
         answer = self.brain().ask("hi", on_sentence=spoken.append, timings=timings)
@@ -224,13 +233,6 @@ class SchemaTests(unittest.TestCase):
 
     def test_pop_sentences(self):
         self.assertEqual(pop_sentences("Hi. It is 3.14 now. Wha"), (["Hi.", "It is 3.14 now."], " Wha"))
-
-    def test_what_goes_with_every_question_leaves_room_to_think(self):
-        """Past the model's memory, Ollama refuses every question ("the prompt is longer than the context length"). A tool or a rule
-        that pushes this over the line has to be written shorter."""
-        with mock.patch.object(config, "FORCE_OFFLINE", True):
-            sent = json.dumps(OllamaBrain()._request_body([{"role": "system", "content": config.system_prompt(local=True)}]), ensure_ascii=False)
-        self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX)  # about 4 letters to a token
 
 
 if __name__ == "__main__":
