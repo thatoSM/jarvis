@@ -17,8 +17,8 @@ HISTORY = 6  # messages
 RESULT_CHARS = 2500  # of one tool result
 DESCRIPTION_CHARS = 65
 # Left to the other brains, to stay inside the free tokens: page-by-page browsing (web_lookup still answers), pointing, chess,
-# the camera (it needs Gemini) and the offline help.
-LEFT_OUT = ("camera_look", "offline_help", "chess_coach", "pc_point", "pc_show_me_how", "web_open", "web_look", "web_click", "web_type",
+# the camera (it needs Gemini), plugins and the offline help.
+LEFT_OUT = ("camera_look", "offline_help", "chess_coach", "use_plugin", "pc_point", "pc_show_me_how", "web_open", "web_look", "web_click", "web_type",
             "web_press", "web_code", "web_see", "web_find", "web_task", "web_play", "web_research")
 PC_RULES = (" You can operate the user's PC: open_app and open_website first, then pc_look, pc_click, pc_type, pc_press. Every click, key "
             "and typing tool needs target: the window or tab it is meant for. Say it is done only if the tool's reply says so. "
