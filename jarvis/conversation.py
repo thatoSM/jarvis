@@ -1,9 +1,9 @@
 """The Live model runs the conversation by MEANING: it calls conversation_control to end it, hold it, keep it open or shorten
-the answers. The typed brain has end_conversation for the same decision; the small offline model is asked (judge). No list of goodbye phrases exists.
+the answers. The typed brain has end_conversation for the same decision; the small offline model cannot tell reliably, so offline the
+usual listening window simply runs out (a known limit). No list of goodbye phrases exists.
 
 Every decision is written to data\\conversation-decisions.jsonl, on this PC only, so a wrong one can be looked up."""
 import json
-import queue
 import re
 import threading
 import time
@@ -56,13 +56,12 @@ def may_end(words: str, job_words: str | None) -> bool:
 
 
 _ended = False
-_judging = None  # the offline brain making up its mind while the answer is being spoken
 
 
 def begin_reply() -> None:
     """A new reply starts: what was decided about the one before does not count any more."""
-    global _ended, _judging
-    _ended, _judging = False, None
+    global _ended
+    _ended = False
 
 
 def end_conversation() -> str:
@@ -76,38 +75,11 @@ def end_conversation() -> str:
     return "Say ONE short goodbye and nothing else."
 
 
-# WHY a question of its own, without the chat or the tools: asked inside the chat, the small offline model recognised 1 of 30
-# goodbyes (0 of 30 with another wording). Asked like this: 28 of 30, with 3 of 30 lookalikes taken as goodbyes (26 December).
-SIGNED_OFF = ("You label the last thing a person said to a voice assistant. done = they are leaving, saying goodbye, or need nothing "
-              "more. more = they ask, tell or correct something, or keep talking. Reply with one word: done or more. Examples: "
-              '"bye" = done. "thanks, I have what I came for" = done. "time for me to sleep" = done. "what is sleep" = more. '
-              '"thanks, next question" = more. "stop the music" = more.')
-
-
-def judge(ask) -> None:
-    """Runs `ask` (True = the user signed off) beside the speech, so the decision costs no waiting."""
-    global _judging
-    verdict = queue.Queue(1)
-    _judging = verdict
-
-    def work():
-        try:
-            verdict.put(bool(ask()))
-        except Exception:
-            verdict.put(False)  # no verdict: the conversation simply stays open
-    threading.Thread(target=work, daemon=True, name="signed-off").start()
-
-
-def take_ended(wait: float = 3.0) -> bool:
+def take_ended() -> bool:
     """Did the model decide that your last words ended the conversation? Asking clears it."""
-    verdict, ended = _judging, _ended
+    ended = _ended
     begin_reply()
-    if ended or verdict is None:
-        return ended
-    try:
-        return verdict.get(timeout=wait)
-    except queue.Empty:
-        return False
+    return ended
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:

@@ -295,7 +295,7 @@ def talk_offline() -> list:
         try:
             brain.ask(words, on_sentence=lambda _sentence: None)  # as when it is spoken
             answered = time.perf_counter() - began
-            did = conversation.take_ended(wait=300)
+            did = conversation.take_ended()
         except Exception as err:
             did = None
             print(f"(no answer: {type(err).__name__}: {str(err)[:100]})")

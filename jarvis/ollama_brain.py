@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, conversation, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -123,16 +123,9 @@ class OllamaBrain:
         answer = answer or "(no reply)"
         if fact and not used_tool and answer != offline.DONT_KNOW:
             answer = facts.label(answer)
-        if on_sentence and not used_tool:  # spoken, and your words were not a job
-            conversation.judge(lambda: self._signed_off(text))
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
         return answer
-
-    def _signed_off(self, text) -> bool:
-        messages = [{"role": "system", "content": conversation.SIGNED_OFF}, {"role": "user", "content": f'"{text}"'}]
-        said = "".join(chunk.get("message", {}).get("content") or "" for chunk in self._stream(messages, label=True))
-        return "done" in said.lower()
 
     def _one_round(self, messages, on_sentence, timings, start, question=False, acted=False):
         invented_sight, invented_action = [], []
@@ -196,11 +189,8 @@ class OllamaBrain:
                 "keep_alive": config.OLLAMA_KEEP_ALIVE,  # short on purpose: frees VRAM and heat when idle
                 "options": ollama_api.options(self.model)}
 
-    def _stream(self, messages, label=False):
+    def _stream(self, messages):
         body = self._request_body(messages)
-        if label:  # one word is wanted: no tools, no variety
-            del body["tools"]
-            body["options"] |= {"temperature": 0, "num_predict": 12}
         try:
             response = self._post(body)
         except urllib.error.HTTPError as err:
