@@ -123,6 +123,9 @@ class Skills(unittest.TestCase):
 
     def test_your_password_step_waits_for_you(self):
         watchme.save({"sign in": {"steps": ["in Zorp", "click Email", "you: type the password", "click Go"]}})
+        opened = mock.patch("jarvis.winfocus.windows", return_value=[(1, "Zorp")])  # on Windows it looks for the real window
+        opened.start()
+        self.addCleanup(opened.stop)
         with mock.patch.object(pc, "pc_steps", return_value=res.ok("ok", "sent")) as steps:
             self.assertIn("Your turn: type the password", localcmd.try_local("run sign in"))
             self.assertEqual(steps.call_args[0][0], ["in Zorp", "click Email"])
