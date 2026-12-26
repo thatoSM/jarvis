@@ -30,7 +30,8 @@ class UserNameTests(unittest.TestCase):
 
     def test_every_brain_gets_the_same_way_of_speaking(self):
         for local in (False, True):  # one personality, online and offline; the tone is the model's to judge, there are no modes
-            prompt = config.system_prompt(local)
+            with mock.patch.object(memory, "all_facts", return_value=[]):
+                prompt = config.system_prompt(local)
             self.assertIn("Say the outcome, not the process", prompt)
             self.assertIn("only if a tool did it", prompt)
 
