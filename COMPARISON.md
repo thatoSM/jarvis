@@ -65,6 +65,6 @@ What each one does that Jarvis did not, and what was decided. Rule: free, works 
 | Phone dashboard by QR code | Had a phone page (off until you switch it on) |
 | Messaging (sending messages for you) | No own tool; Jarvis can do it through the app's window and asks before sending |
 | Clipboard tools | **Built** (`jarvis/cliphistory.py`): summarise, translate, fix or explain what you copied, and ask what you copied earlier (kept one day on this PC). Password-manager, `.env` and key-like copies are not stored or read. Text only |
-| Live theming, 3-D reactor HUD | The HUD is a separate piece of work |
+| Live theming, 3-D reactor HUD | **Built** (`jarvis/app`): a reactor that moves with both voices, panels that slide in only when needed, a calm setting. One colour theme, no live theming. 60 fps not measured on a PC |
 | Undo for file and settings actions | Partly: undo for some actions |
 | Live voice, avatar, wake word, push-to-talk, memory, asking before what cannot be undone, start with Windows | Had them |
