@@ -88,9 +88,13 @@ class GpuInfo(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(list(doctor._gpu()), [])
         for device in ("auto", "cuda"):
-            with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", device):
+            with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", device), \
+                    mock.patch("jarvis.packs.wants_offline", return_value=True):
                 (level, _, _), = doctor._gpu()
             self.assertEqual(level, "WARN")
+        with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", "auto"), \
+                mock.patch("jarvis.packs.wants_offline", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(list(doctor._gpu()), [])  # an online install has no card files to miss
 
     def test_doctor_warns_when_vram_is_too_full_for_the_big_model(self):
         info = gpu.GpuInfo("GTX 1660 SUPER", 60, 5000, 6144)
