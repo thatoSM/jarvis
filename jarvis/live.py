@@ -79,7 +79,7 @@ ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
 SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
-QUICK_TOOLS = {"open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
+QUICK_TOOLS = {"read_clipboard", "copy_to_clipboard", "open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
