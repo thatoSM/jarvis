@@ -35,6 +35,8 @@ if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, s
     from .pc import PC_TOOLS
     ALL_TOOLS.extend(PC_TOOLS)
     ALL_TOOLS.extend([windows_search, pc_setting, internet_speed])
+    from .skills import pc_run_skill
+    ALL_TOOLS.append(pc_run_skill)
 from ..browser.agent import BROWSER_TOOLS  # noqa: E402  Playwright itself is only loaded on the first web_* call
 ALL_TOOLS.extend(BROWSER_TOOLS)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)

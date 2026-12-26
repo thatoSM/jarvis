@@ -325,12 +325,14 @@ def system_prompt(local: bool = False, asked: str = "") -> str:
 def _system_prompt(local: bool = False, asked: str = "") -> str:
     """Base prompt plus saved facts and your corrections, so Jarvis knows the user from the first message.
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
-    from . import memory, mistakes, offline  # imported here to avoid loading sqlite until needed
+    from . import memory, mistakes, offline, watchme  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
     base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if facts:
         base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+    if not local and PC_CONTROL and (skills := watchme.load()):
+        base += "\nJobs the user taught you (run with pc_run_skill when they ask for one, in any words): " + ", ".join(skills)
     return base + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE) + LEARN_PROMPT
 
 

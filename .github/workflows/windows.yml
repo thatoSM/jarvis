@@ -101,6 +101,10 @@ jobs:
       - name: Browser tabs read and selected through Windows itself
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_uia_smoke.py
+      - name: Watch me - real clicks and typing become a skill (never the password), and it runs again
+        shell: cmd
+        timeout-minutes: 6
+        run: .\venv\Scripts\python.exe tests\windows_watchme_smoke.py
       - name: The realtest page in a new Chrome profile - nothing covers it
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_page_smoke.py

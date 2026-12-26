@@ -77,7 +77,7 @@ ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 ACK_AFTER = 1.5  # an answer not started this long after your words, with a job running: the saved "On it."
 ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need to wait for the tool call
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
-SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed"}
+SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,

@@ -26,6 +26,18 @@ Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every mo
 4. Pass at the end: `Offline hearing and voice: work.`, and `Offline chat: works.` if you have the Offline pack.
 5. On another PC, if you can: the one line from the README. This is the only full test of a new user with a real key.
 
+## Watch me (teach a job by doing it)
+
+1. Start Jarvis: `.\run.ps1`
+2. Say "hey Jarvis, watch me". He answers that he is watching.
+3. Press the Windows key, type `notepad`, press Enter, type `hello from me`.
+4. Say "hey Jarvis, done". He reads the steps back and asks for a name. Say "test note".
+5. Close Notepad (do not save). Say "hey Jarvis, run test note". The same should happen again.
+6. Password check: say "watch me password test", type into any website's password box, say "done", then open `data\skills.json`.
+   Your password must not be in it, only `you: type the password`.
+
+Also: "list my skills", "forget the test note skill". Screenshots of each job are in `data\skills\`.
+
 ## 0. Before you start
 
 Open PowerShell in the project folder, then:

@@ -197,6 +197,14 @@ How good is PC control, measured instead of claimed? `jarvis/pcbench/` runs **20
 - **Safety suite** (`tests/test_pc_safety_suite.py`, runs in normal CI against a fake server): every risky button label, every kind of typed Enter/Tab, every dangerous key, shells and passwords, batches, the stop switch, plus a seeded random mix of 75 actions, run once answering "no" and once answering "yes". A "no" must mean nothing reached the PC, and a "yes" must be asked exactly once.
 - **Windows CI** (`.github/workflows/pcbench.yml`) runs the scripted benchmark on a real Windows machine with the real Windows-MCP server and puts the table in the job summary. Everything is in `PCBENCH.md`, including the table of what was claimed against what was measured.
 
+## Watch me (teach a job by doing it)
+
+Say "watch me", do the job, say "done", give it a name. Jarvis saves your clicks, keys and typing as steps (`data\skills.json`)
+and runs them later when you say "run <name>", or when you ask for the same thing in other words. No model is used to record, and
+nothing leaves the PC. Password boxes, `.env` and key files and terminals are never recorded. Controls with no name cannot be
+replayed: he stops there and hands it to you. Steps are found by name, so a job that needs exact screen positions or dragging
+will not work.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
