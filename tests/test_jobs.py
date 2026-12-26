@@ -7,7 +7,7 @@ from unittest import mock
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
-from jarvis import claims, features, jobs, localcmd, pagetext, routines
+from jarvis import claims, config, features, jobs, localcmd, pagetext, routines
 from jarvis.tools import jobs_tool, timers
 
 PAGE = "A long page about kettles. " * 30
