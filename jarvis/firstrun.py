@@ -15,6 +15,7 @@ import webbrowser
 from . import config, identity, micpick
 
 KEY_PAGE = "https://aistudio.google.com/apikey"
+GROQ_PAGE = "https://console.groq.com/keys"
 VOICES = ("Kore", "Aoede", "Leda", "Charon", "Puck", "Orus")  # three female, three male, out of 30
 CTRL_V = "\x16"  # what a hidden prompt gets when this console does not paste on Ctrl+V
 
@@ -171,6 +172,53 @@ def enrol_step(ask, run=run_module, mic=has_mic):
     print("Skipped, so he answers anyone. Later:  .\\run.ps1 -Mode enrol")
 
 
+def check_groq(key):
+    """"ok", "refused" or "unknown". Lists the models: nothing about you is sent."""
+    import urllib.error
+    import urllib.request
+    if os.getenv("JARVIS_SKIP_MODEL_CHECK"):
+        return "unknown"
+    req = urllib.request.Request("https://api.groq.com/openai/v1/models",
+                                 headers={"Authorization": f"Bearer {key}", "User-Agent": "jarvis-assistant"})
+    try:
+        urllib.request.urlopen(req, timeout=8).close()
+        return "ok"
+    except urllib.error.HTTPError as err:
+        return "refused" if err.code in (401, 403) else "unknown"
+    except OSError:
+        return "unknown"
+
+
+def groq_step(ask, check=check_groq, browse=webbrowser.open):
+    print("A second brain for when Google is busy (optional). Groq is free and needs no bank card. What you say goes to\n"
+          "Groq only when Gemini has failed.\n"
+          f"  1. Open {GROQ_PAGE} and sign in.\n"
+          "  2. Click 'Create API Key', give it any name, and copy it.\n"
+          "  3. Come back here, right-click to paste, and press Enter. The key stays invisible.")
+    while key := ask.secret("Paste the Groq key (Enter to skip):"):
+        if not re.fullmatch(r"gsk_[\w-]+", key):
+            print("That is not a Groq key: they start with gsk_. Copy it and paste again.")
+            continue
+        if check(key) == "refused":
+            print("Groq refused that key, so it was not saved. Copy it again.")
+            continue
+        set_env("GROQ_API_KEY", key)
+        config.GROQ_API_KEY = key
+        print("Saved.")
+        return
+    print("Skipped. When Gemini fails he uses the model on this PC, if you have it.")
+
+
+def wake_step(ask, run=run_module, mic=has_mic):
+    if not mic():
+        print("Skipped: this PC has no microphone. Later:  .\\run.ps1 -Mode wakeword")
+        return
+    print("He can learn how YOU say his wake word. You say it 30 times, then the TV plays for a few minutes while you\n"
+          "stay quiet (about 12 minutes in all). Training is a separate free step, explained in WAKEWORD.md.")
+    if ask.yes("Record now?", default=False):
+        run("jarvis.wakemodel")
+
+
 def name_step(ask):
     print(f"Your assistant is called {identity.name()}. You wake him by saying \"hey {identity.name()}\".")
     while wanted := ask.text("Another name? (Enter to keep it)"):
@@ -214,6 +262,9 @@ def steps():
         ("The assistant's name", identity.name() if known else "", name_step),
         ("The assistant's voice", (identity.voice() or config.LIVE_VOICE or "the standard voice") if known else "", voice_step),
         ("Learning your voice", "done" if config.SPEAKER_PRINT.exists() else "", enrol_step),
+        # new steps go at the end, so a file of answers written for the steps above still fits
+        ("A free backup brain (Groq)", "saved" if config.GROQ_API_KEY else "", groq_step),
+        ("Your wake word", "recorded" if (config.DATA_DIR / "wake-train" / "positive").exists() else "", wake_step),
     ]
 
 

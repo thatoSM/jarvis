@@ -227,6 +227,21 @@ def announce_mode(brain, speaker):
         speaker.wait()
 
 
+def announce_selfcheck(speaker):
+    """Once a day when autostart runs him: one sentence only if something got worse (jarvis/selfcheck.py)."""
+    try:
+        from . import selfcheck
+        text = selfcheck.daily()
+    except Exception as err:
+        print(f"(Self-check skipped: {type(err).__name__})")
+        return
+    if text:
+        print(f"Jarvis: {text}")
+        if speaker:
+            speaker.speak(text)
+            speaker.wait()  # before the wake word listens, or the mic hears him
+
+
 def timer_notifier(speaker):
     """When a timer ends: print it, and say it as soon as Jarvis is not in the middle of talking."""
     def ring(text):
@@ -551,7 +566,8 @@ def make_sight(send, active):
 
 def _wake_score(listener, chunk):
     """The "hey jarvis" score used to interrupt him. 0 under another name: then only the word check can stop him."""
-    return 0.0 if identity.is_custom() else listener.wake.predict(chunk)["hey_jarvis"]
+    key = getattr(listener, "key", "hey_jarvis")  # your own trained model has its own name
+    return 0.0 if identity.is_custom() and key == "hey_jarvis" else listener.wake.predict(chunk)[key]
 
 
 def live_voice_stop(listener, stt=None, live=None):
@@ -694,6 +710,8 @@ def main():
     timers.restore()  # the ones from before a restart
     from . import jobs
     jobs.restore()  # research a restart cut off is started again
+    if "--dashboard" in sys.argv:  # the flag autostart passes: the quiet daily check runs before he starts listening
+        announce_selfcheck(speaker)
     if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:

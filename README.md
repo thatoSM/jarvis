@@ -239,6 +239,13 @@ git pull
 - **Gemini Live**: the lock also sits in front of the live stream (`StreamGate`). When someone starts talking, their first second is held back, checked, and then either sent (it is you) or replaced by silence (it is not). So your first words reach Gemini about a second later than without the lock. It cannot stop Gemini hearing the TV between your sentences if the TV is quieter than the "voiced" level; the Whisper path has no such gap.
 - **Limits, honestly**: a recording of YOU (a video of you talking) would pass. Two people with very similar voices (siblings) may pass. A sore throat or shouting can lower your score: look in `speaker-scores.csv`, and enrol again if you are often dropped. It was developed with synthetic Piper voices and a file-based test; your real voice on your real mic is what `TESTING.md` asks you to check.
 
+## Backup brain, your words, your wake word, daily check
+
+- **Backup brain (Groq, optional).** With `GROQ_API_KEY` in `.env`, a request Gemini cannot answer goes to Groq's free API before the model on your PC. Same tools, same yes/no questions, same voice. When Groq says "too many requests" (429) he skips it quietly. Gemini Live stays the main brain; Groq is never used with `--offline`. What you say then goes to Groq.
+- **Your words.** `.\run.ps1 -Mode words -Add "name, project"`. Whisper gets them as hotwords and Gemini in its instructions. He also picks up names from your corrections and from words in your logged requests.
+- **Your wake word.** [WAKEWORD.md](WAKEWORD.md): record it, train it on Kaggle's free GPU, install it.
+- **Daily check.** When he starts with Windows he checks the microphone, wake word, Gemini, offline model and disk once a day, and says one sentence only if something got worse. `.\run.ps1 -Mode selfcheck` shows every line.
+
 ## Offline mode (Ollama)
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.

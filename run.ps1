@@ -5,6 +5,9 @@
 #   .\run.ps1 -Mode voice     hold F9 to talk
 #   .\run.ps1 -Mode wake      say "hey jarvis"
 #   .\run.ps1 -Mode tests     run the offline tests (no key or mic needed)
+#   .\run.ps1 -Mode wakeword  teach him how YOU say his wake word (WAKEWORD.md): records; -Install <zip> uses the trained model; -Soak 120 counts false wakes; -Remove
+#   .\run.ps1 -Mode words     the names and words he listens for; -Add "one, two" adds yours
+#   .\run.ps1 -Mode selfcheck  microphone, wake word, Gemini, offline model, disk: the daily check, printed
 #   .\run.ps1 -Mode hearme   read 30 sentences into your mic; data\hearme\REPORT.md says what he hears wrong and why (-Again, -Delete)
 #   .\run.ps1 -Mode chess-setup   download the official Stockfish for the chess coach (asks first)
 #   .\run.ps1 -Mode cleanlog  delete speech heard before "hey jarvis" from old logs (asks first)
@@ -34,7 +37,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "setup", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck", "scorecard")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "setup", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck", "scorecard", "wakeword", "words", "selfcheck")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -57,6 +60,10 @@ param(
     [string]$Only = "",
     [string]$Voice = "",
     [string]$Since = "",
+    [string]$Install = "",
+    [double]$Soak = 0,
+    [switch]$Remove,
+    [string]$Add = "",
     [string]$Seen = "",
     [ValidateSet("", "male", "female")][string]$Gender = "",
     [switch]$Extended,
@@ -100,6 +107,25 @@ if ($Mode -eq "hearme") {
     if ($Again) { $more += "--again" }
     if ($Delete) { $more += "--delete" }
     & $py -m jarvis.testmode hearme @more
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "wakeword") {
+    $ww = @()
+    if ($Install) { $ww += @("--install", $Install) }
+    if ($Soak -gt 0) { $ww += @("--soak", $Soak) }
+    if ($Remove) { $ww += "--remove" }
+    & $py -m jarvis.wakemodel @ww
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "words") {
+    if ($Add) { & $py -m jarvis.words --add $Add } else { & $py -m jarvis.words }
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "selfcheck") {
+    & $py -m jarvis.selfcheck
     exit $LASTEXITCODE
 }
 
