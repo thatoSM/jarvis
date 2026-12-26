@@ -85,6 +85,7 @@ FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
 QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
 STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
 ALREADY_DONE = "Already done by the PC. Say nothing."
+AHEAD_AFTER, AHEAD_EVERY = 1.0, 0.7  # you have talked this long: this PC listens to the first part of the sentence, and again after this long
 SPEAKING_GRACE, SPEAKING_HOLD_MAX = 4.0, 20.0  # seconds of quiet before closing (you may pause to think); the most talk can delay it
 PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a TV must not hold it for ever)
 CHECK_AFTER, CHECK_ANYWAY = 0.5, 3.0  # words are checked on this PC once they stop, or after this long if they do not
@@ -331,6 +332,8 @@ class _Convo:
         self.action_lock = asyncio.Lock()  # actions on the PC run one at a time, in the order asked
         self.ack_bytes = 0  # how much "On it." has been played while tools ran
         self.acked = False
+        self.talking_since = None  # you are in the middle of a sentence (your confirmed voice)
+        self.ahead_at, self.ahead_done, self.ahead_busy = 0.0, set(), False  # what was already made ready for this sentence
         self.over = False  # your voice was in the microphone while he was talking
         self.held, self.held_text, self.held_since = [], "", None  # an answer after an action, not played yet
         self.held_at = float("-inf")  # when its last piece came
@@ -594,6 +597,7 @@ class LiveSession:
         self._reading = False  # one of our lines is being read: the main connection's sound is not played over it
         self._line_lock = None
         self._lines = set()  # the tasks reading (or waiting to read) one of our lines
+        self.ahead = None  # main.py sets it: (quiet local hearing, words -> app to open now), see _start_early
         self.echo_factory = None  # main.py sets it: the echo canceller, so you can talk over him
         self._leaks = 0  # times his own words came back as yours although they were taken out
         self._local_talking = False  # the local voice is speaking: no Live sound plays
@@ -1026,6 +1030,7 @@ class LiveSession:
                     receiver = asyncio.create_task(self._receive(types, player, convo, say))
                     continue
                 convo.gate.due(now)
+                self._start_early(convo, now, say)
                 self._hold_due(convo, player, now, say)
                 self._flush_waiting(convo, player, say)
                 if convo.pc_hold and not self._maybe_pc(convo):
@@ -1138,6 +1143,35 @@ class LiveSession:
         asked = (not convo.turn_done and stopflag.is_new_instruction(convo.user_text)
                  and self.clock() - (convo.last_user_text_at or float("-inf")) < 5.0)
         return not asked  # words he is still working out an answer to
+
+    # --- while you are still talking ---
+    def _start_early(self, convo, now, say):
+        """Google hands over your words when you have finished. This PC listens to the first part of a long sentence itself, and
+        opens the app it names. Only that: opening is harmless, and everything else waits for the whole sentence."""
+        if self.ahead is None or not convo.locked or now - convo.spoke_at > 0.5:
+            convo.talking_since = None
+            return
+        if convo.talking_since is None:
+            convo.talking_since, convo.ahead_done = now, set()
+        if (now - convo.talking_since < AHEAD_AFTER or now - convo.ahead_at < AHEAD_EVERY or convo.ahead_busy or convo.ahead_done
+                or convo.tools_active or confirm.is_asking() or stopflag.is_stopped()):
+            return
+        convo.ahead_at, convo.ahead_busy = now, True
+        hear, app_in = self.ahead
+        audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
+
+        def work():
+            try:
+                app = app_in(hear(audio))
+                if app and app not in convo.ahead_done:
+                    convo.ahead_done.add(app)
+                    say(f"[live] you are still talking: opening {app} already")
+                    self._run_tool("open_app", {"app_name": app}, Request(f"open {app}"))
+            except Exception as err:
+                say(f"(live: could not start early: {err})")
+            finally:
+                convo.ahead_busy = False
+        threading.Thread(target=work, daemon=True, name="start-early").start()
 
     # --- a line that has gone silent ---
     def _watch_speech(self, convo, vad, pcm):

@@ -470,6 +470,9 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
         from .echo import TalkOver
         live.echo_factory = lambda: TalkOver(SileroVAD(16000))  # you can talk over him
+        if stt.device != "CPU":  # on the CPU this would slow everything else down
+            from .tools import apps
+            live.ahead = (stt.transcribe_plain, apps.named_first)
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:

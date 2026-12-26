@@ -2,6 +2,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
@@ -97,6 +98,23 @@ def _needs_question(app_name: str) -> bool:
     return False
 
 
+# "Open Spotify and ..." while you are still talking: something follows the name, so the name itself is finished
+_FIRST_PART = re.compile(r"(?:(?:hey|ok|okay|jarvis|please|so|can you|could you|will you|i want you to)[\s,.]+)*(?:open|launch|start)(?: up)?\s+"
+                         r"([\w .\-+']{2,40}?)[\s,]+(?:and|then|so|because)\b", re.I)
+_opening, _opening_lock = {}, threading.Lock()  # name -> Event: an app being opened right now is never started a second time
+
+
+def named_first(words: str) -> str:
+    """The installed app that the words so far ask to open, once something else follows it. "" for everything less certain:
+    opening an app early must never be a guess."""
+    found = _FIRST_PART.match((words or "").strip())
+    if not found:
+        return ""
+    said = clean_name(found[1])
+    known = {names.key(n) for n in [*names.installed(), *EASY_APPS, *ALIASES]}
+    return said if names.key(said) in known and names.key(said) not in map(names.key, LAUNCHERS) else ""
+
+
 @destructive("Open {app_name}?", precheck=_check_app, ask_if=lambda app_name: _needs_question(app_name))  # late lookup: tests can switch the question back on
 def open_app(app_name: str) -> str:
     """Open an application on the user's PC by its name, like 'notepad', 'chrome', 'spotify' or 'word'.
@@ -106,6 +124,20 @@ def open_app(app_name: str) -> str:
     """
     app_name = clean_name(app_name)
     key = app_name.strip().lower()
+    with _opening_lock:
+        busy = _opening.get(key)
+        if busy is None:
+            _opening[key] = threading.Event()
+    if busy is not None:
+        busy.wait(LAUNCHER_SECONDS)  # started while you were still talking: its window is brought forward below
+        return _open_app(app_name, key)
+    try:
+        return _open_app(app_name, key)
+    finally:
+        _opening.pop(key).set()
+
+
+def _open_app(app_name, key):
     if problem := _check_app(app_name):
         return problem
     target = EASY_APPS.get(key) or ALIASES.get(key)
