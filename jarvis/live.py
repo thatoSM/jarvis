@@ -80,7 +80,7 @@ SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search"
 QUICK_TOOLS = {"open_app", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows"}
-HOLD_MAX = 2.0  # seconds an answer after an action is held back, to see it is not a repeat or a step before another action
+HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
 WORDS_WAIT = 1.6  # the chess coach is on: a tool call may beat your words by this much
@@ -92,7 +92,6 @@ PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a 
 _IGNORE = object()
 IGNORE_HOLDS = 5.0  # seconds an ignored turn stays ignored if Google never ends it
 CHECK_AFTER, CHECK_ANYWAY = 0.5, 3.0  # words are checked on this PC once they stop, or after this long if they do not
-UNCONFIRMED_GRACE = 10.0  # extra seconds the line waits for a check that has not happened yet
 _TURN_END = type("TurnEnd", (), {"interrupted": False, "input_transcription": None, "output_transcription": None,
                                  "model_turn": None, "generation_complete": False, "turn_complete": True})()
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
@@ -113,7 +112,7 @@ def half_way(text: str, interrupted: bool, generated: bool) -> bool:
 # tool names and plans ("I'll use the window tool") are never for your ears
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
-HOLD_FAILED = 8.0  # longer after a failed action: the whole sentence is checked against what happened before it is played
+HOLD_FAILED = 8.0  # the same, when a sentence that must be checked whole stops in the middle
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
@@ -339,6 +338,7 @@ class _Convo:
         self.ack_bytes = 0  # how much "On it." has been played while tools ran
         self.acked = False
         self.held, self.held_text, self.held_since = [], "", None  # an answer after an action, not played yet
+        self.held_at = float("-inf")  # when its last piece came
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
         self.answer_due = None  # when to say the outcome ourselves if he says nothing
@@ -1086,8 +1086,8 @@ class LiveSession:
                 self._captions_due(convo, now)
                 req = convo.request
                 slow = convo.screen_seen or "get_time" in convo.acting or (req is not None and (req.problem() or req.figures or req.apart))  # checked whole
-                limit = HOLD_FAILED if slow else HOLD_MAX
-                if convo.held_since is not None and now - convo.held_since >= limit and not convo.deciding:
+                whole = not slow or (_WHOLE.search(convo.held_text) and now - convo.held_at >= HOLD_MAX)
+                if convo.held_since is not None and now - convo.held_since >= (HOLD_MAX if whole else HOLD_FAILED) and not convo.deciding:
                     self._release(player, convo, say)
                     convo.turn_done = True  # Google may never close this turn: without this the line would stay open
                 if convo.answer_due is not None and now >= convo.answer_due:
@@ -1265,7 +1265,7 @@ class LiveSession:
                 convo.playing_real = convo.real  # decided by the words this answer is to
             if convo.tool_running or (busy and convo.playing_real):
                 convo.window_from = now
-            expired = now - convo.window_from > window + (UNCONFIRMED_GRACE if convo.real is None else 0.0)
+            expired = now - convo.window_from > window
             # WHY without turn_done: talk in the background may never be answered, and must not hold the line open
             if expired and convo.real is not True and not busy and not convo.tool_running and not convo.confirming:
                 convo.deadline = now
@@ -1991,8 +1991,7 @@ class LiveSession:
                     self._on_voice(text, audio, player, convo, say)
         if getattr(content, "generation_complete", False):
             convo.generated = True
-        if (getattr(content, "generation_complete", False) and not convo.deciding
-                and (convo.screen_seen or (convo.request is not None and convo.request.apart))):
+        if getattr(content, "generation_complete", False) and not convo.deciding and not convo.pc_hold:
             # all his words are here (turn_complete only comes after the playing time): check them now, then play
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
@@ -2105,6 +2104,7 @@ class LiveSession:
             mode = self._voice_mode(convo)
             if mode == "hold":
                 convo.held_text += text
+                convo.held_at = self.clock()
                 if convo.held_since is None:
                     convo.held_since = self.clock()
             elif mode == "play":
@@ -2142,6 +2142,7 @@ class LiveSession:
             mode = self._voice_mode(convo)
             if mode == "hold":
                 convo.held.append(data)
+                convo.held_at = self.clock()
                 if convo.held_since is None:
                     convo.held_since = self.clock()
             elif mode == "play":
@@ -2483,9 +2484,10 @@ class LiveSession:
 
     async def _relay_due(self, types, convo, player, now, say):
         """Hand a waiting line to Gemini, in his normal voice. The local voice only when the line is down or he stays silent."""
-        if convo.truth and not convo.tools_active and not player.busy() and (convo.turn_done or now - convo.truth_at >= RELAY_WAIT):
+        reads = self.one_voice and self._reader is not None  # a line of its own: nothing to wait for
+        if convo.truth and not convo.tools_active and not player.busy() and (reads or convo.turn_done or now - convo.truth_at >= RELAY_WAIT):
             line, convo.truth = convo.truth, None
-            if self.one_voice and self._reader is not None:
+            if reads:
                 if convo.request is not None:
                     convo.request.spoken.append(line)
                     convo.request.final = True
@@ -2691,7 +2693,8 @@ class LiveSession:
         if any(name not in REPEATABLE for name in convo.acting):
             convo.answered = True
         if not req.stopped:
-            convo.answer_due = self.clock() + self.no_answer_seconds  # every tool result is owed one spoken answer, reads too
+            page = web_lookup.in_request(req) is not None  # its text is here: after this the PC starts on the answer too, and the first one is heard
+            convo.answer_due = self.clock() + min(self.no_answer_seconds, 2.0 if page else self.no_answer_seconds)  # every tool result is owed one spoken answer, reads too
 
     def _route(self, req, fc):
         """A several-step web job asked for with a single tool goes to web_task, in your own words."""
