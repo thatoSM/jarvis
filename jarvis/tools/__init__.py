@@ -10,6 +10,7 @@ from .clipboard import CLIPBOARD_TOOLS
 from .files import FILE_TOOLS
 from .jobs_tool import JOB_TOOLS
 from .memory_tools import clear_chat_history, forget_fact, learn_correction, recall_facts, remember_fact
+from .news_tool import NEWS_TOOLS
 from .notes import add_note, delete_note, list_notes, search_notes
 from .plugin_tool import use_plugin
 from .restart import restart_jarvis
@@ -34,6 +35,7 @@ ALL_TOOLS = [
     system_check, system_details, system_action,
     set_timer, list_timers, cancel_timer, offline_help, restart_jarvis,
     tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, camera_look, use_plugin, *FILE_TOOLS, *JOB_TOOLS, *CLIPBOARD_TOOLS,
+    *NEWS_TOOLS,
 ]
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS

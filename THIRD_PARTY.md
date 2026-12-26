@@ -30,6 +30,12 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Groq (online service, optional backup brain) | Groq's API terms |
 | Your own wake model (`tools/train_wake.py`) | Trained with openWakeWord's public features (CC BY-NC-SA 4.0) and the Piper `libritts_r` voice (CC BY 4.0): personal, non-commercial use |
 
+## News watches (online services, nothing downloaded into the project)
+| Source | Terms |
+|---|---|
+| Google News RSS | Google allows its feeds for personal, non-commercial use only; each headline links to its publisher |
+| GDELT DOC 2.0 API | Free and open; credit [the GDELT Project](https://www.gdeltproject.org/) |
+
 ## Python packages
 
 | Package | Licence |
