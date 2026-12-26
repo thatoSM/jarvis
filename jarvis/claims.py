@@ -19,7 +19,7 @@ _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
-            "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for"}  # request.LOOKS (which imports this)
+            "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "find_file"}  # request.LOOKS (which imports this)
 _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did) (?:you|we)\b", re.I)
 UNSURE = "I tried, but I can't confirm it worked."
 LINES = {"act": UNSURE, "save": UNSURE, "remove": UNSURE, "send": UNSURE,
@@ -55,7 +55,7 @@ def _later(sentence: str, ran: set) -> bool:
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
 # what each thing he says he did can have been done with
 _HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_steps", "system_action"},
-        "open": {"open_app", "open_website", "windows_search", "pc_tabs", "pc_press", "pc_steps", "pc_click"},
+        "open": {"open_app", "open_file", "open_website", "windows_search", "pc_tabs", "pc_press", "pc_steps", "pc_click"},
         "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps"}, "click": {"pc_click", "pc_use", "pc_steps"},
         "press": {"pc_press", "pc_click", "pc_steps"}}
 

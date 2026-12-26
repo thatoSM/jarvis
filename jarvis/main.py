@@ -692,6 +692,7 @@ def main():
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
+    timers.restore()  # the ones from before a restart
     if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:

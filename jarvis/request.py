@@ -21,14 +21,14 @@ PRIVATE_ARGS = ("task", "find", "text", "content", "note", "fact", "value", "ste
 # Tools whose result is what is on your screen or in your memory: only "ok" or the failure is logged.
 PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search",
                    "web_task", "web_open", "web_look", "web_click", "web_type", "web_press", "web_code", "web_see", "web_research", "web_find",
-                   "web_lookup")
+                   "web_lookup", "find_file")
 # One failed action is made good only by a later action of the same kind that works.
-_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
+_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "open_file": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
            "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_use": "input", "pc_press": "input"}
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "web_look", "web_code", "web_see",
-         "web_research", "web_find", "web_lookup", "chess_coach"}
+         "web_research", "web_find", "web_lookup", "chess_coach", "find_file"}
 # Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
 LOOKS = READS | {"pc_wait_for"}
 # Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.

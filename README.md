@@ -244,7 +244,8 @@ Jarvis checks the connection before each request, and about twice a second durin
 | Works offline | How | Limits |
 |---|---|---|
 | Time, date, sums, percentages | Fast rules, no model | One sum at a time |
-| Timers (set, list, how long left, cancel) | Fast rules | Forgotten if Jarvis restarts |
+| Timers (set, list, how long left, cancel) and reminders at a clock time | Fast rules, then the model | Kept through a restart |
+| Find a file by name and open it | The model | Names only; secret files are left out |
 | Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
 | Facts about you (remember that my X is Y, what is my X) | Fast rules | |
 | Open apps, folders, shortcuts, volume, click by name | Fast rules, with yes/no where it matters | Multi-step PC jobs need Gemini |
