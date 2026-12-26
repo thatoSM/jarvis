@@ -426,6 +426,7 @@ class _Convo:
         self.control_turn = 0  # the turn that choice was made in: your next words undo it
         self.shorter = False
         self.decision = ""  # what the model decided about this turn
+        self.job_said = (None, "")  # (turn, your words) the newest tool was called for
         self.end_asked = None  # turn in which the model asked to end before your words for it had arrived
         self.answering_here = False  # this PC is writing the answer Google has not given yet
         self.why_closed = ""
@@ -1874,7 +1875,7 @@ class LiveSession:
                 self._replace_job(convo, say)
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
-            if convo.end_asked == convo.turn_no and not convo.ending and conversation.means_goodbye(convo.user_text):
+            if convo.end_asked == convo.turn_no and not convo.ending and self._may_end(convo):
                 say(f"[live] ending, because you said: {convo.user_text.strip()[:120]!r}")
                 convo.ending, convo.ending_at, convo.decision, convo.control_turn = True, self.clock(), "end", convo.turn_no
             convo.releasing = convo.repeat = False
@@ -2404,6 +2405,10 @@ class LiveSession:
         return req
 
     # --- the conversation itself ---
+    def _may_end(self, convo):
+        turn, said = convo.job_said
+        return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
+
     def _control(self, convo, args, say):
         action = str(args.get("action", "")).strip().lower()
         try:
@@ -2415,7 +2420,7 @@ class LiveSession:
             return f"Unknown action. Use one of: {', '.join(conversation.ACTIONS)}."
         if action == "end":
             words = convo.user_text.strip() or convo.last_words
-            if not conversation.means_goodbye(words):
+            if not self._may_end(convo):
                 convo.end_asked = convo.turn_no  # your words may still be arriving: looked at again when the turn ends
                 say(f"[live] end refused, not a goodbye: {words[:120]!r}")
                 conversation.log(words, "end refused", self._window(convo))
@@ -2466,6 +2471,7 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
+        convo.job_said = (convo.turn_no, convo.user_text.strip())
         if self._turn is not None:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]

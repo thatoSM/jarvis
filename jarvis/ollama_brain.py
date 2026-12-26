@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, intent, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, conversation, intent, request, gpu, gpumanager, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -46,7 +46,8 @@ class OllamaBrain:
         self._touched = None  # monotonic time of the last question or warm-up
         local_tools = local_tool_functions()
         self.tools = {f.__name__: request.recorded(f) for f in local_tools}
-        self.schemas = [to_ollama_tool(f) for f in local_tools]
+        self.tools["end_conversation"] = conversation.end_conversation
+        self.schemas = [to_ollama_tool(f) for f in (*local_tools, conversation.end_conversation)]
         self.load_history()
 
     def _on_card(self):

@@ -96,7 +96,7 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()})  # never the pc_* or web page tools
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()} | {"end_conversation"})  # never the pc_* or web page tools
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"

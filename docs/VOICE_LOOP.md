@@ -13,7 +13,7 @@ Rule for changing any of it: **change a transition here first, then in `VoiceLoo
    |                                  |    +-- bare "hey jarvis" ---+                              |   |
    |                                  |                             |                              |   | you talk over him
    +-- 5 s silence (LISTENING) -------+                             |                              |   | (barge-in): straight to
-   +-- nothing heard / end phrase / his echo (from THINKING) -------+                              |   | LISTENING, no ding
+   +-- nothing heard / his echo (from THINKING) --------------------+                              |   | LISTENING, no ding
    |                                                                                               |   |
    +-- 8 s silence <--- FOLLOWUP <--- reply finished, FOLLOWUP_SECONDS > 0 ------------------------+   |
                          |  ^                                                                          |
@@ -29,7 +29,7 @@ Plain list of the arrows:
 | LISTENING | IDLE | you said nothing for 5 s |
 | LISTENING / FOLLOWUP | THINKING | you spoke and paused |
 | FOLLOWUP | IDLE | 8 s of silence |
-| THINKING | IDLE | Whisper heard nothing, or it was an end phrase ("that's all"), or his own echo |
+| THINKING | IDLE | Whisper heard nothing, or it was his own echo |
 | THINKING | LISTENING | you said just "hey jarvis" inside the window: it is a wake word, not a question (ding, then listen) |
 | THINKING | REPLYING | a real request |
 | REPLYING | FOLLOWUP | reply finished and `FOLLOWUP_SECONDS` > 0 |

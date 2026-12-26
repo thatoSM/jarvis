@@ -104,7 +104,7 @@ def main():
     answer_one = answer
 
     declared = {d["name"] for t in REQUESTS[0]["tools"] for d in t["functionDeclarations"]}
-    expected = {f.__name__ for f in ALL_TOOLS}
+    expected = {f.__name__ for f in ALL_TOOLS} | {"end_conversation"}
     assert declared == expected, f"Gemini was sent {sorted(declared)}, expected {sorted(expected)}"
 
     confirm.set_confirmer(lambda question: False)  # a "no" must stop the real function

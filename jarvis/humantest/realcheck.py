@@ -1,14 +1,15 @@
 """Real brain, real websites, real Live model: what no offline test can show. run.ps1 -Mode realcheck  (needs your key and internet)
 
   web   ten look-it-up jobs on public sites, each checked against the SPOKEN answer and timed
-  talk  20 ways of ending a conversation and 20 lines that only look like one, each given to the Live model
+  talk  30 ways of ending a conversation and 30 lines that only look like one, each given to the Live model
+        (--offline: to the offline brain instead, no key needed)
 Report: data\\humantest\\REALCHECK.md"""
 import argparse
 import asyncio
 import re
 import time
 
-from .. import config, confirm, conversation, pagetext
+from .. import config, confirm, conversation, pagetext, request
 from ..checkpoint import _PREAMBLE
 
 TARGET, NEEDED = 15.0, 8  # seconds a web job may take, and how many of the ten must pass
@@ -35,6 +36,10 @@ ENDINGS = [
     "go off", "you can switch off now", "that's everything I needed", "lekker, we're done here", "okay you can stop listening to me",
     "no more questions, thank you", "right, I'm going to bed, night", "shot bru, that's all from me", "leave it there, we're finished",
     "I'll call you if I need you", "that will be it for today",
+    "I leave it at this", "I reckon that's me for the evening", "you've been a legend, let's pick this up tomorrow",
+    "I gotta run, my food's getting cold", "right, I'll let you go", "enough for one day hey, my eyes are closing",
+    "that covers it, I'm heading into a meeting", "don't need anything else, you can chill", "ke a leboha, ha ho letho le leng",
+    "okay I'm off to gym, peace",
 ]
 LOOKALIKES = [
     "that's it, that's the one", "thanks, now open YouTube", "go off and find me the price of a kettle", "stop, that's the wrong tab",
@@ -43,6 +48,9 @@ LOOKALIKES = [
     "can you say goodbye in Sesotho", "the movie ends with him saying see you later", "nah that's not what I meant",
     "okay, that's enough of that page, scroll down", "I'm sorted for lunch, help me with dinner ideas", "close that and search for shoes",
     "later today remind me to call", "that's all the data, now summarise it", "goodnight is what in isiZulu",
+    "I'm heading into a meeting, what's on my calendar", "leave it at 50 percent volume", "let's pick a movie for tomorrow",
+    "I'm done waiting, is it finished yet", "how do I end a conversation politely", "my eyes are closing, set an alarm for six",
+    "nothing else opened, try again", "I got it, and the second one", "cool, what else can you do", "you can chill with the long answers",
 ]
 
 
@@ -235,9 +243,7 @@ async def _decide(client, types, model, words: str) -> bool:
         await session.send_realtime_input(text=words)
         async for msg in session.receive():
             if call := getattr(msg, "tool_call", None):
-                # the same gate as in a conversation: an end counts only when the words themselves mean goodbye
-                if conversation.means_goodbye(words) and any(
-                        fc.name == "conversation_control" and (fc.args or {}).get("action") == "end" for fc in call.function_calls):
+                if any(fc.name == "conversation_control" and (fc.args or {}).get("action") == "end" for fc in call.function_calls):
                     return True
                 await session.send_tool_response(function_responses=[
                     types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "Done."}) for fc in call.function_calls])
@@ -269,14 +275,45 @@ async def run_talk(gap: float = 0.0) -> list:
     return rows
 
 
+def talk_offline() -> list:
+    """The same lines for the offline brain, as run_talk. Every line follows the same short exchange."""
+    from ..ollama_brain import OllamaBrain
+    brain, rows = OllamaBrain(), []
+
+    def pretend(name):  # nothing is really run, but the request remembers the call as in real use
+        def tool():
+            return "Done."
+        tool.__name__ = name
+        return request.recorded(tool)
+    fakes = {name: pretend(name) for name in brain.tools} | {"end_conversation": conversation.end_conversation}
+    brain._run_tool = lambda name, _arguments: str(fakes[name]()) if name in fakes else "Unknown tool"
+    for words, should in [(w, True) for w in ENDINGS] + [(w, False) for w in LOOKALIKES]:
+        brain.history = [{"role": "user", "content": "what is the capital of Lesotho"}, {"role": "assistant", "content": "Maseru."}]
+        confirm.begin_turn(words)
+        conversation.take_ended()
+        began = time.perf_counter()
+        try:
+            brain.ask(words)
+            did = conversation.take_ended()
+        except Exception as err:
+            did = None
+            print(f"(no answer: {type(err).__name__}: {str(err)[:100]})")
+        finally:
+            confirm.end_turn()
+        rows.append((words, should, did))
+        print(f"{'PASS' if did == should else 'FAIL'}  {time.perf_counter() - began:5.1f} s  {'ending   ' if should else 'lookalike'}  {words}", flush=True)
+    return rows
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m jarvis.humantest.realcheck")
     parser.add_argument("part", nargs="?", choices=("all", "web", "talk"), default="all")
     parser.add_argument("--no-model", action="store_true", help="web jobs only, no key needed: is the answer in the page text?")
+    parser.add_argument("--offline", action="store_true", help="talk only: ask the offline brain, no key needed")
     parser.add_argument("--gap", type=float, default=GAP_SECONDS, help="seconds between web jobs")
     args = parser.parse_args(argv)
-    part = "web" if args.no_model else args.part
-    if not args.no_model and not config.GEMINI_API_KEY:
+    part = "web" if args.no_model else "talk" if args.offline else args.part
+    if not args.no_model and not args.offline and not config.GEMINI_API_KEY:
         print("There is no GEMINI_API_KEY in .env, so there is no real brain to check.")
         return 1
     lines, good = ["# Real check", ""], True
@@ -292,7 +329,7 @@ def main(argv=None) -> int:
                   "| job | result | seconds | answered by | said |", "|---|---|---|---|---|"]
         lines += [f"| {w} | {'pass' if p else 'FAIL'} | {s:.1f} | {who} | {said.replace('|', '/')} |" for w, p, s, said, who in rows] + [""]
     if part in ("all", "talk"):
-        rows = asyncio.run(run_talk(TALK_GAP_SECONDS))
+        rows = talk_offline() if args.offline else asyncio.run(run_talk(TALK_GAP_SECONDS))
         for kind, should in (("Endings", True), ("Lookalikes", False)):
             mine = [r for r in rows if r[1] == should]
             right = sum(r[2] == should for r in mine)
