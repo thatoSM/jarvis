@@ -46,8 +46,7 @@ class OllamaBrain:
         self._touched = None  # monotonic time of the last question or warm-up
         local_tools = local_tool_functions()
         self.tools = {f.__name__: request.recorded(f) for f in local_tools}
-        self.tools["end_conversation"] = conversation.end_conversation
-        self.schemas = [to_ollama_tool(f) for f in (*local_tools, conversation.end_conversation)]
+        self.schemas = [to_ollama_tool(f) for f in local_tools]
         self.load_history()
 
     def _on_card(self):
@@ -135,9 +134,20 @@ class OllamaBrain:
         answer = answer or "(no reply)"
         if fact and not used_tool and answer != offline.DONT_KNOW:
             answer = facts.label(answer)
+        if on_sentence and not used_tool:  # spoken, and your words were not a job
+            conversation.judge(lambda: self._signed_off(text, [*messages, {"role": "assistant", "content": answer}]))
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         del self.history[:-config.HISTORY_LIMIT]
         return answer
+
+    def _signed_off(self, text, messages) -> bool:
+        """WHY the whole chat again: the model has it in memory already, so only the short question costs time."""
+        said = ""
+        for chunk in self._stream([*messages, {"role": "user", "content": conversation.SIGNED_OFF.format(text)}]):
+            said += chunk.get("message", {}).get("content") or ""
+            if len(said.strip()) >= 3:
+                break  # "yes" or "no": the rest is not needed
+        return said.strip().lower().startswith("yes")
 
     def _one_round(self, messages, on_sentence, timings, start, question=False, acted=False):
         invented_sight, invented_action = [], []

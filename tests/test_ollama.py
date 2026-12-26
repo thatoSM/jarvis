@@ -11,7 +11,7 @@ os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "ollama.db")
 os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log")
 os.environ["GEMINI_API_KEY"] = "fake-key"
 
-from jarvis import brain as brain_module, confirm, memory  # noqa: E402
+from jarvis import brain as brain_module, confirm, conversation, memory  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain, OllamaError, status
 from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
@@ -96,7 +96,20 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()} | {"end_conversation"})  # never the pc_* or web page tools
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()})  # never the pc_* or web page tools
+
+    def test_after_a_spoken_answer_the_model_is_asked_whether_you_signed_off(self):
+        for verdict, ended in (("Yes.", True), ("No", False)):
+            conversation.begin_reply()
+            brain = self.brain()
+            answer = brain._stream
+            with mock.patch.object(brain, "_stream", side_effect=lambda m: iter([{"message": {"content": verdict}}])
+                                   if "Was I signing off" in m[-1]["content"] else answer(m)):
+                brain.ask("nah I'm sorted", on_sentence=lambda s: None)
+                self.assertEqual(conversation.take_ended(), ended)
+        conversation.begin_reply()
+        self.brain().ask("nah I'm sorted")  # typed: nothing to close, so nothing is asked
+        self.assertIsNone(conversation._judging)
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"

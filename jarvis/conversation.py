@@ -1,9 +1,11 @@
 """The Live model runs the conversation by MEANING: it calls conversation_control to end it, hold it, keep it open or shorten
-the answers. The typed and offline brains have end_conversation for the same decision. No list of goodbye phrases exists.
+the answers. The typed brain has end_conversation for the same decision; the small offline model is asked (judge). No list of goodbye phrases exists.
 
 Every decision is written to data\\conversation-decisions.jsonl, on this PC only, so a wrong one can be looked up."""
 import json
+import queue
 import re
+import threading
 import time
 
 from . import checkpoint, config, confirm, request, stopflag
@@ -54,6 +56,13 @@ def may_end(words: str, job_words: str | None) -> bool:
 
 
 _ended = False
+_judging = None  # the offline brain making up its mind while the answer is being spoken
+
+
+def begin_reply() -> None:
+    """A new reply starts: what was decided about the one before does not count any more."""
+    global _ended, _judging
+    _ended, _judging = False, None
 
 
 def end_conversation() -> str:
@@ -67,11 +76,36 @@ def end_conversation() -> str:
     return "Say ONE short goodbye and nothing else."
 
 
-def take_ended() -> bool:
-    """Did the model end the conversation in the reply just given? Asking clears it."""
-    global _ended
-    ended, _ended = _ended, False
-    return ended
+# WHY a question of its own: the small offline model said goodbye back in words but called end_conversation for only 8 of 30 goodbyes
+SIGNED_OFF = ('My last message was: "{}". Was I signing off there: saying goodbye, going away, telling you that I need nothing more, or '
+              "letting you rest? It is no if I asked or told you to do anything else, or was talking about something else. Answer with "
+              "one word, yes or no.")
+
+
+def judge(ask) -> None:
+    """Runs `ask` (True = the user signed off) beside the speech, so the decision costs no waiting."""
+    global _judging
+    verdict = queue.Queue(1)
+    _judging = verdict
+
+    def work():
+        try:
+            verdict.put(bool(ask()))
+        except Exception:
+            verdict.put(False)  # no verdict: the conversation simply stays open
+    threading.Thread(target=work, daemon=True, name="signed-off").start()
+
+
+def take_ended(wait: float = 3.0) -> bool:
+    """Did the model decide that your last words ended the conversation? Asking clears it."""
+    verdict, ended = _judging, _ended
+    begin_reply()
+    if ended or verdict is None:
+        return ended
+    try:
+        return verdict.get(timeout=wait)
+    except queue.Empty:
+        return False
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:
