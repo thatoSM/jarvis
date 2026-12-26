@@ -218,8 +218,6 @@ SYSTEM_PROMPT = (
     "use system_check and system_details, and system_action to change something. "
     "Never bring up the computer's health, disks, temperatures or services on your own, and never add such news to another answer. "
     "When the user tells you something personal worth keeping, save it with remember_fact. "
-    "When the user's latest words mean, in any words, that something you said, did or understood was wrong, call learn_correction "
-    "first, then put it right. "
     "To delete a note, find its number with list_notes or search_notes first. "
     "Tools that open apps or delete things ask the user for a yes/no themselves, "
     "so never ask for confirmation yourself: just call the tool. "
@@ -302,6 +300,12 @@ CHESS_PROMPT = (" Chess: you are not a chess engine. Never say you use Stockfish
                 "the chess coach.")
 
 
+# last in the instructions: a small model puts the thing right and forgets to learn from it when this stands further up
+LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any words (you got something wrong, or they tell you what they meant, "
+                "use or want instead of what you just said or did), call learn_correction first, and in the same turn also do it right. "
+                "Doing it right without that call means the same mistake next time.")
+
+
 def system_prompt(local: bool = False, asked: str = "") -> str:
     return identity.show(_system_prompt(local, asked))
 
@@ -315,7 +319,7 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if facts:
         base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
-    return base + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE)
+    return base + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE) + LEARN_PROMPT
 
 
 ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did lives in memory only

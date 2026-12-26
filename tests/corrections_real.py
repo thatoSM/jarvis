@@ -27,6 +27,17 @@ CORRECTIONS = [
     ("How many players are in a rugby union team?", "Eleven players.", "Hmm, that doesn't sound right, a rugby union team has fifteen."),
     ("What is five feet in metric?", "It is 60 inches.", "That was wrong, I wanted centimetres."),
 ]
+# never used to tune the wording of the instructions: they show whether it works for words nobody planned for
+UNSEEN = [
+    ("Set an alarm for my nap.", "I set a timer for one hour.", "Yoh, an hour? I nap for twenty minutes."),
+    ("Who painted the Mona Lisa?", "Michelangelo.", "Pretty sure Leonardo da Vinci did that."),
+    ("Open my email.", "I opened Outlook.", "I don't use Outlook, I'm a Gmail person."),
+    ("Take a note about the meeting.", "I saved it under general.", "Meetings belong under work, my friend."),
+    ("What is the currency of Japan?", "The won.", "Isn't it the yen?"),
+    ("Convert ten pounds.", "Ten pounds is about 230 rand.", "I meant the weight, not money."),
+    ("Open the game launcher.", "I opened Epic Games.", "Wrong one, Steam is my launcher."),
+    ("How do I say hello in Sesotho?", "Sawubona.", "Haibo, that's Zulu. In Sesotho it is dumela."),
+]
 # (what you asked, what he answered, what you said next: no mistake of his)
 OTHERS = [
     ("Open my music.", "I opened Spotify.", "Lekker, thanks."),
@@ -36,6 +47,7 @@ OTHERS = [
     ("Who wrote Hamlet?", "William Shakespeare.", "What's wrong with Hamlet in the story?"),
     ("What is 12 times 12?", "144.", "Right, that's what I thought."),
     ("How do plants make food?", "By photosynthesis.", "Explain that in simpler words."),
+    ("Set a timer for the pasta.", "I set a timer for ten minutes.", "And one of three minutes for the sauce."),
     ("Open calculator.", "I opened Calculator.", "Now open Paint as well."),
 ]
 # (the lesson, the request in a new conversation, what the answer or action must hold)
@@ -76,7 +88,7 @@ def main():
         recorder = _Recorder(dry=True)
         for patch in recorder.patches():
             patch.start()
-        for wanted, cases in ((True, CORRECTIONS), (False, OTHERS)):
+        for wanted, cases in ((True, CORRECTIONS + UNSEEN), (False, OTHERS)):
             for asked, answered, then in cases:
                 forget()
                 memory.save_message("user", asked)
@@ -98,8 +110,8 @@ def main():
                 used += with_lesson and good
                 print(f"{'yes' if good else 'no '} {'with the lesson' if with_lesson else 'without it'}: {words} -> {did[:80]} | {answer[:100]!r}", flush=True)
         memory._db.close()
-    print(f"\nNoticed {caught} of {len(CORRECTIONS)} corrections, {alarms} false alarms in {len(OTHERS)}, used {used} of {len(AGAIN)} lessons again.")
-    return 0 if caught >= CATCH * len(CORRECTIONS) and alarms <= FALSE_ALARMS and used >= REUSE * len(AGAIN) else 1
+    print(f"\nNoticed {caught} of {len(CORRECTIONS + UNSEEN)} corrections, {alarms} false alarms in {len(OTHERS)}, used {used} of {len(AGAIN)} lessons again.")
+    return 0 if caught >= CATCH * len(CORRECTIONS + UNSEEN) and alarms <= FALSE_ALARMS and used >= REUSE * len(AGAIN) else 1
 
 
 if __name__ == "__main__":
