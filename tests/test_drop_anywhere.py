@@ -2,6 +2,7 @@
 answers, half way through the answer, around a PC action, between questions. Google is a small stand-in that answers only what
 it really received, so a lost word is a lost answer. Your real line and voice are NOT TESTED here."""
 import asyncio
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace as NS
@@ -138,7 +139,7 @@ class DropAnywhere(Base):
             ran.append(name)
             return "opened"
         s = live.LiveSession(connect=google.connect(), source_factory=microphone(google), player_factory=FakePlayer, models=["m"],
-                             probe=lambda: True, tools=[open_app])
+                             probe=lambda: True, tools=[open_app], clock=lambda: time.monotonic() // 0.1 * 0.1)  # Windows counts in steps too (16 ms)
         s.local_speak, s.retry_delays, s.vad_factory = spoke.append, (0.01, 0.02), Speech
         lines = []
         unavailable = False
