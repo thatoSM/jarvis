@@ -99,15 +99,29 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(sup.fast_crashes, 0)
             sup.quit()
 
+    def test_after_many_crashes_he_still_tries_again_later(self):
+        self.children = [FakeChild(code=1) for _ in range(autostart.MAX_FAST_CRASHES)]
+        with mock.patch.object(autostart, "BACKOFF", (0, 0, 0, 0, 0)), mock.patch.object(autostart, "SLOW_RETRY", 0.05):
+            sup = self.make()
+            sup.start()
+            self.wait_for(sup, "running")
+        self.assertIn("stopped", self.statuses)
+        sup.quit()
+
     def test_does_not_start_a_second_jarvis_if_one_is_running(self):
         holder = runtime.single_instance(self.tmp / "jarvis.lock")  # "you started Jarvis by hand"
         self.addCleanup(holder.close)
         sup = self.make()
         # the same process holds the lock here, and a second lock on one file in one process is allowed on Linux,
         # so test the decision directly with lock_holder patched
-        with mock.patch.object(runtime, "lock_holder", return_value="4242"):
-            sup.start()
-            self.wait_for(sup, "blocked")
+        with mock.patch.object(autostart, "BLOCKED_RETRY", 0.02):
+            with mock.patch.object(runtime, "lock_holder", return_value="4242"):
+                sup.start()
+                self.wait_for(sup, "blocked")
+                time.sleep(0.1)
+                self.assertEqual(self.statuses.count("blocked"), 1, "said once")
+            holder.close()
+            self.wait_for(sup, "running")  # the other one closed (a test ended): he is back by himself
         sup.quit()
 
     def test_restart_replaces_the_child(self):

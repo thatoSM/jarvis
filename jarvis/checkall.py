@@ -428,13 +428,13 @@ def _restart_background(was_running, say):
     if not was_running:
         return
     import subprocess
-    from .winproc import NO_WINDOW
+    from .testmode import start_outside
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")
     say("  starting Jarvis in the background again ...")
     try:
-        subprocess.Popen([str(pyw if pyw.exists() else exe), "-m", "jarvis.autostart"], cwd=str(config.ROOT),
-                         creationflags=NO_WINDOW | (0x00000008 | 0x00000200 if sys.platform == "win32" else 0), stdin=subprocess.DEVNULL)
+        start_outside([str(pyw if pyw.exists() else exe), "-m", "jarvis.autostart"], cwd=str(config.ROOT),
+                      creationflags=0x00000008 | 0x00000200 if sys.platform == "win32" else 0, stdin=subprocess.DEVNULL)
     except OSError as err:
         say(f"  could not start Jarvis again ({err}): sign out and in again, or run .\\install-autostart.ps1")
 

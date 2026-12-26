@@ -63,6 +63,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $py = ".\venv\Scripts\python.exe"
+# Test modes run through jarvis.testmode, which closes everything they opened, also after Ctrl+C
 if (-not (Test-Path $py)) {
     Write-Host "No venv yet. Run setup first:  powershell -ExecutionPolicy Bypass -File .\setup.ps1" -ForegroundColor Yellow
     exit 1
@@ -94,7 +95,7 @@ if ($Mode -eq "hearme") {
     $more = @()
     if ($Again) { $more += "--again" }
     if ($Delete) { $more += "--delete" }
-    & $py -m jarvis.hearme @more
+    & $py -m jarvis.testmode hearme @more
     exit $LASTEXITCODE
 }
 
@@ -121,7 +122,7 @@ if ($Mode -eq "realtest") {
     if ($Failed) { $more += "--failed" }
     if ($Unseen) { $more += "--unseen" }
     if ($Noise) { $more += "--noise" }
-    & $py -m jarvis.realtest @more
+    & $py -m jarvis.testmode realtest @more
     exit $LASTEXITCODE
 }
 
@@ -136,7 +137,7 @@ if ($Mode -eq "tests") {
 }
 
 if ($Mode -eq "bench") {
-    & $py -m jarvis.bench
+    & $py -m jarvis.testmode bench
     exit $LASTEXITCODE
 }
 
@@ -147,13 +148,13 @@ if ($Mode -eq "dashboard") {
 
 if ($Mode -eq "browsertest") {
     # Practice pages served from this PC, own data folder: nothing real is sent. Needs no key with -Brain stub.
-    & $py -m jarvis.humantest --browser --brain $Brain
+    & $py -m jarvis.testmode humantest --browser --brain $Brain
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "realcheck") {
     # Real model, real public websites, your key: ten look-up jobs and 40 conversation lines. Report in data\humantest\REALCHECK.md
-    & $py -m jarvis.humantest.realcheck
+    & $py -m jarvis.testmode humantest.realcheck
     exit $LASTEXITCODE
 }
 
@@ -162,7 +163,7 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
     $ht = @($Mode, "--brain", $Brain, "--noise-minutes", $NoiseMinutes)
     if ($Quick) { $ht += "--quick" }
     if ($NoiseOnly) { $ht += "--noise-only" }
-    & $py -m jarvis.humantest @ht
+    & $py -m jarvis.testmode humantest @ht
     exit $LASTEXITCODE
 }
 
@@ -171,25 +172,25 @@ if ($Mode -eq "pcbench") {
     $pb = @("--runs", $Runs)
     if ($Brain -eq "real" -or $Brain -eq "live") { $pb += @("--brain", $Brain) }
     if ($Only) { $pb += @("--only", $Only) }
-    & $py -m jarvis.pcbench @pb
+    & $py -m jarvis.testmode pcbench @pb
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "daily30") {
     # The 30 everyday tasks, timed. Opens apps and browser tabs by itself. Result in data\daily30.md
-    & $py -m jarvis.daily30
+    & $py -m jarvis.testmode daily30
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "offlinetest") {
     # The same with the network blocked for Jarvis (your Wi-Fi stays on). Result in data\offlinetest.md
-    & $py -m jarvis.daily30 --offline
+    & $py -m jarvis.testmode daily30 --offline
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "offline40") {
     # 40 tasks with the network blocked for Jarvis, including wrong-fact traps. Result in data\offline40.md
-    & $py -m jarvis.offline40
+    & $py -m jarvis.testmode offline40
     exit $LASTEXITCODE
 }
 
@@ -201,12 +202,12 @@ if ($Mode -eq "encyclopedia") {
 
 if ($Mode -eq "modelbench") {
     # Compares qwen3.5:4b with llama3.2:3b on this PC. Asks before any download. Result in data\model-bench.md
-    & $py -m jarvis.modelbench
+    & $py -m jarvis.testmode modelbench
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "checkall") {
-    & $py -m jarvis.checkall
+    & $py -m jarvis.testmode checkall
     exit $LASTEXITCODE
 }
 if ($Mode -eq "mic") {
@@ -237,7 +238,7 @@ if ($Mode -eq "setvoice") {
 
 if ($Mode -eq "selftest") {
     # Needs the speaker and microphone of THIS pc; the offline model is optional (its scenario is skipped without it)
-    & $py -m jarvis --selftest
+    & $py -m jarvis.testmode jarvis --selftest
     exit $LASTEXITCODE
 }
 
