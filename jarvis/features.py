@@ -9,7 +9,7 @@ import re
 from . import config
 from . import result as res
 
-OFF_BY_DEFAULT = ("phone",)
+OFF_BY_DEFAULT = ("phone", "camera")
 # name: (what you call it, spoken names, module with try_local(t, original) -> reply or None)
 FEATURES = {
     "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
@@ -20,6 +20,7 @@ FEATURES = {
     "projects": ("Project check", r"project check", "jarvis.projects"),
     "typing": ("Voice typing", r"voice typing feature", "jarvis.voicetyping"),
     "routines": ("Routines", r"routines", "jarvis.routines"),
+    "camera": ("The camera", r"(?:web ?)?cam(?:era)?", "jarvis.camera"),
     "phone": ("Phone", r"phone(?: page| control)?", "jarvis.phone"),
     "agent": ("Browser agent", r"browser agent", "jarvis.browser.feature"),
 }
@@ -90,7 +91,7 @@ def _switch_job(t: str):
 # what a feature sounds like, for a name that was misheard ("chess code")
 _SOUNDS = {"chess": ("chess coach",), "app": ("jarvis app",), "control": ("pc control", "system control"),
            "usage": ("usage tracking",), "rules": ("fast rules", "rules engine"), "projects": ("project check",),
-           "typing": ("voice typing", "voice typing feature"), "routines": ("routines",), "phone": ("phone control", "phone page")}
+           "typing": ("voice typing", "voice typing feature"), "routines": ("routines",), "phone": ("phone control", "phone page"), "camera": ("camera",)}
 _CLOSE, _MARGIN = 0.72, 0.08
 
 

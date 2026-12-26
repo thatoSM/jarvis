@@ -5,7 +5,7 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
-from . import bargein, config, followup, identity, wakelog
+from . import bargein, config, followup, identity, wakelog, wakemodel
 from .gain import AutoGain
 
 SAMPLE_RATE = 16000
@@ -28,6 +28,7 @@ class WakeListener:
     clock = staticmethod(time.monotonic)
     _near_at = float("-inf")  # when a "hey <name close to Jarvis>" was last heard
     ignored = 0  # phrases without the name: counted, never written
+    key = "hey_jarvis"  # the model's name in openWakeWord's answers
     def __init__(self):
         import openwakeword
         from openwakeword.model import Model
@@ -35,7 +36,14 @@ class WakeListener:
 
         openwakeword.utils.download_models(model_names=["hey_jarvis"])  # skips files already on disk
         # onnx because the tflite runtime is not available on Windows
-        self.wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        self.wake, self.key = None, "hey_jarvis"
+        if (own := wakemodel.personal()) is not None:  # trained on your voice (run.ps1 -Mode wakeword)
+            try:
+                self.wake, self.key = Model(wakeword_models=[str(own)], inference_framework="onnx"), own.stem
+            except Exception as err:  # a broken file must not leave him deaf
+                print(f"(Your wake model {own.name} did not load, using the standard one: {type(err).__name__})")
+        if self.wake is None:
+            self.wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         self.vad = SileroVAD(SAMPLE_RATE)
         self.gain = AutoGain() if config.WAKE_GAIN is None else None  # None in config = automatic
         self.fixed_gain = config.WAKE_GAIN
@@ -43,10 +51,10 @@ class WakeListener:
         self.log = print
 
     def model_score(self, chunk):
-        """The trained "hey jarvis" score. Always 0 under another name: "hey jarvis" must not wake it then."""
-        if identity.is_custom():
+        """The wake model's score. The standard "hey jarvis" one is always 0 under another name: it must not wake it then."""
+        if identity.is_custom() and self.key == "hey_jarvis":
             return 0.0
-        return float(self.wake.predict(chunk)["hey_jarvis"])
+        return float(self.wake.predict(chunk)[self.key])
 
     def rearm(self):
         """Back to a clean "waiting for hey jarvis" state: forget old audio in the wake model and the voice detector.

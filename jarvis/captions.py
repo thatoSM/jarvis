@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import config, identity, look, tkhost
+from . import config, hud, identity, look, tkhost
 
 SAMPLE_RATE = 16000
 # Colours: you = white, words Whisper was unsure of = grey, Jarvis = yellow (the classic subtitle colour)
@@ -390,20 +390,25 @@ class Captions:
             # That wait only protects the real Whisper when both share the CPU; on the GPU it is pure dead time.
             self.partials.stop(wait=3.0 if self.shares_cpu() else 0.0)
 
+    # The app's HUD gets the same words (jarvis/hud.py), also with the subtitles switched off.
     def heard(self, text, words=None):
+        hud.heard(text)
         if not self.enabled():
             return
         self.model.heard(words or words_from_text(text or ""), final=True)
 
     def reply_begin(self):
+        hud.answer("")
         self.model.reply_begin()
 
     # ---- Gemini Live (live.py): its own transcripts, as they arrive ----
     def live_heard(self, text, final=False):
+        hud.heard(text)
         if self.enabled() and text and text.strip():
             self.model.heard(words_from_text(text), final=final)
 
     def live_reply(self, text, seconds=0.0):
+        hud.answer(text)
         if self.enabled():
             self.model.set_reply(text, seconds)
 
@@ -412,6 +417,7 @@ class Captions:
         self.model.clear()
 
     def reply_sentence(self, sentence, seconds=0.0):
+        hud.answer(sentence, add=True)
         if self.enabled():
             self.model.reply_sentence(sentence, seconds)
 

@@ -1518,7 +1518,7 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
 # ---------- several safe steps in one call ----------
 MAX_BATCH = 20
 NAME_WAIT, NAME_POLL = 5.0, 0.2  # how long a step waits for its control to show up, and how often it looks
-_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window|open|website|window|in)\b)"  # WHY the look-ahead: "type Search: a, b" keeps its comma
+_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|doubleclick|rightclick|scroll|wait|wait_for|wait_window|open|website|window|in)\b)"  # WHY the look-ahead: "type Search: a, b" keeps its comma
 _STEP_HELP = ("Steps look like: 'press ctrl+l', 'click Search', 'type Search: hello', 'scroll down 3', 'wait_for Inbox', "
               "'wait_window Notepad', 'wait 2', 'open notepad', 'website https://youtube.com', 'window Notepad: text', 'in Notepad'.")
 
@@ -1541,7 +1541,7 @@ def _parse_step(line) -> tuple:
         return kind, {"window": window.strip(), "text": text.removeprefix(" ")}
     if kind == "press" and rest.strip():
         return kind, {"keys": rest.strip()}
-    if kind == "click" and rest.strip():
+    if kind in ("click", "doubleclick", "rightclick") and rest.strip():
         return kind, {"name": rest.strip().strip("'\"")}
     if kind == "type":
         name, colon, text = rest.partition(":")
@@ -1564,7 +1564,7 @@ def _parse_step(line) -> tuple:
 
 
 def pc_steps(steps: list[str]) -> str:
-    """Run a whole job, up to 20 steps, in one call (much faster than one call each). Steps: 'open notepad', 'website https://youtube.com', 'in Notepad' (the steps after it are for that window), 'press ctrl+l', 'click Search', 'type Search: hello' (the control's NAME, as shown on it), 'window Notepad: hello', 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2'. Each named control is looked for when its turn comes. A step that sends, deletes or replaces the user's text asks the user yes/no by itself and then the job carries on. It stops at the first step that does not work and says which steps were done. The reply ends with the new screen.
+    """Run a whole job, up to 20 steps, in one call (much faster than one call each). Steps: 'open notepad', 'website https://youtube.com', 'in Notepad' (the steps after it are for that window), 'press ctrl+l', 'click Search' (or 'doubleclick', 'rightclick'), 'type Search: hello' (the control's NAME, as shown on it), 'window Notepad: hello', 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2'. Each named control is looked for when its turn comes. A step that sends, deletes or replaces the user's text asks the user yes/no by itself and then the job carries on. It stops at the first step that does not work and says which steps were done. The reply ends with the new screen.
 
     Args:
         steps: The steps, in order, as short text lines.
@@ -1606,7 +1606,7 @@ def _run_steps(steps, parsed):
 
     for i, (kind, a) in enumerate(parsed, 1):
         clicked = None
-        if kind in ("type", "click"):
+        if kind in ("type", "click", "doubleclick", "rightclick"):
             found = _wait_control(a["name"], kind == "type")
             if found is None:
                 found = res.failed(f"I found no control called {a['name']!r} in {aim() or 'the window in front'}.", "not_found",
@@ -1615,7 +1615,7 @@ def _run_steps(steps, parsed):
                 return stop(i, found)
             if not done:
                 before_batch = _shot  # nothing has been done yet: this is what the screen held before the batch
-            result = _step_type(found, a["text"]) if kind == "type" else _step_click(found)
+            result = _step_type(found, a["text"]) if kind == "type" else _step_click(found, "right" if kind == "rightclick" else "left", kind == "doubleclick")
             clicked = found if kind == "click" else None
         elif kind == "press":
             result = _step_press(a["keys"])
@@ -1635,7 +1635,7 @@ def _run_steps(steps, parsed):
         if result.status != res.OK:  # the next steps would land in the wrong place
             return stop(i, result)
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
-    changing = [(k, a) for k, a in parsed if k in ("click", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
+    changing = [(k, a) for k, a in parsed if k in ("click", "doubleclick", "rightclick", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
     retry = _safe_retry(clicked[0], clicked[1], "left", False, element_at(clicked[0], clicked[1])) if clicked else None
     return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
@@ -1654,16 +1654,16 @@ def _step_type(found, text):
     return _keep_selection() or _do_type(text, x, y)
 
 
-def _step_click(found):
+def _step_click(found, button="left", double=False):
     x, y = found[0], found[1]
     if _in_calculator(found):
         return res.refused(USE_KEYBOARD, "not_allowed")
     if (no := _person_game(found) or _money_page(found)) is not None:
         return no
     _judged[(x, y)] = (found[3], time.monotonic())  # before the question: after a slow yes the spot is checked again
-    if _click_risk(x, y) and (no := confirm.permission(_click_question(x, y))) is not None:
+    if _click_risk(x, y, button, double) and (no := confirm.permission(_click_question(x, y, button, double))) is not None:
         return no
-    return _do_click(x, y)
+    return _do_click(x, y, button, double)
 
 
 def _step_press(keys):

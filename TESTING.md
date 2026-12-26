@@ -26,6 +26,18 @@ Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every mo
 4. Pass at the end: `Offline hearing and voice: work.`, and `Offline chat: works.` if you have the Offline pack.
 5. On another PC, if you can: the one line from the README. This is the only full test of a new user with a real key.
 
+## Watch me (teach a job by doing it)
+
+1. Start Jarvis: `.\run.ps1`
+2. Say "hey Jarvis, watch me". He answers that he is watching.
+3. Press the Windows key, type `notepad`, press Enter, type `hello from me`.
+4. Say "hey Jarvis, done". He reads the steps back and asks for a name. Say "test note".
+5. Close Notepad (do not save). Say "hey Jarvis, run test note". The same should happen again.
+6. Password check: say "watch me password test", type into any website's password box, say "done", then open `data\skills.json`.
+   Your password must not be in it, only `you: type the password`.
+
+Also: "list my skills", "forget the test note skill". Screenshots of each job are in `data\skills\`.
+
 ## 0. Before you start
 
 Open PowerShell in the project folder, then:
@@ -1082,3 +1094,11 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 4. "Delete my logs" and then "yes" makes him forget all corrections.
 
 A correction never changes a safety rule: he still asks before send, pay and delete, and never touches passwords or .env.
+
+## Background jobs, research, routines at a time (15 min, your PC, NOT TESTED on a real PC)
+1. "Hey Jarvis, research whether a heat pump or a solar geyser is cheaper in South Africa." **Expected:** "I'm on it. Keep talking..."
+2. While it runs, say "what time is it". **Expected:** answered at once. "What are you working on?" names the research and its step.
+3. Within 10 minutes: **expected** one short line. Then "read me the report" and "open the report" (Notepad). Open two of the listed sources and check the facts are there.
+4. "Every morning, open YouTube and tell me the weather in Sebokeng." **Expected:** "Saved the morning routine with 2 steps. It runs every day at 07:00 while I'm on."
+5. "Run my morning routine." **Expected:** YouTube opens, then a few seconds later the weather is said.
+6. "Every day at <two minutes from now>, open notepad", wait. **Expected:** Notepad opens by itself. Then "delete the day routine".

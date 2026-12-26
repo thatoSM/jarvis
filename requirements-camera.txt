@@ -1,0 +1,3 @@
+# Only for the camera (hand gestures, "find my keys", reading handwriting). Not installed by default:
+# the app's Camera button installs it when you agree (about 200 MB to download).
+mediapipe>=0.10.35  # Apache-2.0; brings OpenCV

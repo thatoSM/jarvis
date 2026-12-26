@@ -109,6 +109,16 @@ class Disk(unittest.TestCase):
         self.assertIn("install Ollama first", said[-1])
         self.assertTrue(packs.choice())
 
+    def test_install_pulls_the_local_model_you_picked(self):
+        pulled = []
+        with mock.patch.object(config, "OLLAMA_MODEL", "llama3.2:3b"), mock.patch.object(packs, "has_nvidia_gpu", return_value=False), \
+                mock.patch.object(packs, "_run", lambda command: pulled.append(command[-1]) or True), \
+                mock.patch.object(packs, "ollama_exe", return_value="ollama"), mock.patch.object(packs, "_download_encyclopedia", return_value=True), \
+                mock.patch.object(packs.shutil, "disk_usage") as disk:
+            disk.return_value.free = 100e9
+            self.assertEqual(packs.install(say=lambda _line: None), 0)
+        self.assertEqual(pulled, ["llama3.2:3b", "nomic-embed-text"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
-"""The 'brain': picks between Gemini (online) and a local Ollama model (offline), and
-falls back to the other one when the first fails. Knows nothing about the terminal,
+"""The 'brain': picks between Gemini (online), Groq (online, optional backup) and a local Ollama model (offline), and
+falls back to the next one when one fails. Knows nothing about the terminal,
 so the voice loops can feed it text from speech-to-text instead."""
 from google import genai
 from google.genai import types
@@ -7,6 +7,7 @@ from google.genai import types
 import time
 
 from . import checkpoint, config, confirm, connectivity, conversation, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
+from .groq_brain import GroqBrain
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .browser import lookup
@@ -154,6 +155,13 @@ class GeminiBrain:
         return streamer.text.strip() or "(no reply)"
 
 
+def _next_step(order, tried) -> str:
+    """What the sentence about a failed Gemini says happens now."""
+    if tried >= len(order):
+        return ""
+    return "I'm using my backup brain" if order[tried].name == "groq" else "I'm using my offline brain"
+
+
 class Brain:
     """prefer="gemini" (default): Gemini first, Ollama if there is no key, no network or a quota error.
     prefer="ollama" (--offline): Ollama first, Gemini only if Ollama is not running."""
@@ -171,8 +179,11 @@ class Brain:
             memory.clear_messages()
         self.backends = []
         memory.start_context(config.CONTEXT_IDLE_SECONDS)  # a session started after a long break does not replay the old chat
-        for name in dict.fromkeys([prefer, "gemini", "ollama"]):  # preferred first, then the other one
-            if name == "ollama":
+        for name in dict.fromkeys([prefer, "gemini", "groq", "ollama"]):  # preferred first, then the others in this order
+            if name == "groq":
+                if config.GROQ_API_KEY and not config.FORCE_OFFLINE:  # never Gemini's replacement as the main brain
+                    self.backends.append(GroqBrain())
+            elif name == "ollama":
                 self.backends.append(OllamaBrain())
             elif name == "gemini" and config.GEMINI_API_KEY:
                 self.backends.append(GeminiBrain())
@@ -201,6 +212,7 @@ class Brain:
     def go_offline(self):
         """The internet dropped in the middle of something (Live noticed). The notice is queued once."""
         self.mark_down("gemini")
+        self.mark_down("groq")
         self.warm()  # the model on this PC loads while the notice is said
         if not self.offline:
             self.offline = True
@@ -305,7 +317,7 @@ class Brain:
                 self.mark_down(backend.name)
                 if backend.name == "gemini":
                     geminilog.record("text", f"{type(err).__name__}: {err}")
-                    failed_sentence = geminilog.sentence(err, "I'm using my offline brain" if len(errors) < len(order) else "")
+                    failed_sentence = geminilog.sentence(err, _next_step(order, len(errors)))
                 page = lookup.in_request(confirm.current())
                 if page is not None and not spoken:
                     answer = lookup.local_answer(text, page)  # the same text, read by Ollama, else its best sentence

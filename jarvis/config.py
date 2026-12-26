@@ -18,6 +18,11 @@ GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lit
 GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "10"))  # seconds Gemini (text) may be silent before the next brain answers; twice that when it thinks hard. Google refuses less than 10
 GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again
+# Optional second brain: Groq's free API, used only when Gemini fails, before the model on this PC. No key = never used.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")  # console.groq.com/docs/tool-use lists the models that can use tools
+GROQ_URL = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
+GROQ_TIMEOUT = float(os.getenv("GROQ_TIMEOUT", "8"))  # seconds, then the offline model answers
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
 LIVE_ENABLED = os.getenv("LIVE", "1").strip().lower() in {"1", "true", "yes", "on"}  # LIVE=0 in .env (or --no-live) = always Whisper
@@ -249,6 +254,7 @@ PC_PROMPT = (
     "set_timer can open one website when it ends (then_open_website); it can do nothing else when a timer ends, so never promise more. "
     "For 'when X opens, close Y' call close_when_appears, and for 'tell me when X opens' call tell_when_appears. Nothing else can be watched: "
     "never say you will watch, wait or remind unless one of these or set_timer has just run. "
+    "To research something, or do a lookup 'in the background', call start_research or start_background_job and go on talking. "
     "For FACTS (match times, scores, weather, who someone is, prices) call web_search FIRST and answer from it; never use the PC or a browser for a fact. "
     "If a search finds nothing for a name, the name was probably misheard: try one or two similar-sounding names (for example Svidler was really Sindarov) "
     "and say which name you used. "
@@ -325,13 +331,16 @@ def system_prompt(local: bool = False, asked: str = "") -> str:
 def _system_prompt(local: bool = False, asked: str = "") -> str:
     """Base prompt plus saved facts and your corrections, so Jarvis knows the user from the first message.
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
-    from . import memory, mistakes, offline  # imported here to avoid loading sqlite until needed
+    from . import memory, mistakes, offline, watchme, words  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
     base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if facts:
         base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
-    return base + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE) + LEARN_PROMPT
+    if not local and PC_CONTROL and (skills := watchme.load()):
+        base += "\nJobs the user taught you (run with pc_run_skill when they ask for one, in any words): " + ", ".join(skills)
+    # words.prompt_line is not for the small local model: it has no room to spare
+    return base + ("" if local else words.prompt_line()) + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE) + LEARN_PROMPT
 
 
 ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did lives in memory only

@@ -27,6 +27,8 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | `nomic-embed-text` (optional, notes search) | Apache-2.0 |
 | Kokoro-82M (optional voice) | Apache-2.0 |
 | Gemini (online service, not downloaded) | Google's API terms |
+| Groq (online service, optional backup brain) | Groq's API terms |
+| Your own wake model (`tools/train_wake.py`) | Trained with openWakeWord's public features (CC BY-NC-SA 4.0) and the Piper `libritts_r` voice (CC BY 4.0): personal, non-commercial use |
 
 ## Python packages
 
@@ -39,6 +41,8 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | pycaw, comtypes (volume control) | MIT |
 | livekit (only its WebRTC echo canceller) | Apache-2.0 |
 | three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
+| mediapipe, OpenCV (optional camera, `requirements-camera.txt`), MediaPipe gesture model | Apache-2.0 |
+| Earth picture `jarvis/app/earth.jpg` (NASA imagery, via the three.js example textures, as in HoloLab) | three.js MIT; NASA imagery is public domain |
 | Stockfish (program, downloaded only if you run `-Mode chess-setup`) | GPL-3.0 |
 | piper-tts | GPL-3.0-or-later |
 | pynput, pystray | LGPL-3.0 |

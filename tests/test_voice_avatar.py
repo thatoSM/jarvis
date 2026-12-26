@@ -159,7 +159,9 @@ class NoAssetsCommitted(unittest.TestCase):
         except (OSError, subprocess.CalledProcessError):
             self.skipTest("not a git checkout")
         # docs/look/ holds drawings of the status bar made by jarvis/look.py, not photos
-        bad = [f for f in files if f.lower().endswith((".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("docs/look/")]
+        # jarvis/app/earth.jpg is the HUD's globe (public NASA picture, see THIRD_PARTY.md): allowed by its exact name only
+        bad = [f for f in files if f.lower().endswith((".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("docs/look/")
+               and f != "jarvis/app/earth.jpg"]
         self.assertEqual(bad, [], "the avatar is a real face: never commit models or photos")
 
 

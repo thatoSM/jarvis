@@ -12,17 +12,19 @@ from . import config, intent, mistakes, request, ollama_api, offlinescreen, scre
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
+from .tools.jobs_tool import JOB_TOOLS
 
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 
 
-ONLINE_ONLY = ("web_search", "search_studystash", "open_website")  # not offered with no internet: a tool it cannot use only invites guessing
+ONLINE_ONLY = ("web_search", "search_studystash", "open_website", "camera_look")  # not offered with no internet: a tool it cannot use only invites guessing
 
 
 def local_tool_functions():
     """WHY no pc_* and no web_* page tools: a small model claimed actions it never ran, and their long descriptions filled
     most of its 4096-token memory and slowed every answer."""
-    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_")
+    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ != "camera_look"  # it needs Gemini
+            and f not in JOB_TOOLS  # they need the internet; routines work by voice without them
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
 
 

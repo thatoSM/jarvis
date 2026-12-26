@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -77,7 +77,7 @@ ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 ACK_AFTER = 1.5  # an answer not started this long after your words, with a job running: the saved "On it."
 ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need to wait for the tool call
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
-SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed"}
+SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"open_app", "open_file", "find_file", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
                "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
@@ -2717,14 +2717,18 @@ class LiveSession:
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
         confirm.set_second_opinion(self._local_hearing)  # only asked for if the tool asks a yes/no
         stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
+        step, ok = hud.step_start(name, request.safe_args(args)), False
         try:
             with req.tool():  # the permission to ask you lasts exactly as long as this tool runs
-                return res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+                value = res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+            ok = not res.bad(value)
+            return value
         except TypeError as err:
             return res.failed(f"Wrong arguments for {name}: {err}", "bad_arguments")
         except Exception as err:
             return res.failed(f"{name} failed: {err}", "error", say="That did not work.")
         finally:
+            hud.step_end(step, ok)
             intent.set_user_text(None)
             confirm.set_second_opinion(None)
 

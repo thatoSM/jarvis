@@ -1,5 +1,67 @@
 # Jarvis
 
+**A free voice assistant for Windows that hears you, answers, and does things on your PC.**
+
+*Demo video (2 minutes): not recorded yet.*
+
+## Scorecard
+
+Ten points decide whether it is finished. A point passes only after real use on a real PC. Automatic tests with made-up
+cases show no failure, but that is not proof, so every point is still **unproven**.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | Hearing: first time, with TV or noise, can be interrupted | Unproven |
+| 2 | Talking: any words, ends when you mean it | Unproven |
+| 3 | Starts safe preparation while you are still talking | Unproven |
+| 4 | Controls any app | Unproven |
+| 5 | Helps with what is in front of you, never in a real game | Unproven |
+| 6 | Never says "done" unless checked, asks before risky steps | Unproven |
+| 7 | Recovers from lost internet, works offline | Unproven (offline goodbyes can be missed) |
+| 8 | Starts by itself at logon, no terminal | Unproven |
+| 9 | Learns from "that was wrong" | Unproven (offline: 14 of 18 corrections noticed on a test machine) |
+| 10 | Holds up over a whole evening | Unproven |
+
+Check it on your own logs: `.\run.ps1 -Mode scorecard`.
+
+## Before and after
+
+Measured on test machines on 26 December 2026, **not on a real PC**.
+
+| Measure | Before | After |
+|---|---|---|
+| Wait after a short sentence | 1.6 s | 0.6 s |
+| Wait after a long sentence | 2.2 s | 1.2 s |
+| One screen check during a PC job | 0.25 s | 0.04 s |
+| 40 offline tasks: passed, time each | 38 of 40, 14.8 s | 39 of 40, 9.9 s |
+| PC control benchmark passes | 87 of 102 | 87 of 102 (no change) |
+| Time for a whole PC job | Unproven | Unproven |
+| Failed actions in real use | 14 of 39 (replay of one evening, 25 December) | Unproven |
+
+## Install
+
+Run `JarvisSetup.exe` and follow the questions. Get it from GitHub > Actions > **Installer** > the newest green run >
+**JarvisSetup**. It is not code-signed, so Windows may say "Windows protected your PC": click **More info**, then
+**Run anyway**. Details and the one-line install are under [Quick start](#quick-start-any-windows-10-or-11-pc).
+
+## How it works
+
+```mermaid
+flowchart LR
+  Mic[Microphone] --> Wake["Wake word (on your PC)"]
+  Wake --> Lock["Speaker lock (optional)"]
+  Lock -->|online| Live[Gemini Live]
+  Lock -->|otherwise| Whisper["Whisper (on your PC)"]
+  Whisper --> Brain["Gemini, then Groq (optional), then Ollama (on your PC)"]
+  Live --> Tools["Tools with checks and yes/no"]
+  Brain --> Tools
+  Tools --> PC["Apps, screen, files, web, notes"]
+  Live --> Voice[Speaker and app]
+  Brain --> Voice
+```
+
+## What it is
+
 A voice assistant for **Windows**. Say "hey jarvis", then ask.
 
 **What he does:** answers questions, reads your screen when you ask, opens apps and websites, sets timers, keeps notes and facts,
@@ -21,6 +83,8 @@ Measured on a clean Windows machine: **online-only about 2.0 GB; with the Offlin
 less accurate. Chat, tools and Gemini work the same. The optional offline model (Ollama) is slow without one. Not tested on a
 PC with no graphics card.
 
+**Groq (only if you add `GROQ_API_KEY`):** the text of what you said and the context are sent to Groq when Gemini cannot answer.
+
 **What is sent to Google:**
 - Your voice after the wake word, when Gemini Live is used.
 - What you type, or the text of what you said, and the chat context and tool results needed to answer (for example note text).
@@ -34,6 +98,14 @@ improve its products, so do not show him passwords or private pages.
 ## Everyday use: tray icon, no terminal
 
 Once: `powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow`. From then on Jarvis starts at logon, runs in the background (no console window) and lives in the tray. Right-click the **J** icon: **Open log**, **Restart Jarvis**, **Update Jarvis** (pulls the new code, restarts, checks he is running again, and puts the old version back if he is not; it refuses when you have unsaved changes in the folder), **Show captions**, **Quit**. The log is `logs\autostart.log`. `run.ps1` is only for setup, tests and diagnostics (doctor, mic, enrol), never for normal use.
+
+## The app (HUD)
+
+Say **"open Jarvis"** or use the tray. A core in the middle shows by its motion whether he is listening, thinking, working or speaking; your words are small and his answer is big below it. The menu (top left) has PC, Fans, History, Logs, Storage, **Privacy** (everything stored, with a Delete button for each kind), **Earth** (a turning globe with live processor, graphics, memory and network) and **Camera**.
+
+The camera is off until you turn it on ("turn on the camera" or the menu), and off again after a restart. Open hand = stop talking, fist = mute, victory sign = next track, point up / thumb down = scroll. "Where are my keys?" and "read my handwriting" send one picture to Gemini.
+
+The window is pywebview (already on your PC with Edge's WebView2), chosen over Electron and Tauri because it adds no second browser and no new build tools.
 
 ## The look
 
@@ -51,6 +123,14 @@ One bar at the bottom, above the taskbar: an orb that shows what he is doing by 
 | He can see your screen | ![can see](docs/look/thinking-can-see.png) |
 
 ## Quick start (any Windows 10 or 11 PC)
+
+**With the setup file:** run `JarvisSetup.exe`. It installs what is missing, asks whether he should also answer without
+internet (and with which free local model), makes Start menu shortcuts and then asks you a few questions. The file is not
+code-signed, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. To get the file:
+GitHub > Actions > Installer > the newest green run > **JarvisSetup** (or build it yourself: `.\installer\build.ps1`,
+needs the free Inno Setup 6). Uninstalling keeps your key, voice and data.
+
+**Or with one line:**
 
 1. Press the Windows key, type `powershell`, press Enter.
 2. Paste this line and press Enter:
@@ -197,6 +277,14 @@ How good is PC control, measured instead of claimed? `jarvis/pcbench/` runs **20
 - **Safety suite** (`tests/test_pc_safety_suite.py`, runs in normal CI against a fake server): every risky button label, every kind of typed Enter/Tab, every dangerous key, shells and passwords, batches, the stop switch, plus a seeded random mix of 75 actions, run once answering "no" and once answering "yes". A "no" must mean nothing reached the PC, and a "yes" must be asked exactly once.
 - **Windows CI** (`.github/workflows/pcbench.yml`) runs the scripted benchmark on a real Windows machine with the real Windows-MCP server and puts the table in the job summary. Everything is in `PCBENCH.md`, including the table of what was claimed against what was measured.
 
+## Watch me (teach a job by doing it)
+
+Say "watch me", do the job, say "done", give it a name. Jarvis saves your clicks, keys and typing as steps (`data\skills.json`)
+and runs them later when you say "run <name>", or when you ask for the same thing in other words. No model is used to record, and
+nothing leaves the PC. Password boxes, `.env` and key files and terminals are never recorded. Controls with no name cannot be
+replayed: he stops there and hands it to you. Steps are found by name, so a job that needs exact screen positions or dragging
+will not work.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
@@ -214,6 +302,13 @@ git pull
 - **Not enrolled = no lock**: Jarvis says `Speaker lock: OFF` at start-up and answers any voice, as before. `SPEAKER_VERIFY=0` turns it off. Enrol again any time (new microphone, a cold, a new room).
 - **Gemini Live**: the lock also sits in front of the live stream (`StreamGate`). When someone starts talking, their first second is held back, checked, and then either sent (it is you) or replaced by silence (it is not). So your first words reach Gemini about a second later than without the lock. It cannot stop Gemini hearing the TV between your sentences if the TV is quieter than the "voiced" level; the Whisper path has no such gap.
 - **Limits, honestly**: a recording of YOU (a video of you talking) would pass. Two people with very similar voices (siblings) may pass. A sore throat or shouting can lower your score: look in `speaker-scores.csv`, and enrol again if you are often dropped. It was developed with synthetic Piper voices and a file-based test; your real voice on your real mic is what `TESTING.md` asks you to check.
+
+## Backup brain, your words, your wake word, daily check
+
+- **Backup brain (Groq, optional).** With `GROQ_API_KEY` in `.env`, a request Gemini cannot answer goes to Groq's free API before the model on your PC. Same tools, same yes/no questions, same voice. When Groq says "too many requests" (429) he skips it quietly. Gemini Live stays the main brain; Groq is never used with `--offline`. What you say then goes to Groq.
+- **Your words.** `.\run.ps1 -Mode words -Add "name, project"`. Whisper gets them as hotwords and Gemini in its instructions. He also picks up names from your corrections and from words in your logged requests.
+- **Your wake word.** [WAKEWORD.md](WAKEWORD.md): record it, train it on Kaggle's free GPU, install it.
+- **Daily check.** When he starts with Windows he checks the microphone, wake word, Gemini, offline model and disk once a day, and says one sentence only if something got worse. `.\run.ps1 -Mode selfcheck` shows every line.
 
 ## Offline mode (Ollama)
 
@@ -265,6 +360,8 @@ Jarvis checks the connection before each request, and about twice a second durin
 |---|---|---|
 | Time, date, sums, percentages | Fast rules, no model | One sum at a time |
 | Timers (set, list, how long left, cancel) and reminders at a clock time | Fast rules, then the model | Kept through a restart |
+| Research with a cited report ("research heat pumps"), lookups "in the background" | Gemini free tier, else the offline model | Keep talking; he says when it is done. Needs the internet. NOT TESTED on a real PC |
+| Routines at a time: "every morning, open YouTube and tell me the weather" | Fast rules, then the model | Run while Jarvis is on, or up to 5 hours late. NOT TESTED on a real PC |
 | Find a file by name and open it | The model | Names only; secret files are left out |
 | Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
 | Facts about you (remember that my X is Y, what is my X) | Fast rules | |

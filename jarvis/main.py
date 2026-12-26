@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import cancel, checkpoint, config, confirm, correction, health, hearing, identity, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
+from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -225,6 +225,21 @@ def announce_mode(brain, speaker):
     if speaker:
         speaker.speak(note)
         speaker.wait()
+
+
+def announce_selfcheck(speaker):
+    """Once a day when autostart runs him: one sentence only if something got worse (jarvis/selfcheck.py)."""
+    try:
+        from . import selfcheck
+        text = selfcheck.daily()
+    except Exception as err:
+        print(f"(Self-check skipped: {type(err).__name__})")
+        return
+    if text:
+        print(f"Jarvis: {text}")
+        if speaker:
+            speaker.speak(text)
+            speaker.wait()  # before the wake word listens, or the mic hears him
 
 
 def timer_notifier(speaker):
@@ -551,7 +566,8 @@ def make_sight(send, active):
 
 def _wake_score(listener, chunk):
     """The "hey jarvis" score used to interrupt him. 0 under another name: then only the word check can stop him."""
-    return 0.0 if identity.is_custom() else listener.wake.predict(chunk)["hey_jarvis"]
+    key = getattr(listener, "key", "hey_jarvis")  # your own trained model has its own name
+    return 0.0 if identity.is_custom() and key == "hey_jarvis" else listener.wake.predict(chunk)[key]
 
 
 def live_voice_stop(listener, stt=None, live=None):
@@ -692,6 +708,10 @@ def main():
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     timers.restore()  # the ones from before a restart
+    from . import jobs
+    jobs.restore()  # research a restart cut off is started again
+    if "--dashboard" in sys.argv:  # the flag autostart passes: the quiet daily check runs before he starts listening
+        announce_selfcheck(speaker)
     if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:
@@ -699,6 +719,8 @@ def main():
     from . import features
     from . import myrules
     myrules.ensure()  # data\my-rules.txt, so there is something to edit
+    camera.off_at_start()
+    hud.watch_camera_stop()
     features.start_background()
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar

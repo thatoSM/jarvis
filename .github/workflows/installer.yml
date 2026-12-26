@@ -1,0 +1,117 @@
+name: Installer
+
+# Builds JarvisSetup.exe and runs it on a clean machine: no Python, no Ollama, no Jarvis, a folder with a space in its name.
+# The setup questions get their answers from a file. NOT proven here: clicking through the wizard, a microphone, a real key,
+# an NVIDIA card, and Windows' warning about an unsigned download.
+on:
+  pull_request:
+    paths: [".github/workflows/installer.yml", "installer/**", "setup.ps1", "jarvis/packs.py"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-pc:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the installer
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          .\installer\build.ps1 -Version "1.0.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JarvisSetup
+          path: installer/out/JarvisSetup.exe
+
+      - name: Take Python off this machine
+        run: |
+          if (Test-Path C:\Windows\py.exe) { Rename-Item C:\Windows\py.exe py-hidden.exe }
+          foreach ($key in "HKLM:\SOFTWARE\Python", "HKLM:\SOFTWARE\WOW6432Node\Python", "HKCU:\SOFTWARE\Python") { Remove-Item $key -Recurse -Force -ErrorAction SilentlyContinue }
+          $clean = "C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0"
+          "CLEAN_PATH=$clean", "APP=$env:RUNNER_TEMP\New User\Jarvis", "JARVIS_SETUP_ANSWERS=$env:RUNNER_TEMP\answers.txt", "JARVIS_SETUP_LOG=$env:RUNNER_TEMP\setup.log" |
+            Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          $env:PATH = $clean
+          foreach ($name in "python", "py", "git", "ollama") { if (Get-Command $name -ErrorAction SilentlyContinue) { throw "$name is still here" } }
+          # everything the steps below use to run the installer the way a double-click would, but with nobody there
+          @'
+          function Install($model) {
+              Remove-Item "$env:APP\data\install-result.txt", $env:JARVIS_SETUP_LOG -ErrorAction SilentlyContinue
+              $env:PATH = $env:CLEAN_PATH
+              $p = Start-Process .\installer\out\JarvisSetup.exe -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktopicon /MODEL=$model /DIR=`"$env:APP`" /LOG=`"$env:RUNNER_TEMP\inno-$model.log`""
+              $null = $p.Handle
+              $p.WaitForExit()  # not -Wait: the Ollama app it starts never ends
+              Get-Content $env:JARVIS_SETUP_LOG | Out-Host
+              if ($p.ExitCode -ne 0) { throw "the installer stopped with code $($p.ExitCode)" }
+              $script:out = Get-Content $env:JARVIS_SETUP_LOG -Raw
+              $script:result = "$(Get-Content "$env:APP\data\install-result.txt")"
+          }
+          '@ | Set-Content "$env:RUNNER_TEMP\install.ps1"
+
+      - name: 1. Fresh install, no key
+        run: |
+          . "$env:RUNNER_TEMP\install.ps1"
+          # key: none, name, mic: yes, try again: no, assistant's name, voice 1, use it
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value "", "Sam", "y", "n", "Athena", "1", "y"
+          Install "none"
+          foreach ($want in "Installing it from python.org", "no microphone", "Offline hearing and voice: work", "SETUP NOT FINISHED") {
+            if ($out -notmatch $want) { throw "not in the output: $want" }
+          }
+          if ($result -ne "1") { throw "setup without a key should end with 1, not '$result'" }
+          if ((Get-Content "$env:APP\.env" -Raw) -notmatch "(?m)^JARVIS_USER_NAME=Sam") { throw "the name was not saved" }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Jarvis"
+          $shell = New-Object -ComObject WScript.Shell
+          $links = @(Get-ChildItem "$menu\*.lnk") + @(Get-Item "$([Environment]::GetFolderPath('Desktop'))\Jarvis.lnk")
+          if ($links.Count -ne 5) { throw "expected 5 shortcuts, found $($links.Count)" }
+          foreach ($link in $links) {
+            $to = $shell.CreateShortcut($link.FullName)
+            if (-not (Test-Path $to.TargetPath)) { throw "$($link.Name) points nowhere" }
+            if ($to.Arguments -match '-File "([^"]+)"' -and -not (Test-Path $Matches[1])) { throw "$($link.Name): $($Matches[1]) is missing" }
+          }
+
+      - name: 2. Install again on top, with a key
+        run: |
+          . "$env:RUNNER_TEMP\install.ps1"
+          $env:JARVIS_SKIP_MODEL_CHECK = "1"  # there is no real key here
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value "made-up-key-1111111111", "n"
+          Install "none"
+          if ($result -ne "0" -or $out -notmatch "Setup finished") { throw "setup did not finish (result '$result')" }
+          if ($out -match "made-up-key") { throw "the key was shown" }
+          if ((Get-Content "$env:APP\.env" -Raw) -notmatch "(?m)^JARVIS_USER_NAME=Sam") { throw "the name was lost" }
+
+      - name: 3. With an offline model - gets Ollama and the model picked
+        run: |
+          . "$env:RUNNER_TEMP\install.ps1"
+          $env:JARVIS_SKIP_MODEL_CHECK = "1"
+          Set-Content $env:JARVIS_SETUP_ANSWERS -Value "n"
+          Install "llama"
+          if ((Get-Content "$env:APP\.env" -Raw) -notmatch "(?m)^OLLAMA_MODEL=llama3\.2:3b") { throw "the model choice was not saved" }
+          foreach ($want in "Installing the free Ollama app", "Offline pack ready", "Offline chat: works") {
+            if ($out -notmatch $want) { throw "not in the output: $want" }
+          }
+          if ($result -ne "0") { throw "setup did not finish (result '$result')" }
+
+      - name: 4. Uninstall keeps your key and data, and installing again recognises the folder
+        run: |
+          $p = Start-Process "$env:APP\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru
+          $p.WaitForExit()
+          Start-Sleep 10  # the uninstaller finishes in a copy of itself
+          foreach ($gone in "venv", "run.ps1", "jarvis") { if (Test-Path "$env:APP\$gone") { throw "$gone is still there" } }
+          foreach ($kept in ".env", "data\identity.json", "voices", ".jarvis-folder") { if (-not (Test-Path "$env:APP\$kept")) { throw "$kept was deleted" } }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: installer-logs
+          path: |
+            ${{ runner.temp }}/*.log
