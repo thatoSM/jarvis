@@ -130,7 +130,10 @@ class GeminiBrain:
             if screenread.is_screen_question(text):
                 level = "minimal"  # the screen tool does the careful thinking itself: two more slow rounds around it add nothing
             self.last_thinking = level
-            return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
+            # WHY a time limit: a line that drops half way says nothing at all, and the SDK would wait for ever
+            wait = config.GEMINI_TIMEOUT * (2 if level == "high" else 1)
+            return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level),
+                                           "http_options": types.HttpOptions(timeout=int(wait * 1000))})
         except Exception:
             return None  # an SDK change must never break asking: fall back to the chat's own settings
 
@@ -197,10 +200,17 @@ class Brain:
     def go_offline(self):
         """The internet dropped in the middle of something (Live noticed). The notice is queued once."""
         self.mark_down("gemini")
+        self.warm()  # the model on this PC loads while the notice is said
         if not self.offline:
             self.offline = True
             offline.set_offline(True)
             self.pending_notice = offline.spoken_offline()
+
+    def take_over(self):
+        """A Live conversation has just ended: what was said there counts as this chat (each backend keeps its own copy)."""
+        self.last_activity = self.clock()
+        for backend in self.backends:
+            backend.load_history()
 
     def _refresh_mode(self):
         """Offline = running on the local model AND there is no internet. Says so once when that changes."""

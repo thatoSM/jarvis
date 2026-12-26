@@ -60,6 +60,8 @@ def soft_tick(rate=24000):
 
 
 BROKE = "The connection dropped, so I may not have finished; check what was done and ask me again."
+_REST = ('This is a message from the PC, not from the user. The connection dropped while you were answering. The user had asked: "{asked}". '
+         'You had already said: "{said}". Say only the rest of that answer, now. Do not start again and do not mention this message.')
 
 
 # Tools that only read: running one twice changes nothing. Everything else is never run again after a dropped connection.
@@ -67,7 +69,8 @@ REPEATABLE = request.READS  # safe to run again after a dropped line
 ALREADY_RUN = ("Not run again: this was already started before the connection dropped, so it may be done. "
                "Tell the user in one sentence and ask them to check.")
 ACTION_MEMORY = 60.0  # seconds an action counts as "may just have happened" when the line is replaced
-CONNECT_TIMEOUT = 10.0
+CONNECT_TIMEOUT = 4.0  # a working line answers in about 1 s
+RESUME_LIMIT = 5.0  # seconds spent on resuming the old session; then one new session is tried, then this PC takes over
 CLEAR_SPEECH_PROB, CLEAR_SPEECH_SECONDS, PHRASE_END_SECONDS, PHRASE_MAX_SECONDS = 0.8, 0.5, 0.6, 10.0
 SILENT_RECONNECTS = 2  # per conversation
 ERROR_RECONNECTS = 3
@@ -414,6 +417,8 @@ class _Convo:
         self.ignored_at = 0.0
         # the follow-up window counts from speech this PC's own ears confirmed (only when there are ears: self.transcribe)
         self.window_from = clock()
+        self.turn_from = clock()  # when the exchange in hand began
+        self.again = []  # what a new connection must be sent first: your unanswered words
         self.real = True  # the exchange in hand: True confirmed, False no words heard, None not checked yet
         self.turn_confirmed = False
         self.checked_len = 0
@@ -588,6 +593,11 @@ class LiveSession:
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
+        self._sent = deque(maxlen=240)  # the microphone audio of the exchange in hand, about 30 s, as meant for Google
+        self.unanswered = []  # after a drop: the audio of the words nobody answered, for the PC to answer
+        self._half_done = False  # ...with a PC task half way
+        self.dropped = False  # the last conversation ended because Google went away, not because you were done
+        self.carry_on = None  # time.monotonic() of the last turn this PC answered in a chat that Live must know when it is back
         self._last_answer = None  # the newest answer that started playing
         self._cut = None  # (answer, seconds heard, when) of the last answer you stopped
         self._spoken_text, self._spoken_until = "", float("-inf")  # his last finished answer, kept until 3 s after it has played
@@ -889,7 +899,7 @@ class LiveSession:
                 while True:
                     cm = build()
                     try:
-                        session = await cm.__aenter__()
+                        session = await asyncio.wait_for(cm.__aenter__(), CONNECT_TIMEOUT)
                         break
                     except Exception as err:
                         # WHY: a model that does not take a hint must not cost us Live
@@ -913,7 +923,7 @@ class LiveSession:
                     say(f"(live: model {name} is not available: {str(err)[:120]})")
                     self._bad[name] = self.clock() + 3600
                     continue
-                raise LiveUnavailable(f"could not connect: {str(err)[:200]}") from err
+                raise LiveUnavailable(f"could not connect: {describe(err)[:200]}") from err
             self.model = name
             say(f"[live] thinking: {'minimal (the model took the setting)' if thought is not None else 'not set'}")
             return cm, session
@@ -923,7 +933,10 @@ class LiveSession:
         loop = asyncio.get_running_loop()
         convo = _Convo(self.clock)
         types = self._types()
-        cm, session = await self._open(lambda lang: live_config(types, self.tool_list, convo.handle, language=lang), say)
+        self.unanswered, self.dropped = [], False
+        recap = self._chat_so_far()
+        cm, session = await self._open(lambda lang: live_config(types, self.tool_list, convo.handle, recap, language=lang), say)
+        self.carry_on = None
         convo.cm, convo.session = cm, session
         self.spoken_now = lambda: self.his_words(convo)
         say(f"[live] model: {self.model}")
@@ -1110,6 +1123,8 @@ class LiveSession:
         finally:
             if net is not None:
                 net.cancel()
+            if convo.error is not None and self._owed(convo):
+                self.unanswered = self._spoken_part()
             self._release(player, convo, say)
             trace.finish(convo.request, "live")
             if convo.job is not None and not stopflag.is_stopped() and not convo.job.replaced:
@@ -1121,6 +1136,7 @@ class LiveSession:
                 w.stop()
             source.stop()
             self._running = None  # from here a new line is spoken by whoever asked for it
+            self._half_done = bool(convo.tools_active or convo.turn_actions)
             tasks = [sender, receiver, *convo.tool_tasks, *convo.checks] + ([link] if link else []) + ([warm] if warm else [])
             for task in tasks:
                 task.cancel()
@@ -1154,13 +1170,15 @@ class LiveSession:
             if not convo.got_anything:
                 raise LiveUnavailable(describe(convo.error))
             say(f"(live: the connection broke: {describe(convo.error)})")
-            self.mark_down()
+            self.dropped = True
+            if not self.lost_internet:  # with no internet the next check says when it is back
+                self.mark_down()
             page = web_lookup.in_request(convo.request) if convo.request is not None and not convo.request.spoken else None
             if page is not None:  # the page was read: answer from it here instead of giving up
                 line = await asyncio.to_thread(web_lookup.local_answer, convo.request.words, page)
                 say(f"Jarvis: {line}")
                 await asyncio.to_thread(self.say_local, line)
-            elif not self.lost_internet or convo.tools_active or convo.actions:  # LiveVoiceLoop says "I'm offline" itself
+            elif self._half_done:  # everything else LiveVoiceLoop carries on with
                 await asyncio.to_thread(self.say_local, BROKE)  # never stop half way in silence
         return convo.exchanges
 
@@ -1737,9 +1755,17 @@ class LiveSession:
     async def _send(self, types, outq, convo):
         while True:
             chunk = await outq.get()
+            if isinstance(chunk, bytes):
+                self._sent.append(chunk)
             if convo.reconnect:
-                continue  # the line is being swapped for a new one: this chunk would go nowhere
+                continue  # kept in _sent: the new line gets it
             try:
+                again, convo.again = convo.again, []
+                for piece in again:
+                    if isinstance(piece, str):
+                        await convo.session.send_realtime_input(text=piece)
+                    else:
+                        await convo.session.send_realtime_input(audio=types.Blob(data=piece, mime_type=f"audio/pcm;rate={SEND_RATE}"))
                 if isinstance(chunk, tuple):  # ("video", jpeg bytes): one picture of the screen
                     if gamemode.active():
                         continue  # a picture queued just before the game started
@@ -1820,7 +1846,7 @@ class LiveSession:
                 self.lost_internet, convo.error, convo.done = True, ConnectionError("no internet"), True
 
     async def _reconnect(self, convo, types, say):
-        """Replace the connection: resume it (tried again after 1, 2 and 4 s), else open a fresh one with a short recap."""
+        """Replace the connection: resume it (tried again for RESUME_LIMIT seconds), else open a fresh one with a short recap."""
         convo.reconnect = True
         convo.reconnects += 1
         if convo.lost != "go_away":
@@ -1830,9 +1856,11 @@ class LiveSession:
             await asyncio.wait_for(convo.cm.__aexit__(None, None, None), 3.0)
         except Exception:
             pass
-        last = None
+        last, began = None, self.clock()
         attempts = [(d, convo.handle) for d in (0.0, *self.retry_delays)] if convo.handle else []
         for delay, handle in attempts + [(0.0, None)]:
+            if handle and self.clock() - began + delay > RESUME_LIMIT:
+                continue
             await asyncio.sleep(delay)
             recap = "" if handle else self._recap(convo)
             try:
@@ -1843,9 +1871,46 @@ class LiveSession:
                 say(f"(live: {'resume' if handle else 'fresh session'} failed: {last})")
                 geminilog.record("live", last)
                 continue
+            again = self._again(convo)
             self._carry_on(convo, say, fresh=handle is None)
+            if again:
+                convo.again, convo.window_from = again, self.clock()
+                self._sent.extend(piece for piece in again if isinstance(piece, bytes))  # until they are answered
+                say("(live: giving the new line what you said and got no answer to)")
             return
         raise RuntimeError(f"could not reconnect: {last}")
+
+    # --- nothing you said is lost with the line ---
+    def _owed(self, convo):
+        """You said something in this exchange that has no answer yet, and nothing was done for it (that is never done twice)."""
+        return bool((convo.user_text.strip() or convo.spoke_at > convo.turn_from) and not convo.generated and not convo.ignored
+                    and not (convo.tools_active or convo.turn_actions or convo.local_handled or convo.ending or stopflag.is_stopped()))
+
+    def _again(self, convo):
+        """What the new line must be sent: the sound of your unanswered words, or a request for the rest of a half answer."""
+        if not self._owed(convo):
+            return []
+        if convo.model_text.strip():
+            return [_REST.format(asked=convo.user_text.strip()[-300:].replace('"', "'"), said=convo.model_text.strip()[-300:].replace('"', "'"))]
+        words = list(self._sent)
+        self._sent.clear()
+        convo.user_text, convo.local_from, convo.checked_len, convo.text_at_stop, convo.local_due = "", 0, 0, 0, None  # Google writes it down again
+        return words
+
+    def _spoken_part(self):
+        """Your unanswered words for this PC's recorder: the last 10 s, without the quiet in front."""
+        sound = [np.frombuffer(piece, dtype=np.int16).astype(np.float32) / 32768.0 for piece in list(self._sent)[-80:]]
+        levels = [float(np.abs(piece).mean()) if len(piece) else 0.0 for piece in sound]
+        first = next((i for i, level in enumerate(levels) if level > 0.3 * max(levels)), 0)
+        return sound[max(0, first - 3):]
+
+    def _chat_so_far(self):
+        """For a new session in the middle of a chat (the line dropped, or this PC answered for a while)."""
+        if self.carry_on is None or time.monotonic() - self.carry_on > config.CONTEXT_IDLE_SECONDS:
+            return ""
+        said = memory.recent_messages(8)
+        lines = [f"{'User' if role == 'user' else 'You'}: {text[:300]}" for role, text in said]
+        return "\n".join([" The connection dropped and this is a new one. Do not greet again. The last exchanges:", *lines]) if lines else ""
 
     def _recap(self, convo):
         """What a new session needs to know about the old one."""
@@ -2155,6 +2220,8 @@ class LiveSession:
         except RuntimeError:  # no loop to listen on: leave it unchecked
             pass
         self._recent.clear()  # the next exchange starts with fresh audio
+        self._sent.clear()
+        convo.turn_from = self.clock()
         user, model = convo.user_text.strip(), convo.model_text.strip()
         if convo.ignored:  # not for him: nothing was answered, so nothing is shown or remembered as an answer
             if user:
@@ -2803,34 +2870,48 @@ class LiveVoiceLoop(VoiceLoop):
     def __init__(self, *args, live=None, mic=None, **kw):
         super().__init__(*args, **kw)
         self.live, self.mic = live, mic
-        self.local_chat = False  # this chat fell back to the PC: it keeps that one voice until it ends
-
-    def _wait_for_wake(self):
-        self.local_chat = False
-        return super()._wait_for_wake()
 
     def _tell_offline(self):
-        """Live lost the internet: queue the notice, and say it now when no answer of this PC's is about to follow."""
-        go = getattr(self.brain, "go_offline", None)
-        if go and getattr(self.live, "lost_internet", False) is True:
-            go()
-            return True
-        return False
+        """Live lost the internet: queue the notice for after the next answer."""
+        if getattr(self.live, "lost_internet", False) is True and hasattr(self.brain, "go_offline"):
+            self.brain.go_offline()
+
+    def _live_was_here(self):
+        """The brain on this PC must know what was just said in Live."""
+        take_over = getattr(self.brain, "take_over", None)
+        if take_over:
+            take_over()
 
     def _record_and_answer(self):
-        if self.state is State.LISTENING and self.live is not None and not self.local_chat and self.live.available():
-            prefix, self.prefix = list(self.prefix or []), None
-            self._enter(State.THINKING, "live conversation")
-            try:
-                self.live.converse(self.mic, prefix, say=print)
-                if self._tell_offline() and (note := self.brain.take_notice()) and self.speaker:
-                    self.speaker.speak(note)
-                    self.speaker.wait()
-                return self._enter(State.IDLE, "live conversation ended")
-            except LiveUnavailable as err:
-                print(f"(live ears unavailable, using the Whisper path: {err})")
-                self._tell_offline()  # main.reply says it after the answer
-                self.local_chat = True
-                self.prefix = prefix or None
-                self._enter(State.LISTENING, "live unavailable")
-        return super()._record_and_answer()
+        """Every turn goes to Live when Google is there, also in the middle of a chat this PC had to take over: same voice again."""
+        if self.state not in (State.LISTENING, State.FOLLOWUP) or self.live is None or not self.live.available():
+            return self._answer_here()
+        was, prefix = self.state, list(self.prefix or [])
+        self.prefix = None
+        self._enter(State.THINKING, "live conversation")
+        try:
+            self.live.converse(self.mic, prefix, say=print)
+        except LiveUnavailable as err:
+            print(f"(live ears unavailable, using the Whisper path: {err})")
+            self._tell_offline()  # main.reply says it after the answer
+            self.prefix = list(self.live.unanswered) or prefix or None  # the line may have died after you started talking
+            self._enter(was, "live unavailable")
+            return self._answer_here()
+        self._live_was_here()
+        if self.live.dropped is not True:
+            return self._enter(State.IDLE, "live conversation ended")
+        # the line is gone, the conversation is not: no wake word needed
+        self.live.carry_on = time.monotonic()
+        self._tell_offline()
+        self.prefix = list(self.live.unanswered) or None
+        if self.prefix:
+            return self._enter(State.LISTENING, "Google dropped: answering here")
+        if (note := self.brain.take_notice() if hasattr(self.brain, "take_notice") else None) and self.speaker:
+            self.speaker.speak(note)
+            self.speaker.wait()
+        return self._enter(State.FOLLOWUP, "Google dropped: carrying on here")
+
+    def _answer_here(self):
+        super()._record_and_answer()
+        if self.live is not None and self.state is not State.IDLE:
+            self.live.carry_on = time.monotonic()  # Live may be back for the next turn: it must know this one

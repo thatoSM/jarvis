@@ -122,12 +122,12 @@ class Reconnect(Base):
         self.assertEqual(self.spoke, [])
         self.assertTrue(s.available(), "not marked down")
 
-    def test_local_voice_only_when_the_fresh_session_fails_too(self):
+    def test_everything_failed_with_nothing_pending_is_handed_over_quietly(self):
         connect = Connect(self.first())
         s = self.session(connect)
         self.run_talk(s)
         self.assertEqual(len(connect.configs), 6)  # first, resume + 3 retries, fresh
-        self.assertEqual(self.spoke, [live.BROKE])
+        self.assertEqual((self.spoke, s.dropped, s.unanswered), ([], True, []))  # LiveVoiceLoop carries the chat on
         self.assertFalse(s.available())
 
     def test_the_real_code_and_text_are_logged(self):
