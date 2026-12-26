@@ -141,9 +141,9 @@ def remember_screen(text: str) -> None:
 
 
 def forget_screen() -> None:
-    global _elements, _shot, _safe_typed
+    global _elements, _shot, _safe_typed, _last_dom
     _safe_typed = None
-    _elements = []
+    _elements, _last_dom = [], False  # WHY: one look at a web page must not make every later check read the whole screen
     _shot = frozenset()
 
 
