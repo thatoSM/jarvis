@@ -11,6 +11,10 @@ jobs:
   offline:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ways: ['yesno,label', 'label+shots,label+shots+format', 'short,short+shots']
     env:
       OLLAMA_MODEL: "qwen3.5:4b"
       OLLAMA_FALLBACK_MODEL: "qwen3.5:4b"
@@ -25,4 +29,4 @@ jobs:
       - run: pip install -r requirements-ci.txt
       - run: curl -fsSL https://ollama.com/install.sh | sh
       - run: ollama pull "$OLLAMA_MODEL"
-      - run: python -m jarvis.humantest.realcheck talk --offline
+      - run: python tools_tmp/probe.py '${{ matrix.ways }}'
