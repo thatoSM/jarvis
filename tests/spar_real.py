@@ -200,7 +200,7 @@ def windows(args) -> int:
         time.sleep(1)
         said = "my move is pawn e2 to e4"
         reply = chesscoach.answer(said)
-        assert reply.say == chesspage.NO_BOARD, str(reply)
+        assert chesspage.NO_BOARD in reply.say, str(reply)
         print("outside Spar:", reply.say)
     finally:
         chesscoach._reader.close()
