@@ -192,9 +192,10 @@ def fan_program():
     subprocess.Popen([str(program), "-m"], cwd=program.parent)
     time.sleep(10)
     print("folder:", [f.name for f in folder.glob("*")] if folder.exists() else "missing", "| found while running:", fans.find_program())
-    first = next(folder.glob("*.json"))
+    print("CACHE before:", (folder / "CACHE").read_text(encoding="utf-8", errors="replace") if (folder / "CACHE").exists() else "none")
+    first = next(folder.glob("*.json"), None)  # a machine without fans saves none: an empty one is enough to switch to
     for name in ("Quiet test", "Loud test"):
-        (folder / f"{name}.json").write_bytes(first.read_bytes())
+        (folder / f"{name}.json").write_text(first.read_text(encoding="utf-8") if first else "{}", encoding="utf-8")
     time.sleep(10)
     for name in ("Loud test", "Quiet test"):
         said = fans.use(name.split()[0].lower())

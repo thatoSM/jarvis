@@ -167,6 +167,12 @@ class Honest(Base):
                                         ("Shortcut", {"shortcut": "tab"}, False)):
                 self.assertEqual(getattr(pc._guard(name, args), "reason", None) == "password", refused, args)
 
+    def test_a_refusal_stays_a_refusal(self):
+        no = res.refused(pc.PASSWORD, "password", say=pc.PASSWORD_SAY)
+        with mock.patch.object(pc, "_do_press", lambda k: no):  # the screen check after it must not turn it into "maybe"
+            said = pc.aimed(pc.pc_press)("h", target="Zorp")
+        self.assertEqual((said.status, said.reason, said.say), (res.REFUSED, "password", pc.PASSWORD_SAY))
+
     def test_a_website_is_open_only_when_a_browser_shows(self):
         with mock.patch.object(apps, "_can_verify", True), mock.patch.object(apps, "_start_browser", lambda url: True), mock.patch.object(apps, "BROWSER_SECONDS", 0):
             self.window.front = "Notepad"

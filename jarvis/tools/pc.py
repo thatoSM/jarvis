@@ -206,8 +206,8 @@ _BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode", "person_game",
 
 
 def _blocked(text: str) -> bool:
-    """True when a result is not a normal answer from the screen: it failed, or the user stopped / paused us."""
-    return isinstance(text, res.Result) and text.reason in _BLOCKED
+    """True when a result is not a normal answer from the screen: it failed, was refused, or the user stopped / paused us."""
+    return isinstance(text, res.Result) and (text.status == res.REFUSED or text.reason in _BLOCKED)
 
 
 _ACTIONS = ("Click", "Type", "Shortcut", "Scroll")  # the server tools that change something: the overlay shows them first
@@ -889,6 +889,7 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
 # ---------- typing with a read-back from the box itself ----------
 PASTE_OVER = 10  # longer text is pasted
 FIELD_WAIT = 0.6  # the longest the box gets to show the text
+PASTE_WAIT = 2.5  # the same for a paste: an app's first one is slow, and your clipboard may not be put back before the app has read ours
 DOUBLE_CLICK = 0.55
 
 
@@ -950,7 +951,7 @@ def _enter_words(x, y, text: str, before: str):
         def landed():
             nonlocal now
             if not stopping:
-                now = _wait_text(before, text)
+                now = _wait_text(before, text, PASTE_WAIT)
         paste.paste(text, press_paste, landed)
         if stopping:
             return stopping[0], False
