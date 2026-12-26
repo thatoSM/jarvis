@@ -108,7 +108,7 @@ class WakeListener:
                     self.last_score = max(self.last_score, score)
                     if config.WAKE_DEBUG and score >= 0.2 and score > shown + 0.05:
                         shown = score  # near misses explain "I said it and nothing happened"
-                        self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) gain={self._gain_now():.1f}")
+                        self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) wake-word boost={self._gain_now():.1f}x")
                     streak = streak + 1 if score >= config.WAKE_THRESHOLD else 0
                     phrase_score = max(phrase_score, score)
                     # two medium blocks or one strong one: a lone medium spike (a click, a TV word) is not enough
@@ -175,7 +175,7 @@ class WakeListener:
 
     def _debug_result(self):
         if config.WAKE_DEBUG:
-            self.log(f"[wake] result: woke_by={self.woke_by} best_score={self.last_score:.2f} gain={self._gain_now():.1f}")
+            self.log(f"[wake] result: woke_by={self.woke_by} best_score={self.last_score:.2f} wake-word boost={self._gain_now():.1f}x")
 
     def record_request(self, prefix=(), backchannel=None, no_speech_timeout=None, start_detector=None,
                        boost=False) -> np.ndarray:
