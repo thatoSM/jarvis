@@ -338,6 +338,7 @@ class _Convo:
         self.action_lock = asyncio.Lock()  # actions on the PC run one at a time, in the order asked
         self.ack_bytes = 0  # how much "On it." has been played while tools ran
         self.acked = False
+        self.over = False  # your voice was in the microphone while he was talking
         self.held, self.held_text, self.held_since = [], "", None  # an answer after an action, not played yet
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
@@ -980,6 +981,7 @@ class LiveSession:
             self._recent.append(chunk)
             level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
             convo.loudest = 0.0 if player.busy() else max(convo.loudest, float(level))
+            convo.over = player.busy() or self._reading  # while he talks, only blocks with your voice in them come here
             now = self.clock()
             if now - convo.mic_last_at > 0.5:  # no blocks arrive while the mic is shut
                 convo.mic_open_at = now
@@ -1912,7 +1914,7 @@ class LiveSession:
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
-            if re.search(r"\w", it.text) and (player.busy() or self._reading):
+            if convo.over and re.search(r"\w", it.text) and (player.busy() or self._reading):  # not a late word of your question
                 self._talked_over(convo, player, say)
             self._not_finished(convo, say)
             self._meter(convo, say)
