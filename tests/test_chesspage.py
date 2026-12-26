@@ -97,8 +97,8 @@ class Gate(unittest.TestCase):
             for name, want in (("lichess_person", chesspage.PERSON), ("lichess_bot", chesspage.BOT)):
                 self.shown = saved(name)
                 self.assertFalse(chesscoach.step())
-                for words in ("my move is d4", "hint", "coach me", "what's the best move"):
-                    self.assertEqual(chesscoach.try_local(words, words).say, want, words)
+                for words in ("d4", "knight to f3", ""):
+                    self.assertEqual(chesscoach.answer(words).say, want, words)
 
     @unittest.skipUnless(STOCKFISH, "no Stockfish here")
     def test_ready_in_advance_silent_and_thrown_away(self):
@@ -112,7 +112,7 @@ class Gate(unittest.TestCase):
             self.assertGreaterEqual(len(chesscoach._cache[board.fen()]["moves"]), chesscoach.LIKELY - 3)
             with mock.patch.object(chesscoach, "analyse", side_effect=AssertionError("searched again")), \
                     mock.patch.object(chesscoach, "analyse_move", side_effect=AssertionError("searched again")):
-                self.assertTrue(chesscoach.try_local("my move is castle", "my move is castle").own_voice)
+                self.assertEqual(chesscoach.answer("castle king side").status, "ok")
             old = board.fen()
             self.shown = saved("lichess_analysis")
             chesscoach.step()
@@ -125,19 +125,10 @@ class Gate(unittest.TestCase):
     @unittest.skipUnless(STOCKFISH, "no Stockfish here")
     def test_the_move_you_already_played_and_leaving_the_page(self):
         with mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH):
-            reply = chesscoach.try_local("my move is bishop c4", "my move is bishop c4")  # the computer has already replied
-            self.assertNotIn("cannot find", reply)
+            self.assertIn("bishop to c4 by White", str(chesscoach.answer("bishop c4")))  # the computer has already replied
             self.shown = ("Inbox - Gmail - Google Chrome", "")
             chesscoach.step()
             self.assertIsNone(chesscoach._engine["it"])
-
-    def test_the_coach_owns_chess_words_only_while_on(self):
-        self.assertTrue(chesscoach.owns("Jarvis, my move is knight f3 because it develops."))
-        self.assertTrue(chesscoach.owns("What's the best move?"))
-        self.assertFalse(chesscoach.owns("why is the sky blue"))
-        self.assertFalse(chesscoach.owns("why"))  # no verdict just given
-        features.set_on("chess", False)
-        self.assertFalse(chesscoach.owns("my move is d4"))
 
 
 if __name__ == "__main__":

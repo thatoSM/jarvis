@@ -26,7 +26,8 @@ $action = New-ScheduledTaskAction -Execute $pythonw -Argument "-m jarvis.autosta
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $trigger.Delay = "PT30S"  # wait 30 s after logon so Wi-Fi, audio and Ollama are up before Jarvis loads
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -StartWhenAvailable
+    -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -StartWhenAvailable `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)  # the tray program itself may crash too
 # Interactive + Limited: runs as you, only while you are logged in (it needs your microphone and speakers)
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 

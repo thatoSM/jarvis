@@ -11,6 +11,7 @@ os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "log1153.db")
 os.environ["PC_CONTROL"] = "1"
 
 from jarvis import config, confirm, live, names, overlay, stopflag, uia
+from jarvis import result as res
 from jarvis.tools import apps, pc
 from tests.test_live import FakeConnect, FakePlayer, FakeSource, FakeTypes, content, msg, said
 
@@ -81,7 +82,7 @@ class FakePC:
         if name == "Shortcut" and args["shortcut"] == "ctrl+w" and self.tabs:
             del self.tabs[self.active]
             self.active = max(0, min(self.active, len(self.tabs) - 1))
-        return "done"
+        return res.ok("done", "sent")
 
 
 class LogReplay(unittest.TestCase):

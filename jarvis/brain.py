@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import checkpoint, config, confirm, connectivity, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
+from . import checkpoint, config, confirm, connectivity, conversation, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .browser import lookup
@@ -68,7 +68,7 @@ class GeminiBrain:
             history=history,
             config=types.GenerateContentConfig(
                 system_instruction=config.system_prompt(),
-                tools=[request.recorded(f) for f in ALL_TOOLS],  # the SDK runs these itself: each keeps the request's record
+                tools=[*(request.recorded(f) for f in ALL_TOOLS), conversation.end_conversation],  # the SDK runs these itself: each keeps the request's record
                 # PC control chains many calls (look, click, type, look...); the SDK stops at 10 by default
                 automatic_function_calling={"maximum_remote_calls": config.PC_MAX_STEPS},  # a dict: the SDK turns it into AutomaticFunctionCallingConfig
             ),
@@ -130,7 +130,11 @@ class GeminiBrain:
             if screenread.is_screen_question(text):
                 level = "minimal"  # the screen tool does the careful thinking itself: two more slow rounds around it add nothing
             self.last_thinking = level
-            return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
+            # WHY a time limit: a line that drops half way says nothing at all, and the SDK would wait for ever
+            wait = config.GEMINI_TIMEOUT * (2 if level == "high" else 1)
+            return base.model_copy(update={"system_instruction": config.system_prompt(),  # a correction or fact saved since the chat began
+                                           "thinking_config": types.ThinkingConfig(thinking_level=level),
+                                           "http_options": types.HttpOptions(timeout=int(wait * 1000))})
         except Exception:
             return None  # an SDK change must never break asking: fall back to the chat's own settings
 
@@ -197,10 +201,17 @@ class Brain:
     def go_offline(self):
         """The internet dropped in the middle of something (Live noticed). The notice is queued once."""
         self.mark_down("gemini")
+        self.warm()  # the model on this PC loads while the notice is said
         if not self.offline:
             self.offline = True
             offline.set_offline(True)
             self.pending_notice = offline.spoken_offline()
+
+    def take_over(self):
+        """A Live conversation has just ended: what was said there counts as this chat (each backend keeps its own copy)."""
+        self.last_activity = self.clock()
+        for backend in self.backends:
+            backend.load_history()
 
     def _refresh_mode(self):
         """Offline = running on the local model AND there is no internet. Says so once when that changes."""
@@ -258,6 +269,9 @@ class Brain:
         spoken = []  # sentences already handed to the voice by the backend that is trying
 
         def on_spoken(sentence):
+            req = confirm.current()
+            if req.told_at == len(req.results):
+                return  # a tool has just said its own answer aloud: the model's retelling of it is left out
             sentence = speechclean.scrub(sentence)  # a raw tool name is never read aloud
             sentence = checkpoint.sentence(confirm.current(), sentence) if sentence else ""
             if not sentence:
@@ -270,6 +284,7 @@ class Brain:
         # A backend that just failed is skipped for a while, unless that would leave nothing to try
         order = [b for b in self.backends if not self._is_down(b.name)] or list(self.backends)
         failed_sentence = ""
+        confirm.current().say = on_spoken if on_sentence else None
         for backend in order:
             if stopflag.cancelled():
                 raise Interrupted()  # stopped: do not try the next backend

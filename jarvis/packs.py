@@ -24,7 +24,7 @@ from .winproc import NO_WINDOW
 ROOT = Path(__file__).resolve().parent.parent
 SMALL_WHISPER, BIG_WHISPER = "small.en", "large-v3-turbo"
 _REPOS = {BIG_WHISPER: "mobiuslabsgmbh/faster-whisper-large-v3-turbo"}  # the others are Systran/faster-whisper-<name>
-OLLAMA_MODELS = ("llama3.2:3b", "nomic-embed-text")
+OLLAMA_MODELS = ("qwen3.5:4b", "nomic-embed-text")
 CUDA_PACKAGES = ("nvidia-cublas-cu12", "nvidia-cudnn-cu12")
 
 # key: (name, pack, about how many GB it downloads, what it is for, what happens if removed)
@@ -38,10 +38,10 @@ PARTS = {
     "pc_control": ("PC control helper", "default", 0.45, "clicks and typing (uv's download folder)", "it downloads again at the next PC task; other uv programs re-download too"),
     "cuda": ("Graphics card files (CUDA)", "offline", 2.0, "runs the big Whisper model on an NVIDIA card", "the small Whisper model is used, on the processor"),
     "whisper_big": (f"Whisper {BIG_WHISPER}", "offline", 1.6, "more accurate hearing without Gemini", "the small Whisper model is used"),
-    "llama": ("Local model llama3.2:3b", "offline", 2.0, "answers with no internet", "no chat without internet"),
+    "qwen": ("Local model qwen3.5:4b", "offline", 3.4, "answers with no internet", "no chat without internet"),
     "embed": ("Notes search model", "offline", 0.27, "searches your notes by meaning with no internet", "notes are searched by words"),
     "encyclopedia": ("Encyclopedia", "offline", 1.1, "Simple English Wikipedia with no internet", "facts come from the model's memory"),
-    "qwen": ("Local model qwen3.5:4b", "extra", 3.4, "bigger offline model, if you ran modelbench", "llama3.2:3b answers instead"),
+    "llama": ("Local model llama3.2:3b", "extra", 2.0, "the older, smaller offline model", "qwen3.5:4b answers"),
     "kokoro": ("Kokoro voice", "extra", 0.33, "optional second voice", "Piper speaks instead"),
     "chess": ("Stockfish", "extra", 0.1, "the chess coach's engine", "run chess-setup to get it back"),
 }
@@ -316,7 +316,7 @@ def install(say=print) -> int:
     else:
         say("No NVIDIA graphics card found, so the graphics card files and the big Whisper model are left out.")
     exe = ollama_exe()
-    for key in ("llama", "embed"):
+    for key in ("qwen", "embed"):
         steps.append((key, lambda model=_OLLAMA_KEYS[key]: bool(exe) and _run([exe, "pull", model])))
     steps.append(("encyclopedia", _download_encyclopedia))
     needed = sum(PARTS[k][2] for k, _ in steps if not size(k))

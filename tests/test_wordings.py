@@ -130,7 +130,7 @@ class FiveWordings(unittest.TestCase):
 class TheTrace(unittest.TestCase):
     def test_one_line_per_request_on_disk_and_never_in_your_folder(self):
         self.assertNotEqual(config.DATA_DIR, config.ROOT / "data")
-        for path in (config.TRACE_FILE, config.GEMINI_FAIL_LOG, config.PC_STEP_LOG, config.ACTION_LOG_FILE, config.MISTAKE_LOG_FILE):
+        for path in (config.TRACE_FILE, config.GEMINI_FAIL_LOG, config.PC_STEP_LOG, config.ACTION_LOG_FILE, config.CORRECTIONS_FILE):
             self.assertNotIn(config.ROOT / "data", path.parents, path)
         before = config.TRACE_FILE.read_text().count("\n") if config.TRACE_FILE.exists() else 0
         req = request.Request("open zed")

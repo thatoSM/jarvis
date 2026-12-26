@@ -51,7 +51,7 @@ def health(snapshot):
     if tools:
         ol = tools["ollama"]
         if not ol["running"]:
-            out.append(("warn", "Ollama is not running, so I have no offline brain if the internet drops"))
+            out.append(("warn", "Ollama is not running; I start it myself when the internet drops, if it is installed"))
         elif not ol["has_wanted_model"]:
             out.append(("warn", f"Ollama is running but {ol['wanted_model']} is not downloaded"))
     start = data.get("startup")
@@ -74,8 +74,8 @@ URGENT_DISK_GB, URGENT_GPU_C = 10, 80  # the only things worth interrupting your
 
 
 def urgent(snapshot, watch_services=()):
-    """Only what needs you NOW: a drive under 10 GB free, the graphics card over 80 degrees, or a service that is down
-    (Ollama, plus any Windows service named in `watch_services`). Everything else waits until you ask "system status"."""
+    """Only what needs you NOW: a drive under 10 GB free, the graphics card over 80 degrees, or a Windows service
+    named in `watch_services` that is down (not Ollama: Jarvis starts it when he needs it). Everything else waits until you ask "system status"."""
     data, out = snapshot["data"], []
     for d in data.get("disks", {}).get("items", []):
         if d["free"] / GB < URGENT_DISK_GB:
@@ -84,9 +84,6 @@ def urgent(snapshot, watch_services=()):
     for g in data.get("gpu", {}).get("gpus", []):
         if g["temp_c"] > URGENT_GPU_C:  # strictly over: exactly 80 is the warning line shown in "system status"
             out.append(f"the graphics card is at {g['temp_c']:.0f} degrees")
-    tools = data.get("tools")
-    if tools and not tools["ollama"]["running"]:
-        out.append("Ollama is not running")
     wanted = {w.strip().lower() for w in watch_services if w.strip()}
     if wanted:
         for s in data.get("services", {}).get("items", []):

@@ -192,8 +192,8 @@ Test: `test_receive_loop_keeps_reading_while_a_tool_runs` sends "stop" while a 5
 
 ---
 
-## 14. Fix-first part 10: a helper that hides and heals: `jarvis/winhide.py`, `jarvis/pcmcp.py`
-- The PC helper (Windows-MCP) is a child process. For 30 s after it starts, a small thread hides any console window (`ConsoleWindowClass`) owned by our process tree with `ShowWindow(hwnd, SW_HIDE)`. Only console windows, so a browser it opens is never hidden.
+## 14. Fix-first part 10: a helper that stays hidden and heals: `jarvis/pcmcp.py`
+- The PC helper (Windows-MCP) is a child process. It is started as a plain `python.exe` with the "no window" flag, so no console is ever created and there is nothing to hide afterwards (`tests/windows_console_smoke.py` checks this on a real Windows with Windows Terminal as the default).
 - If a call fails with "connection closed", the helper died. `McpClient.call` restarts it ONCE (`auto_restarts` limit, reset after a success). A look (Snapshot, Wait...) is repeated; a click or typing is NOT repeated, because it may have happened already, and the error says to look at the screen first. No restart loop is possible.
 - Interview line: "Retrying is only safe for idempotent operations; I split the tools into read-only and acting ones."
 

@@ -207,6 +207,10 @@ def reset_for_tests():
     _current, _loaded = None, False
 
 
+def _silent(item):
+    return bytes(len(item)) if isinstance(item, bytes) else tuple(bytes(len(part)) for part in item)
+
+
 # ---------------------------------------------------------------- the same lock for the live (streaming) path
 class StreamGate:
     """Gemini Live hears the mic as a continuous stream, so there is no "request" to check afterwards. The gate sits in front of it:
@@ -215,7 +219,8 @@ class StreamGate:
     voiceprint was made from whole sentences and one second of your own voice can score far below them. Only the last no
     sends silence of the same length for the rest of that utterance. An utterance ends after END_QUIET seconds of quiet.
     Cost: your first words reach Gemini one to three seconds late.
-    `feed(pcm_bytes)` takes 16 kHz int16 audio and returns the list of byte chunks to send now. Afterwards `yours` says
+    `feed(pcm_bytes, raw)` judges 16 kHz int16 audio and returns the list of chunks to send now: `raw` is the same sound as the
+    microphone gave it, and then each chunk is (pcm, raw). Afterwards `yours` says
     whether those chunks are speech the lock confirmed as you (never true for rejected or unjudged audio)."""
     HOLD = 1.0
     HOLD_MAX = 3.0
@@ -247,7 +252,7 @@ class StreamGate:
         room = min(level for _, level in self.room)
         return rms >= min(max(self.voiced_rms, 3 * room), 0.08)  # never so high that normal speech counts as quiet
 
-    def feed(self, pcm):
+    def feed(self, pcm, raw=None):
         now = self.clock()
         if self.last is not None and now - self.last > self.GAP:
             self._reset()
@@ -256,16 +261,16 @@ class StreamGate:
         dur = len(x) / RATE
         rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
         voiced = self._is_voiced(rms, dur)
-        silence = np.zeros(len(x), dtype=np.int16).tobytes()
+        item = pcm if raw is None else (pcm, raw)
         self.yours = False
 
         if self.state == "idle":
             if not voiced:
-                return [pcm]
-            self.state, self.buf, self.voiced_s, self.quiet_s = "hold", [pcm], dur, 0.0
+                return [item]
+            self.state, self.buf, self.voiced_s, self.quiet_s = "hold", [item], dur, 0.0
             return []
         if self.state == "hold":
-            self.buf.append(pcm)
+            self.buf.append(item)
             if voiced:
                 self.voiced_s, self.quiet_s = self.voiced_s + dur, 0.0
             else:
@@ -278,12 +283,12 @@ class StreamGate:
         self.yours = self.state == "pass"
         if self.quiet_s >= self.END_QUIET:
             self._reset()
-            return [pcm]
-        return [pcm] if self.state != "block" else [silence]
+            return [item]
+        return [item] if self.state != "block" else [_silent(item)]
 
     def _decide(self):
         final = self.quiet_s >= self.END_QUIET or self.voiced_s >= self.HOLD_MAX
-        audio = np.frombuffer(b"".join(self.buf), dtype=np.int16).astype(np.float32) / 32768.0
+        audio = np.frombuffer(b"".join(h if isinstance(h, bytes) else h[0] for h in self.buf), dtype=np.int16).astype(np.float32) / 32768.0
         who = self.verifier.check(audio, "live" if final else "live-early")
         if not who.ok and not final:
             self.next_check += 1.0
@@ -296,4 +301,4 @@ class StreamGate:
             return held
         self.state, self.rejected = "block", self.rejected + 1
         self.say(f"(live: ignored, not your voice: {who.reason}, score {who.score:.2f})")
-        return [np.zeros(len(h) // 2, dtype=np.int16).tobytes() for h in held]
+        return [_silent(h) for h in held]

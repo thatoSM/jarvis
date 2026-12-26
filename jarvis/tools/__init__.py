@@ -4,12 +4,14 @@ learn what the tool does, so keep them accurate."""
 from .. import config, offline
 from .. import result as res
 from .apps import open_app, open_website, windows_search
-from .memory_tools import clear_chat_history, forget_fact, recall_facts, remember_fact
+from .chess_tool import chess_coach
+from .files import FILE_TOOLS
+from .memory_tools import clear_chat_history, forget_fact, learn_correction, recall_facts, remember_fact
 from .notes import add_note, delete_note, list_notes, search_notes
 from .restart import restart_jarvis
 from .search import web_search
 from .studystash import search_studystash
-from .system import system_action, system_check, system_details
+from .system import internet_speed, pc_setting, system_action, system_check, system_details
 from .time_tool import get_time
 from .timers import cancel_timer, list_timers, set_timer
 from .watcher import close_when_appears, stop_watching_windows, tell_when_appears
@@ -22,17 +24,17 @@ def offline_help() -> str:
 
 ALL_TOOLS = [
     get_time, open_app, open_website, web_search,
-    remember_fact, recall_facts,
+    remember_fact, recall_facts, learn_correction,
     add_note, list_notes, search_notes, search_studystash,
     forget_fact, delete_note, clear_chat_history,
     system_check, system_details, system_action,
     set_timer, list_timers, cancel_timer, offline_help, restart_jarvis,
-    tell_when_appears, close_when_appears, stop_watching_windows,
+    tell_when_appears, close_when_appears, stop_watching_windows, chess_coach, *FILE_TOOLS,
 ]
 if config.PC_CONTROL:  # Windows-MCP is started lazily on the first pc_* call, so this costs nothing at start-up
     from .pc import PC_TOOLS
     ALL_TOOLS.extend(PC_TOOLS)
-    ALL_TOOLS.append(windows_search)
+    ALL_TOOLS.extend([windows_search, pc_setting, internet_speed])
 from ..browser.agent import BROWSER_TOOLS  # noqa: E402  Playwright itself is only loaded on the first web_* call
 ALL_TOOLS.extend(BROWSER_TOOLS)
 # Names of tools that ask for a yes/no before running (see jarvis/confirm.py)

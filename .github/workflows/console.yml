@@ -1,0 +1,50 @@
+name: No console windows
+
+# With Windows Terminal as the default terminal (what Windows 11 does), starting the PC helper must open no console window.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/console.yml"
+      - "jarvis/pcmcp.py"
+      - "jarvis/winproc.py"
+      - "tests/windows_console_smoke.py"
+  workflow_dispatch:
+
+jobs:
+  console:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GEMINI_API_KEY: "fake-key-for-ci"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt uv
+      - name: Download Windows-MCP once
+        shell: cmd
+        run: python -m uv tool run windows-mcp==0.8.5 --help
+      - name: Make Windows Terminal the default terminal
+        shell: powershell
+        run: |
+          $wt = Get-AppxPackage Microsoft.WindowsTerminal
+          if (-not $wt) {
+            $release = Invoke-RestMethod https://api.github.com/repos/microsoft/terminal/releases/latest -Headers @{ Authorization = "Bearer ${{ github.token }}" }
+            $kit = $release.assets | Where-Object name -like "*PreinstallKit.zip" | Select-Object -First 1
+            Invoke-WebRequest $kit.browser_download_url -OutFile "$env:RUNNER_TEMP\wt.zip"
+            Expand-Archive "$env:RUNNER_TEMP\wt.zip" "$env:RUNNER_TEMP\wt"
+            Get-ChildItem "$env:RUNNER_TEMP\wt\*x64*.appx" | ForEach-Object { Add-AppxPackage $_.FullName }
+            Get-ChildItem "$env:RUNNER_TEMP\wt\*.msixbundle" | ForEach-Object { Add-AppxPackage $_.FullName }
+          }
+          Get-AppxPackage Microsoft.WindowsTerminal | Format-List Name, Version
+          New-Item -Path "HKCU:\Console\%%Startup" -Force | Out-Null
+          Set-ItemProperty "HKCU:\Console\%%Startup" DelegationConsole "{2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}"
+          Set-ItemProperty "HKCU:\Console\%%Startup" DelegationTerminal "{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}"
+      - name: No console window appears
+        shell: cmd
+        timeout-minutes: 20
+        run: python tests\windows_console_smoke.py

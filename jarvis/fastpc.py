@@ -113,6 +113,27 @@ def field(x=None, y=None):
         return None
 
 
+_CELLS = (50029,)  # data item: a spreadsheet cell
+
+
+def in_document() -> bool:
+    """The cursor is in a document that can be edited, or on a spreadsheet cell, whatever the app is called."""
+    if not _ready():
+        return False
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        ui, automation = _automation()
+        element = automation.GetFocusedElement()
+        if element.CurrentControlType in _CELLS:
+            return _pattern(ui, element, _VALUE, "IUIAutomationValuePattern") is not None
+        box = _describe(ui, element)
+        return box["kind"] == "document" and box["text"] is not None
+    except Exception as err:
+        print(f"(could not see what has the cursor: {type(err).__name__}: {str(err)[:100]})")
+        return False
+
+
 def selected():
     """The text selected in the box with the cursor: "" when nothing is, None when Windows cannot say."""
     if not _ready():
@@ -122,6 +143,9 @@ def selected():
         comtypes.CoInitialize()
         ui, automation = _automation()
         element = automation.GetFocusedElement()
+        if element.CurrentControlType in _CELLS:  # a chosen cell: typing replaces all of it
+            value = _pattern(ui, element, _VALUE, "IUIAutomationValuePattern")
+            return (value.CurrentValue or "") if value is not None else None
         words = _pattern(ui, element, _TEXT, "IUIAutomationTextPattern")
         if words is None:  # the older Notepad's box has no text pattern: ask the box itself
             return _edit_selected(element.CurrentNativeWindowHandle, element.CurrentClassName)
@@ -212,6 +236,106 @@ def wait_for_click(before, limit: float, hung=(), clock=time.monotonic, sleep=ti
         if clock() >= end:
             return ""
         sleep(FIELD_POLL)
+
+
+# ---------- the list of one window, without the helper's look at the whole desktop ----------
+_KINDS = {50000: "button", 50002: "check box", 50003: "combo box", 50004: "edit", 50005: "hyperlink", 50007: "list item",
+          50011: "menu item", 50013: "radio button", 50015: "slider", 50016: "spinner", 50019: "tab item", 50020: "text",
+          50024: "tree item", 50029: "data item", 50030: "document", 50031: "split button", 50035: "header item"}
+# UI Automation property numbers: rectangle, control type, name, password, has a toggle, toggle state, off screen
+_RECT, _TYPE, _NAME, _SECRET, _CAN_TOGGLE, _TOGGLED, _OFFSCREEN = 30001, 30003, 30005, 30019, 30041, 30086, 30022
+MAX_ELEMENTS = 500
+FEW = 3  # fewer named things than this: a canvas, or a page that has not told Windows about itself yet
+
+
+def owner_title(hwnd) -> str:
+    """The title of the window a dialog belongs to, else ""."""
+    if sys.platform != "win32" or not hwnd:
+        return ""
+    import ctypes
+    owner = ctypes.windll.user32.GetWindow(hwnd, 4)  # GW_OWNER
+    if not owner:
+        return ""
+    title = ctypes.create_unicode_buffer(256)
+    ctypes.windll.user32.GetWindowTextW(owner, title, 256)
+    return title.value
+
+
+def _popups(main):
+    """The app's own dialogs and menus: visible windows of the same program that the window owns, or that have no title."""
+    import ctypes
+    from ctypes import wintypes
+    user32, found = ctypes.windll.user32, []
+
+    def process(hwnd):
+        number = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(number))
+        return number.value
+    mine = process(main)
+
+    def each(hwnd, _):
+        if (hwnd != main and user32.IsWindowVisible(hwnd) and process(hwnd) == mine
+                and (user32.GetWindow(hwnd, 4) == main or not user32.GetWindowTextLengthW(hwnd))):
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+    return found
+
+
+def _title(hwnd) -> str:
+    import ctypes
+    text = ctypes.create_unicode_buffer(256)
+    ctypes.windll.user32.GetWindowTextW(hwnd, text, 256)
+    return text.value
+
+
+def element_line(x, y, kind, name, password=False, toggle=None) -> str:
+    """One element, written the way the helper writes it, so every check reads both lists alike."""
+    extra = (" [password]" if password else "") + ("" if toggle is None else f"  [toggle:{('off', 'on', 'mixed')[toggle]}]")
+    return f'({x},{y}) {kind} "{name}"  [action: click]{extra}'
+
+
+def read_window(match=None):
+    """What is in one window and its dialogs: the window in front, or the first whose title passes match().
+    None when Windows cannot say enough; then the helper reads the whole screen."""
+    if not on() or not _ready():
+        return None
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        _ui, automation = _automation()
+        main = winfocus.front()
+        if match is not None and not match(sight.foreground_title()):
+            main = next((h for h, title in winfocus.windows() if match(title)), None)
+        if not main:
+            return None
+        cache = automation.CreateCacheRequest()
+        for number in (_RECT, _TYPE, _NAME, _SECRET, _CAN_TOGGLE, _TOGGLED):
+            cache.AddProperty(number)
+        shown = automation.CreatePropertyCondition(_OFFSCREEN, False)
+        lines, count = [], 0
+        for hwnd in [main, *_popups(main)]:
+            lines.append(f'window "{_title(hwnd) or _title(main)}"')
+            found = automation.ElementFromHandle(hwnd).FindAllBuildCache(4, shown, cache)  # 4 = everything inside
+            for i in range(found.Length):
+                e = found.GetElement(i)
+                kind = _KINDS.get(e.CachedControlType)
+                name = " ".join((e.CachedName or "").split())
+                if not kind or (not name and kind not in ("edit", "combo box", "document")):
+                    continue
+                box = e.CachedBoundingRectangle
+                if box.right <= box.left or box.bottom <= box.top:
+                    continue
+                toggle = e.GetCachedPropertyValue(_TOGGLED) if e.GetCachedPropertyValue(_CAN_TOGGLE) else None
+                lines.append(element_line((box.left + box.right) // 2, (box.top + box.bottom) // 2, kind, name,
+                                          bool(e.CachedIsPassword), toggle))
+                count += 1
+                if count >= MAX_ELEMENTS:
+                    break
+        return "\n".join(lines) if count >= FEW else None
+    except Exception as err:
+        print(f"(reading the window failed: {type(err).__name__}: {str(err)[:100]})")
+        return None
 
 
 def front_box():

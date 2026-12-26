@@ -2,15 +2,29 @@
 
 Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the first time because of downloads).
 
+## Is he finished? (the scorecard)
+
+1. After an evening of normal use: `.\run.ps1 -Mode scorecard`. It takes about a minute and prints your 10 points, each PASS, FAIL or UNPROVEN, then four lines from your own logs: no hang-ups, no false "done", under 1 in 10 actions failed, nothing asked twice. Each miss is listed, so you can tell me if one is counted wrongly.
+2. UNPROVEN means only you can show it. The line under the point says what to try. When you tried points 1 and 8 and they were good: `.\run.ps1 -Mode scorecard -Seen "1,8"`. A FAIL always wins over that.
+3. Ten times PASS = FINISHED.
+
 ## Browser questions and ending a conversation (real brain)
 
-1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 15 s.
-2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 15 s.
-3. Say "ight that's it, you can go off". Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
+1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 10 s.
+2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 10 s.
+3. Say "nah I'm sorted", "I'm out, later" or "I leave it at this" (any words you like). Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
 4. Say "that's it, that's the one". Pass: the line stays open.
 5. End again, and speak within 5 s of the goodbye. Pass: he carries on and remembers what you were talking about.
 
 Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every model call's time is in `data\model-calls.jsonl`.
+
+## Guided setup (needs a real microphone and key)
+
+1. `.\run.ps1 -Mode setup`. Press Enter at every question. Pass: it says what you have now, and nothing changes.
+2. Run it again and answer y only at "Your microphone". Read the sentence at GO. Pass: it names the microphone you talk into.
+3. Answer y at "The assistant's voice" and type 1. Pass: you hear that voice. Answer n and press Enter to keep your own.
+4. Pass at the end: `Offline hearing and voice: work.`, and `Offline chat: works.` if you have the Offline pack.
+5. On another PC, if you can: the one line from the README. This is the only full test of a new user with a real key.
 
 ## 0. Before you start
 
@@ -21,7 +35,7 @@ git pull
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-When Notepad opens `.env`, paste your key after `GEMINI_API_KEY=`, save and close. Then check the code itself works:
+It asks only what is still missing (key, names, microphone, voices). Enter skips a question. Then check the code itself works:
 
 ```powershell
 .\run.ps1 -Mode tests
@@ -140,7 +154,7 @@ Remove-Item Env:JARVIS_LIVE
 .\setup.ps1 -Offline
 ```
 
-**Expected:** `Model ready: llama3.2:3b`. If it stops, the red message says what to install. `.\run.ps1 -Mode doctor` should show no Ollama warning.
+**Expected:** `Model ready: qwen3.5:4b`. If it stops, the red message says what to install. `.\run.ps1 -Mode doctor` should show no Ollama warning.
 
 2. Unplug the internet (or leave `GEMINI_API_KEY` empty) and run:
 
@@ -197,7 +211,7 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 2. Say "hey jarvis, tell me a long story". Talk over him with "wait, what time is it". **Expected:** he goes silent, **one** voice answers the time, no second voice, and he does **not** ask whether to continue.
 3. Say "hey jarvis, what time is it", then wait for him to finish. **Expected:** a line `[state] follow-up window open for 8s: no wake word needed`. Without saying the wake word, ask "and what is the date?". **Expected:** he answers, and the window opens again.
 4. Open the window and say nothing. **Expected:** after about 8 s `[state] follow-up window closed: silence`, then `[state] waiting for the wake word`. "hey jarvis" works again.
-5. Open the window and say "that's all" (or "thanks Jarvis", "stop listening"). **Expected:** `closed: end phrase`, no reply.
+5. Open the window and say goodbye in your own words ("nah I'm sorted", "I leave it at this"). **Expected:** one short goodbye, then a 5 s window in case you carry on, then `waiting for the wake word`.
 6. Echo check, on speakers with a long answer: after he finishes, stay quiet. **Expected:** he never answers himself. If you see `[state] follow-up window closed: that was his own echo`, that is the guard working; if he answers himself instead, raise `FOLLOWUP_SETTLE=0.8` in `.env` and tell me.
 7. Old behaviour: put `FOLLOWUP_SECONDS=0` in `.env`. **Expected:** wake word needed for every question again.
 
@@ -450,9 +464,10 @@ git pull
 2. Say "search google for weather in Springfield". Expected: he uses `open_website` with a search address (one step), not click-address-bar, type, Enter. The log shows no `look` rows after the page opens except possibly one at the start.
 3. Count the model calls: in the `[pc]` log a normal task should show `look` at most once, then actions only. If you see `look` after every action, the model is ignoring the screen in the reply: tell me and paste the log.
 4. Say "open YouTube and search for ros 2 tutorials". Expected: he waits with `wait_for` (the log shows a `wait_for` row, no fixed `wait`), and carries on as soon as the page is there.
-5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). A batch must NEVER ask a yes/no itself: with a draft email open say "type hi and press enter in the message box": he must stop and ask the normal question, alone.
-6. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
-7. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
+5. Batch: "open notepad, type hello, scroll down" may be done as one `pc_steps` call (log rows start with `batch`). With a draft email open say "type hi and press enter in the message box": he must ask the normal question before Enter, and a no must send nothing.
+6. By name: "open YouTube, search Beta Squad, open the channel, play the newest video, in one tab". Then type something unsaved in Notepad and ask him to close it: the "Save changes?" box must be noticed, and he must ask you first.
+7. Safety still on: the re-look before every click (`click` rows show `screen_s` of about one snapshot more than a plain look), password boxes refused, risky clicks ask, "hey jarvis, stop" ends a running batch at the next step.
+8. `PC_STATE_IN_REPLY=0` in `.env` and repeat step 1: the old behaviour (no screen in replies). Compare the number of rows and the total time. Tell me both numbers.
 
 ### Verify steps (does he tell the truth about what worked?)
 
@@ -573,7 +588,7 @@ Jarvis will talk, and the test plays "people" and TV through your speakers while
 Needs your PC (GPU). Cloud and CI only run mocked tests, and CI uses `WHISPER_DEVICE=cpu` with `small.en` so it never downloads 1.6 GB.
 
 1. `git pull`, then `.\setup.ps1 -Offline` (the Offline pack has large-v3-turbo, about 1.6 GB; run it again if it stops, it resumes).
-2. `.\run.ps1 -Mode doctor`. Look at the `[info] GPU` line: free VRAM must be at least 2200 MB with Ollama idle. If it warns, close GPU programs or wait for `OLLAMA_KEEP_ALIVE` (60 s) to free the llama3.2:3b model.
+2. `.\run.ps1 -Mode doctor`. Look at the `[info] GPU` line: free VRAM must be at least 2200 MB with Ollama idle. If it warns, close GPU programs or wait for `OLLAMA_KEEP_ALIVE` (60 s) to free the qwen3.5:4b model.
 3. `.\run.ps1 -Mode wake`. The first line should say Whisper large-v3-turbo on GPU. Say "Hey Jarvis, what time is it?" five times: the log must never show "Travis" or "Joes".
 4. In a second window run `nvidia-smi -l 2` while you talk to it and with a question that makes Ollama answer (`-Offline`). If VRAM used climbs above about 5800 MB of 6144, add `WHISPER_VRAM_MB=2800` to `.env`; Jarvis then uses the CPU model whenever space is short. Please paste me the numbers.
 5. Mic level: raising Windows' microphone level only makes the recording louder, so `MIN_PEAK_LEVEL=0.002` still works. After your next session, paste `logs\autostart.log` and I will retune `MIN_PEAK_LEVEL` and the gain from the real peak.
@@ -871,7 +886,7 @@ Close your own Notepad, Calculator and YouTube first, and do not touch the mouse
 
 It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.
 
-## Chess coach (NOT TESTED on a real PC)
+## Chess (NOT TESTED on a real PC)
 
 ```powershell
 cd "C:\Users\Ryzen 5 PC\projects\jarvis"
@@ -880,31 +895,18 @@ git pull
 .\run.ps1 -Mode chess-setup
 .\run.ps1
 ```
-1. Say "turn on chess coach". It only acts while a chess page is in front: switch to another tab and talk about a move, and he answers as usual.
-2. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
+1. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
    The tab's name must start with "Repertoire drill; SPAR; ply=" and the number must go up with every move.
-3. Say "my move is knight f3 because it develops". Expected: only the verdict word and one short reason, on the subtitle bar and spoken. Time it: the aim is under 2 s.
-4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
-5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
-6. **Refusals.** Open any game between two people (for example on lichess.org/tv) and say "hint": Jarvis must refuse. Do the same on a BOT's game.
-7. **Leaving.** Switch to another window and say "hint": it must say your game page is not in front.
-8. **One voice.** In a Live conversation say a move, then "open Notepad": only his normal voice, never two voices at once.
-9. **Why.** After a verdict say "why": one or two sentences. Say "show me the line" for the moves.
-10. **Wrong move.** Name a move that does not fit the board: he reads it again, then says "I can't see the latest board."
-11. **Coach off.** Turn it off, then ask "is knight c3 okay?": he says the coach is off and offers to turn it on.
+2. Talk normally: "I'm thinking of putting my rook on h2", "what about just h2", "was that any good?", "why?", "give me a small hint".
+   Expected: he answers in his own words, and the log shows `[tool] chess_coach` before every judgement.
+3. **Unsure.** Name a move that two pieces can make, then one that nobody can make: he asks which move you mean and judges nothing.
+4. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black.
+5. **Refusals.** Open any game between two people (for example on lichess.org/tv) and ask for a hint: Jarvis must refuse. Do the same on a BOT's game.
+6. **Leaving.** Switch to another window and ask about a move: he must not judge it.
+7. **Talk over him.** While he explains, say your next move: he stops and judges the new one.
+8. "Turn off chess coach" switches it off, "turn on chess coach" on again.
 
-With the coach on he ignores talk that is not chess, a command or a clear question.
-
-**Why questions (NOT TESTED on your PC).** After a verdict, ask these and check each answer against your board:
-
-1. "Why?"
-2. "Why not knight to c3?" (any move you considered)
-3. "That pawn is already defended." or "My bishop is blocked." (say one that is right and one that is wrong)
-4. While he is answering "why?", say your next move: he should stop and judge the new one (try speakers and headphones).
-
-Every answer starts with "You're right" or "No" when you stated something.
-
-**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, "why?" and every label against a
+**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, the reason and every label against a
 5-second Stockfish search (90% on the same level, 99% within one level). Speed: typical under 1 s, 95 in 100 under 1.5 s. It runs on the Windows check with a look-alike page. Speech itself is not in it.
 
 ```powershell
@@ -973,7 +975,14 @@ Run `.\setup.ps1`, then `.\run.ps1`, and say "turn on pc control". Then try, che
 "turn off bluetooth" (it must ask first), "connect to network <a saved one>", "night light" (opens Settings), "lock the pc".
 Time each from the end of your words: target under 1 second (Wi-Fi and Bluetooth use PowerShell and will be slower).
 
-**Fans are not built.** To build them safely send your FanControl configuration file (FanControl: menu, then save the current configuration; it holds fan curves, no passwords).
+## Any app, honestly (NOT TESTED on a real PC)
+
+1. **Fans:** in FanControl save two configurations, for example Quiet and Gaming. Say "make the fans quiet". Windows may ask you to allow FanControl: press Yes. He must say he told FanControl, not that it is done, because FanControl cannot be read back. Listen to the fans.
+2. **Speed:** "how fast is my internet right now". One number, no window. Compare it with fast.com yourself.
+3. **A drawing app or game menu:** open one, say "click <a button you can see>". He must click it, or say he cannot find it.
+4. **One job, two apps:** "open Notepad, type my shopping list: milk and bread, then open Calculator and work out 12 times 9".
+5. **Your text:** type a word in an Excel or Google Sheets cell, stay on it, say "type 5 here". He must ask before replacing it.
+6. **Slower:** "work slower", then "open Settings and turn on night light": each click is shown first. Then "work fast again".
 
 ## Usage, care and internet (NOT TESTED on a real PC)
 
@@ -1060,3 +1069,16 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 ## Close means the window
 1. With Discord or Steam open, say "Jarvis, close Discord". Answer yes. Its window goes; the program may stay by the clock.
 2. Say "Jarvis, stop Discord completely". Answer yes. It leaves the list by the clock too.
+
+## Files and reminders (3 min, your PC)
+1. "Hey Jarvis, which files did I change today?" **Expected:** real names from your folders, newest first.
+2. "Open <the name of one of your documents>." **Expected:** it opens. If several fit, he asks which one. Say a name with "password" in it: he refuses.
+3. "Remind me at <two minutes from now> to drink water." Close Jarvis, wait three minutes, start him again. **Expected:** "While I was off, you missed: drink water at ...".
+
+## Learning from corrections (3 min, NOT TESTED on a real PC)
+1. Say "hey Jarvis, open my music". Whatever he opens, say in your own words that it should be another app ("nah, my music is on Spotify").
+2. He puts it right. Then run `Get-Content data\learned-corrections.jsonl -Tail 1`: one line with what went wrong and what is right.
+3. Restart Jarvis and say "hey Jarvis, open my music" again. He should open the right one the first time, online and offline.
+4. "Delete my logs" and then "yes" makes him forget all corrections.
+
+A correction never changes a safety rule: he still asks before send, pay and delete, and never touches passwords or .env.

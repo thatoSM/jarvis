@@ -114,6 +114,11 @@ def talk_window(title: str) -> bool:
     return bool(_TALKS.search(title or ""))
 
 
+def marked_unsaved(title: str) -> bool:
+    """The app itself marks this title as not saved yet (* or a dot in front)."""
+    return bool(re.match(r"\s*[*●•]", title or ""))
+
+
 def unsaved(title: str) -> bool:
     """Closing this would truly lose work."""
     # WHY not "Untitled - Notepad": Notepad puts a * on text that is not saved, so without one there is nothing to lose

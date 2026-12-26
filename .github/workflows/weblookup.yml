@@ -1,7 +1,7 @@
 name: Web lookup on real sites
 
 # The ten realcheck jobs on the real public websites, with no model and no key: the text web_lookup hands back must hold the
-# right answer for at least 8 of them, each inside 15 seconds.
+# right answer for at least 8 of them, each inside 10 seconds.
 on:
   pull_request:
     paths:

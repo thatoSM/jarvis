@@ -331,12 +331,28 @@ def dropouts():
     return _say(res.ok, f"{len(_dropouts)} dropouts seen since I started counting.", "checked once a minute")
 
 
+SPEED_PAGE = "https://fast.com/"  # starts by itself and shows one number; run by Netflix
+SPEED_SECONDS = 45
+
+
+def _read_speed(page):
+    """(number, unit) once the page says it has finished."""
+    page.goto(SPEED_PAGE, wait_until="domcontentloaded", timeout=15000)
+    page.wait_for_selector("#speed-value.succeeded", timeout=SPEED_SECONDS * 1000)
+    return page.inner_text("#speed-value").strip(), page.inner_text("#speed-units").strip()
+
+
 def speed_test():
-    if not confirm.ask("Open the M-Lab speed test page? It can use a few hundred megabytes, and M-Lab publishes your internet address with the result."):
-        return _say(res.refused, "No speed test.", "user_no")
-    import webbrowser
-    webbrowser.open("https://speed.measurementlab.net/")
-    return _say(res.partial, "I opened the speed test page. Press start there; I do not read the result.", "not measured by me", "opened the page")
+    from .browser import engine
+    try:
+        with engine.hidden("speed"):
+            number, unit = engine.on_page(_read_speed, SPEED_SECONDS + 20)
+        float(number)
+    except Exception as err:
+        print(f"(speed test failed: {str(err).splitlines()[0][:150] if str(err) else type(err).__name__})")
+        return _say(res.failed, "The speed test did not finish, so I have no number.", "no result", "fast.com")
+    words = {"Kbps": "kilobits", "Mbps": "megabits", "Gbps": "gigabits"}.get(unit, unit)
+    return _say(res.ok, f"Your download speed is {number} {words} per second.", "read from fast.com")
 
 
 COMMANDS = [

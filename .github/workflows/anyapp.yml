@@ -1,0 +1,45 @@
+name: Any app on real Windows
+
+# What a pretend PC cannot prove: a drawn button that Windows does not list, a whole job across two apps against one call per step,
+# save and copy that are really checked, password boxes, a real speed test, and a real FanControl.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/anyapp.yml"
+      - "tests/windows_any_app_smoke.py"
+      - "jarvis/seeit.py"
+      - "jarvis/fans.py"
+      - "jarvis/fastpc.py"
+      - "jarvis/tools/pc.py"
+      - "jarvis/tools/apps.py"
+  workflow_dispatch:
+
+jobs:
+  anyapp:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GEMINI_API_KEY: "fake-key-for-ci"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt uv comtypes pynput pillow numpy playwright
+      - name: Download Windows-MCP once
+        shell: cmd
+        run: python -m uv tool run windows-mcp==0.8.5 --help
+      - name: No welcome screens in Edge (your own Edge is past them)
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+      - name: Jobs, drawn buttons, honest keys, password boxes, speed test
+        run: python -u tests/windows_any_app_smoke.py
+      - name: A real FanControl switches configuration
+        if: always()
+        run: |
+          choco install fancontrol -y --no-progress
+          python -u tests/windows_any_app_smoke.py fans

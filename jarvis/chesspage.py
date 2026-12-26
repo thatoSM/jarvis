@@ -32,7 +32,7 @@ NO_BOARD = "I can't see the board."
 _SPAR_TITLE = re.compile(r"Repertoire drill; SPAR; ply=(\d+); last=([^;\s]+); state=(play|over); fen=([^;]+); base=([^;]+); moves=([^;\s]+); END(?!\w)")
 
 
-CHESS_PICTURE = "I do not judge chess from a picture of the screen. Turn on the chess coach and ask it."
+CHESS_PICTURE = "I do not judge chess from a picture of the screen. Ask me about the move, and I check it with Stockfish."
 
 
 # a page about chess is not a board: a video or a search result is never one

@@ -1,10 +1,10 @@
 """The real Spar page (thatoSM/chess-coach, cloned beside this repository), checked against what Jarvis reads from its title.
 
   python tests/spar_real.py games --spar DIR             200 random games; at every ply Jarvis's board must equal the real one
-  python tests/spar_real.py windows --spar DIR --channel chrome|msedge [--timing]
+  python tests/spar_real.py windows --spar DIR --channel chrome|msedge
                                                          whole games on Windows: the title is read from the real window
 
---timing also speaks each verdict with the Piper voice and fails when the typical (median) reply is too slow."""
+The windows mode fails when Stockfish's facts take too long (the typical answer, median)."""
 import argparse
 import random
 import statistics
@@ -18,7 +18,7 @@ import chess  # noqa: E402
 from chess_selftest import serve  # noqa: E402
 from jarvis import chesscoach, chesspage, features, sight, winfocus  # noqa: E402
 
-FIRST_SOUND, FULL_REPLY = 1.0, 7.0  # seconds, typical (median). The better move and a reason are never cut to save time
+TYPICAL = 1.0  # seconds until the facts are ready, median. The better move and a reason are never cut to save time
 CASTLES = "r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 6 8"
 PROMOTES = "7k/P7/8/8/8/8/6K1/8 w - - 0 60"
 
@@ -138,36 +138,6 @@ def pick(board, rng):
     return rng.choice(moves)
 
 
-class Timing:
-    def __init__(self):
-        from jarvis import voices
-        self.voice = voices.load_piper()
-        list(self.voice.synthesize("Ready."))  # the first run loads the model, as at Jarvis's start
-        self.first, self.full, self.said = [], [], []
-
-    def add(self, thought, text):
-        from jarvis.tts import split_sentences
-        sentences = split_sentences(text)
-        sentences = sentences if isinstance(sentences, list) else [text]
-        first, length = None, 0.0
-        for sentence in sentences:
-            began = time.monotonic()
-            chunks = list(self.voice.synthesize(sentence))
-            first = thought + time.monotonic() - began if first is None else first
-            length += sum(len(c.audio_int16_array) / c.sample_rate for c in chunks)
-        self.first.append(first)
-        self.full.append(first + length)
-        self.said.append((round(first + length, 2), text))
-
-    def report(self) -> bool:
-        first, full = statistics.median(self.first), statistics.median(self.full)
-        print(f"first sound: median {first:.2f} s, worst {max(self.first):.2f} s (limit {FIRST_SOUND:.0f} s)")
-        print(f"full reply spoken: median {full:.2f} s, worst {max(self.full):.2f} s (limit {FULL_REPLY:.0f} s)")
-        for took, text in sorted(self.said, reverse=True)[:6]:
-            print(f"  long: {took:.2f} s {text!r}")
-        return first <= FIRST_SOUND and full <= FULL_REPLY
-
-
 def play(page, rng, timing, label, limit, seen):
     """Play on from the page's position, asking Jarvis for a verdict on every move before making it."""
     for turn in range(limit):
@@ -187,12 +157,11 @@ def play(page, rng, timing, label, limit, seen):
             pass
         said = words(found.board, move)
         began = time.monotonic()
-        reply = chesscoach.try_local(said, said)
+        reply = chesscoach.answer(said)
         took = time.monotonic() - began
-        assert reply is not None and reply.status == "ok" and chesscoach._last["mine"][0] == move, f"{label}: {said!r} -> {reply}"
-        assert chesscoach._last["board"].fen() == real.fen(), f"{label}: judged on a board that is not the real one"
-        if timing:
-            timing.add(took, reply.say)
+        assert reply is not None and reply.status == "ok" and chesscoach._facts["move"] == move, f"{label}: {said!r} -> {reply}"
+        assert chesscoach._facts["board"].fen() == real.fen(), f"{label}: judged on a board that is not the real one"
+        timing.append(took)
         seen["castled"] |= found.board.is_castling(move)
         seen["promoted"] |= bool(move.promotion)
         page.move(move)
@@ -205,7 +174,7 @@ def windows(args) -> int:
     if not chesscoach.engine_path():
         assert chess_setup.main(ask=lambda q="": "yes", get=get) == 0
     features.set_on("chess", True)
-    timing = Timing() if args.timing else None
+    timing = []
     page, rng = Page(args.spar, args.channel), random.Random(2512)
     seen = {"positions": 0, "late": 0.0, "castled": False, "promoted": False, "book": False, "book_ended": False}
     try:
@@ -219,7 +188,7 @@ def windows(args) -> int:
             print(f"{label}: ok, {seen['positions']} positions so far", flush=True)
         # takeback: Spar's own "Replay from this position" goes back to an earlier move
         page.new_game("w")
-        play(page, rng, None, "before the takeback", 4, seen)
+        play(page, rng, timing, "before the takeback", 4, seen)
         page.wait_turn()
         page.page.evaluate("""() => { spEnd('loss', 'You resigned.'); sp.rev = {col: sp.col, sans: sp.sans.slice()}; sp.revFens = sp.fens.slice(); sp.ply = 4;
             document.getElementById('spFromHere').click(); }""")
@@ -230,8 +199,8 @@ def windows(args) -> int:
         page.page.evaluate("setMode('open')")
         time.sleep(1)
         said = "my move is pawn e2 to e4"
-        reply = chesscoach.try_local(said, said)
-        assert reply.say == chesspage.NO_BOARD, str(reply)
+        reply = chesscoach.answer(said)
+        assert chesspage.NO_BOARD in reply.say, str(reply)
         print("outside Spar:", reply.say)
     finally:
         chesscoach._reader.close()
@@ -240,7 +209,8 @@ def windows(args) -> int:
         page.close()
     print(f"{args.channel}: {seen['positions']} positions read from the window title, 0 wrong; the title was at most {seen['late']:.2f} s behind")
     missing = [name for name in ("castled", "promoted", "book_ended") if not seen[name]]
-    fast = timing is None or timing.report()
+    fast = statistics.median(timing) <= TYPICAL
+    print(f"Stockfish's facts ready after: median {statistics.median(timing):.2f} s (limit {TYPICAL:.0f} s), worst {max(timing):.2f} s")
     assert not missing, f"never happened: {missing}"
     return 0 if fast else 1
 
@@ -251,6 +221,5 @@ if __name__ == "__main__":
     parser.add_argument("--spar", required=True, type=Path)
     parser.add_argument("--channel", default="chrome")
     parser.add_argument("--games", type=int, default=200)
-    parser.add_argument("--timing", action="store_true")
     args = parser.parse_args()
     sys.exit(games(args) if args.mode == "games" else windows(args))

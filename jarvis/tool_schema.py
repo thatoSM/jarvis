@@ -32,7 +32,7 @@ def to_ollama_tool(fn) -> dict:
     arg_docs = dict(re.findall(r"^\s*(\w+):\s*(.+)$", args_section, re.M))
     properties, required = {}, []
     for name, param in inspect.signature(fn).parameters.items():  # follows @destructive's functools.wraps
-        properties[name] = {**_schema(param.annotation), "description": arg_docs.get(name, name)}
+        properties[name] = _schema(param.annotation) | ({"description": arg_docs[name]} if name in arg_docs else {})
         if param.default is param.empty:
             required.append(name)
     return {"type": "function", "function": {

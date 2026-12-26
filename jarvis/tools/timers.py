@@ -1,13 +1,18 @@
-"""Timers that work with no internet. They live in memory (a thread each), so they are lost if Jarvis restarts:
-the answer says so. When one ends, `_notify` is called; main replaces it with "print it and say it out loud"."""
+"""Timers and reminders that work with no internet. They are kept in data/timers.json, so a restart does not lose them: what ended
+while Jarvis was off is said when he is back. When one ends, `_notify` is called; main replaces it with "print it and say it"."""
+import json
 import threading
 import time
+from datetime import datetime, timedelta
 
-from .. import actionlog
+from .. import actionlog, config
 from .. import result as res
 
-MAX_SECONDS = 24 * 3600
-_timers = {}  # number -> {"label", "ends", "timer"}
+MAX_SECONDS = 366 * 24 * 3600
+REPEATS = {"day": 1, "week": 7}
+LOOK_AGAIN = 30.0  # WHY not one long wait: a PC that slept would ring late. The clock on the wall is what counts
+FILE = config.DATA_DIR / "timers.json"
+_timers = {}  # number -> {"label", "ends", "timer", "open", "at", "every"}; "at" = you named a clock time, so it is a reminder
 _lock = threading.RLock()  # cancel_timer calls list_timers while holding it: a plain Lock deadlocked with 2 timers
 _next = [1]
 _notify = print
@@ -18,12 +23,70 @@ def set_notifier(fn) -> None:
     _notify = fn
 
 
+def _save():
+    """Call it with the lock held."""
+    kept = [{k: e[k] for k in ("label", "ends", "open", "at", "every")} for e in _timers.values()]
+    try:
+        FILE.parent.mkdir(parents=True, exist_ok=True)
+        new = FILE.with_suffix(".new")
+        new.write_text(json.dumps(kept), encoding="utf-8")
+        new.replace(FILE)  # all or nothing: a crash half way leaves the old list
+    except OSError as err:
+        print(f"(timers could not be saved: {err})")
+
+
+def _start(label, ends, url, at, every=""):
+    with _lock:
+        number = _next[0]
+        _next[0] += 1
+        _timers[number] = {"label": label, "ends": ends, "open": url, "at": at, "every": every}
+        _wait(number)
+        _save()
+    return number
+
+
+def _wait(number):
+    entry = _timers[number]
+    entry["timer"] = threading.Timer(min(LOOK_AGAIN, max(0.0, entry["ends"] - time.time())), _look, args=(number,))
+    entry["timer"].daemon = True  # never keeps Jarvis alive at exit
+    entry["timer"].start()
+
+
+def _look(number):
+    with _lock:
+        if number not in _timers:
+            return
+        if _timers[number]["ends"] - time.time() > 0.05:
+            return _wait(number)
+    _fire(number)
+
+
+def restore() -> None:
+    """At start-up: go on with the timers that were running, and say the ones that ended while Jarvis was off."""
+    try:
+        kept = json.loads(FILE.read_text(encoding="utf-8"))
+        kept = [(str(e["label"]), float(e["ends"]), str(e["open"]), bool(e["at"]), str(e["every"])) for e in kept]
+    except (OSError, ValueError, TypeError, KeyError):
+        return  # none, or a damaged file
+    missed = [f"{label or 'a timer'} at {_say_clock(ends)}" for label, ends, *_ in kept if ends <= time.time()]
+    for label, ends, url, at, every in kept:
+        if ends > time.time() or every:
+            _start(label, _next_time(ends, every), url, at, every)
+    with _lock:
+        _save()
+    if missed:
+        _notify("While I was off, you missed: " + ", and ".join(missed) + ".")
+
+
 def _fire(number):
     with _lock:
         entry = _timers.pop(number, None)
+        _save()
     if entry:
-        url = entry.get("open")
-        done = f"Your {entry['label']} timer is done." if entry["label"] else "Your timer is done."
+        if entry["every"]:
+            _start(entry["label"], _next_time(entry["ends"], entry["every"]), entry["open"], entry["at"], entry["every"])
+        url, label = entry["open"], entry["label"]
+        done = f"Reminder: {label}." if entry["at"] and label else f"Your {label} timer is done." if label else "Your timer is done."
         _notify(done + (" Opening it now." if url else ""))
         if url:
             from .apps import open_website  # WHY late import: apps is a sibling tool module
@@ -31,6 +94,34 @@ def _fire(number):
                 print(open_website(url))
             except Exception as err:
                 print(f"(timer could not open {url}: {err})")
+
+
+def _next_time(ends, every):
+    """The first time after now that a repeating reminder rings. Counted in days, so summer time does not shift it."""
+    when = datetime.fromtimestamp(ends)
+    while every and when.timestamp() <= time.time():
+        when += timedelta(days=REPEATS[every])
+    return when.timestamp()
+
+
+def _clock_time(at):
+    """When "07:30" or "2026-05-01 07:30" is next, in seconds since 1970. None = not a time."""
+    now = datetime.now()
+    try:
+        return datetime.strptime(at, "%Y-%m-%d %H:%M").timestamp()
+    except ValueError:
+        pass
+    try:
+        when = datetime.combine(now.date(), datetime.strptime(at, "%H:%M").time())
+    except ValueError:
+        return None
+    return (when if when > now else when + timedelta(days=1)).timestamp()
+
+
+def _say_clock(ends):
+    when, today = datetime.fromtimestamp(ends), datetime.now().date()
+    day = {0: "", 1: " tomorrow", -1: " yesterday"}.get((when.date() - today).days, f" on {when:%A} {when.day} {when:%B}")
+    return f"{when:%H:%M}{day}"
 
 
 def _say_duration(seconds):
@@ -41,37 +132,40 @@ def _say_duration(seconds):
     return " ".join(parts) or "0 seconds"
 
 
-def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open_website: str = "") -> str:
-    """Start a countdown timer. Jarvis says out loud when it ends. Works without internet. A timer can also open one web page when it ends (then_open_website). It cannot do anything else: no clicking, typing or other apps.
+def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open_website: str = "", at: str = "", every: str = "") -> str:
+    """Start a countdown timer, or a reminder at a clock time (at). Jarvis says out loud when it ends. It can then
+    open one website and nothing else.
 
     Args:
-        minutes: How many minutes (can be a fraction, e.g. 0.5).
+        minutes: How many minutes, for example 0.5.
         seconds: How many extra seconds.
-        label: Optional name such as 'pasta'.
-        then_open_website: Optional full address (https://...) to open in the browser when the timer ends, for example https://www.youtube.com.
+        label: Its name, or what to remind the user of ('call the dentist').
+        then_open_website: Full address (https://...) to open when it ends.
+        at: Instead of minutes: HH:MM or YYYY-MM-DD HH:MM. Call get_time first for 'tomorrow' or a weekday.
+        every: 'day' or 'week' repeats a reminder that has a clock time.
     """
-    total = float(minutes) * 60 + float(seconds)
-    if total < 1:
-        return res.asked("Tell me how long, for example 10 minutes.")
-    if total > MAX_SECONDS:
-        return res.failed("Timers can be at most 24 hours.", "too_long")
+    label, at, total = label.strip(), at.strip(), float(minutes) * 60 + float(seconds)
+    ends = _clock_time(at) if at else time.time() + total
+    if ends is None:
+        return res.asked(f"{at!r} is not a time I can use: give HH:MM or YYYY-MM-DD HH:MM.", say="What time should I remind you?")
+    if ends - time.time() < 0.5:
+        return res.asked("That time has passed. Ask which time they mean." if at else "Tell me how long, for example 10 minutes.",
+                         say="That time has already passed. When should it be?" if at else "")
+    if ends - time.time() > MAX_SECONDS:
+        return res.failed("Timers can be at most a year.", "too_long")
+    every = every.strip().lower()
+    if every and (every not in REPEATS or not at):
+        return res.asked("A repeat is every day or every week, at a clock time.", say="Should that be every day or every week, and at what time?")
     url = then_open_website.strip()
     if url:
         from .apps import _check_url
         if problem := _check_url(url):
             return res.refused(problem + " The timer was not set.", "bad_address", say=problem + " The timer was not set.")
-    with _lock:
-        number = _next[0]
-        _next[0] += 1
-        timer = threading.Timer(total, _fire, args=(number,))
-        timer.daemon = True  # never keeps Jarvis alive at exit
-        _timers[number] = {"label": label.strip(), "ends": time.time() + total, "timer": timer, "open": url}
-    timer.start()
-    actionlog.record(f"set a timer for {_say_duration(total)}", undo=lambda: cancel_number(number))
-    name = f" called {label.strip()}" if label.strip() else ""
-    then = f" It will open {url} when it ends." if url else ""
-    return res.ok(f"Timer{name} set for {_say_duration(total)}.{then} (Timers are forgotten if Jarvis restarts.)", "the countdown started",
-                  say=f"Timer{name} set for {_say_duration(total)}.")
+    number = _start(label, ends, url, bool(at), every)
+    name, then = f" called {label}" if label else "", f" It will open {url} when it ends." if url else ""
+    said = f"Reminder{name} set for {_say_clock(ends)}{f', and every {every} after that' if every else ''}." if at else f"Timer{name} set for {_say_duration(total)}."
+    actionlog.record(said[0].lower() + said[1:-1], undo=lambda: cancel_number(number))
+    return res.ok(said + then, "the countdown started", say=said)
 
 
 def newest_number() -> int:
@@ -82,6 +176,7 @@ def cancel_number(number) -> None:
     """Cancel one timer by its number (used to undo a timer that was just set)."""
     with _lock:
         entry = _timers.pop(number, None)
+        _save()
     if entry:
         entry["timer"].cancel()
 
@@ -92,7 +187,7 @@ def list_timers() -> str:
         entries = sorted(_timers.items())
     if not entries:
         return res.ok("No timers are running.", "the timer list")
-    left = "; ".join(f"{e['label'] or 'timer ' + str(n)}: {_say_duration(max(0, e['ends'] - time.time()))} left" for n, e in entries)
+    left = "; ".join(f"{e['label'] or 'timer ' + str(n)}: " + (f"at {_say_clock(e['ends'])}{' and every ' + e['every'] if e['every'] else ''}" if e["at"] else f"{_say_duration(max(0, e['ends'] - time.time()))} left") for n, e in entries)
     return res.ok(left, "the timer list", say=left)
 
 
@@ -109,5 +204,6 @@ def cancel_timer(label: str = "") -> str:
                 return res.failed("No timers are running.", "not_found")
             return res.asked("Which timer? " + list_timers(), say="Which timer: " + list_timers() + "?")
         entry = _timers.pop(matches[0])
+        _save()
     entry["timer"].cancel()
     return res.ok(f"Cancelled the {entry['label'] or 'timer'}.", "removed from the timer list")

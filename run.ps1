@@ -10,6 +10,7 @@
 #   .\run.ps1 -Mode cleanlog  delete speech heard before "hey jarvis" from old logs (asks first)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode realtest  80 spoken requests checked on your PC, under 20 minutes (-Unseen: 30 requests in apps with no special code); report in data\realtest\REPORT.md
+#   .\run.ps1 -Mode setup     the guided setup again: key, names, microphone, voices (Enter keeps what you have)
 #   .\run.ps1 -Mode doctor    check that everything is installed and say how to fix what is not
 #   .\run.ps1 -Mode bench     speed test of Gemini vs Ollama (speech end -> first sound); plays sound
 #   .\run.ps1 -Mode dashboard  scan this PC and print the full system report (no key, mic or speakers needed)
@@ -19,6 +20,7 @@
 #   .\run.ps1 -Mode mic      list microphones, measure each one (voice vs room noise) and use the best
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
+#   .\run.ps1 -Mode scorecard    is he finished? 10 points, PASS, FAIL or UNPROVEN (-Seen "1,8" = I tried those and they were good; -Since "2026-12-26 18:00")
 #   .\run.ps1 -Mode realcheck    real brain: ten jobs on real websites and 40 ways of (not) ending a conversation
 #   .\run.ps1 -Mode browsertest  ten browser jobs on practice pages (-Brain real = the free Gemini model plans them); report in data\humantest\BROWSER.md
 #   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini text plans, -Brain live = spoken to Gemini Live; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
@@ -32,7 +34,7 @@
 # -NoLive to skip Gemini Live and always use Whisper (the offline ears) for this run,
 # -Offline to use the local Ollama model first (Gemini only if Ollama is not running).
 param(
-    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck")]
+    [ValidateSet("", "text", "voice", "wake", "tests", "latency", "setup", "doctor", "bench", "selftest", "dashboard", "humantest", "roomtest", "enrol", "mic", "checkall", "pcbench", "voices", "setvoice", "daily30", "offlinetest", "offline40", "modelbench", "encyclopedia", "apps", "realtest", "hearme", "chess-setup", "cleanlog", "browsertest", "realcheck", "scorecard")]
     [string]$Mode = "",
     [switch]$Menu,
     [switch]$Mute,
@@ -54,6 +56,8 @@ param(
     [int]$Runs = 3,
     [string]$Only = "",
     [string]$Voice = "",
+    [string]$Since = "",
+    [string]$Seen = "",
     [ValidateSet("", "male", "female")][string]$Gender = "",
     [switch]$Extended,
     [switch]$Again,
@@ -63,6 +67,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $py = ".\venv\Scripts\python.exe"
+# Test modes run through jarvis.testmode, which closes everything they opened, also after Ctrl+C
 if (-not (Test-Path $py)) {
     Write-Host "No venv yet. Run setup first:  powershell -ExecutionPolicy Bypass -File .\setup.ps1" -ForegroundColor Yellow
     exit 1
@@ -94,7 +99,7 @@ if ($Mode -eq "hearme") {
     $more = @()
     if ($Again) { $more += "--again" }
     if ($Delete) { $more += "--delete" }
-    & $py -m jarvis.hearme @more
+    & $py -m jarvis.testmode hearme @more
     exit $LASTEXITCODE
 }
 
@@ -121,7 +126,13 @@ if ($Mode -eq "realtest") {
     if ($Failed) { $more += "--failed" }
     if ($Unseen) { $more += "--unseen" }
     if ($Noise) { $more += "--noise" }
-    & $py -m jarvis.realtest @more
+    & $py -m jarvis.testmode realtest @more
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "setup") {
+    & $py -m jarvis.firstrun --again
+    & $py -m jarvis.firstrun --offline-check
     exit $LASTEXITCODE
 }
 
@@ -136,7 +147,7 @@ if ($Mode -eq "tests") {
 }
 
 if ($Mode -eq "bench") {
-    & $py -m jarvis.bench
+    & $py -m jarvis.testmode bench
     exit $LASTEXITCODE
 }
 
@@ -147,13 +158,22 @@ if ($Mode -eq "dashboard") {
 
 if ($Mode -eq "browsertest") {
     # Practice pages served from this PC, own data folder: nothing real is sent. Needs no key with -Brain stub.
-    & $py -m jarvis.humantest --browser --brain $Brain
+    & $py -m jarvis.testmode humantest --browser --brain $Brain
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "realcheck") {
     # Real model, real public websites, your key: ten look-up jobs and 40 conversation lines. Report in data\humantest\REALCHECK.md
-    & $py -m jarvis.humantest.realcheck
+    & $py -m jarvis.testmode humantest.realcheck
+    exit $LASTEXITCODE
+}
+
+if ($Mode -eq "scorecard") {
+    # The 10 points: PASS, FAIL or UNPROVEN, from made-up cases (fakes: nothing on this PC is touched) and your logs. Report in data\SCORECARD.md
+    $sc = @()
+    if ($Since) { $sc += @("--since", $Since) }
+    if ($Seen) { $sc += @("--seen", $Seen) }
+    & $py -m jarvis.scorecard @sc
     exit $LASTEXITCODE
 }
 
@@ -162,7 +182,7 @@ if ($Mode -eq "humantest" -or $Mode -eq "roomtest") {
     $ht = @($Mode, "--brain", $Brain, "--noise-minutes", $NoiseMinutes)
     if ($Quick) { $ht += "--quick" }
     if ($NoiseOnly) { $ht += "--noise-only" }
-    & $py -m jarvis.humantest @ht
+    & $py -m jarvis.testmode humantest @ht
     exit $LASTEXITCODE
 }
 
@@ -171,25 +191,25 @@ if ($Mode -eq "pcbench") {
     $pb = @("--runs", $Runs)
     if ($Brain -eq "real" -or $Brain -eq "live") { $pb += @("--brain", $Brain) }
     if ($Only) { $pb += @("--only", $Only) }
-    & $py -m jarvis.pcbench @pb
+    & $py -m jarvis.testmode pcbench @pb
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "daily30") {
     # The 30 everyday tasks, timed. Opens apps and browser tabs by itself. Result in data\daily30.md
-    & $py -m jarvis.daily30
+    & $py -m jarvis.testmode daily30
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "offlinetest") {
     # The same with the network blocked for Jarvis (your Wi-Fi stays on). Result in data\offlinetest.md
-    & $py -m jarvis.daily30 --offline
+    & $py -m jarvis.testmode daily30 --offline
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "offline40") {
     # 40 tasks with the network blocked for Jarvis, including wrong-fact traps. Result in data\offline40.md
-    & $py -m jarvis.offline40
+    & $py -m jarvis.testmode offline40
     exit $LASTEXITCODE
 }
 
@@ -201,12 +221,12 @@ if ($Mode -eq "encyclopedia") {
 
 if ($Mode -eq "modelbench") {
     # Compares qwen3.5:4b with llama3.2:3b on this PC. Asks before any download. Result in data\model-bench.md
-    & $py -m jarvis.modelbench
+    & $py -m jarvis.testmode modelbench
     exit $LASTEXITCODE
 }
 
 if ($Mode -eq "checkall") {
-    & $py -m jarvis.checkall
+    & $py -m jarvis.testmode checkall
     exit $LASTEXITCODE
 }
 if ($Mode -eq "mic") {
@@ -237,16 +257,16 @@ if ($Mode -eq "setvoice") {
 
 if ($Mode -eq "selftest") {
     # Needs the speaker and microphone of THIS pc; the offline model is optional (its scenario is skipped without it)
-    & $py -m jarvis --selftest
+    & $py -m jarvis.testmode jarvis --selftest
     exit $LASTEXITCODE
 }
 
 # Modes that talk to Gemini need the key; --latency and --offline do not (Ollama is local).
 if ($Mode -ne "latency" -and -not $Offline) {
-    $hasKey = (Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet)
-    if (-not $hasKey) {
-        Write-Host "GEMINI_API_KEY is empty. Open .env in Notepad, paste your key after the = sign, save, and try again." -ForegroundColor Yellow
-        Start-Process notepad.exe ".env"
+    $hasKey = { (Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^GEMINI_API_KEY=\S+" -Quiet) }
+    if (-not (& $hasKey)) { & $py -m jarvis.firstrun }  # asks for what is missing
+    if (-not (& $hasKey)) {
+        Write-Host "GEMINI_API_KEY is empty, so Jarvis cannot start online. Run this again when you have a key, or add -Offline." -ForegroundColor Yellow
         exit 1
     }
 }

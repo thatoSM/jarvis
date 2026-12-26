@@ -7,8 +7,10 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from functools import partial
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "sdk.db")
@@ -45,6 +47,9 @@ class FakeGemini(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(body)
         last = body["contents"][-1]["parts"][0]
+        if last.get("text") == "the line drops":  # accepted, then nothing at all
+            time.sleep(4)
+            return
         if last.get("text") == "stream slowly":
             return send_slowly(self)
         if "functionResponse" in last:  # the SDK ran our tool and sent the result back
@@ -78,7 +83,7 @@ class FakeGemini(BaseHTTPRequestHandler):
 
 
 def main():
-    server = HTTPServer(("127.0.0.1", 0), FakeGemini)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGemini)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
 
@@ -104,7 +109,7 @@ def main():
     answer_one = answer
 
     declared = {d["name"] for t in REQUESTS[0]["tools"] for d in t["functionDeclarations"]}
-    expected = {f.__name__ for f in ALL_TOOLS}
+    expected = {f.__name__ for f in ALL_TOOLS} | {"end_conversation"}
     assert declared == expected, f"Gemini was sent {sorted(declared)}, expected {sorted(expected)}"
 
     confirm.set_confirmer(lambda question: False)  # a "no" must stop the real function
@@ -146,6 +151,17 @@ def main():
     assert HELD == [True], "Gemini's first sentence did not arrive while the server was still writing (not streaming)"
     assert got[0] == ("First sentence.", False), got
     assert answer == "First sentence. Second sentence.", answer
+    # The line drops in the middle of a request: the real SDK lets go in time and the brain on this PC answers the same words
+    from jarvis import config
+    asked = []
+    brain.backends = [brain.backends[0], SimpleNamespace(name="ollama", load_history=lambda: None,
+                                                         ask=lambda text, **kw: asked.append(text) or "Answered here.")]
+    brain._down, brain.precheck, brain.probe = {}, None, lambda: True
+    began = time.monotonic()
+    with mock.patch.object(config, "GEMINI_TIMEOUT", 1.0):
+        answer = brain.ask("the line drops", on_sentence=lambda s: None)
+    assert (answer, asked) == ("Answered here.", ["the line drops"]), (answer, asked)
+    assert time.monotonic() - began < 3, "Gemini was waited for too long"
     print("sdk flow ok")
 
 

@@ -251,6 +251,8 @@ class LiveTests(unittest.TestCase):
 class LoopTests(unittest.TestCase):
     def test_loop_falls_back_to_whisper_when_live_is_unavailable(self):
         class Live:
+            unanswered = []
+
             def available(self):
                 return True
 

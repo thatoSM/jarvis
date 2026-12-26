@@ -1,9 +1,9 @@
-"""Ten whole games against the coach, the way you use it: before every move a spoken-style sentence, then "why?".
+"""Ten whole games against the coach, the way you use it: a spoken-style sentence before every move.
 
     python tests/chess_selftest.py --spar FOLDER   your real Spar page (a local copy of its files) in Chromium
     python tests/chess_selftest.py --standin       a look-alike page in a real Chrome, read through Windows itself
 
-For every move: the position read, the move understood, one answer (typically under 1 s, 95 in 100 under 1.5 s), "why?" an idea and not a list, and at the
+For every move: the position read, the move understood, one answer (typically under 1 s, 95 in 100 under 1.5 s), the reason for "why?", and at the
 end every label against a 5-second Stockfish search. Exit code 0 only if the first four are right every time, at least
 90% of the labels are on the same level as the search's and at least 99% within one level. Speech itself is not tested here: that needs Google and your speakers."""
 import argparse
@@ -29,7 +29,7 @@ import chess  # noqa: E402
 import chess.engine  # noqa: E402
 
 from spar_title import spar_title  # noqa: E402
-from jarvis import checkpoint, chesscoach, features, localcmd, sight  # noqa: E402
+from jarvis import chesscoach, features, sight  # noqa: E402
 
 TITLE = "Opening repertoire drill"
 MAX_OWN_MOVES = 60
@@ -235,9 +235,8 @@ class StandIn:
 # ---------- the games ----------
 def say(words):
     began = time.monotonic()
-    reply = localcmd.try_local(words)
-    text = "" if reply is None else checkpoint.local(reply)
-    return reply, text, time.monotonic() - began
+    reply = chesscoach.answer(words)
+    return reply, str(reply), time.monotonic() - began
 
 
 def choose(picker, board, rng):
@@ -259,12 +258,10 @@ def think(seconds):
 
 
 def why_problem(text):
-    text = re.sub(r"^I looked deeper: .*? because it [^.]*\. ", "", text or "")  # a changed best move is said first
-    if not text or "cannot" in text.lower():
-        return f"no idea given: {text!r}"
-    if len(re.findall(r"[.!?](?:\s|$)", text)) > 2 or "main line" in text.lower() or ", then " in text:
-        return f"reads like a list: {text!r}"
-    return ""
+    """What the model needs to answer "why?": the better move with its line, or that nothing is better."""
+    if "No move is better." in text or re.search(r"Better is .+Line after the better move: ", text):
+        return ""
+    return f"no reason given: {text!r}"
 
 
 def play(page, number, colour, kind, picker, rng, args, records, problems, save):
@@ -282,29 +279,26 @@ def play(page, number, colour, kind, picker, rng, args, records, problems, save)
         think(args.think)
         time.sleep(max(0.0, args.think - (time.monotonic() - began)))
         truth = checking.result()
-        chesscoach._last.update(at=0.0, board=None, mine=None, info=None, scores=None)
+        chesscoach._facts.update(board=None)
         ready = (chesscoach._engine["it"] is not None, board.fen() in chesscoach._cache)  # why a slow one was slow
         reply, text, took = say(words)
         where = f"game {number} ({'White' if colour == 'w' else 'Black'}, {kind}) move {board.fullmove_number} {board.san(move)}: {words!r}"
         row = {"game": number, "way": way, "position": False, "move": False, "fast": took < 1.0, "took": took, "why": False,
                **task, "fen": board.fen(), "san": board.san(move), "where": where, "text": text, "label": None,
                "checked": truth["label"], "near": truth["near"], "best": truth["best"], "check_scores": [truth["best_cp"], truth["mine_cp"]], "coach_scores": None}
-        seen = chesscoach._last["board"]
+        seen = chesscoach._facts["board"]
         if seen is not None:
             row["position"] = seen.board_fen() == board.board_fen() and seen.turn == board.turn and \
                 seen.castling_rights == board.castling_rights
-            row["move"] = chesscoach._last["mine"][0] == move
+            row["move"] = chesscoach._facts["move"] == move
         records.append(row)
         if not (row["position"] and row["move"]):
             problems.append(f"{where} -> {text!r} (position {board.fen()})")
         else:
-            row["label"] = chesscoach._last["info"]
-            row["coach_scores"] = [pawns(score) for score in reversed(chesscoach._last["scores"])]  # (best, yours)
-            if not (reply.own_voice and text):
-                problems.append(f"{where}: not one answer in the coach's voice")
+            row["label"] = chesscoach._facts["label"]
+            row["coach_scores"] = [pawns(score) for score in chesscoach._facts["scores"]]  # (best, yours)
             row["ready"] = ready
-            _, idea, _ = say("why?")
-            wrong = why_problem(idea)
+            wrong = why_problem(text)
             row["why"] = not wrong
             if wrong:
                 problems.append(f"{where}: why -> {wrong}")

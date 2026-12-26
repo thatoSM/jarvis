@@ -471,8 +471,8 @@ class PcSpeed(PcBase):
     def test_batch_runs_safe_steps_in_order_and_reads_the_screen_once_at_the_end(self):
         self.look()
         self.set_screen(AFTER)
-        out = pc.pc_steps(["press ctrl+l", "type 100,50 example.com", "scroll down 2", "wait_for Inbox"])
-        self.assertEqual(self.tools(), ["Snapshot", "Shortcut", "Snapshot", "Type", "Scroll", "WaitFor", "Snapshot"])  # 1 re-look before the type, 1 screen at the end
+        out = pc.pc_steps(["press ctrl+l", "type Address and search bar: example.com", "scroll down 2", "wait_for Inbox"])
+        self.assertEqual(self.tools(), ["Snapshot", "Shortcut", "Snapshot", "Type", "Scroll", "WaitFor", "Snapshot"])  # 1 look for the box, 1 screen at the end
         self.assertIn("All 4 steps done", out)
         self.assertIn("Screen now", out)
         self.assertEqual(self.confirm.asked, [])
@@ -486,45 +486,54 @@ class PcSpeed(PcBase):
             self.set_screen(AFTER)
             return r
         with mock.patch.object(pc, "_do_click", click_then_change):
-            out = pc.pc_steps(["press ctrl+t", "click 650,400"])
+            out = pc.pc_steps(["press ctrl+t", "click Open"])
         self.assertIn("All 2 steps done", out)
         self.assertEqual([t for t in self.tools() if t in ("Shortcut", "Click")], ["Shortcut", "Click"])
 
     def test_batch_rejects_bad_input_before_doing_anything(self):
         self.look()
         before = len(self.calls())
-        for steps in (["click 650,400", "press tab"], ["dance"], ["type nowhere hi"]):
+        for steps in (["dance"], ["type nowhere hi"]):
             self.assertIn("Nothing was done", pc.pc_steps(steps))
         for steps in ([], ["press tab"] * (pc.MAX_BATCH + 1)):
             self.assertIn("between 1 and", pc.pc_steps(steps))
         self.assertEqual(len(self.calls()), before)
 
-    def test_batch_never_asks_it_stops_where_a_yes_no_would_be_needed(self):
+    def test_a_no_inside_a_job_ends_it_there(self):
         self.look()
-        out = pc.pc_steps(["press ctrl+l", "type 400,300 hello\nworld", "press tab"])
+        self.confirm.answer = False
+        out = pc.pc_steps(["press ctrl+l", "type Message: hello\nworld", "press tab"])
         self.assertIn("Stopped at step 2", out)
-        self.assertIn("pc_type", out)
         self.assertNotIn("Type", [t for t in self.tools()])  # nothing typed
         self.assertEqual(self.tools().count("Shortcut"), 1)  # step 3 not done
-        self.assertEqual(self.confirm.asked, [])
+        self.assertEqual(len(self.confirm.asked), 1)
 
-    def test_batch_stops_at_risky_keys_risky_clicks_unknown_fields_and_passwords(self):
+    def test_a_yes_inside_a_job_lets_it_carry_on(self):
         self.look()
-        cases = [(["press delete"], "pc_press"), (["click 600,400"], "pc_click"), (["type 500,300 secret"], "password")]
-        for steps, word in cases:
+        self.confirm.answer = True
+        out = pc.pc_steps(["press ctrl+l", "press delete", "press tab"])
+        self.assertIn("All 3 steps done", out)
+        self.assertEqual((len(self.confirm.asked), self.tools().count("Shortcut")), (1, 3))
+
+    def test_risky_keys_risky_clicks_and_passwords_inside_a_job(self):
+        self.confirm.answer = False
+        for steps, reason, questions in ((["press delete"], "user_no", 1), (["click Send"], "user_no", 1), (["type Password: secret"], "password", 0)):
+            confirm.begin_turn("do it")
+            self.look()
+            self.confirm.asked.clear()
             out = pc.pc_steps(steps)
             self.assertIn("Stopped at step 1", out)
-            self.assertIn(word, out)
-        self.assertEqual(self.confirm.asked, [])
+            self.assertEqual((out.reason, len(self.confirm.asked)), (reason, questions))
         self.assertNotIn("Click", self.tools())
         self.assertNotIn("Type", self.tools())
 
     def test_batch_stops_when_the_screen_changed_under_a_later_step(self):
         self.look()
         self.set_screen(AFTER)  # the field at 100,50 is still there, but "Message" at 400,300 is gone
-        out = pc.pc_steps(["press ctrl+l", "type 400,300 hi"])
+        with mock.patch.object(pc, "NAME_WAIT", 0):
+            out = pc.pc_steps(["press ctrl+l", "type Message: hi"])
         self.assertIn("Stopped at step 2", out)
-        self.assertIn("screen changed", out)
+        self.assertIn("no control called 'Message'", out)
         self.assertNotIn("Type", self.tools())
 
     def test_stop_during_a_batch_ends_it_at_the_next_action(self):

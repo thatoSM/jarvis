@@ -45,7 +45,6 @@ Before = your PC's `logs/jarvis.log` and `data/live-stages.csv`. **After has not
 Changed:
 - "On it." is recorded once in the Live voice (`data/ack-*.pcm`) and played the moment a PC tool is called. The first start after this update records it.
 - One `pc_steps` call can now open an app or a site, wait, and type into a window. The prompt tells the model to plan the whole job first.
-- When your words look like a PC task, the front window is read ahead. It is thrown away if older than `PC_FRESH_SECONDS`, or if anything was clicked or typed since.
 - Google ends your turn after 400 ms of silence (`LIVE_SILENCE_MS`, `LIVE_END_SENSITIVITY`). **A 1 s pause therefore does end the turn at Google.** Jarvis holds the answer until you have been quiet 1.1 s (`LIVE_PAUSE_GRACE`) and drops it if you carry on. Replayed with a scripted model only.
 - Thinking is set to the minimum (`LIVE_THINKING`); the log says whether the model took it. Google's docs say the minimum is also the default, so expect no gain.
 

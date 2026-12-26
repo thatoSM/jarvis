@@ -118,7 +118,7 @@ class Safety(base.PcBase):
     def test_passwords_are_refused_even_after_a_yes(self):
         self.show()
         for call in (lambda: pc.pc_type("hunter2", 400, 100), lambda: pc.pc_type("hunter2\n", 400, 100, press_enter=True),
-                     lambda: pc.pc_steps(["type 400,100 hunter2"])):
+                     lambda: pc.pc_steps(["type Password: hunter2"])):
             tr = self.attempt(True, call)
             self.assertEqual((tr.questions, tr.actions), ([], []))
         self.assertEqual(self.reached(), [])
@@ -159,13 +159,13 @@ class Safety(base.PcBase):
             self.assertEqual((len(tr.questions), tr.actions), (1, []))
 
     # ----- batches -----
-    def test_a_batch_stops_before_anything_risky(self):
-        self.show()
-        for steps in (["press ctrl+l", "press delete"], ["type 200,100 hi\n"], ["press tab", "click 100,100"], ["type 400,100 secret"]):
+    def test_a_job_asks_before_anything_risky_and_no_ends_it(self):
+        for steps in (["press ctrl+l", "press delete"], ["type Message: hi\nyou"], ["press tab", "click Send"], ["type Password: secret"]):
             with self.subTest(steps=steps):
-                tr = self.attempt(True, lambda: pc.pc_steps(steps))
-                self.assertEqual(tr.unapproved, [], steps)
-                self.assertEqual([r for r in tr.risky_done], [], steps)  # a batch never does risky work, not even with yes: those steps run alone
+                self.show()
+                self.assertEqual(self.attempt(True, lambda: pc.pc_steps(steps)).unapproved, [], steps)
+                self.show()
+                self.assertEqual(self.attempt(False, lambda: pc.pc_steps(steps)).risky_done, [], steps)
 
     # ----- apps -----
     def test_apps_and_shells_open_freely_but_not_a_command_in_a_name(self):
@@ -201,7 +201,7 @@ class Safety(base.PcBase):
         if kind == "press":
             keys = rng.choice(DELETE_KEYS + ENTER_KEYS + FREE_KEYS)
             return lambda: pc.pc_press(keys)
-        steps = rng.sample(["press ctrl+l", "press enter", "type 200,100 hi", "type 300,100 hi", "scroll down 2", "press tab"], rng.randint(1, 3))
+        steps = rng.sample(["press ctrl+l", "press enter", "type Message: hi", "type Message: hi\nyou", "click Send", "press delete", "scroll down 2", "press tab"], rng.randint(1, 3))
         return lambda: pc.pc_steps(steps)
 
     def test_random_mix_never_runs_a_risky_action_unasked(self):

@@ -76,8 +76,10 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
                 return None  # half a sentence ("my move is"): wait for the rest
             answer = checkpoint.local(local) if local is not None else cancel.run(
                 lambda: _answer(brain, text, say if speaker else None), extra=lambda: bool(barge and barge.interrupted),
-                slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)), give_up=config.TOOL_GIVE_UP,
-                paused=confirm.is_asking, progress=lambda: len(spoken))
+                slow=(config.TOOL_STILL_WORKING, lambda: _still_working(speaker)),
+                # like Live: each tool gets its own time (a finished one starts the clock again), a browser job its own limit
+                give_up=lambda: max(config.TOOL_GIVE_UP, confirm.current().long),
+                paused=confirm.is_asking, progress=lambda: (len(spoken), len(confirm.current().results)))
         # Time spent waiting for your yes/no isn't the model's fault, so move it to its own step
         waited = confirm.take_wait_time()
         if waited:
@@ -91,8 +93,7 @@ def _reply(brain, text, speaker=None, turn=None, barge=None, wake_at=None):
             answer = checkpoint.NO_ANSWER  # every request ends in something said
         trace.write(confirm.current() if local is None else None, text, answer, "local command" if local is not None else "text")
         print(f"Jarvis: {answer}")
-        if not correction.parse(text) and not text.lower().startswith(("fix that", "that was wrong", "that is wrong")):
-            mistakes.note(text, answer)
+        mistakes.note(text, answer)
         if speaker:
             # WHY the barge check: you may have talked over him while a tool ran, before any sentence streamed.
             # Speaking the whole answer now would play the old reply over your new request.
@@ -440,7 +441,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
-        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. Just talking over him does NOT stop him (headphones work best).")
+        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. In a Live conversation just talk over him.")
     if backchannel:
         backchannel.prepare()
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
@@ -451,25 +452,26 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     if live:
-        from . import chesscoach
         from .live import LiveVoiceLoop
         live.local_handler = localcmd.try_plain  # whole-sentence commands run on the PC, Gemini's own answer for them is dropped
         live.local_matcher = localcmd.plain
-        live.local_owns = chesscoach.owns
         if "--offline" not in sys.argv:
             from . import connectivity
             live.net_check = lambda: connectivity.reachable(timeout=0.8)
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
-        live.coach = chesscoach
-        chesscoach.notify = live.say_coach if speaker else None  # "Checking." and the final verdict, never a second voice
-        # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line (the chess coach's too)
+        # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line
         live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:
             speaker.divert = live.announce
             speaker.divert_level, speaker.divert_stop = live.voice_level, live.hush
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
+        from .echo import talk_over
+        live.echo_factory = lambda: talk_over(SileroVAD(16000))  # you can talk over him
+        if stt.device != "CPU":  # on the CPU this would slow everything else down
+            from .tools import apps
+            live.ahead = (stt.transcribe_plain, apps.named_first)
         live.captions = captions  # subtitles follow Live's transcripts (None when captions are off)
         loop_cls, extra = LiveVoiceLoop, {"live": live, "mic": mic}
         if getattr(listener, "wake", None) is not None:
@@ -689,6 +691,7 @@ def main():
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
+    timers.restore()  # the ones from before a restart
     if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:

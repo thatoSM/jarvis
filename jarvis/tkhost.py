@@ -6,6 +6,7 @@ Now a single hidden root lives for the whole run, every window is a Toplevel tha
 and the only cleanup (at exit) happens inside this same thread."""
 import atexit
 import gc
+import os
 import queue
 import sys
 import threading
@@ -146,3 +147,18 @@ def toplevel(root, **kw):
 def on_shutdown(hook):
     """Register hook() to run in the tk thread at exit, before the root is destroyed. Owners of widgets set them to None there."""
     _hooks.append(hook)
+
+
+def leave_out_of_pictures(widget) -> None:
+    """Jarvis's own tk window stays on your screen but is left out of screenshots, so it never covers what Gemini reads."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+        user32.SetWindowDisplayAffinity(user32.GetAncestor(widget.winfo_id(), 2), 0x11)  # GA_ROOT, WDA_EXCLUDEFROMCAPTURE
+    except Exception as err:
+        print(f"(could not leave a window out of screenshots: {err})")

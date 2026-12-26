@@ -1,11 +1,13 @@
+import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
-from .. import actionlog, config, confirm, intent, names, overlay, winfocus
+from .. import actionlog, config, confirm, intent, names, overlay, sight, winfocus
 from .. import result as res
 from ..confirm import destructive
 from ..winproc import NO_WINDOW
@@ -97,15 +99,46 @@ def _needs_question(app_name: str) -> bool:
     return False
 
 
+# "Open Spotify and ..." while you are still talking: something follows the name, so the name itself is finished
+_FIRST_PART = re.compile(r"(?:(?:hey|ok|okay|jarvis|please|so|can you|could you|will you|i want you to)[\s,.]+)*(?:open|launch|start)(?: up)?\s+"
+                         r"([\w .\-+']{2,40}?)[\s,]+(?:and|then|so|because)\b", re.I)
+_opening, _opening_lock = {}, threading.Lock()  # name -> Event: an app being opened right now is never started a second time
+
+
+def named_first(words: str) -> str:
+    """The installed app that the words so far ask to open, once something else follows it. "" for everything less certain:
+    opening an app early must never be a guess."""
+    found = _FIRST_PART.match((words or "").strip())
+    if not found:
+        return ""
+    said = clean_name(found[1])
+    known = {names.key(n) for n in [*names.installed(), *EASY_APPS, *ALIASES]}
+    return said if names.key(said) in known and names.key(said) not in map(names.key, LAUNCHERS) else ""
+
+
 @destructive("Open {app_name}?", precheck=_check_app, ask_if=lambda app_name: _needs_question(app_name))  # late lookup: tests can switch the question back on
 def open_app(app_name: str) -> str:
     """Open an application on the user's PC by its name, like 'notepad', 'chrome', 'spotify' or 'word'.
 
     Args:
-        app_name: The plain name of the app, as it appears in the Start Menu.
+        app_name: Its plain name, as in the Start Menu.
     """
     app_name = clean_name(app_name)
     key = app_name.strip().lower()
+    with _opening_lock:
+        busy = _opening.get(key)
+        if busy is None:
+            _opening[key] = threading.Event()
+    if busy is not None:
+        busy.wait(LAUNCHER_SECONDS)  # started while you were still talking: its window is brought forward below
+        return _open_app(app_name, key)
+    try:
+        return _open_app(app_name, key)
+    finally:
+        _opening.pop(key).set()
+
+
+def _open_app(app_name, key):
     if problem := _check_app(app_name):
         return problem
     target = EASY_APPS.get(key) or ALIASES.get(key)
@@ -204,8 +237,39 @@ def _beside(url: str, words: str) -> str | None:
         return None
 
 
+BROWSER_SECONDS, BROWSER_START_SECONDS = 2.0, 10.0  # the longest an open browser gets to show the page, and one that still has to start
+
+
+def _start_browser(url: str) -> bool:
+    """Your chosen browser (config.PC_BROWSER, Edge unless you changed it), else the Windows default. BROWSER is the usual override."""
+    if sys.platform == "win32" and not config.UNDER_TEST and config.PC_BROWSER != "default" and not os.getenv("BROWSER"):
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                program = winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{config.PC_BROWSER}.exe")
+                subprocess.Popen([program.strip('"'), url], creationflags=NO_WINDOW)
+                return True
+            except OSError:
+                continue
+    return webbrowser.open(url)
+
+
+def _browser_came(before) -> bool:
+    """A new window or a new title shows at once. After BROWSER_SECONDS a browser in front is enough: the page may have the same title."""
+    handles, front, title = before
+    began = time.monotonic()
+    while True:
+        now = sight.foreground_title()
+        if winfocus.is_browser(now):
+            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() - began >= BROWSER_SECONDS:
+                return True
+        elif time.monotonic() - began >= BROWSER_START_SECONDS:
+            return False
+        time.sleep(0.05)
+
+
 def open_website(url: str) -> str:
-    """Open a web address in the user's normal browser. Use this to go to a site, then pc_look to see the page.
+    """Open a web address in the user's browser (Edge, unless they chose another). Use this to go to a site, then pc_look to see the page.
 
     Args:
         url: The full address, starting with https://
@@ -217,10 +281,14 @@ def open_website(url: str) -> str:
         actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that tab if you do not want it.")
         return res.ok(f"Opened {url.strip()} in a new tab of Jarvis's own window, the same window as the page {title!r}. "
                       "Use web_look if you need to see it.", "a new tab in the same window", say=f"Opened it next to {title}.")
-    if not webbrowser.open(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
+    before = {h for h, _t in winfocus.windows()}, winfocus.front(), sight.foreground_title()
+    if not _start_browser(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
     request.apart = True
+    if _can_verify and not _browser_came(before):
+        return res.unconfirmed(f"I asked the browser to open {url.strip()}, but no browser window came to the front. Do not say it is open.", "no_window",
+                               say="I asked the browser to open it, but I don't see it.")
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
                   "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
                   "the browser took the address", say="Opened it in the browser.")

@@ -11,7 +11,7 @@ from jarvis import config, doctor, gpu
 
 class Defaults(unittest.TestCase):
     def test_defaults_are_gpu_safe(self):
-        self.assertEqual(config.OLLAMA_MODEL, "llama3.2:3b")
+        self.assertEqual(config.OLLAMA_MODEL, "qwen3.5:4b")
         self.assertEqual(config.OLLAMA_KEEP_ALIVE, "60s")
         # Whisper defaults are checked in tests/test_stt_accuracy.py (CI overrides them by environment)
         self.assertEqual(config.GPU_WARN_C, 80)
@@ -88,9 +88,13 @@ class GpuInfo(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(list(doctor._gpu()), [])
         for device in ("auto", "cuda"):
-            with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", device):
+            with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", device), \
+                    mock.patch("jarvis.packs.wants_offline", return_value=True):
                 (level, _, _), = doctor._gpu()
             self.assertEqual(level, "WARN")
+        with mock.patch.object(gpu, "read", return_value=None), mock.patch.object(config, "WHISPER_DEVICE", "auto"), \
+                mock.patch("jarvis.packs.wants_offline", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(list(doctor._gpu()), [])  # an online install has no card files to miss
 
     def test_doctor_warns_when_vram_is_too_full_for_the_big_model(self):
         info = gpu.GpuInfo("GTX 1660 SUPER", 60, 5000, 6144)

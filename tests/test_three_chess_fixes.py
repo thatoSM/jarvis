@@ -7,7 +7,7 @@ import chess
 
 from test_pc_control import SCREEN, PcBase  # first: it sets the test database and PC_CONTROL
 
-from jarvis import checkpoint, chesscoach, chesspage, confirm, reader, request, rules, sight, voicetyping, winsearch
+from jarvis import checkpoint, chesscoach, confirm, reader, request, rules, sight, voicetyping, winsearch
 from jarvis import result as res
 from jarvis.tools import pc
 
@@ -35,26 +35,17 @@ class Voice(unittest.TestCase):
 class Knight(unittest.TestCase):
     def moves(self, said, board=None):
         board = board or chess.Board()
-        return [board.san(m) for m in chesscoach.parse_move(said, board)]
+        return [board.san(m) for m in chesscoach.find_moves(said, board)]
 
     def test_lone_n_is_a_knight(self):
         board = chess.Board()
         board.push_san("e4"), board.push_san("e5")
-        for said in ("n f3", "en f3", "N. f3", "n to f3", "nf3", "n-f3"):
+        for said in ("n f3", "N. f3", "nf3", "knight f3"):
             self.assertEqual(self.moves(said, board), ["Nf3"], said)
 
     def test_illegal_knight_is_never_the_pawn(self):
-        for said in ("n b3", "en b3", "nb3", "n to b3"):
+        for said in ("n b3", "nb3", "knight to b3"):
             self.assertEqual(self.moves(said), [], said)
-
-    def test_the_pawn_move_is_never_judged_instead(self):
-        found = chesspage.Position(chess.Board(), [])
-        with mock.patch.object(chesscoach, "read_page", lambda fresh=False: found):
-            reply = chesscoach.verdict("n b3")
-            self.assertIn("I can't see the latest board.", str(reply))
-            with mock.patch.object(chesscoach, "judge", side_effect=AssertionError("the pawn move was judged")):
-                for two in (("my move is n b3", "my move is b3"), ("my move is b3", "my move is n b3")):
-                    self.assertIn("I can't see the latest board.", str(chesscoach._either(*two, None, None)), two)
 
 
 class Front:

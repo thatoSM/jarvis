@@ -26,17 +26,16 @@ sys.modules["piper_tts"].__dict__.setdefault("PiperVoice", object)
 
 import pathlib
 
-from jarvis import bargein, config, followup, latency, main, tts  # noqa: E402
+from jarvis import bargein, config, confirm, conversation, followup, latency, main, tts  # noqa: E402
 
 
 class HelperTests(unittest.TestCase):
-    def test_end_phrases(self):
-        for text in ("That's all.", "Thanks, Jarvis!", "stop listening", "Thank you Jarvis", "that’s all"):
-            self.assertTrue(followup.is_end_phrase(text), text)
-
-    def test_a_real_request_is_not_an_end_phrase(self):
-        for text in ("thanks, what time is it", "stop the music", "what is the weather"):
-            self.assertFalse(followup.is_end_phrase(text), text)
+    def test_a_finished_job_does_not_end_the_conversation(self):
+        confirm.begin_turn("open notepad")
+        self.addCleanup(confirm.end_turn)
+        confirm.current().record("open_app", {"name": "notepad"}, "Opened notepad.")
+        self.assertIn("NOT ENDED", conversation.end_conversation())
+        self.assertFalse(conversation.take_ended())
 
     def test_his_own_tail_is_an_echo(self):
         said = "It is three forty five in the afternoon, sir."
@@ -71,7 +70,8 @@ class WakeLoopFollowUpTests(unittest.TestCase):
 
         def fake_reply(brain, text, *a, **k):
             events.append(f"reply({text})")
-            return answers.pop(0)
+            answer = answers.pop(0)
+            return answer() if callable(answer) else answer
 
         out = io.StringIO()
         with mock.patch.dict(sys.modules, {"jarvis.wake": types.SimpleNamespace(WakeListener=Listener),
@@ -92,11 +92,16 @@ class WakeLoopFollowUpTests(unittest.TestCase):
         self.assertIn("[state] follow-up window open for 8s", printed)
         self.assertIn("[state] follow-up window closed: silence", printed)
 
-    def test_end_phrase_closes_the_window_without_a_reply(self):
-        events, printed = self.run_loop(["what time is it", "thanks Jarvis"], ["It is three."])
-        self.assertEqual(events.count("wake"), 2)  # back to waiting for the wake word
-        self.assertEqual([e for e in events if e.startswith("reply")], ["reply(what time is it)"])
-        self.assertIn("closed: end phrase", printed)
+    def test_after_a_goodbye_the_window_is_only_a_moment_and_you_can_still_carry_on(self):
+        def goodbye():
+            conversation.end_conversation()  # what the brain calls while it answers
+            return "Later."
+        confirm.begin_turn("nah I'm sorted")
+        self.addCleanup(confirm.end_turn)
+        events, _printed = self.run_loop(["what time is it", "nah I'm sorted", "oh, and the date", None], ["It is three.", goodbye, "The 26th."])
+        self.assertEqual(events[-6:], ["record(timeout=8.0)", "reply(nah I'm sorted)", "record(timeout=5.0)",
+                                                  "reply(oh, and the date)", "record(timeout=8.0)", "wake"])
+        self.assertFalse(conversation.take_ended())
 
     def test_his_own_echo_is_not_answered(self):
         events, printed = self.run_loop(["what time is it", "is three forty five"], ["It is three forty five."])
@@ -109,9 +114,9 @@ class WakeLoopFollowUpTests(unittest.TestCase):
                                   "wake", "record(timeout=None)", "reply(two)", "wake"])
         self.assertNotIn("follow-up", printed)
 
-    def test_a_failed_reply_does_not_open_the_window(self):
-        events, _ = self.run_loop(["one"], [None])
-        self.assertEqual(events, ["wake", "record(timeout=None)", "reply(one)", "wake"])
+    def test_after_a_failed_reply_you_can_say_it_again_without_the_wake_word(self):
+        events, _ = self.run_loop(["one", "one again", None], [None, "Yes."])
+        self.assertEqual(events, ["wake", "record(timeout=None)", "reply(one)", "record(timeout=8.0)", "reply(one again)", "record(timeout=8.0)", "wake"])
 
 
 class OneReplyAtATimeTests(unittest.TestCase):

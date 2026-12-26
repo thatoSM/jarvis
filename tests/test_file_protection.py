@@ -90,10 +90,12 @@ class FileProtection(base.PcBase):
         self.assertEqual(len(self.confirm.asked), 1)
         self.assertEqual(len(self.typed()), 1)
 
-    def test_batches_stop_before_replacing(self):
+    def test_a_job_asks_before_replacing(self):
+        self.confirm.answer = False
         self.open("report.txt - Notepad")
         self.select()
-        self.assertIn("replace selected text", pc.pc_steps(["press ctrl+v"]))
+        self.assertEqual(pc.pc_steps(["press ctrl+v"]).reason, "user_no")
+        self.assertIn("Replace the text you have selected", self.confirm.asked[0])
         self.assertEqual(self.typed(), [])
 
     def test_a_document_you_named_is_not_asked_about(self):
@@ -145,13 +147,15 @@ class FileProtection(base.PcBase):
         pc.pc_press("backspace")
         self.assertEqual(self.confirm.asked, [])
 
-    def test_batches_stop_before_deleting(self):
+    def test_a_job_asks_before_deleting(self):
+        self.confirm.answer = False
         self.open("notes.txt - Notepad")
-        self.assertIn("yes/no", pc.pc_steps(["press delete"]))
+        self.assertEqual(pc.pc_steps(["press delete"]).reason, "user_no")
+        self.assertEqual(len(self.confirm.asked), 1)
         self.assertEqual(self.typed(), [])
 
     def test_secret_files_are_refused_even_after_a_yes(self):
-        for title in (".env - Notepad", "id_rsa - Notepad", "passwords.txt - Notepad", "server.pem - Notepad", "credentials.json - Notepad"):
+        for title in (".env - Notepad", "prod.env - Notepad", "id_rsa - Notepad", "passwords.txt - Notepad", "server.pem - Notepad", "credentials.json - Notepad"):
             self.open(title)
             self.assertIn("secret", pc.pc_type("x", 400, 300).lower(), title)
             self.assertIn("secret", pc.pc_press("ctrl+a").lower(), title)

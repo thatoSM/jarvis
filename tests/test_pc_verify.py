@@ -149,7 +149,7 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
     # ----- batches -----
     def test_batch_that_changes_nothing_is_not_verified(self):
         self.look()
-        out = pc.pc_steps(["press ctrl+l", "type 100,50 example.com"])
+        out = pc.pc_steps(["press ctrl+l", "type Address and search bar: example.com"])
         self.assertIn("All 2 steps done", out)
         self.assertIn("NOT VERIFIED", out)
 
@@ -162,14 +162,14 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
             self.set_screen(AFTER)
             return r
         with mock.patch.object(pc, "_do_click", click_then_change):
-            out = pc.pc_steps(["press ctrl+t", "click 650,400"])
+            out = pc.pc_steps(["press ctrl+t", "click Open"])
         self.assertIn("Check: VERIFIED", out)
         self.assertEqual(self.count("Click"), 1)
 
     def test_batch_with_an_unchanged_final_link_click_retries_it_once(self):
         self.set_screen(LINK)
         self.look()
-        out = pc.pc_steps(["press ctrl+t", "click 650,500"])
+        out = pc.pc_steps(["press ctrl+t", "click Read more"])
         self.assertEqual(self.count("Click"), 2)
         self.assertIn("NOT VERIFIED", out)
 

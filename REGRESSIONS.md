@@ -59,7 +59,7 @@ These need a real voice, room or model, so no test can prove them. They are stil
 
 ## Record a new failure
 
-Put `RECORD_FAILURES=1` in `.env`. When something goes wrong, say "that was wrong". The last 30 seconds of sound and log are
+Put `RECORD_FAILURES=1` in `.env`. When something goes wrong, tell him so in any words. The last 30 seconds of sound and log are
 saved in `data\failures\` on your PC only. Git ignores it, nothing uploads it, and it is deleted after 30 days.
 "Delete my logs" removes it at once.
 

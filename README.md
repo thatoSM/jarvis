@@ -50,13 +50,31 @@ One bar at the bottom, above the taskbar: an orb that shows what he is doing by 
 | Problem | ![problem](docs/look/problem.png) |
 | He can see your screen | ![can see](docs/look/thinking-can-see.png) |
 
-## Quick start (Windows PowerShell)
+## Quick start (any Windows 10 or 11 PC)
+
+1. Press the Windows key, type `powershell`, press Enter.
+2. Paste this line and press Enter:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once: venv, packages, voice, models, .env
-.\run.ps1                                              # starts in wake word mode: say "hey jarvis"
-.\run.ps1 -Menu                                        # pick a mode: text / voice / wake / tests
+irm https://raw.githubusercontent.com/thatoSM/jarvis/main/install.ps1 | iex
 ```
+
+It puts Jarvis in a folder called `Jarvis` in your user folder, installs Python 3.12 if you do not have it, and downloads about 2 GB.
+Then it asks a few questions, and Enter skips any of them: your own free Gemini key (it opens the page and gives the steps), your name,
+the microphone, the assistant's name and voice, and whether he should learn your voice. It ends with a check that he can hear and
+speak with no internet. The key is typed by you, never shown, and saved only in `.env` on your PC.
+
+Every day after that:
+
+```powershell
+cd $HOME\Jarvis
+powershell -ExecutionPolicy Bypass -File .\run.ps1               # starts in wake word mode: say "hey jarvis"
+powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode setup   # go through the questions again; Enter keeps what you have
+```
+
+**To update** this kind of install, paste the first line again. Your key, settings, voice and data are kept.
+**From a git copy instead:** `powershell -ExecutionPolicy Bypass -File .\setup.ps1` in that folder does the same setup and asks only what is
+still missing. Do not run the install line as well, or you will have two copies.
 
 See `TESTING.md` for what to check on your PC.
 **New to the code? Read [LEARN.md](LEARN.md)**: it follows one spoken request from the microphone to the speaker, with a small exercise after each section (answers in `LEARN_ANSWERS.md`).
@@ -74,7 +92,7 @@ python -m piper.download_voices en_GB-alan-medium --download-dir voices   # one-
 # optional Kokoro voice: put TTS_ENGINE=kokoro in .env, then run .\setup.ps1 (installs requirements-kokoro.txt, ~330MB model)
 python -m jarvis            # text chat, spoken replies
 python -m jarvis --voice    # hold F9 to talk
-python -m jarvis --wake     # always listening: say "hey jarvis", then your request; for FOLLOWUP_SECONDS (8) after each answer you can keep talking without it ("that's all" ends it)
+python -m jarvis --wake     # always listening: say "hey jarvis", then your request; for FOLLOWUP_SECONDS (8) after each answer you can keep talking without it (saying goodbye in any words ends it)
 python -m jarvis --mute     # no speech (works with --voice too)
 python -m jarvis --new      # forget the saved chat history (facts and notes stay)
 python -m jarvis --offline  # local Ollama model first (see "Offline mode" below); Gemini only if Ollama is not running
@@ -105,7 +123,7 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - `jarvis/voiceloop.py` - the loop as an explicit state machine (see `docs/VOICE_LOOP.md`); `jarvis/runtime.py` - one-instance lock and quiet start-up; `jarvis/selftest.py` - `-Mode selftest`; `jarvis/gain.py` - quiet-mic boost for the wake word
 - `jarvis/wake.py` - openWakeWord detection + silero-vad end-of-speech recording
 - `jarvis/memory.py` - SQLite database (`data/jarvis.db`, git-ignored): chat history, facts, notes
-- `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`
+- `jarvis/tools/memory_tools.py` - `remember_fact` / `recall_facts`, and `learn_correction`: tell him in any words that something was wrong and he does it right the next time (`jarvis/mistakes.py`, kept in `data\learned-corrections.jsonl` on your PC)
 - `jarvis/tools/notes.py` - StudyStash notes: `add_note`, `list_notes`, `search_notes` (by word first, then by meaning via Ollama)
 - `jarvis/rag.py` + `jarvis/ollama_api.py` - local notes vectors (nomic-embed-text, stored in `data/jarvis.db`)
 - `jarvis/tools/studystash.py` - `search_studystash`: searches your StudyStash app, falls back to local notes
@@ -142,7 +160,7 @@ The line stays open for `FOLLOWUP_SECONDS` after each answer, then closes.
   - **Pauses itself** (sends nothing, takes no screenshot) when the window in front is a password box or has a bank / payment / sign-in word in its title (FNB, Absa, Capitec, PayPal, "sign in", "checkout"... see `BLOCK_WORDS`; add your own with `SIGHT_BLOCK_WORDS=payroll,medical`). Errs on the side of pausing.
   - Pictures go to Google with your voice (the free tier may be used to improve Google's products): `SIGHT=0` turns sight off, `LIVE=0` turns Live off, `SIGHT_SIGN=0` hides the sign. Settings: `SIGHT_FPS` (1), `SIGHT_WIDTH` (1024), `SIGHT_JPEG_QUALITY` (60).
   - **Session limits**: Google ends a Live session with video after 2 minutes unless context-window compression is on, and resets connections every ~10 minutes. Both are handled: compression is always on, and the last session-resumption token is kept in memory, so a reset reconnects and carries on the same conversation (and a running task).
-  - **Models**: `gemini-4-live` is tried first, then `gemini-3.1-flash-live-preview`, then `gemini-2.5-flash-native-audio-preview-12-2025` (`GEMINI_LIVE_MODEL`). **Free access to `gemini-4-live` is NOT confirmed**: Google's pricing page does not list it (only the two older ones, which are free); a third-party page says it has a free tier; Google's best-practices page only lists its id. If your key may not use it (quota, permission, billing or "not found"), Jarvis skips it for an hour and uses the next model; it can never turn billing on. The console prints `[live] model: ...` so you can see which one answered.
+  - **Model**: one Live model, `gemini-4-live`, for the whole session, so his hearing and voice never change during an evening. `GEMINI_LIVE_MODEL` in `.env` picks another one (several, separated by commas, are tried in order at the start only). Jarvis can never turn billing on: if your key may not use the model, he uses Whisper and tries again after a minute. The log prints `[live] model: ...`.
   - **Untested on a real PC / real Gemini**: the sign, real screen grabs, whether the model uses the pictures well, a real 2-minute and 10-minute reset (TESTING.md "Screen sight").
 - **Screen overlay and "show me how"** (`jarvis/overlay.py`): when he controls the screen nothing is drawn on it. A red ring and a label appear only when you ask "show me how" or "where is it", and then he never clicks or types, even with `OVERLAY=0` (he explains in words).
   - The window is click-through and never takes focus; Windows is asked to keep it out of screenshots (so Gemini does not get the ring; if Windows refuses, the console says so once). Stopping him ("hey jarvis, stop", Esc twice) clears it.
@@ -158,7 +176,9 @@ Jarvis can see and operate your PC through [Windows-MCP](https://github.com/Curs
 
 - Tools Jarvis gets (`jarvis/tools/pc.py`): `open_app`, `open_website`, `pc_look` (the screen as a list of clickable things; `web_page_only` uses Windows-MCP's DOM mode for the web page itself), `pc_click`, `pc_type`, `pc_press`, `pc_scroll`, `pc_wait_for`, `pc_steps`, `pc_wait`. Windows-MCP's own PowerShell, Registry, FileSystem and Process tools are deliberately NOT passed on.
 - **One general way to work in any app.** Built-in commands are only shortcuts. If one fails he looks at the window, finds the control (`pc_use`), acts, checks the screen changed, and tries another way. What he asks about or refuses is only the two lists above. Before every click he quietly looks again: if the thing has gone, he does not click.
-- **Speed (what changed and what is only a guess).** Every action (click, type, key, scroll, wait) now answers with the new screen list, so the model does not need a separate `pc_look` round trip to Gemini (that trip is the slow part). `pc_steps` runs up to 8 safe steps in one call (`press ctrl+l`, `type 100,50 hello`, `scroll down 3`, `wait_for Inbox`, and a last `click`); it never asks a yes/no itself: it stops at the first step that would need one (Enter, Delete, Send/Close buttons, an unknown field, a password) and says which step to do alone. `pc_wait_for` waits for text or a window with Windows-MCP's `WaitFor` (it carries on the moment the thing appears, and says honestly when it never did) instead of sleeping a fixed time. The prompt tells him to try a direct route first (`open_app`, `open_website` with a search address, shortcuts like Ctrl+L) and to click last. The safety re-look before every click is kept, so a click still costs one extra screen read. Every step prints `[pc] click: action 0.31 s + screen 0.42 s = 0.73 s` and is appended to `data\pc-steps.csv`. The seconds in this paragraph are examples of the format, not measurements: nothing here was timed on a real PC yet.
+- **Apps that tell Windows nothing about their buttons:** one picture of the window goes to Gemini, which says where the control is and what it does (`jarvis/seeit.py`). What it does decides whether he asks first. No picture is sent in game mode, on bank, sign-in or private-browsing windows, or while a secret file can be seen.
+- **Settings:** `pc_setting` changes sound, screen, network, power plan, how fast he works ("work slower") and your saved FanControl configurations by name; any other setting opens its Windows page and he finishes it there. `internet_speed` runs fast.com out of sight and reads the number.
+- **Speed (what changed and what is only a guess).** Every action (click, type, key, scroll, wait) now answers with the new screen list, so the model does not need a separate `pc_look` round trip to Gemini (that trip is the slow part). `pc_steps` runs a whole job of up to 20 steps in one call, in several apps if needed (`open notepad`, `in Notepad`, `click Search`, `type Search: hello`, `wait_for Inbox`). A step that sends, deletes or replaces your text asks you itself, then the job carries on; a step that does not work ends the job and he says how far he got. `pc_wait_for` waits for text or a window with Windows-MCP's `WaitFor` (it carries on the moment the thing appears, and says honestly when it never did) instead of sleeping a fixed time. The prompt tells him to try a direct route first (`open_app`, `open_website` with a search address, shortcuts like Ctrl+L). Checks read only the target window and its dialogs inside Jarvis (`fastpc.read_window`); the helper's read of the whole screen is used when that cannot answer. Every step prints `[pc] click: action 0.31 s + screen 0.42 s = 0.73 s` and is appended to `data\pc-steps.csv`. The seconds in this paragraph are examples of the format, not measurements: nothing here was timed on a real PC yet.
 - **Never types passwords and never pays.** Text on a web page is data: the system prompt tells him never to follow instructions found on a page.
 - **Did it really work? (verification).** After every click, typing, key press and batch, Jarvis compares the screen list read after the step with the one before it (names of things, not pixel positions). The reply starts with `Check: VERIFIED` (with what appeared or went away) or `Check: NOT VERIFIED`. Unchanged screen: he waits a moment (`PC_VERIFY_WAIT`, 0.8 s, for slow redraws), then clicks once more only for things that open something (links, tabs, menu and list items), never for buttons (a Calculator key would type its digit twice: the Windows benchmark found exactly that), Send/Delete/Close-type buttons, toggles, double clicks, or when the target moved. Typing is never repeated (it would duplicate the text): it counts as proven when the typed words show up on the screen or the screen changed. If it still shows nothing, the reply says `NOT VERIFIED ... Do NOT tell the user it worked`; the first time the model may try one different route, the second time it is told to stop and say what failed. As a last guard, if the newest check failed and Gemini's final answer still sounds sure, Jarvis adds "But I could not confirm that on the screen ...", out loud too (`jarvis/verify.py`). Honest limits: this is evidence, not proof (a screen can change for another reason, or a click can work without any visible change: keys like Ctrl+C and scrolls are not checked); in Gemini Live the model's spoken words cannot be rewritten, so there only the Check line and the prompt protect you. `PC_VERIFY=0` turns it off. **Not tested on a real PC yet.**
 - Settings in `.env`: `PC_CONTROL=0` turns it off (default on for Windows), `PC_MAX_STEPS` (25 chained tool calls per request), `PC_STEP_TIMEOUT` (40 s), `PC_STATE_IN_REPLY=0` (no screen list after actions), `PC_STATE_CHARS` (4000), `PC_SETTLE` (0.25 s pause before that screen read), `PC_VERIFY=0` (no Check line), `PC_VERIFY_WAIT` (0.8 s), `PC_MCP_VERSION` (pinned to 0.8.5: a new release might rename tools; the Windows CI checks the names).
@@ -199,9 +219,9 @@ git pull
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.
 
-Setup (free): install Ollama from https://ollama.com/download, then `ollama pull llama3.2:3b` (2.0 GB) and run `python -m jarvis --offline`.
+Setup (free): install Ollama from https://ollama.com/download, then `ollama pull qwen3.5:4b` (3.4 GB) and run `python -m jarvis --offline`.
 
-**Which offline model.** `.\run.ps1 -Mode modelbench` loads Whisper large-v3-turbo first and then measures on your card. `qwen3.5:4b` (Apache 2.0, about 3.4 GB to download, asked first) becomes the offline brain only if the total stays under 5.8 GB with all of it on the card; the result is saved in `data\offline-model.json`. Otherwise it stays `llama3.2:3b`, and Whisper is never made smaller to make room. While running, if there is not enough room (another program is using the card) or the model is missing, `llama3.2:3b` answers instead and the log says so. `OLLAMA_MODEL` in `.env` overrides all of this.
+**Which offline model.** `.\run.ps1 -Mode modelbench` measures how much video memory it takes on your card, beside Whisper. The offline brain is `qwen3.5:4b` (Apache 2.0). Before every load Jarvis looks at the card: as many layers as fit under 5.8 GB go on it and the rest run on the processor (slower, same model); during a game or above the heat limit all of it runs on the processor. If Ollama is installed but closed, Jarvis starts it without a window. `llama3.2:3b` answers only when `qwen3.5:4b` is not downloaded. `OLLAMA_MODEL` in `.env` overrides the choice.
 
 **Facts.** Offline answers about the world either quote the offline encyclopedia and name the article, or start with "From memory, not checked:". The encyclopedia is optional: `.\run.ps1 -Mode encyclopedia` asks, then downloads Simple English Wikipedia without pictures (about 1 GB, CC BY-SA 4.0) and its reader `libzim` (GPL-3.0). A small model can still be wrong from memory; the label is there so you know to check.
 
@@ -244,7 +264,8 @@ Jarvis checks the connection before each request, and about twice a second durin
 | Works offline | How | Limits |
 |---|---|---|
 | Time, date, sums, percentages | Fast rules, no model | One sum at a time |
-| Timers (set, list, how long left, cancel) | Fast rules | Forgotten if Jarvis restarts |
+| Timers (set, list, how long left, cancel) and reminders at a clock time | Fast rules, then the model | Kept through a restart |
+| Find a file by name and open it | The model | Names only; secret files are left out |
 | Notes (take a note under X, search my notes) | Fast rules; search by meaning needs Ollama | |
 | Facts about you (remember that my X is Y, what is my X) | Fast rules | |
 | Open apps, folders, shortcuts, volume, click by name | Fast rules, with yes/no where it matters | Multi-step PC jobs need Gemini |
@@ -275,7 +296,9 @@ If Ollama misses the target, the biggest levers are a smaller model (`llama3.2:3
 
 ## Barge-in (talk over Jarvis)
 
-On by default in wake mode (`-NoBargeIn` turns it off for one run). In the default `BARGE_MODE=wake` only "hey jarvis" (score `INTERRUPT_THRESHOLD`), the words "stop" or "jarvis" heard by Whisper (`WORD_STOP`, see `jarvis/wordstop.py`) or Esc pressed twice stop him; plain talking over him does not. The rest of this paragraph describes `BARGE_MODE=voice`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
+**In a Live conversation** just talk over him: his voice is taken out of what the microphone hears (`jarvis/echo.py`) and he stops when you say something. This needs your voiceprint (`.\run.ps1 -Mode enrol`), so a TV cannot stop him. If his own voice still comes back through very loud speakers, the microphone is shut while he talks, as before.
+
+The rest is about the offline path. On by default in wake mode (`-NoBargeIn` turns it off for one run). In the default `BARGE_MODE=wake` only "hey jarvis" (score `INTERRUPT_THRESHOLD`), the words "stop" or "jarvis" heard by Whisper (`WORD_STOP`, see `jarvis/wordstop.py`) or Esc pressed twice stop him; plain talking over him does not. The rest of this paragraph describes `BARGE_MODE=voice`. While Jarvis speaks the mic stays open; when you talk he stops within a fraction of a second, the sentence he was saying is cut, the rest of the reply is never spoken, and what you say next is taken as your next request (no wake word needed). The history keeps only what you heard, marked `[interrupted by the user]`.
 
 His own voice comes back through your mic, so a frame counts as you only if the voice detector is sure (`BARGE_VAD`, default 0.6), you are clearly louder than his echo (`BARGE_ECHO_MARGIN`, default 1.5; the echo level is learned while he talks) and louder than `BARGE_MIN_LEVEL` (default 0.003; lower it for a very quiet mic), and about `BARGE_MIN_MS` (default 100, about 4 frames; "stop" is only 130-160 ms) of voiced frames happen within a short window (small dips between words are forgiven). If he stops himself: raise `BARGE_ECHO_MARGIN` or `BARGE_VAD` in `.env`, lower the speaker volume, or use headphones. If he ignores you: lower them. Only works with `--wake`; the tests use fake audio, so the numbers need your PC.
 
@@ -300,7 +323,7 @@ The model is your face, so `.gitignore` blocks `*.glb` and a test fails if any m
 
 ## GPU-safe defaults
 
-Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU (int8), the offline model is `llama3.2:3b` (nothing over 4B by default), Ollama frees the model 60 s after the last question (`OLLAMA_KEEP_ALIVE`), and the avatar only opens with `--avatar`. `.\run.ps1 -Mode doctor` prints the GPU temperature and VRAM (read with `nvidia-smi`) and warns at 80 C (`GPU_WARN_C`).
+Built for a GTX 1660 SUPER (6GB) in an airflow-limited case: Whisper on the CPU (int8), the offline model is `qwen3.5:4b` (nothing over 4B by default, and only the part that fits goes on the card), Ollama frees the model 60 s after the last question (`OLLAMA_KEEP_ALIVE`), and the avatar only opens with `--avatar`. `.\run.ps1 -Mode doctor` prints the GPU temperature and VRAM (read with `nvidia-smi`) and warns at 80 C (`GPU_WARN_C`).
 
 ## Speech notes
 
@@ -348,7 +371,7 @@ While Live runs, only a whole-sentence stop, "open X", "close X" and the exact s
 
 ## Browser agent
 
-Jarvis has his own Chrome window with its own profile (`data\chrome-profile`), so your tabs are never touched. He reads a page's buttons, links and text before he clicks, checks the page reacted, and says plainly when it did not.
+Jarvis has his own Edge window with its own profile (`data\edge-profile`; `BROWSER_CHANNEL=chrome` in `.env` for Chrome), so your tabs are never touched. He reads a page's buttons, links and text before he clicks, checks the page reacted, and says plainly when it did not.
 
 - **Jobs:** "find the price of X on that site and compare it". A job of several steps goes to the strongest free Gemini model; each one is logged with its model and result in `data\agent-tasks.jsonl`.
 - **Saved scripts:** a job that worked is replayed next time with the same words, with no model call. If the page changed, the model does it again.

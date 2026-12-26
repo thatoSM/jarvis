@@ -23,6 +23,8 @@ def run_update(restart, running, say=print, git=None, pip=None, sleep=time.sleep
     """Returns (ok, one sentence for the user). restart() asks the supervisor to restart Jarvis; running() says whether he is up."""
     git = git or _git
     code, dirty, _ = git("status", "--porcelain")
+    if code != 0 and (ROOT / "install.ps1").exists() and not (ROOT / ".git").exists():
+        return False, "To update this copy, run the install line from the README again. Your key, settings and data are kept."
     if code != 0:
         return False, "I cannot update: git did not answer. Is this the Jarvis folder from GitHub?"
     if dirty:

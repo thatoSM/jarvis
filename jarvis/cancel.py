@@ -20,7 +20,7 @@ class GaveUp(Exception):
 
 def run(fn, extra=None, poll=0.02, slow=None, give_up=None, paused=None, progress=None):
     """Call fn() in a thread and return its result. Raises Stopped as soon as the stop flag is set (or extra() is true).
-    slow=(seconds, callback): called once when it has worked that long. give_up=seconds: raise GaveUp.
+    slow=(seconds, callback): called once when it has worked that long. give_up=seconds (or a function giving them): raise GaveUp.
     Time while paused() is true (your yes/no) does not count, and a change in progress() starts the clock again."""
     box = {}
     done = threading.Event()
@@ -42,11 +42,11 @@ def run(fn, extra=None, poll=0.02, slow=None, give_up=None, paused=None, progres
             worked += now - last
         last = now
         if progress and (seen := progress()) != mark:
-            mark, worked, warned = seen, 0.0, False
+            mark, worked = seen, 0.0
         if slow and not warned and worked >= slow[0]:
             warned = True
             slow[1]()
-        if give_up and worked >= give_up:
+        if give_up and worked >= (give_up() if callable(give_up) else give_up):
             stopflag.supersede_others("gave up")  # its next PC action is refused and its answer is not saved
             raise GaveUp()
         if stopflag.is_stopped() or (extra is not None and extra()):

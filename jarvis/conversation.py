@@ -1,13 +1,14 @@
 """The Live model runs the conversation by MEANING: it calls conversation_control to end it, hold it, keep it open or shorten
-the answers. An end is only carried out when your own latest words mean goodbye (means_goodbye): the model once ended a
-conversation by itself because its job was done. (The phrase lists in followup.py are only the offline fallback.)
+the answers. The typed brain has end_conversation for the same decision; the small offline model cannot tell reliably, so offline the
+usual listening window simply runs out (a known limit). No list of goodbye phrases exists.
 
 Every decision is written to data\\conversation-decisions.jsonl, on this PC only, so a wrong one can be looked up."""
 import json
 import re
+import threading
 import time
 
-from . import checkpoint, config, followup, request, stopflag
+from . import checkpoint, config, confirm, request, stopflag
 
 NAME = "conversation_control"
 ACTIONS = ("end", "hold", "stay", "shorter_answers")
@@ -42,39 +43,43 @@ _QUESTION = re.compile(r"\?\s*$|^\W*(?:jarvis\W+)?(?:what|when|who|where|why|whi
 def new_request(words: str) -> bool:
     """True when `words` ask for something else, so the job in hand is dropped. A side remark ("how long?", "thanks") is not."""
     text = (words or "").strip()
-    if len(text.split()) < 2 or stopflag.is_stop_phrase(text) or followup.is_end_phrase(text) or request.dismissal(text) or _STATUS.search(text):
+    if len(text.split()) < 2 or stopflag.is_stop_phrase(text) or request.dismissal(text) or _STATUS.search(text):
         return False
     return bool(checkpoint.wants_action(text) or _QUESTION.search(text))
 
 
-# Ways of saying "I am finished". WHY whole sentences: every part of what you said must be one of these or a filler word, so
-# "that's it, that's the one" or "can you say goodbye in Sesotho" (a request with a goodbye in it) never end anything.
-_CLOSING = (
-    r"(?:good ?)?bye(?: bye)?(?: for now)?", r"(?:good ?)?night(?: night)?", r"(?:see|catch) (?:you|ya)(?: (?:later|soon|tomorrow|around))?",
-    r"(?:talk|chat|speak) (?:to you )?(?:later|soon|tomorrow)", r"later(?: on)?", r"i(?:'m| am) (?:out|off)",
-    r"(?:i(?:'m| am) )?(?:going|off|heading) (?:to (?:bed|sleep)|out)",
-    r"(?:that's|that is|that will be|that'll be|that was) (?:all|it|everything)(?: (?:i needed|i need|from me|for (?:now|today|tonight)))?",
-    r"that(?:'ll| will) (?:do|be all)(?: (?:for (?:now|today)|from me))?", r"(?:that's|that is) enough for (?:now|today|tonight)",
-    r"that will be it for (?:now|today|tonight)", r"nothing (?:else|more)(?: (?:from me|for now|today|thanks))?",
-    r"no more(?: questions)?", r"(?:i|we)(?:'m| am|'re| are) (?:all )?(?:good|done|sorted|fine|finished|set)(?: (?:here|now|for (?:now|today)|with you(?: for now)?))?",
-    r"all (?:good|done|sorted)", r"(?:we're|we are) finished", r"leave it there", r"(?:you can |you may )?go off",
-    r"(?:you can |you may |can you )?(?:rest|sleep|relax|switch (?:yourself )?off|turn (?:yourself )?off|shut (?:yourself )?(?:off|down)|power down|stop listening(?: to me)?|go to sleep)",
-    r"(?:i'll|i will) (?:call|shout|holler) (?:you )?if i need (?:you|anything)", r"(?:stop|end) (?:the )?(?:conversation|listening)",
-    r"no thanks?(?: you)?", r"sharp(?: sharp)?", r"sala(?: ?(?:hantle|kahle))", r"(?:tsamaea|hamba|sepela)(?: ?(?:hantle|kahle))",
-    r"totsiens",
-)
-_FILLER = (r"ok(?:ay)?|i?ight|aight|alright|right|cool|nice|great|lekker|yeah|yes|yho|yo|no|nah|so|well|then|now|jarvis|please|thanks?(?: you)?|cheers|"
-           r"shot|bru|bro|man|boss|mate|sir|buddy|my friend|for now|for today|today|tonight|just|actually|i think|bye")
-_GOODBYE = re.compile(r"\b(?:" + "|".join(_CLOSING) + r")\b")
-_FILL = re.compile(r"\b(?:" + _FILLER + r"|and)\b")
+def may_end(words: str, job_words: str | None) -> bool:
+    """The model decides whether `words` are a goodbye. The one thing checked here is that there ARE new words of yours: a job
+    he has just done for them (`job_words`: what he called a tool for) is not a goodbye. WHY: he once hung up because the job was done."""
+    words = (words or "").strip()
+    return bool(words) and not (job_words and words.startswith(job_words))
 
 
-def means_goodbye(words: str) -> bool:
-    """True when the whole of `words` is you finishing the conversation."""
-    text = re.sub(r"[^a-z' ]+", " ", (words or "").lower().replace("\u2019", "'"))
-    text = " ".join(text.split())
-    rest, found = _GOODBYE.subn(" ", text)
-    return bool(found) and not _FILL.sub(" ", rest).strip()
+_ended = False
+
+
+def begin_reply() -> None:
+    """A new reply starts: what was decided about the one before does not count any more."""
+    global _ended
+    _ended = False
+
+
+def end_conversation() -> str:
+    """End the conversation. Call it when the user signs off or wants nothing more from you, in any words, slang or language
+    ("nah I'm sorted", "I'm out, later", "let's leave it there"). Not for a request, a question or a plain thank you in the
+    middle of something, and never because a job is finished."""
+    global _ended
+    if confirm.current().results:  # these words were a job: the same rule as in a Live conversation
+        return "NOT ENDED: the user asked for something. Answer that."
+    _ended = True
+    return "Say ONE short goodbye and nothing else."
+
+
+def take_ended() -> bool:
+    """Did the model decide that your last words ended the conversation? Asking clears it."""
+    ended = _ended
+    begin_reply()
+    return ended
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:

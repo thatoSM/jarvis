@@ -1,4 +1,4 @@
-"""Close what the daily 30 opened, and nothing else.
+"""Close what a test opened, and nothing else.
 
 A window is ours only when it did not exist before the run and is one the test opens (Notepad, Calculator, Paint, a folder, or the
 browser window the test made for itself). Windows are asked to close (WM_CLOSE), never killed. Anything unclear stays open and is listed."""
@@ -29,22 +29,26 @@ def _close(hwnd):
 class Snapshot:
     """Take one before the run."""
 
-    def __init__(self, windows=env.windows, saved_tabs=env.notepad_saved_tabs, close=_close, wait=time.sleep):
+    def __init__(self, windows=env.windows, saved_tabs=env.notepad_saved_tabs, close=_close, wait=time.sleep, ours=lambda hwnd: False):
+        self._ours = ours  # is this window from a program the test started?
         self._windows, self._close, self._wait = windows, close, wait
         self.before = {h for h, _t, _c in windows()}
         self.old_tabs = bool(saved_tabs())  # text you never saved, which a new Notepad window brings back
 
+    def new(self):
+        return [w for w in self._windows() if w[0] not in self.before]
+
     def cleanup(self, opened=(), browser_window=None):
-        """opened: the APPS keys the run asked for. Returns (closed, left_open) as lists of plain sentences."""
+        """opened: the APPS keys the run asked for (None: any of them, and only what is really there is reported). Returns (closed, left_open) as lists of plain sentences."""
         self._wait(1.0)
         closed, left, asked, seen = [], [], {}, set()
-        for hwnd, title, cls in self._windows():
-            if hwnd in self.before:
-                continue
+        for hwnd, title, cls in self.new():
             what = kind(title, cls)
             if hwnd == browser_window:
                 asked[hwnd] = "the browser window the test made"
-            elif what is None or what not in opened:
+            elif what is None and self._ours(hwnd):
+                asked[hwnd] = title
+            elif what is None or (opened is not None and what not in opened):
                 left.append(f"{title} (a new window, but not clearly the test's)")
             elif what == "notepad" and (self.old_tabs or title.startswith("*")):
                 seen.add(what)
@@ -59,7 +63,7 @@ class Snapshot:
         still = {h for h, _t, _c in self._windows()}
         for hwnd, title in asked.items():
             (left if hwnd in still else closed).append(title)
-        for what in opened:
+        for what in opened or ():
             if what not in seen:
                 left.append(f"{APPS[what]}: no new window appeared, so it may have used one you already had; left alone")
         return closed, left

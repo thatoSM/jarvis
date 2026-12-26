@@ -16,13 +16,14 @@ import sys
 import threading
 import time
 
-from . import chesspage, config, fileguard, gamemode, identity, tkhost, winhide
+from . import chesspage, config, fileguard, gamemode, identity, tkhost
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
     "bank", "banking", "fnb", "absa", "nedbank", "capitec", "standard bank", "investec", "tymebank", "discovery bank",
     "paypal", "payfast", "paystack", "wise", "credit card", "card number", "cvv", "payment", "checkout",
     "password", "passwords", "sign in", "log in", "login", "keepass", "bitwarden", "1password", "lastpass", "otp", "efiling",
+    "inprivate", "incognito", "private browsing",
 )
 SIGNATURE = (32, 18)  # a picture this small is compared to the last one to see whether anything changed
 CHANGE_LIMIT = 2.0  # mean brightness difference (0-255) below this = "unchanged": too small to matter
@@ -136,11 +137,11 @@ class TkSign:
             self._label = tk.Label(self._win, text="", font=("Segoe UI", 11, "bold"), fg="white", padx=12, pady=4)
             self._label.pack()
         self._label.config(text=identity.show("\u25cf Jarvis can see your screen" if what == "on" else f"\u275a\u275a Jarvis sight paused ({reason})"),
-                           bg="#b00020" if what == "on" else "#555555")
+                           bg="#0b5fff" if what == "on" else "#555555")
         self._win.update_idletasks()
         self._win.geometry(f"+{max(0, (self._win.winfo_screenwidth() - self._win.winfo_reqwidth()) // 2)}+4")
         self._win.deiconify()
-        winhide.leave_out_of_pictures(self._win)
+        tkhost.leave_out_of_pictures(self._win)
 
 
 # ---------- the sender ----------

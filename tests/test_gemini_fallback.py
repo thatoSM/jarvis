@@ -184,7 +184,8 @@ class DoctorTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "w.txt"
         path.write_text("CPU fallback|small.en on the CPU because: Only 900 MB of VRAM free|2026-12-20 20:18:00\n")
         out = io.StringIO()
-        with mock.patch.object(config, "WHISPER_STATUS_FILE", path), mock.patch.object(config, "WHISPER_DEVICE", "auto"), contextlib.redirect_stdout(out):
+        with mock.patch.object(config, "WHISPER_STATUS_FILE", path), mock.patch.object(config, "WHISPER_DEVICE", "auto"), \
+                mock.patch("jarvis.packs.wants_offline", return_value=True), contextlib.redirect_stdout(out):
             found = list(doctor._whisper_loaded())
         self.assertIn("small.en on the CPU because: Only 900 MB", out.getvalue())
         self.assertEqual([lvl for lvl, _, _ in found], ["WARN"])

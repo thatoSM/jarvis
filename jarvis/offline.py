@@ -18,10 +18,8 @@ def spoken_offline() -> str:
     """Never promise local chat on an install that chose not to download a local model."""
     return NO_PACK if packs.choice() is False else SPOKEN_OFFLINE
 
-PROMPT_OFFLINE = ("\nYou are OFFLINE right now (no internet) and run on a small local model. " + CAPABILITIES +
-                  " Do not call web_search or search_studystash; if the user asks for one of those, say it needs the internet."
-                  " Never invent a fact. If a question assumes something that is not true, say it is not true. If you are not sure,"
-                  " say you do not know. You cannot know news, weather, scores or prices: say so.")
+PROMPT_OFFLINE = ("\nYou are OFFLINE on a small local model: news, weather, scores, prices and web or StudyStash searches need the "
+                  "internet, so say so. Never invent a fact: if you are not sure, or the question assumes something untrue, say that.")
 
 _state = {"offline": False}
 
@@ -45,7 +43,7 @@ from . import config as _config  # noqa: E402
 
 SCREEN_REFUSAL = _config.PC_NEEDS_INTERNET  # one sentence for every "the offline model cannot see or touch the PC" case
 _SCREEN_ASK = re.compile(
-    r"\b(my|the|this|your|that)\s+(screen|monitor|display|window|tab|browser|desktop)\b"
+    r"\b(my|the|this|your|that)\s+(screen|monitor|display|window|tab|browser|desktop)\b(?!\s+is\s+(?!showing)\w)"  # "my browser is Edge" asks for nothing
     r"|\b(solve|read|translate|explain|summari[sz]e)\s+(this|that|it)\b|\bwhat(?:'s| is| does)\s+(this|that)\s+(say|mean|show)\b"
     r"|\b(click|double[- ]click|scroll|type\s+(?:this|that|into|in)|press\s+(?:the\s+)?(?:enter|button)|take a screenshot)\b",
     re.I)

@@ -24,8 +24,7 @@ import time
 from .. import paste
 from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
-from .. import fastpc
-from .. import request
+from .. import fastpc, seeit, winapi
 from .. import result as res
 from ..confirm import destructive
 from ..tool_schema import as_list
@@ -45,6 +44,8 @@ SECRET_WORDS = ("password", "passcode", "passphrase", "pin code", "cvv", "cvc", 
 # A plain newline is only fine inside a text editor, where Enter just starts a new line.
 EDITOR_WINDOWS = ("notepad", "wordpad")
 EDITOR_KINDS = ("edit", "document", "text")
+PASSWORD = "That is a password field. I never type passwords: please type it yourself, then tell me to carry on."
+PASSWORD_SAY = "That is a password field. I never type passwords, so please type it yourself."
 RECHECK_AFTER = 1.5  # seconds: a click that waited longer than this (a yes/no question) looks at the screen again
 _WINDOW = re.compile(r'\bwindow\s+"(.*)"')
 SAFE_ENTER_WORDS = ("search", "address", "url", "omnibox", "find", "look up")  # Enter here only runs a search or opens a page
@@ -141,9 +142,9 @@ def remember_screen(text: str) -> None:
 
 
 def forget_screen() -> None:
-    global _elements, _shot, _safe_typed
+    global _elements, _shot, _safe_typed, _last_dom
     _safe_typed = None
-    _elements = []
+    _elements, _last_dom = [], False  # WHY: one look at a web page must not make every later check read the whole screen
     _shot = frozenset()
 
 
@@ -162,7 +163,7 @@ _stale = False  # a quick action did not re-read the screen: the list of element
 
 def look_again() -> str | None:
     """Quietly take a fresh snapshot (nothing is said to the user). Returns an error text, or None when it worked."""
-    text = _call("Snapshot", {"use_dom": _last_dom, "use_vision": False})
+    text = _snapshot(_last_dom)
     if text.startswith("PC control failed"):
         return text
     remember_screen(text)
@@ -205,8 +206,8 @@ _BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode", "person_game",
 
 
 def _blocked(text: str) -> bool:
-    """True when a result is not a normal answer from the screen: it failed, or the user stopped / paused us."""
-    return isinstance(text, res.Result) and text.reason in _BLOCKED
+    """True when a result is not a normal answer from the screen: it failed, was refused, or the user stopped / paused us."""
+    return isinstance(text, res.Result) and (text.status == res.REFUSED or text.reason in _BLOCKED)
 
 
 _ACTIONS = ("Click", "Type", "Shortcut", "Scroll")  # the server tools that change something: the overlay shows them first
@@ -296,6 +297,8 @@ def _right_window(name: str, args: dict, el=None):
             "win" in keys or keys in ("alt+tab", "esc") or front.strip().lower() in _SHELL_WINDOWS
         return None if fits or not aim() else refused
     match = _is_named(wanted)
+    if aim() and match(fastpc.owner_title(winfocus.front())):
+        return None  # its own dialog is in front ("Save changes?")
     if not aim():  # inside Jarvis: a menu or popup has no window of its own to bring forward
         return None if match(front) or not any(match(t) for _h, t in winfocus.windows()) or winfocus.focus(match) else refused
     if element and not match(element) and not (match(front) and element.lower() in front.lower()):
@@ -328,9 +331,13 @@ def _guard(name: str, args: dict):
             return refusal
         if wrong := _right_window(name, args, el):
             return wrong
-    global _actions_sent
-    if name in _ACTIONS:
-        _actions_sent += 1  # a screen read ahead of time is from before this: it is not used any more
+        if (name == "Type" or fileguard.puts_text(args.get("shortcut", ""))) and (box := fastpc.field(*(loc or ()))) and box["password"]:
+            return res.refused(PASSWORD, "password", say=PASSWORD_SAY)
+        if config.PC_PACE:  # slower on request, so you can follow: show where, wait, then act
+            verb, what, x, y = _target(name, args)
+            overlay.point(x, y, overlay.label_for(verb, what)) if x is not None else overlay.banner(overlay.label_for(verb, what))
+            time.sleep(config.PC_PACE)
+            return stopflag.refusal()
     return None
 
 
@@ -379,54 +386,26 @@ def _log_step(label: str, ok: bool = True) -> None:
         pass  # a log that cannot be written must never stop a task
 
 
-# ---------- reading the front window before it is asked for ----------
-_actions_sent = 0
-_pre = None  # {"thread", "text", "at", "title", "actions"}: one screen list read while you were still being answered
-_pre_lock = threading.Lock()
+# ---------- reading the screen ----------
+_source = ""  # "window" or "screen": which of the two made the last list. They name things differently, so never compare across
 
 
-def preread() -> bool:
-    """Start reading the front window in the background. Never starts the helper, never looks at a private page."""
-    global _pre
-    from .. import gamemode
-    title = sight.foreground_title()
-    if (gamemode.why() is not None or stopflag.is_stopped() or overlay.show_me_on() or not pcmcp.running() or sight.wants_screenshot()
-            or sight.is_sensitive(title) or fileguard.refusal_for_secret(title) or fileguard.visible_secret()):
-        return False
-    with _pre_lock:
-        if _pre is not None and (_pre["thread"].is_alive() or time.monotonic() - _pre["at"] <= config.PC_FRESH_SECONDS):
-            return False
-        job = {"text": None, "at": 0.0, "title": title, "actions": _actions_sent}
-
-        def read():
-            began = time.perf_counter()
-            try:
-                job["text"] = pcmcp.client().call("Snapshot", {"use_dom": False, "use_vision": False})
-                print(f"[pc] read ahead: {time.perf_counter() - began:.2f} s")
-            except Exception as err:
-                print(f"(reading ahead failed: {err})")
-            job["at"] = time.monotonic()
-        job["thread"] = threading.Thread(target=read, daemon=True, name="pc-preread")
-        _pre = job
-        job["thread"].start()
-    return True
+def _snapshot(dom: bool, shot: bool = False):
+    """The target window, read inside Jarvis. The helper's look at the whole screen only when that cannot answer."""
+    global _source
+    name = aim()
+    if not dom and not shot and (not name or name.lower() not in _SHELL_WINDOWS) and stopflag.refusal() is None:
+        began = time.perf_counter()
+        text = fastpc.read_window(_is_named(name) if name else None)
+        _spent["screen"] += time.perf_counter() - began
+        if text:
+            _source = "window"
+            return res.ok(text, "Windows listed the window")
+    _source = "screen"
+    return _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
 
 
-def _preread_text():
-    """The read-ahead list, once: None when there is none, it is too old, or anything has changed since."""
-    global _pre
-    with _pre_lock:
-        job, _pre = _pre, None
-    if job is None:
-        return None
-    job["thread"].join(config.PC_STEP_TIMEOUT)
-    if (job["text"] is None or time.monotonic() - job["at"] > config.PC_FRESH_SECONDS or job["actions"] != _actions_sent
-            or job["title"] != sight.foreground_title()):
-        return None
-    return res.ok(job["text"], "Windows took the command")
-
-
-def _read_screen(dom: bool, cap: int, ahead: bool = False) -> str:
+def _read_screen(dom: bool, cap: int) -> str:
     """Take a snapshot, remember its elements, and return the text (or an error / stop text). The one place that reads the screen."""
     global _last_dom
     if secret := fileguard.visible_secret():
@@ -435,12 +414,7 @@ def _read_screen(dom: bool, cap: int, ahead: bool = False) -> str:
                            "sensitive", "I did not look: a secret file is on screen. Close or minimise it first.")
     _last_dom = bool(dom)
     shot = sight.wants_screenshot()  # only while a Live conversation is watching: the picture goes to Gemini Live, not to disk
-    text = None
-    if ahead and not dom and not shot and stopflag.refusal() is None:
-        if (text := _preread_text()) is not None:
-            print("[pc] look: from the read-ahead")
-    if text is None:
-        text = _call("Snapshot", {"use_dom": bool(dom), "use_vision": shot})
+    text = _snapshot(dom, shot)
     _spent["picture"] = _spent["picture"] or shot
     after = time.perf_counter()
     if _blocked(text):
@@ -453,7 +427,7 @@ def _read_screen(dom: bool, cap: int, ahead: bool = False) -> str:
     _spent["ours"] += time.perf_counter() - after
     plain = plain_text(text)
     if chesspage.chess_title(front_window()):
-        plain = "(Chess page: the moves are hidden from you. Never suggest or judge a chess move.)\n" + chesspage.without_moves(plain)
+        plain = "(Chess page: the moves are hidden from you. For anything about the game call chess_coach.)\n" + chesspage.without_moves(plain)
     return res.ok(_cap(plain, cap), "the screen was read")
 
 
@@ -577,7 +551,7 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
             return quick
     outcome = result  # the status this step ends with; only a check or a frozen app can change it
     if config.PC_STATE_IN_REPLY and (ok or (state_on_fail and result.reason not in _NO_SCREEN)) and stopflag.refusal() is None:
-        windows_before = {e[5] for e in _elements}
+        windows_before, source = {e[5] for e in _elements}, _source
         wait_for_change(_pic_now, config.PC_SETTLE)  # returns as soon as the window has redrawn
         state = _read_screen(_last_dom, config.PC_STATE_CHARS)
         if _blocked(state):
@@ -587,6 +561,8 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
         else:
             text = str(result)
             verdict = ""
+            if source != _source and before is not None:
+                before = STALE  # one list is of the window and one of the whole screen: a difference proves nothing
             if check and ok and not partly and config.PC_VERIFY and before is not None:
                 _spent["how"] = "reading the whole screen"
                 verdict, state = _verify(label, state, before, typed, retry, titled)
@@ -617,7 +593,7 @@ def _click_precheck(x, y, button="left", double=False):
         return refusal
     if _in_calculator(seen):
         return USE_KEYBOARD
-    if fastpc.on() and seen is not None and fastpc.still_there(seen[3], x, y):
+    if seen is not None and _still_there(seen, x, y):
         _judged[(int(x), int(y))] = (seen[3], time.monotonic())
         return None
     if err := look_again():
@@ -631,6 +607,11 @@ def _click_precheck(x, y, button="left", double=False):
                           "Use pc_look and pick the target again.", "screen_changed", say="The screen changed, so I did not click.")
     _judged[(int(x), int(y))] = (now[3] if now else None, time.monotonic())
     return None
+
+
+def _still_there(el, x, y) -> bool:
+    """The quick look at one spot: Windows still names it, or, for something only seen in the picture, it still looks the same."""
+    return seeit.still_there(el) if seeit.MARK in el[4] else fastpc.on() and fastpc.still_there(el[3], x, y)
 
 
 def _moved_to(seen):
@@ -649,7 +630,7 @@ def _app_trouble(windows_before):
         return res.unconfirmed("\nAn app has stopped responding. The last step was NOT repeated and may not have happened. Tell the user in one sentence "
                                "and offer to close it and open it again (closing can lose unsaved work, so ask first).", "hung",
                                say="An app stopped responding, so that may not have happened.")
-    gone = windows_before - {e[5] for e in _elements}
+    gone = windows_before - {e[5] for e in _elements} - {title for _h, title in winfocus.windows()}
     if gone and _elements:
         return res.unconfirmed(f"\nThe window {sorted(gone)[0]!r} is no longer there. If you did not mean to close it, it may have crashed: do not repeat the step; "
                                "open the app again with open_app, then pc_look.", "window_gone")
@@ -722,7 +703,7 @@ def _do_click(x, y, button="left", double=False) -> str:
     """The click itself (after the guards). Shared by pc_click and pc_steps."""
     button = button if button in ("left", "right", "middle") else "left"
     name, when = _judged.pop((int(x), int(y)), (None, 0.0))
-    if time.monotonic() - when > RECHECK_AFTER and not (fastpc.on() and name and fastpc.still_there(name, x, y)):  # a yes/no question took time
+    if time.monotonic() - when > RECHECK_AFTER and not (name and (el := element_at(x, y)) is not None and el[3] == name and _still_there(el, x, y)):  # a yes/no question took time
         if err := look_again():
             return res.failed(err + " I did not click.", "no_screen")
         now = element_at(x, y)
@@ -765,7 +746,7 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
     if _in_calculator(el) and el[2] == "button":
         return USE_KEYBOARD
     if _is_secret_field(el):
-        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password", say="That is a password field. I never type passwords, so please type it yourself.")
+        return res.refused(PASSWORD, "password", say=PASSWORD_SAY)
     if (press_enter or "\n" in text) and myrules.bank_page(front_window(el)):
         return res.refused("I did not type: Enter on a bank or payment page can pay, and I never do payments.", "money_page", say="I did not type: Enter on a bank or payment page can pay, and I never do payments.")
     return _no(fileguard.refusal_for_secret(front_window(el)))
@@ -773,7 +754,24 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
 
 # (window, when) of the last text typed into a search box, address bar or Calculator: Enter right after it sends nothing
 _safe_typed = None
+_my_words = []  # what Jarvis typed lately: replacing that needs no question
 SAFE_TYPED_SECONDS = 30.0
+
+
+def _remember_words(text: str) -> None:
+    _my_words.append(_squash(text))
+    del _my_words[:-50]
+
+
+def _only_mine(held: str) -> bool:
+    """Is all of this text what Jarvis typed lately? Anything left over is yours."""
+    if held in _my_words:
+        return True
+    for words in sorted((w for w in _my_words if len(w) > 3), key=len, reverse=True):  # a short word could be a piece of yours
+        held = held.replace(words, "")
+    return not held
+
+
 _KEEPS_FOCUS = ("backspace", "ctrl+a", "delete", "del")  # keys after which the cursor is still in that box
 
 
@@ -803,6 +801,8 @@ def _type_reason(text, x, y, press_enter=False, clear=False):
     if clear and el is not None and el[2] in EDITOR_KINDS and fileguard.is_editor(title) and not fileguard.ours(title) \
             and not fileguard.new_and_empty(title):
         return "clear: " + title + " did not write"  # wiping a field that holds text we did not write
+    if clear and not _is_safe_field(el) and (held := _squash((fastpc.field(x, y) or {}).get("text"))) and not _only_mine(held):
+        return "replace"
     return None
 
 
@@ -820,6 +820,8 @@ def _type_question(text, x, y, press_enter=False, clear=False):
         return f'Run a command: type "{shown}" there?'
     if reason and reason.endswith("did not write"):
         return f'Change {reason}: type "{shown}" there?'
+    if reason == "replace":
+        return f'Replace what is in "{element_at(x, y)[3] if element_at(x, y) else 'that box'}" with "{shown}"?'
     return f'Type "{shown}" and press {reason} (this may send or submit it)?'
 
 
@@ -829,7 +831,7 @@ def _known_box(x, y) -> bool:
     if not fastpc.on():
         return False
     el = element_at(x, y)
-    if el is not None and fastpc.still_there(el[3], x, y):
+    if el is not None and _still_there(el, x, y):
         return True
     box = fastpc.field(x, y)
     if not box or box["password"] or box["kind"] not in ("edit", "combo box") or not box["name"] or not fastpc.inside(box, x, y):
@@ -878,6 +880,7 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
         fileguard.mark_ours(front_window(el))  # from now on this document holds only text we wrote
     global _safe_typed
     _safe_typed = (front_window(el), time.monotonic()) if _is_safe_field(el) else None
+    _remember_words(text)
     if fastpc.on() and not overlay.show_me_on() and (done := _type_checked(text, x, y, press_enter, clear)) is not None:
         return done
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
@@ -886,6 +889,7 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
 # ---------- typing with a read-back from the box itself ----------
 PASTE_OVER = 10  # longer text is pasted
 FIELD_WAIT = 0.6  # the longest the box gets to show the text
+PASTE_WAIT = 2.5  # the same for a paste: an app's first one is slow, and your clipboard may not be put back before the app has read ours
 DOUBLE_CLICK = 0.55
 
 
@@ -947,7 +951,7 @@ def _enter_words(x, y, text: str, before: str):
         def landed():
             nonlocal now
             if not stopping:
-                now = _wait_text(before, text)
+                now = _wait_text(before, text, PASTE_WAIT)
         paste.paste(text, press_paste, landed)
         if stopping:
             return stopping[0], False
@@ -1060,11 +1064,38 @@ def pc_press(keys: str) -> str:
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
     uia_before = fastpc.click_before() if fastpc.on() and check else None
-    done = _finish("press " + keys.strip(), _do_press(keys), before=before, check=check, picture=picture, uia_before=uia_before)
+    title, copies = sight.foreground_title(), winapi.clipboard_count()
+    done = _finish("press " + keys.strip(), _key_proof(keys, _do_press(keys), title, copies), before=before, check=check, picture=picture, uia_before=uia_before)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()
     return done
+
+
+PROOF_WAIT = 1.0  # the longest a copy or a save gets to show
+
+
+def _key_proof(keys, sent, title: str, copies):
+    """Copy, cut and save change nothing on the screen, so they are proved another way: the clipboard, or the unsaved mark in the title.
+    `sent` unchanged for other keys, and where Windows cannot be asked (copies is None)."""
+    k = _norm_keys(keys)
+    if copies is None or res.bad(sent) or k not in ("ctrl+c", "ctrl+x", "ctrl+s"):
+        return sent
+    end = time.monotonic() + PROOF_WAIT
+    while True:
+        if k != "ctrl+s" and winapi.clipboard_count() != copies:
+            return res.ok("The clipboard has the new copy.", "the clipboard changed")
+        now = sight.foreground_title()
+        if k == "ctrl+s" and myrules.marked_unsaved(title) and now and not myrules.marked_unsaved(now):
+            if "save" in now.lower():
+                return res.partial("A Save window opened: nothing is saved yet. It needs a name.", "needs_name", say="It needs a name before I can save it.")
+            return res.ok("Saved: the unsaved mark is gone from the title.", "the unsaved mark is gone")
+        if time.monotonic() >= end:
+            break
+        time.sleep(0.05)
+    if k == "ctrl+s":
+        return res.unconfirmed("I pressed save, but nothing shows whether it saved. Do not say it is saved.", "cannot_tell", say="I pressed save, but I can't check that it saved.")
+    return res.unconfirmed("Nothing new is on the clipboard: probably nothing was selected.", "no_change", say="Nothing was copied.")
 
 
 def _do_press(keys) -> str:
@@ -1239,7 +1270,7 @@ def _front_window_refusal(window: str, text: str):
         return res.failed("I did not type: give the Calculator the sum as keys, like '12+30='.", "bad_arguments")
     box = uia.focused()
     if box and box.get("password"):
-        return res.refused("That is a password field. I never type passwords: please type it yourself, then tell me to carry on.", "password", say="That is a password field. I never type passwords, so please type it yourself.")
+        return res.refused(PASSWORD, "password", say=PASSWORD_SAY)
     return _no(fileguard.refusal_for_secret(title))
 
 
@@ -1289,6 +1320,7 @@ def pc_type_window(window: str, text: str) -> str:
             return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result.", "not_read_back")
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
         return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
+    _remember_words(text)
     if _is_notepad(title):
         fresh = fileguard.new_and_empty(title)
         if fresh:
@@ -1387,7 +1419,7 @@ def pc_look(web_page_only: bool = False) -> str:
     if screenread.is_screen_question(intent.heard()):
         # a screen question never starts the helper (that took 90 s and opened a terminal): the sharp one-shot reader answers it
         return pc_read_screen(intent.heard())
-    text = _read_screen(bool(web_page_only), LOOK_CHARS, ahead=True)
+    text = _read_screen(bool(web_page_only), LOOK_CHARS)
     if secret := fileguard.refusal_for_secret(front_window()):
         forget_screen()
         return res.refused("PAUSED: " + secret, "sensitive", "I did not look: that page looks private.")
@@ -1419,7 +1451,12 @@ def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1
         y: Optional vertical position to scroll at.
     """
     direction = direction if direction in ("up", "down", "left", "right") else "down"
-    return _finish("scroll " + direction, _do_scroll(direction, amount, x, y))
+    picture = _grab_sig()
+    done = _finish("scroll " + direction, _do_scroll(direction, amount, x, y))
+    if done.status == res.OK and picture is not None and _pic_now is not None and not picture_changed(picture, _pic_now):
+        return res.unconfirmed("Nothing moved: this is the end, or the mouse is over something that does not scroll.\n" + done, "no_change",
+                               say="It does not scroll any further.")
+    return done
 
 
 def _do_scroll(direction="down", amount=3, x=-1, y=-1) -> str:
@@ -1479,20 +1516,22 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
 
 
 # ---------- several safe steps in one call ----------
-MAX_BATCH = 8
-_COORDS = re.compile(r"\s*(-?\d+)\s*,\s*(-?\d+)\s?(.*)$", re.S)
-_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window|open|website|window)\b)"  # WHY the look-ahead: "type 300,200 hi" keeps its comma
-_STEP_HELP = ("Steps look like: 'press ctrl+l', 'type 300,200 hello', 'scroll down 3', 'wait_for Inbox', 'wait_window Notepad', "
-              "'wait 2', 'open notepad', 'website https://youtube.com', 'window Notepad: text', and, only as the LAST step, 'click 400,300'.")
+MAX_BATCH = 20
+NAME_WAIT, NAME_POLL = 5.0, 0.2  # how long a step waits for its control to show up, and how often it looks
+_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|scroll|wait|wait_for|wait_window|open|website|window|in)\b)"  # WHY the look-ahead: "type Search: a, b" keeps its comma
+_STEP_HELP = ("Steps look like: 'press ctrl+l', 'click Search', 'type Search: hello', 'scroll down 3', 'wait_for Inbox', "
+              "'wait_window Notepad', 'wait 2', 'open notepad', 'website https://youtube.com', 'window Notepad: text', 'in Notepad'.")
 
 
 def _parse_step(line) -> tuple:
-    """'type 300,200 hello' -> ('type', {...}). ValueError (with a message for the model) when it is not understood."""
+    """'type Search: hello' -> ('type', {...}). ValueError (with a message for the model) when it is not understood."""
     line = str(line).strip()
     kind, _, rest = line.partition(" ")
     kind = kind.lower()
     if kind == "open" and rest.strip():
         return kind, {"app": rest.strip()}
+    if kind == "in" and rest.strip():
+        return kind, {"window": rest.strip()}
     if kind == "website" and rest.strip():
         return kind, {"url": rest.strip()}
     if kind == "window":
@@ -1502,17 +1541,13 @@ def _parse_step(line) -> tuple:
         return kind, {"window": window.strip(), "text": text.removeprefix(" ")}
     if kind == "press" and rest.strip():
         return kind, {"keys": rest.strip()}
-    if kind in ("type", "click"):
-        m = _COORDS.match(rest)
-        if not m:
-            raise ValueError(f"'{kind}' needs x,y numbers from the screen list")
-        x, y, tail = int(m.group(1)), int(m.group(2)), m.group(3)
-        if kind == "type":
-            return kind, {"x": x, "y": y, "text": tail}
-        button = tail.strip().lower() or "left"
-        if button not in ("left", "right", "middle"):
-            raise ValueError(f"there is extra text after the click ('{tail.strip()[:40]}'): give one step per list item")
-        return kind, {"x": x, "y": y, "button": button}
+    if kind == "click" and rest.strip():
+        return kind, {"name": rest.strip().strip("'\"")}
+    if kind == "type":
+        name, colon, text = rest.partition(":")
+        if not colon or not name.strip() or not text.strip():
+            raise ValueError("'type' needs the box's name, a colon and the text")
+        return kind, {"name": name.strip(), "text": text.removeprefix(" ")}
     if kind == "scroll":
         parts = rest.split()
         direction = parts[0].lower() if parts else "down"
@@ -1529,7 +1564,7 @@ def _parse_step(line) -> tuple:
 
 
 def pc_steps(steps: list[str]) -> str:
-    """Run up to 8 SAFE steps in one call instead of one call each (much faster). Allowed steps: 'press ctrl+l', 'type 300,200 hello' (x,y from the screen list), 'open notepad', 'website https://youtube.com', 'window Notepad: hello' (no x,y needed), 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2', and 'click 400,300' only as the LAST step (a click changes the screen, so later coordinates would be guesses). Anything that needs the user's yes/no (Enter, Delete, a Send or Close button, an unknown field, a password) is NOT done: the batch stops there and says which step to do alone. The reply lists what ran and ends with the new screen.
+    """Run a whole job, up to 20 steps, in one call (much faster than one call each). Steps: 'open notepad', 'website https://youtube.com', 'in Notepad' (the steps after it are for that window), 'press ctrl+l', 'click Search', 'type Search: hello' (the control's NAME, as shown on it), 'window Notepad: hello', 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2'. Each named control is looked for when its turn comes. A step that sends, deletes or replaces the user's text asks the user yes/no by itself and then the job carries on. It stops at the first step that does not work and says which steps were done. The reply ends with the new screen.
 
     Args:
         steps: The steps, in order, as short text lines.
@@ -1545,92 +1580,111 @@ def pc_steps(steps: list[str]) -> str:
             parsed.append(_parse_step(line))
         except ValueError as err:
             return res.failed(f"Step {i} ('{line}') was not understood: {err}. Nothing was done.", "bad_arguments")
-    if any(kind == "click" for kind, _a in parsed[:-1]):
-        return res.failed("A click may only be the LAST step (it changes the screen). Nothing was done. " + _STEP_HELP, "bad_arguments")
-    if not _elements and any(kind in ("type", "click") for kind, _a in parsed):
-        if err := look_again():
-            return res.failed(err + " Nothing was done.", "no_screen")
-    before_batch = _shot
-    seen = {i: (el[3] if (el := element_at(a["x"], a["y"])) else None) for i, (kind, a) in enumerate(parsed, 1) if kind in ("type", "click")}
-    if any(_in_calculator(element_at(a["x"], a["y"])) for kind, a in parsed if kind in ("type", "click")):
-        return res.failed(USE_KEYBOARD + " Nothing was done.", "use_keyboard")
+    target = aim()
+    try:
+        return _run_steps(steps, parsed)
+    finally:
+        _aim.name = target
 
-    done = []
 
-    def stop(i, why, screen=True):
+pc_steps.give_up_seconds = 120  # a long job, yes/no questions included
+
+
+def _run_steps(steps, parsed):
+    before_batch, done, clicked = _shot, [], None
+
+    def stop(i, why):
         text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
-        refused = isinstance(why, res.Result) and why.reason in request.FINAL_REFUSALS  # keeps its reason: the request is over
-        kind = None if refused else res.partial if done else (res.failed if not isinstance(why, res.Result) else None)
-        outcome = kind(text, "stopped_early") if kind else res.Result(text, why.status, why.reason, why.checked)
-        if not screen:
+        if done and why.reason not in request.FINAL_REFUSALS:  # a refusal keeps its reason: the request is over
+            outcome = res.partial(text, "stopped_early")
+        else:
+            outcome = why.with_text(text)
+        if why.reason in _NO_SCREEN:
             _log_step("batch stopped", False)
             return outcome
         return _finish("batch screen", outcome)
 
     for i, (kind, a) in enumerate(parsed, 1):
-        if kind in ("type", "click") and i > 1:  # earlier steps may have moved things: is the target still the same element?
-            if err := look_again():
-                return stop(i, err, screen=False)
-            now = element_at(a["x"], a["y"])
-            if (now[3] if now else None) != seen[i]:
-                return stop(i, "the screen changed, so the target is no longer where it was. Read the screen below and choose again.")
-        if kind == "type":
-            if problem := _type_refusal(a["text"], a["x"], a["y"]):
-                return stop(i, problem)
-            if reason := _type_reason(a["text"], a["x"], a["y"]):
-                return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_type.")
-            if _is_notepad(front_window(element_at(a["x"], a["y"]))):
-                return stop(i, "in Notepad call pc_type_window with window 'Notepad' instead of x, y.")
-            if _replace_question():
-                return stop(i, "it would replace selected text, which needs the user's yes/no. Do this step alone with pc_type.")
-            result = _do_type(a["text"], a["x"], a["y"])
-        elif kind == "click":
-            if i == 1 and (problem := _click_precheck(a["x"], a["y"])):
-                return stop(i, problem)
-            if reason := _click_risk(a["x"], a["y"], a["button"]):
-                return stop(i, f"it needs the user's yes/no ({reason}). Do this step alone with pc_click.")
-            _judged[(a["x"], a["y"])] = (seen[i], time.monotonic())
-            result = _do_click(a["x"], a["y"], a["button"])
+        clicked = None
+        if kind in ("type", "click"):
+            found = _wait_control(a["name"], kind == "type")
+            if found is None:
+                found = res.failed(f"I found no control called {a['name']!r} in {aim() or 'the window in front'}.", "not_found",
+                                   say=f"I could not find {a['name']}.")
+            if isinstance(found, res.Result):
+                return stop(i, found)
+            if not done:
+                before_batch = _shot  # nothing has been done yet: this is what the screen held before the batch
+            result = _step_type(found, a["text"]) if kind == "type" else _step_click(found)
+            clicked = found if kind == "click" else None
         elif kind == "press":
-            if problem := _key_refusal(a["keys"]):
-                return stop(i, problem)
-            if _key_needs_question(a["keys"]):
-                return stop(i, "it needs the user's yes/no. Do this step alone with pc_press.")
-            if fileguard.replaces(a["keys"]) and _replace_question():
-                return stop(i, "it would replace selected text, which needs the user's yes/no. Do this step alone with pc_press.")
-            result = _do_press(a["keys"])
+            result = _step_press(a["keys"])
         elif kind == "scroll":
             result = _do_scroll(a["direction"], a["amount"])
-        elif kind in ("open", "website", "window"):
-            result = _batch_other(kind, a)
-            if res.bad(result):  # the next steps would land in the wrong place
-                return stop(i, result, screen=result.reason not in _NO_SCREEN)
         elif kind == "wait":
             result = _call("Wait", {"duration": max(1, min(a["seconds"], 10))}, timeout=15)
-        else:
+        elif kind in ("wait_for", "wait_window"):
             result = _do_wait_for(a.get("text", ""), a.get("window", ""), 10)
-        _log_step(f"batch {kind}", not _blocked(result))
-        if _blocked(result):
-            return stop(i, result, screen=result.reason not in _NO_SCREEN)
+        elif kind == "in":
+            _aim.name = a["window"]
+            result = _bring(a["window"])
+        else:
+            result = _step_other(kind, a)
+        result = res.of(result)
+        _log_step(f"batch {kind}", not res.bad(result))
+        if result.status != res.OK:  # the next steps would land in the wrong place
+            return stop(i, result)
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
     changing = [(k, a) for k, a in parsed if k in ("click", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
-    last_click = parsed[-1][1] if parsed[-1][0] == "click" else None
-    retry = _safe_retry(last_click["x"], last_click["y"], last_click["button"], False, element_at(last_click["x"], last_click["y"])) if last_click else None
+    retry = _safe_retry(clicked[0], clicked[1], "left", False, element_at(clicked[0], clicked[1])) if clicked else None
     return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
                    before=before_batch, typed=typed, retry=retry, check=bool(changing))
 
 
-def _batch_other(kind: str, a: dict):
-    """The steps of a batch that need no x, y: the same tools, with the same checks, as when called one by one."""
+# One step of a job: the same checks and the same yes/no as when that tool is called alone. Only the screen read after it is left out.
+def _step_type(found, text):
+    x, y = found[0], found[1]
+    if _is_notepad(front_window(found)):  # the keyboard way, which reads the text back
+        return pc_type_window("Notepad", text)
+    if (no := _type_refusal(text, x, y)) is not None:
+        return no if isinstance(no, res.Result) else res.refused(no, "not_allowed")
+    if _type_reason(text, x, y) and (no := confirm.permission(_type_question(text, x, y))) is not None:
+        return no
+    return _keep_selection() or _do_type(text, x, y)
+
+
+def _step_click(found):
+    x, y = found[0], found[1]
+    if _in_calculator(found):
+        return res.refused(USE_KEYBOARD, "not_allowed")
+    if (no := _person_game(found) or _money_page(found)) is not None:
+        return no
+    _judged[(x, y)] = (found[3], time.monotonic())  # before the question: after a slow yes the spot is checked again
+    if _click_risk(x, y) and (no := confirm.permission(_click_question(x, y))) is not None:
+        return no
+    return _do_click(x, y)
+
+
+def _step_press(keys):
+    if (no := _key_refusal(keys)) is not None:
+        return no
+    if _key_needs_question(keys) and (no := confirm.permission(_key_question(keys))) is not None:
+        return no
+    return fileguard.replaces(keys) and _keep_selection() or _do_press(keys)
+
+
+def _bring(window: str):
+    if window.lower() in _SHELL_WINDOWS or winfocus.focus(_is_named(window)):
+        return res.ok(f"{window} is in front.", "the window is in front")
+    return res.failed(f"There is no window called {window!r} that I could bring to the front.", "no_window", say=f"I could not find {window}.")
+
+
+def _step_other(kind: str, a: dict):
     from . import apps
     if kind == "window":
-        if problem := _front_window_refusal(a["window"], a["text"]):
-            return problem
-        if reason := _window_type_reason(a["window"], a["text"]):
-            return res.refused(f"It needs the user's yes/no ({reason}). Do this step alone with pc_type_window.", "needs_question")
         return pc_type_window(a["window"], a["text"])
-    return res.of(apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"]))
+    return apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"])
 
 
 def pc_point(x: int, y: int, instruction: str) -> str:
@@ -1666,12 +1720,44 @@ def pc_show_me_how(on: bool = True) -> str:
 _TEXT_KINDS = ("edit", "document", "text", "combo box")
 
 
-def _find_control(wanted: str, typing: bool):
-    """The element on the last screen list that best fits the name. The window in front wins; None when nothing fits."""
+def _wait_control(name: str, typing: bool):
+    """Read the target window until it shows a control with this name. The element, None, or why it could not look."""
+    end = time.monotonic() + NAME_WAIT
+    while True:
+        if (problem := stopflag.refusal()) is not None:
+            return problem
+        if err := look_again():
+            return res.failed(err, "no_screen")
+        if found := _find_control(name, typing, sure=True):
+            return found
+        if time.monotonic() >= end:
+            return _by_eye(name, typing)
+        time.sleep(NAME_POLL)
+
+
+def _by_eye(name: str, typing: bool):
+    """The control as it looks in a picture of the target window, for apps that tell Windows nothing about themselves. Its label and what
+    it does become its name, so every rule about sending, paying, deleting and passwords judges it like any other control."""
+    if aim() and aim().lower() not in _SHELL_WINDOWS and not winfocus.focus(_is_named(aim())):
+        return None
+    began = time.perf_counter()
+    found = seeit.find(name, typing, _elements)
+    _spent["screen"] += time.perf_counter() - began
+    if found is not None:
+        _elements.append(found)
+    return found
+
+
+def _find_control(wanted: str, typing: bool, sure: bool = False):
+    """The element on the last screen list that best fits the name. The window in front wins; None when nothing fits.
+    sure=True: nobody sees the list first, so only a whole-word match inside the target window counts."""
     want = " ".join(wanted.lower().split())
     front = sight.foreground_title().lower()
+    target = _is_named(aim()) if sure and aim() and aim().lower() not in _SHELL_WINDOWS else None
     best = None
     for el in _elements:
+        if target and el[5] and not target(el[5]) and el[5].lower() not in front:
+            continue
         name = " ".join(el[3].lower().split())
         if not name or (typing and el[2] not in _TEXT_KINDS):
             continue
@@ -1681,7 +1767,7 @@ def _find_control(wanted: str, typing: bool):
             score = 3.0 + len(want) / len(name) / 2
         else:
             score = 2.0 * difflib.SequenceMatcher(None, want, name).ratio()
-            if score < 1.5:
+            if score < 1.5 or sure:
                 continue
         if front and el[5] and el[5].lower() in front:
             score += 0.2
@@ -1691,7 +1777,7 @@ def _find_control(wanted: str, typing: bool):
 
 
 def pc_use(control: str, text: str = "") -> str:
-    """Use a button, box, switch, link or menu item BY ITS NAME in any app or website: it finds it (the window, then the web page, then further down), clicks it or types into it, and checks the screen changed. Try this first when you know what the control is called.
+    """Use a button, box, switch, link or menu item BY ITS NAME in any app or website: it finds it (the window, then the web page, then by how it looks, then further down), clicks it or types into it, and checks the screen changed. Try this first when you know what the control is called.
 
     Args:
         control: The name shown on the control, for example 'Night light' or 'Search'.
@@ -1701,17 +1787,17 @@ def pc_use(control: str, text: str = "") -> str:
         return stopped
     if aim():
         winfocus.focus(_is_named(aim()))
-    for step, dom in enumerate((False, True, False, False)):
-        if step >= 2:
-            if _blocked(moved := res.of(_do_scroll("down", 5))):
-                return moved
-        state = _read_screen(dom, LOOK_CHARS)
-        if _blocked(state):
+    for way in ("window", "page", "picture", "scroll", "scroll"):
+        if way == "page" and not winfocus.is_browser(sight.foreground_title()):
+            continue
+        if way == "scroll" and _blocked(moved := res.of(_do_scroll("down", 5))):
+            return moved
+        if way != "picture" and _blocked(state := _read_screen(way == "page", LOOK_CHARS)):
             return state
-        if found := _find_control(control, bool(text)):
+        if found := _by_eye(control, bool(text)) if way == "picture" else _find_control(control, bool(text)):
             return pc_type(text, found[0], found[1]) if text else pc_click(found[0], found[1])
     seen = sorted({e[3] for e in _elements if e[3]})[:25]
-    return res.failed(f"I found no control called {control!r}, also after looking in the page and scrolling down. I can see: {', '.join(seen)}. "
+    return res.failed(f"I found no control called {control!r}, also after looking at the picture and scrolling down. I can see: {', '.join(seen)}. "
                       "Pick one of those, or try another way (a menu, a keyboard shortcut, search).", "not_found", say=f"I could not find {control}.")
 
 

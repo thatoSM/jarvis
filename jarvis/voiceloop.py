@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import cancel, chesscoach, config, features, followup, guard, latency, localcmd, speakerid, status, stopflag
+from . import cancel, config, conversation, features, followup, guard, latency, localcmd, speakerid, status, stopflag
 
 
 class State(Enum):
@@ -42,6 +42,7 @@ class VoiceLoop:
         self.last_answer = ""  # what he just said, to tell his own echo from a real follow-up
         self.wake_at = None
         self.asked_again = False  # "Sorry, say that again?" is asked once per wake, then he gives up quietly
+        self.window_seconds = config.FOLLOWUP_SECONDS  # how long this follow-up window stays open
 
     # ---- the one place where states change ----
     def _enter(self, state, reason=""):
@@ -63,7 +64,7 @@ class VoiceLoop:
             self.wake_at = None
             self.sleep(config.SPEAK_COOLDOWN)  # echo guard: the mic stays ignored a moment after he stops, so his own tail is not "you"
             self.sleep(config.FOLLOWUP_SETTLE)  # he has stopped; let the room echo die before the mic opens
-            self.say(f"follow-up window open for {config.FOLLOWUP_SECONDS:g}s: no wake word needed")
+            self.say(f"follow-up window open for {self.window_seconds:g}s: no wake word needed")
             if self.on_window_open:
                 self.on_window_open()
         if self.captions:
@@ -153,9 +154,9 @@ class VoiceLoop:
         turn = latency.Turn()
         with turn.step("record"):  # includes the short pause that ends your sentence
             if in_window and hasattr(self.listener, "record_followup"):
-                audio = self.listener.record_followup(config.FOLLOWUP_SECONDS)  # starts on the barge-in rule
+                audio = self.listener.record_followup(self.window_seconds)  # starts on the barge-in rule
             elif in_window:
-                audio = self.listener.record_request((), self.backchannel, no_speech_timeout=config.FOLLOWUP_SECONDS)
+                audio = self.listener.record_request((), self.backchannel, no_speech_timeout=self.window_seconds)
             else:
                 audio = self.listener.record_request(self.prefix or (), self.backchannel)
         self.prefix = None
@@ -226,12 +227,8 @@ class VoiceLoop:
             ignore = "heard nothing"
         elif stopflag.is_stop_phrase(text):
             ignore = f"stop command ({text!r}): nothing is running, nothing to stop"  # never a request for the model
-        elif in_window and followup.is_end_phrase(text):
-            ignore = f"end phrase ({text!r})"
         elif in_window and followup.looks_like_echo(text, self.last_answer):
             ignore = f"that was his own echo ({text!r})"
-        elif in_window and chesscoach.listening() and not chesscoach.for_him(text):
-            ignore = f"talk that is not for him while the chess coach is on ({text!r})"
         if ignore:
             if in_window:
                 self.say(f"follow-up window closed: {ignore}")
@@ -245,15 +242,18 @@ class VoiceLoop:
         if self.backchannel:
             turn.set("backchannels", self.backchannel.count)
         self._enter(State.REPLYING, "request")
+        conversation.begin_reply()
         answer = self.reply_fn(self.brain, text, self.speaker, turn, self.barge, self.wake_at)  # blocks until speech ends (or you interrupt)
         if stopflag.is_stopped():
             return self._after_stop()  # Esc twice, or "hey jarvis" while he was thinking or working
         if self.barge and self.barge.interrupted:
             self._enter(State.LISTENING, "barge-in")  # no wake word and no ding: you are already talking
             self.prefix = self.barge.captured  # the recorder keeps these frames at the start of your request
-        elif answer and config.FOLLOWUP_SECONDS > 0:
-            self.last_answer = answer
-            self._enter(State.FOLLOWUP, "reply finished")  # the mic stayed closed until reply() returned, so he never heard himself
+        elif config.FOLLOWUP_SECONDS > 0:  # also after a failure: say it again without "hey Jarvis"
+            self.last_answer = answer or ""
+            # after a goodbye only a moment, in case you carry on
+            self.window_seconds = min(config.FOLLOWUP_SECONDS, config.END_LINGER_SECONDS) if conversation.take_ended() else config.FOLLOWUP_SECONDS
+            self._enter(State.FOLLOWUP, "reply finished" if answer else "reply failed")  # the mic stayed closed until reply() returned, so he never heard himself
         else:
             self.sleep(config.SPEAK_COOLDOWN)  # same echo guard before the wake word listens again
             self._enter(State.IDLE, "reply finished" if answer else "reply failed")

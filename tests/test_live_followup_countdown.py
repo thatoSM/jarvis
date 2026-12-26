@@ -91,6 +91,9 @@ class Countdown(unittest.TestCase):
         self.assertLess(fake_seconds, 20 + 14)
 
     def test_speaking_within_those_seconds_carries_on(self):
+        # WHY 15 and not 5: 3 s of room was 0.4 real seconds, and a busy CI machine stalled longer. The 5 s are tested just above.
+        self.addCleanup(setattr, config, "END_LINGER_SECONDS", config.END_LINGER_SECONDS)
+        config.END_LINGER_SECONDS = 15.0
         n, fake_seconds = self.run_session([self.goodbye() + [(20 + 2) / SPEED], self.answer("oh wait, one more thing", "Sure.")])
         self.assertEqual(n, 2)
         self.assertGreater(fake_seconds, 20 + 28)  # back to the usual listening time

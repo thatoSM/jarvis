@@ -537,7 +537,7 @@ class StartupSummaryTests(unittest.TestCase):
         spoken = speaker.speak.call_args[0][0]
         self.assertIn("gigabytes free", spoken)
         self.assertIn("85 degrees", spoken)
-        self.assertIn("Ollama is not running", spoken)
+        self.assertNotIn("Ollama", spoken)  # he starts it himself when he needs it
         self.assertNotIn("Memory", spoken)
         speaker.wait.assert_called_once()
         self.assertTrue(any("Heads up" in str(c) for c in shown.call_args_list))

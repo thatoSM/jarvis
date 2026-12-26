@@ -81,20 +81,20 @@ def _cancel(number):
 
 
 def tell_when_appears(window: str) -> str:
-    """Wait in the background for a window to open and then say so. It can only watch for a window, not for a download, a video or anything else.
+    """Wait in the background for a window to open and then say so. Only for a window, not a download or a video.
 
     Args:
-        window: The name of the app or window to wait for, for example "League of Legends".
+        window: The app or window to wait for, for example "League of Legends".
     """
     return _start(window, "")
 
 
 def close_when_appears(window: str, close: str) -> str:
-    """Wait in the background for a window to open, then close another window and say so. Only closing: it cannot click, type or open anything.
+    """Wait in the background for a window to open, then close another one and say so.
 
     Args:
-        window: The name of the app or window to wait for, for example "League of Legends".
-        close: The name of the window to close then, for example "Riot Client".
+        window: The app or window to wait for, for example "League of Legends".
+        close: The window to close then, for example "Riot Client".
     """
     if len(close.strip()) < 3:
         return res.asked("Which window should I close then?", say="Which window should I close then?")

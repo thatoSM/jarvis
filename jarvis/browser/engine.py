@@ -1,13 +1,14 @@
 """Playwright lives in one thread of its own (it may not be shared between threads); everything else hands it work.
 
 Two kinds of window:
-  visible  Chrome with Jarvis's OWN profile (data\\chrome-profile). Your Chrome and your tabs are a different program to it.
+  visible  Edge with Jarvis's OWN profile (data\\edge-profile). Your browser and your tabs are a different program to it.
   hidden   headless, a fresh empty profile (not signed in anywhere) that may only READ: anything that would send data is cut off.
            It is used to rehearse, to research and to retry failed jobs overnight."""
 import atexit
 import contextlib
 import queue
 import threading
+import time
 from concurrent.futures import Future
 
 from .. import config
@@ -69,9 +70,9 @@ class StartError(RuntimeError):
 
 
 def _launch(launcher, **options):
-    """Your installed Chrome, else Edge (on every Windows PC), else Playwright's own Chromium if it is there. No download."""
+    """The browser you chose (Edge, on every Windows PC, unless .env says otherwise), else Chrome, else Playwright's own Chromium if it is there. No download."""
     errors = []
-    for channel in dict.fromkeys([config.BROWSER_CHANNEL, "chrome", "msedge", None]):
+    for channel in dict.fromkeys([config.BROWSER_CHANNEL, "msedge", "chrome", None]):
         try:
             # WHY: Playwright adds --no-sandbox unless told not to, so a bad web page could reach the PC. Never retry without it.
             return launcher(**({"channel": channel} if channel else {}), **options, chromium_sandbox=True)
@@ -94,9 +95,11 @@ class Session:
             if hasattr(self.context, "route_web_socket"):
                 self.context.route_web_socket("**", lambda socket: socket.close())
         else:
-            profile = config.DATA_DIR / "chrome-profile"
-            profile.mkdir(parents=True, exist_ok=True)
-            self.context = _launch(play.chromium.launch_persistent_context, user_data_dir=str(profile), headless=config.BROWSER_HEADLESS,
+            def with_profile(**options):  # one profile per browser: Edge and Chrome damage each other's
+                folder = config.DATA_DIR / ("edge-profile" if options.get("channel") == "msedge" else "chrome-profile")
+                folder.mkdir(parents=True, exist_ok=True)
+                return play.chromium.launch_persistent_context(user_data_dir=str(folder), **options)
+            self.context = _launch(with_profile, headless=config.BROWSER_HEADLESS,
                                    no_viewport=not config.BROWSER_HEADLESS, accept_downloads=False)
         self.context.set_default_timeout(8000)
         self._page = self.context.pages[0] if self.context.pages else self.context.new_page()
@@ -258,9 +261,9 @@ def locator(page, element):
     return page.frames[element["frame"]].locator(f'[data-jarvis="{element["n"]}"]')
 
 
-def settle(page) -> None:
-    """Wait until the page has loaded and stopped changing for a moment."""
-    with contextlib.suppress(Exception):
-        page.wait_for_load_state("domcontentloaded", timeout=8000)
-    with contextlib.suppress(Exception):
-        page.wait_for_load_state("networkidle", timeout=1500)
+def settle(page, seconds: float = 9.5) -> None:
+    """Wait until the page has loaded and stopped changing for a moment, `seconds` at most."""
+    by = time.monotonic() + seconds
+    for state, longest in (("domcontentloaded", 8.0), ("networkidle", 1.5)):
+        with contextlib.suppress(Exception):  # WHY never 0: Playwright reads it as "wait for ever"
+            page.wait_for_load_state(state, timeout=max(1.0, min(longest, by - time.monotonic()) * 1000))

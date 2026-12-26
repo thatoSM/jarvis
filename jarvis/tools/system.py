@@ -9,11 +9,10 @@ HOST = hostmod.Host()  # tests replace this with a fake PC
 
 
 def system_check(refresh: bool = False) -> str:
-    """Quick health check of this PC: disks, memory, graphics card heat, internet, Ollama, git projects. Use it ONLY when the
-    user asks how the computer is doing, or for a system check / system status.
+    """Quick health check of this PC. Use it ONLY when the user asks how the computer is doing, or for a system check.
 
     Args:
-        refresh: True to scan again now, False to reuse a scan from the last 5 minutes.
+        refresh: True to scan again now, False to reuse one of the last 5 minutes.
     """
     if not intent.asked_about_pc():
         return res.refused(intent.NOT_ASKED, "not_asked")
@@ -21,8 +20,7 @@ def system_check(refresh: bool = False) -> str:
 
 
 def system_details(topic: str, filter: str = "") -> str:
-    """Details about this PC found by scanning it. Topics: health, apps, services, startup, disks, memory, gpu,
-    temperatures, network, tools (Python, Ollama, WSL, git), repos (the user's git projects).
+    """Details about this PC found by scanning it (tools = Python, Ollama, WSL, git; repos = the user's git projects).
 
     Args:
         topic: One of health, apps, services, startup, disks, memory, gpu, temperatures, network, tools, repos.
@@ -50,14 +48,39 @@ def _question(action: str, target: str = ""):
 
 @destructive(_question, precheck=_precheck)
 def system_action(action: str, target: str = "") -> str:
-    """Change something on this PC after the user confirms. Actions: close_program (closes the windows of a big running program such as
-    chrome.exe; background services keep running), stop_program (ends its processes: ONLY when the user asks to stop, kill or end
-    the service or process, never for "close"), unload_ollama_models (frees video memory), clean_temp_files (target: age in days, default 7),
-    disable_startup_item or enable_startup_item (target: name of a startup item), open_folder (target: a project name or
-    a drive letter). Look the target up with system_details first. Never ask the user to confirm yourself.
+    """Change something on this PC; it asks the user yes/no itself. close_program closes a program's windows (its services keep
+    running). stop_program ends its processes: ONLY when the user says stop, kill or end the service or process, never for "close".
+    unload_ollama_models frees video memory. Look the target up with system_details first.
 
     Args:
-        action: One of close_program, stop_program, unload_ollama_models, clean_temp_files, disable_startup_item, enable_startup_item, open_folder.
-        target: What the action applies to (see the list above); empty when none is needed.
+        action: close_program, stop_program, unload_ollama_models, clean_temp_files, disable_startup_item, enable_startup_item or open_folder.
+        target: The program (chrome.exe), startup item, project name or drive letter. For clean_temp_files the age in days (default 7).
     """
     return actions.ACTIONS[action.strip().lower()]["run"](HOST, target)
+
+
+def pc_setting(setting: str, value: str = "") -> str:
+    """Change or read one setting of this PC directly, without clicking. It reads the setting back and can be undone. Settings: 'volume' (0-100),
+    'volume of spotify' (0-100), 'mute' (on/off), 'brightness' (0-100), 'dark mode' (on/off), 'power plan' (part of its name), 'refresh rate',
+    'resolution' ('1920 by 1080'), 'wifi' and 'bluetooth' (on/off), 'network' (a saved one), 'screens' (extend, clone, external, internal),
+    'fans' (the name of a configuration saved in FanControl; leave value empty to hear their names), 'action speed' (how fast you click and
+    type: slow, normal, fast). Any other name opens that page of Windows Settings for you to finish with pc_use.
+
+    Args:
+        setting: Which setting, as in the list above.
+        value: What it should become. Leave empty to only read it.
+    """
+    from .. import control
+    try:
+        return control.setting(setting, value)
+    except Exception as err:
+        return res.failed(f"Windows would not do that, and I cannot say it happened: {str(err)[:100]}", "error", say="Windows would not do that.")
+
+
+def internet_speed() -> str:
+    """Measure the internet download speed now (a speed test, 10 to 45 seconds, no window opens) and return the number. Use web_search for anything else about the internet provider."""
+    from .. import usage
+    return usage.speed_test()
+
+
+internet_speed.give_up_seconds = 75

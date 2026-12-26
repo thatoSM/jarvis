@@ -9,6 +9,7 @@ import json
 import re
 import threading
 import time
+from collections import deque
 
 from . import claims, config, verify
 from . import pagetext
@@ -21,14 +22,15 @@ PRIVATE_ARGS = ("task", "find", "text", "content", "note", "fact", "value", "ste
 # Tools whose result is what is on your screen or in your memory: only "ok" or the failure is logged.
 PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search",
                    "web_task", "web_open", "web_look", "web_click", "web_type", "web_press", "web_code", "web_see", "web_research", "web_find",
-                   "web_lookup")
+                   "web_lookup", "find_file")
 # One failed action is made good only by a later action of the same kind that works.
-_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
+_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "open_file": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
            "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_use": "input", "pc_press": "input"}
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "web_look", "web_code", "web_see",
-         "web_research", "web_find", "web_lookup"}
+         "web_research", "web_find", "web_lookup", "chess_coach", "find_file", "internet_speed",
+         "learn_correction"}  # it only writes a note for next time: nothing you asked for is done by it
 # Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
 LOOKS = READS | {"pc_wait_for"}
 # Refused for safety, or by you: that request is over. Anything else that fails may be tried another way.
@@ -38,7 +40,14 @@ FINAL_REFUSALS = {"blocked_key", "blocked_app", "bad_name", "command_window", "p
 _DISMISSAL = re.compile(r"^\W*(?:(?:ok|okay|ight|aight|alright|right|cool|yeah|yo|hey|jarvis|you can|you may|please|just|now)\W+)*"
                         r"(?:go off|switch (?:yourself )?off|turn (?:yourself )?off|shut (?:yourself )?(?:off|down)|power down)"
                         r"(?:\W+(?:now|then|jarvis|please|bro|man))*\W*$", re.I)
+_YOUR_CHOICE = ("user_no", "no_yes", "bad_name")  # these refusals are not safety rules: you may correct what led to them
+_refused = deque(maxlen=8)  # the newest requests that ended in a refusal
 NOT_A_FAILURE = ("own_window", "off", "game_mode", "stopped", "cancelled", "user_no")
+
+
+def refused_for_safety(words: str) -> bool:
+    """True when the request with these words ended at a safety rule."""
+    return any(r.words == words and r.over.reason not in _YOUR_CHOICE for r in _refused)
 
 
 def dismissal(words: str) -> bool:
@@ -86,6 +95,9 @@ class Request:
         self.turn_open = False  # the non-Live paths: open while one spoken request is being answered
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False
+        self.long = 0.0  # how long the tool running now may take, when it says it needs longer than usual
+        self.say = None  # speaks one sentence now, while the request is still being worked on (the text path with a voice)
+        self.told_at = None  # a tool spoke its own answer: the number of results then, so the model does not say it again
         self.handed_back = False  # tool results have gone back to Google
         self.final = False  # it has had its answer
         self.asked = False  # a yes/no question was asked for this request
@@ -132,6 +144,7 @@ class Request:
     def end(self, refusal) -> None:
         if self.over is None and isinstance(refusal, res.Result) and refusal.status == res.REFUSED and refusal.reason in FINAL_REFUSALS:
             self.over = refusal
+            _refused.append(self)
 
     def acted(self) -> bool:
         """An action tool was called for it (looking around does not count)."""
@@ -250,7 +263,7 @@ def _read_outcome(name, result) -> str:
     """What to say when something was looked up and no answer came: never "Done.", which answers nothing."""
     if result.status != res.OK:
         return result.say
-    if name == "pc_read_screen" and result._say:
+    if result._say:
         return result._say
     if name == "get_time" and (clock := re.search(r"(\d\d:\d\d)$", result)):
         return f"The time is {clock[1]}."
@@ -281,10 +294,13 @@ def recorded(fn):
             given = dict(signature.bind_partial(*args, **kwargs).arguments)
         except TypeError:
             given = {}
+        req.long = getattr(fn, "give_up_seconds", 0.0)  # a browser job takes minutes
         try:
             value = res.of(fn(*args, **kwargs))
         except Exception as err:
             value = res.failed(f"Tool {name} failed: {err}", "error", say="That did not work.")
+        finally:
+            req.long = 0.0
         req.record(name, given, value)
         return value
 

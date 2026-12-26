@@ -4,13 +4,13 @@ Rules (decided in code, not in the prompt):
   * secret files (.env, keys, password files) are never typed into, read or sent as pictures
   * text Jarvis did not write is never changed without a yes/no that names the file
   * new text goes into a NEW, EMPTY document only: Notepad shows "Untitled" (no star) for an empty new tab
-  * typing or pasting over selected text asks first, unless your words named the document
+  * typing or pasting over selected text or a filled spreadsheet cell asks first in every app, unless your words named the document
   * a secret file that can be seen BEHIND another window also stops pictures and screen reads"""
 import re
 
 # A window title with one of these is a secret file. Matched on the title, e.g. ".env - Notepad".
 SECRET_PATTERNS = (
-    r"(?<![a-z0-9])\.env(?:\.[a-z]+)?(?![a-z0-9])", r"\.pem\b", r"\.key\b", r"\.pfx\b", r"\.p12\b", r"\.kdbx\b", r"\.ppk\b",
+    r"(?<!\bprocess)\.env(?:\.[a-z]+)?(?![a-z0-9])", r"\.pem\b", r"\.key\b", r"\.pfx\b", r"\.p12\b", r"\.kdbx\b", r"\.ppk\b",
     r"id_rsa", r"id_ed25519", r"credentials", r"secrets?\b", r"passwords?\b", r"api[_ -]?keys?\b", r"private[_ -]?key", r"\btokens?\b",
 )
 _SECRET = re.compile("|".join(SECRET_PATTERNS), re.I)
@@ -26,6 +26,12 @@ REPLACING_KEYS = {"ctrl+v", "shift+insert", "ctrl+shift+v", "enter", "return", "
 def replaces(keys: str) -> bool:
     k = re.sub(r"\s+", "", (keys or "").lower().replace("control", "ctrl"))
     return k in REPLACING_KEYS or len(k.removeprefix("shift+")) == 1
+
+
+def puts_text(keys: str) -> bool:
+    """Does this key put characters in a box? (Typing a password letter by letter, or pasting it, is still typing it.)"""
+    k = re.sub(r"\s+", "", (keys or "").lower().replace("control", "ctrl"))
+    return k in ("ctrl+v", "shift+insert", "ctrl+shift+v") or len(k.removeprefix("shift+")) == 1
 
 
 _owned = set()  # documents Jarvis typed into this session (window title without the star)
@@ -83,17 +89,19 @@ def named(title: str, words: str) -> bool:
 def replace_question(title: str, words: str, selected):
     """The yes/no to ask before something that replaces selected text, or None when nothing of yours can be lost.
     selected() gives the selected text: "" for none, None when Windows cannot say."""
-    if not is_editor(title) or new_and_empty(title) or ours(title) or named(title, words):
+    from . import fastpc
+    editor = is_editor(title)
+    if new_and_empty(title) or ours(title) or named(title, words) or not (editor or fastpc.in_document()):
         return None
     picked = selected()
-    if picked == "":
+    if picked == "" or picked is None and not editor:
         return None
     what = "the text you have selected" if picked else "any selected text (I cannot see whether there is some)"
     return f'Replace {what} in "{title.strip().lstrip("*")}"?'
 
 
 # ---------- a secret file that is on screen but not in front ----------
-_SECRET_FILE = re.compile(r"(?<![a-z0-9])\.env(?:\.[a-z]+)?(?![a-z0-9])|\.(?:pem|key|pfx|p12|kdbx|ppk)\b|id_rsa|id_ed25519", re.I)
+_SECRET_FILE = re.compile(r"(?<!\bprocess)\.env(?:\.[a-z]+)?(?![a-z0-9])|\.(?:pem|key|pfx|p12|kdbx|ppk)\b|id_rsa|id_ed25519", re.I)
 # whole words only: "Password help - Chrome" is not an editor just because "password" holds "word"
 _EDITOR = re.compile(r"\b(?:" + "|".join(map(re.escape, EDITOR_WORDS)) + r")\b", re.I)
 SEEN_PIXELS = 40  # a thinner strip than this shows no text

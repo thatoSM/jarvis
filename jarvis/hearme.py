@@ -162,8 +162,6 @@ def real_wake():
 
 
 async def _google_one(client, types, model, audio):
-    from .gain import AutoGain
-    gain = AutoGain(block_seconds=1024 / RATE)  # Live hears the lifted microphone, so this does too
     language = {"language_codes": [config.LIVE_LANGUAGE]} if config.LIVE_LANGUAGE else {}
     cfg = types.LiveConnectConfig(response_modalities=["AUDIO"], system_instruction="Reply with the single word ok.",
                                   input_audio_transcription=types.AudioTranscriptionConfig(**language))
@@ -173,7 +171,7 @@ async def _google_one(client, types, model, audio):
     async with client.aio.live.connect(model=model, config=cfg) as session:
         async def send():
             for at in range(0, len(pcm), 1024):
-                chunk = gain.apply(pcm[at:at + 1024]).tobytes()
+                chunk = pcm[at:at + 1024].tobytes()  # as the microphone gave it, like Live
                 await session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={RATE}"))
                 await asyncio.sleep(1024 / RATE)
         sender = asyncio.create_task(send())
