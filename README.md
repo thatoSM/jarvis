@@ -35,6 +35,14 @@ improve its products, so do not show him passwords or private pages.
 
 Once: `powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -StartNow`. From then on Jarvis starts at logon, runs in the background (no console window) and lives in the tray. Right-click the **J** icon: **Open log**, **Restart Jarvis**, **Update Jarvis** (pulls the new code, restarts, checks he is running again, and puts the old version back if he is not; it refuses when you have unsaved changes in the folder), **Show captions**, **Quit**. The log is `logs\autostart.log`. `run.ps1` is only for setup, tests and diagnostics (doctor, mic, enrol), never for normal use.
 
+## The app (HUD)
+
+Say **"open Jarvis"** or use the tray. A core in the middle shows by its motion whether he is listening, thinking, working or speaking; your words are small and his answer is big below it. The menu (top left) has PC, Fans, History, Logs, Storage, **Privacy** (everything stored, with a Delete button for each kind), **Earth** (a turning globe with live processor, graphics, memory and network) and **Camera**.
+
+The camera is off until you turn it on ("turn on the camera" or the menu), and off again after a restart. Open hand = stop talking, fist = mute, victory sign = next track, point up / thumb down = scroll. "Where are my keys?" and "read my handwriting" send one picture to Gemini.
+
+The window is pywebview (already on your PC with Edge's WebView2), chosen over Electron and Tauri because it adds no second browser and no new build tools.
+
 ## The look
 
 One bar at the bottom, above the taskbar: an orb that shows what he is doing by motion and colour, and the subtitles. Text is only for what is said, questions that need your yes, and problems. It never takes your clicks or keyboard, is left out of screenshots, and hides in full-screen games (except while he can see your screen). `LOOK=classic` in `.env` brings the old subtitle bar, red sign and colours back. The pictures below are drawn by the bar's own code on Linux, so your font will look a little different.

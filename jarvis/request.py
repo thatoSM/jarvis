@@ -295,12 +295,15 @@ def recorded(fn):
         except TypeError:
             given = {}
         req.long = getattr(fn, "give_up_seconds", 0.0)  # a browser job takes minutes
+        from . import hud
+        step = hud.step_start(name, safe_args(given))
         try:
             value = res.of(fn(*args, **kwargs))
         except Exception as err:
             value = res.failed(f"Tool {name} failed: {err}", "error", say="That did not work.")
         finally:
             req.long = 0.0
+        hud.step_end(step, not failed(value))
         req.record(name, given, value)
         return value
 

@@ -9,11 +9,10 @@ button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:p
 :focus-visible{outline:2px solid var(--sig);outline-offset:2px;border-radius:6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style><style>
-.k h3{margin:0 0 6px}#panel{z-index:3!important}#card{position:absolute;left:50%;top:110px;bottom:210px;transform:translateX(-50%);width:min(680px,92vw);overflow:auto;background:#101b1ee8;border:1px solid var(--line);border-radius:18px;padding:20px 24px;white-space:pre-wrap;z-index:1}
-#card[hidden],#proof[hidden],#pal[hidden]{display:none}#proof{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);color:var(--dim);font-size:13px;z-index:2;text-align:center;width:min(640px,92vw)}
+.k h3{margin:0 0 6px}#panel{z-index:3!important}#pal[hidden]{display:none}
 #pal{position:absolute;left:50%;top:14%;transform:translateX(-50%);width:min(520px,92vw);background:#101b1e;border:1px solid var(--line);border-radius:14px;padding:10px;z-index:5}#pal input{width:100%;height:44px;background:none;border:0;border-bottom:1px solid var(--line);outline:0}
 #pal button{display:block;width:100%;text-align:left;padding:0 10px}#pal button.sel{background:#16262a;border-radius:8px}#gl.flat{display:none}.pin.gone,footer[hidden]{display:none}
-</style></head><body>
+</style><style>/*HUDCSS*/</style></head><body>
 <style>
 #app{position:relative;height:100%;overflow:hidden}
 #gl{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
@@ -22,9 +21,6 @@ h1{margin:0;font-weight:400;font-size:16px;line-height:1.4;display:none}[data-s=
 #say{margin:2px 0 0;color:var(--ink);max-width:44ch}
 #ask{position:fixed;left:50%;bottom:138px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));pointer-events:auto;z-index:2}#q{width:100%;height:52px;border:0;border-bottom:1px solid #8fe3ee66;background:none;text-align:center;font-size:20px;color:var(--ink);outline:0;transition:border-color .2s}#q:focus{border-color:var(--sig)}
 .zoom #ask,.back #ask{visibility:hidden}
-#big{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:1;padding:80px 6vw 200px;text-align:center}#big p{margin:0;max-width:24ch;font-weight:300;font-size:clamp(30px,5.6vw,64px);line-height:1.12;letter-spacing:-.02em;text-wrap:balance;opacity:0;transform:scale(.55);filter:blur(14px);text-shadow:0 0 34px #0b1214,0 0 12px #0b1214,0 0 4px #0b1214}
-#big p.in{opacity:1;transform:none;filter:none;transition:opacity .5s,transform .75s cubic-bezier(.16,1.4,.4,1),filter .5s}#big p.out{opacity:0;transform:translateY(-26px);transition:opacity .5s,transform .5s}
-#fly{position:absolute;left:50%;bottom:150px;font-size:20px;white-space:nowrap;opacity:0;pointer-events:none;z-index:2;transform:translate(-50%,0)}#fly.go{animation:fly .75s cubic-bezier(.5,0,.9,.6)}@keyframes fly{0%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-34vh) scale(.12);filter:blur(3px)}}
 #yn{display:none;gap:10px;margin-top:14px;pointer-events:auto}#yn button{padding:0 22px;border:1px solid var(--sig);border-radius:22px}#yn button:first-child{background:var(--sig);color:#0b1214;font-weight:600}
 .pin{position:absolute;left:0;top:0;text-align:left;min-height:0;border:1px solid transparent;font-size:13px;color:var(--dim);white-space:nowrap;line-height:1.25;padding:3px 9px;border-radius:8px;background:#0b1214c9}.pin{pointer-events:none;opacity:0;transition:opacity .16s}.pin.on,.pin:focus-visible{opacity:1;border-color:var(--sig)}#panel .d{margin:0 0 14px;color:var(--dim);font-size:14px}.f{justify-content:space-between;margin:6px 0;font-size:14px;color:var(--dim)}.f input,.f select{width:65%;height:36px;background:#0b1214;border:1px solid var(--line);border-radius:8px;padding:0 8px;color:var(--ink)}.k>div>button{margin-right:16px;padding:0;color:var(--sig)}.bad{color:#ff7a70}.num{margin:16px 0 0;font-size:44px;line-height:1.1}.c{display:grid;grid-template-columns:1fr auto;padding:12px 0 0}.c output{color:var(--dim)}.c label{display:block}.c input{grid-column:1/3;width:100%;height:44px;accent-color:var(--sig)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{flex:1}.seg [aria-pressed=true]{background:var(--sig);color:#0b1214;font-weight:600}
@@ -36,23 +32,33 @@ h1{margin:0;font-weight:400;font-size:16px;line-height:1.4;display:none}[data-s=
 .pin b{display:block;font-weight:300;font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums}
 </style>
 <div id="app"><canvas id="gl" aria-label="3D view of air moving through the PC"></canvas>
-<header><h1 id="st"></h1><p id="say"></p><form id="ask"><input id="q" autocomplete="off" aria-label="Ask Jarvis"></form><div id="yn"><button id="yes">Yes</button><button id="no">No</button></div><dl id="sp"></dl><button id="back">Back to whole PC</button></header>
-<div id="pins"></div><div id="card" hidden></div><div id="proof" hidden></div><div id="pal" hidden><input id="palq" autocomplete="off" aria-label="Find"><div id="palr"></div></div><div id="fly" aria-hidden="true"></div><div id="big" role="status"><p id="ans"></p></div>
+<header><h1 id="st"></h1><p id="say"></p><dl id="sp"></dl><button id="back">Back to whole PC</button></header>
+<div id="pins"></div><div id="pal" hidden><input id="palq" autocomplete="off" aria-label="Find"><div id="palr"></div></div>
+<section id="hud" data-s="idle">
+ <div id="globe" hidden><canvas id="earth" aria-label="The Earth, turning"></canvas></div>
+ <dl id="stats" hidden></dl>
+ <div id="core"><canvas id="rc" role="img" aria-label="Ready"></canvas><h1 id="who">Jarvis</h1></div>
+ <div id="talk" aria-live="polite"><p id="heard"></p><p id="ans"></p><ul id="doing"></ul><img id="shot" alt="Your screen while he works" hidden></div>
+ <form id="ask"><input id="q" autocomplete="off" aria-label="Ask Jarvis" placeholder="Type to ask"></form>
+ <div id="yn"><p id="question"></p><button id="yes">Yes</button><button id="no">No</button></div>
+ <figure id="cam" hidden><img id="view" alt="Camera"><figcaption id="gest"></figcaption></figure>
+</section>
+<button id="menu" aria-label="Menu" aria-expanded="false"><i></i></button>
 <style>
-nav{position:absolute;left:clamp(8px,3.4vw,44px);top:14px;display:flex;gap:clamp(2px,1.4vw,18px)}
-nav button{padding:0 8px;color:var(--dim)}nav button:hover,nav [aria-expanded=true]{color:var(--ink)}
+nav{position:absolute;left:64px;top:14px;display:flex;gap:clamp(2px,1.4vw,18px)}
+nav button{padding:0 8px;color:var(--dim)}nav button:hover,nav [aria-expanded=true]{color:var(--ink)}nav[hidden]{display:none}
 #panel{position:absolute;right:0;top:0;bottom:0;width:min(480px,100%);background:#101b1e;border-left:1px solid var(--line);padding:24px;overflow:auto;transform:translateX(100%);visibility:hidden;transition:transform .28s,visibility .28s}
 #panel.on{transform:none;visibility:visible}#panel h2{margin:0;font-weight:300;font-size:32px}#shut{float:right;padding:0 10px}
 #panel .r{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid var(--line)}#panel .r span:last-child{color:var(--dim);text-align:right;flex:none;max-width:48%}
 footer{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#0b121400,#0b1214 30%);padding:26px clamp(16px,4vw,52px) 14px}
 #tl{position:relative;height:84px}#tl canvas{position:absolute;inset:0;width:100%;height:100%}#tl:focus-within{outline:2px solid var(--sig);outline-offset:4px;border-radius:4px}
 #rw{appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}#rw::-webkit-slider-thumb{appearance:none;width:2px;height:84px}#rw::-moz-range-thumb{width:2px;height:84px;border:0}
-details{position:absolute;right:clamp(8px,3.4vw,44px);top:14px;text-align:right;z-index:1}summary{cursor:pointer;list-style:none;color:var(--dim);line-height:44px;padding:0 8px}summary::-webkit-details-marker{display:none}
+details.unused{position:absolute;right:clamp(8px,3.4vw,44px);top:14px;text-align:right;z-index:1}summary{cursor:pointer;list-style:none;color:var(--dim);line-height:44px;padding:0 8px}summary::-webkit-details-marker{display:none}
 details>div{position:absolute;right:0;width:min(290px,88vw);background:#101b1e;border:1px solid var(--line);border-radius:10px;padding:10px 16px;text-align:left}
 #states button{display:block;padding:0;color:var(--dim)}#states [aria-pressed=true]{color:var(--sig)}label{display:flex;align-items:center;gap:12px}input[type=range]#load{flex:1;accent-color:var(--sig);height:44px}details small{font-size:13px;color:var(--dim)}
 nav button{flex:none}@media(max-width:760px){nav{right:74px;left:8px;gap:0;overflow-x:auto;scrollbar-width:none}nav button{padding:0 9px;font-size:15px}}
 </style>
-<nav id="nav"></nav>
+<nav id="nav" hidden></nav>
 <footer><div id="tl"><canvas id="tc"></canvas><input id="rw" type="range" min="0" max="1000" value="1000" aria-label="Rewind" aria-valuetext="Now"></div></footer><aside id="panel" aria-live="polite"><button id="shut">Close</button><h2 id="pt"></h2><div id="pb"></div></aside></div>
 <script>/*THREE*/</script>
 <script>{
@@ -63,9 +69,10 @@ const S={idle:{v:0,sp:.35,co:0,ro:.12,c:'#8fe3ee',a:0},thinking:{v:0,sp:1.5,co:1
  yes:{v:0,sp:0,co:0,ro:0,c:'#ffc45c',a:.85},problem:{v:0,sp:.6,co:0,ro:1.1,c:'#ff7a70',a:.75}};
 const ctl={fan:1,vol:1,net:0};let cur=S.idle,foc=null,load=0,PARTS=[],LIVE={cpu:0,gpu:{},fans:[],why_no_temp:'no reading yet',game:false},LINE={now:0,samples:[],events:[]};
 const has=p=>PARTS.includes(p);
-function set(k){$('app').dataset.s=k;cur=S[k];$('yn').style.display=k==='yes'?'flex':'none';document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
-const NAMES={pc:'PC',history:'History',why:'Why',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',storage:'Storage',settings:'Settings',help:'Help'};
-function parts(list){PARTS=list;$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}));document.querySelector('footer').hidden=!has('history');line()}
+function set(k){$('app').dataset.s=k;cur=S[k];document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
+const NAMES={pc:'PC',fans:'Fans',history:'History',why:'Why',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',storage:'Storage',privacy:'Privacy',settings:'Settings',help:'Help'};
+const CORE=['pc','fans','history','logs','privacy'];  // always in the menu
+function parts(list){PARTS=[...new Set([...CORE,...list])];$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}),...[['earth','Earth'],['camera','Camera']].map(([t,n])=>{const b=el('button',n);b.dataset.t=t;return b}));line()}
 try{
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'low-power'});R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x0b1214);
 const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(36,1,.1,100),G=new THREE.Group();sc.add(G);
@@ -129,7 +136,7 @@ window.draw=dt=>{const e=still?1:1-Math.exp(-dt*3.2);for(const k in K)K[k]+=(cur
  G.rotation.set(rx,ry,0);if(ctl.pop>.02)lev[0]=Math.max(lev[0],ctl.pop);U.M.value.z+=((foc===null&&K.co<.5?mz:0)-U.M.value.z)*(still?1:1-Math.exp(-dt*7));const ez=still?1:1-Math.exp(-dt*3.6),o=foc===null?null:pins[foc];zs+=((o?o.z:1)-zs)*ez;G.scale.setScalar(zs);if(o)tp.copy(o.t).multiplyScalar(-o.z).applyEuler(G.rotation).add(new THREE.Vector3(W<720?0:2.2,W<720?-1:0,0));else tp.set(0,W<720?.2:-.1,0);G.position.lerp(tp,ez);G.updateMatrixWorld();cf.s.rotation.x-=dt*spin;gf.forEach(f=>f.s.rotation.y-=dt*(LIVE.gpu.fan||0)/8);m.uniforms.D.value+=((o?.4:1)-m.uniforms.D.value)*ez;R.render(sc,cam);
  shown+=dt;const up=shown>.4||still;if(up)shown=0;if(up&&foc!==null)spec();pins.forEach(p=>{const v=p.w.clone().applyMatrix4(G.matrixWorld).project(cam),x=Math.max(8,(v.x+1)/2*W-34);p.e.style.transform=`translate(${x}px,${(1-v.y)/2*H-24}px)`;p.e.classList.toggle('on',pins.indexOf(p)===hov&&K.co<.5);p.e.classList.toggle('gone',!has('pc'));p.e.disabled=K.co>.5;if(up||!p.e.firstChild.textContent){p.e.firstChild.textContent=p.v();p.e.lastChild.textContent=p.s()}})};
 addEventListener('resize',size);size();for(let i=0;i<50;i++)draw(.045);
-if(!still){const loop=t=>{requestAnimationFrame(loop);if(document.hidden||LIVE.game||t-last<33)return;const d=Math.min(.08,(t-last)/1000);last=t;draw(d)};requestAnimationFrame(loop)}
+if(!still){const loop=t=>{requestAnimationFrame(loop);if(document.hidden||LIVE.game||t-last<33||!$('app').classList.contains('air'))return;const d=Math.min(.08,(t-last)/1000);last=t;draw(d)};requestAnimationFrame(loop)}
 }catch(e){$('gl').classList.add('flat');window.draw=null;console.error(e)}
 // ---------- pages: one big number first, then a bar, then details ----------
 const card=(title,list)=>{const c=el('div',null,'k');c.append(el('h3',title));for(const[a,b]of list){const r=el('div',null,'r');r.append(el('span',a),el('span',b));c.append(r)}return c};
@@ -173,7 +180,14 @@ const VIEW={
  phone:data=>[el('p',data[0]?data[0][1]:'-','num'),el('p','phone battery','d'),card('Phone',data)],
  rules:data=>[el('p',String(data.rules.length),'num'),el('p',data.on?'rules':'rules, switched off in Settings','d'),...(data.problem?[el('p','Not saved: '+data.problem,'bad')]:[]),...data.rules.map(ruleCard),
    action('New rule',()=>{$('pb').append(ruleCard({name:'',app:'',trigger:{on:'timer',seconds:60},do:[{do:'alert',value:'drink water'}]},true))})],
- help:()=>[card('By voice or typing',[['Open the app','open Jarvis'],['A page','show the PC page'],['Everything','show everything in the app'],['Undo a mistake','no, I said ...'],['Stop','stop']]),card('Keys',[['Find anything','Ctrl+K'],['Close','Esc']])]};
+ fans:()=>[el('p',LIVE.fans.length?String(LIVE.fans[0][1]):'-','num'),el('p',LIVE.fans.length?'rpm, first fan':'no fan reading: '+(LIVE.why_no_temp||'no fan sensor is reported'),'d'),
+   ...LIVE.fans.map(f=>bar(f[0],f[1]+' rpm',f[1]/30)),card('Graphics card',[['Fan',LIVE.gpu.fan==null?'not available':Math.round(LIVE.gpu.fan)+'%'],['Temperature',LIVE.gpu.temp==null?'not available':Math.round(LIVE.gpu.temp)+' °C']]),
+   card('Processor',[['Temperature',LIVE.cpu_temp==null?'not available':Math.round(LIVE.cpu_temp)+' °C'],['Load',Math.round(LIVE.cpu)+'%']]),el('p','Readings only: fan speeds are set in your BIOS or the maker’s app.','d')],
+ privacy:data=>[el('p',String(data.filter(s=>!s.empty).length),'num'),el('p','kinds of thing stored on this PC','d'),
+   el('p','When you are online, what you say and any screen or camera picture you ask about go to Google Gemini (or Groq, if you add its key) to be answered. Your keys are in .env and are not shown or deleted here.','d'),
+   ...data.map(s=>{const c=card(s.title,[[s.what,s.size]]);for(const w of s.where)c.append(el('p',w,'d'));
+     if(!s.empty){const b=el('button','Delete');b.onclick=()=>{if(b.dataset.sure){b.disabled=true;api().delete_store(s.key).then(r=>{show('privacy',r.stores);$('pb').prepend(el('p',s.title+': '+r.said,'d'))})}else{b.dataset.sure=1;b.textContent='Sure? Delete '+s.title.toLowerCase()}};c.append(b)}return c})],
+ help:()=>[card('By voice or typing',[['Open the app','open Jarvis'],['A page','show the PC page'],['Everything','show everything in the app'],['Camera','turn on the camera'],['Hands','open hand stops, fist mutes, victory skips, point up or thumb down scrolls'],['Undo a mistake','no, I said ...'],['Stop','stop']]),card('Keys',[['Find anything','Ctrl+K'],['Close','Esc']])]};
 // a rule as a small form: one box per setting, so it can be changed without writing code
 const TRIGGER={timer:{seconds:60},hotkey:{keys:'<ctrl>+<alt>+j'},window:{title:''},file:{path:''},colour:{at:[0,0]},text:{area:[0,0,500,120],has:''},api:{url:'',field:'',every:60},manual:{}};
 const field=(label,value,choices)=>{const r=el('label',null,'f'),i=el(choices?'select':'input');r.append(el('span',label),i);
@@ -191,33 +205,21 @@ function ruleCard(rule,fresh){const c=el('div',null,'k'),old=fresh===true?'':rul
   box.replaceChildren(name,app,on,...keys.map(k=>k[1]),...steps.flatMap(s=>[el('h3','Step'),...s.map(x=>x[1])]),save,del)};
  draw(rule);return c}
 const show=(name,data)=>{$('panel').classList.add('on');$('pt').textContent=NAMES[name];$('pb').replaceChildren(...VIEW[name](data));$('pb').dataset.page=name};
-const open=name=>name?api().open_page(name).then(r=>{parts(r.parts);show(name,r.data);$('shut').focus()}):$('panel').classList.remove('on');
-$('nav').onclick=e=>e.target.dataset.p&&open(e.target.dataset.p);$('shut').onclick=()=>open();
+const air=on=>{$('app').classList.toggle('air',on);if(on){dispatchEvent(new Event('resize'));line()}};
+const open=name=>{menu(false);if(!name){$('panel').classList.remove('on');air(false);return}return api().open_page(name).then(r=>{air(name==='pc'||name==='fans');parts(r.parts);show(name,r.data);$('shut').focus()})};
+const menu=on=>{$('nav').hidden=!on;$('menu').setAttribute('aria-expanded',on)};$('menu').onclick=()=>menu($('nav').hidden);
+$('nav').onclick=e=>{const d=e.target.dataset;if(d.p)open(d.p);else if(d.t==='earth'){globe();menu(false)}else if(d.t==='camera'){if($('cam').hidden&&!d.sure){d.sure=1;e.target.textContent='Sure? 200 MB the first time'}else{cameraButton();delete d.sure;e.target.textContent='Camera';menu(false)}}};$('shut').onclick=()=>open();
 const unzoom=()=>{if(foc===null)return;foc=null;$('app').classList.remove('zoom');$('st').textContent='';if(still&&window.draw)draw(1)};$('back').onclick=unzoom;
-// ---------- I ask, he answers ----------
-const wait=t=>new Promise(r=>setTimeout(r,t));let busy=false,clearTimer=0;
-const card$=t=>{$('card').textContent=t;$('card').hidden=false};
-const clearAnswer=()=>{clearTimeout(clearTimer);$('ans').className='out';$('card').hidden=true;$('proof').hidden=true;$('say').textContent=''};
-$('ask').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q||busy)return;busy=true;$('q').value='';clearAnswer();
- $('fly').textContent=q;$('fly').classList.remove('go');void $('fly').offsetWidth;$('fly').classList.add('go');set('thinking');
- if(!await api().ask(q)){busy=false;set('idle');return}
- let job;for(;;){await wait(120);job=await api().poll();if(job.state==='done')break;
-   if(job.state==='asking'){set('yes');$('say').textContent=job.question}else if(cur===S.yes){set('thinking');$('say').textContent=''}}
- busy=false;$('say').textContent='';ctl.pop=1;const bad=(job.proof||[]).some(t=>t.status==='failed');set(bad?'problem':'speaking');await wait(still?0:200);
- if(job.answer.length<=140){const A=$('ans');A.className='';A.textContent=job.answer;void A.offsetWidth;A.className='in';clearTimer=setTimeout(()=>{clearAnswer();set('idle')},Math.max(5000,job.answer.length*70))}
- else{card$(job.answer);set('idle')}
- if((job.proof||[]).length){$('proof').textContent=job.proof.map(t=>t.tool+': '+t.status+(t.checked?' (checked: '+t.checked+')':'')).join(' · ');$('proof').hidden=false}
- api().boot().then(x=>parts(x.parts));loadLine()};
-$('yes').onclick=()=>api().confirm(true);$('no').onclick=()=>api().confirm(false);
+/*HUD*/
 // ---------- Ctrl+K ----------
 let sel=0;const items=()=>{const q=$('palq').value.trim().toLowerCase(),all=[...Object.entries(NAMES).map(([k,n])=>[n+' page',()=>open(k)]),['Show everything',()=>api().set_switch('all',true).then(()=>api().boot().then(x=>parts(x.parts)))],
-  ['Copy last problem',()=>open('logs')],['Forget something',()=>open('memory')],['Delete history',()=>open('history')]].filter(i=>i[0].toLowerCase().includes(q));
+  ['Copy last problem',()=>open('logs')],['Forget something',()=>open('memory')],['Delete history',()=>open('history')],['Earth on or off',()=>globe()],['Camera on or off',()=>cameraButton()]].filter(i=>i[0].toLowerCase().includes(q));
   if(q)all.push(['Ask: '+$('palq').value.trim(),()=>{$('q').value=$('palq').value.trim();$('ask').requestSubmit()}]);return all};
 const pal=()=>{const list=items();sel=Math.max(0,Math.min(sel,list.length-1));$('palr').replaceChildren(...list.map((i,n)=>{const b=el('button',i[0],n===sel?'sel':'');b.onclick=()=>{$('pal').hidden=true;i[1]()};return b}))};
 $('palq').oninput=()=>{sel=0;pal()};
 $('palq').onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){sel+=e.key==='ArrowDown'?1:-1;pal();e.preventDefault()}if(e.key==='Enter'){const i=items()[sel];$('pal').hidden=true;i&&i[1]();e.preventDefault()}};
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('pal').hidden=!$('pal').hidden;$('palq').value='';sel=0;pal();$('palq').focus();return}
- if(e.key==='Escape'){if(!$('pal').hidden)$('pal').hidden=true;else{open();unzoom();clearAnswer();if(!busy)set('idle')}return}
+ if(e.key==='Escape'){if(!$('pal').hidden)$('pal').hidden=true;else{open();unzoom();menu(false);if(!busy)set('idle')}return}
  if(!e.ctrlKey&&!e.metaKey&&e.key.length===1&&e.key!==' '&&!/INPUT/.test(document.activeElement.tagName))$('q').focus()});
 // ---------- the timeline: real samples, gaps where there are none ----------
 const span=()=>{const first=LINE.samples.length?LINE.samples[0][0]:LINE.now-3600;return[Math.min(first,LINE.now-3600),LINE.now]};
@@ -235,6 +237,6 @@ new ResizeObserver(line).observe($('tl'));
 // ---------- live readings: only while you can see them ----------
 async function tick(){if(!document.hidden){LIVE=await api().live();if($('pb').dataset.page==='why'&&$('panel').classList.contains('on'))api().open_page('why').then(r=>show('why',r.data));if(+$('rw').value>=1000)load=LIVE.cpu/100;
  if($('pb').dataset.page==='pc'&&$('panel').classList.contains('on')&&$('pb').querySelector('.num'))$('pb').querySelector('.num').textContent=Math.round(LIVE.cpu)+'%';if(still&&window.draw)draw(1)}setTimeout(tick,3000)}
-addEventListener('pywebviewready',()=>{api().boot().then(x=>{parts(x.parts);loadLine();tick();if(x.open)open(x.open)})});
+addEventListener('pywebviewready',()=>{api().boot().then(x=>{parts(x.parts);loadLine();tick();feed();if(x.open)open(x.open)})});
 set('idle');
 }</script></body></html>

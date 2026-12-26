@@ -1,5 +1,7 @@
 """The Jarvis app: one window ("open Jarvis" or the tray). It runs as its own program, so closing it leaves Jarvis running.
 pywebview + WebView2; the page is handed over as text, so no network port is opened and it works offline."""
+import base64
+import io
 import re
 import subprocess
 import sys
@@ -8,7 +10,7 @@ import time
 from pathlib import Path
 
 from .browser import why
-from . import appdata, checkpoint, config, confirm, features, gamemode, identity, localcmd, memory, packs, persona, phone, rules, trace
+from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, packs, persona, phone, privacy, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -17,8 +19,11 @@ SWITCHES = [name for name in features.FEATURES]
 
 
 def page() -> str:
-    html = (PAGE / "index.html").read_text(encoding="utf-8")
-    return identity.show(html).replace("/*THREE*/", (PAGE / "three.min.js").read_text(encoding="utf-8"), 1)
+    """The whole app as one piece of text: nothing is fetched, so it works offline and needs no port."""
+    read = lambda name: (PAGE / name).read_text(encoding="utf-8")  # noqa: E731
+    html = identity.show(read("index.html").replace("/*HUDCSS*/", read("hud.css"), 1).replace("/*HUD*/", read("hud.js"), 1))
+    earth = "data:image/jpeg;base64," + base64.b64encode((PAGE / "earth.jpg").read_bytes()).decode()
+    return html.replace("/*EARTH*/", earth, 1).replace("/*THREE*/", read("three.min.js"), 1)
 
 
 class Api:
@@ -31,6 +36,7 @@ class Api:
         self._test, self.on_change, self.first = None, None, ""
         self._adding = {"running": False, "line": ""}
         self._yes = False
+        self._installing = ""
         self._lock = threading.Lock()
         confirm.set_confirmer(self._confirm)
 
@@ -59,6 +65,8 @@ class Api:
         return True
 
     def _work(self, text):
+        hud.heard(text)
+        hud.answer("")
         try:
             confirm.begin_turn(text)
             local = localcmd.try_local(text)
@@ -77,6 +85,7 @@ class Api:
             answer, entry = f"That failed: {str(err)[:200]}", {}
         finally:
             confirm.end_turn()
+        hud.answer(answer)
         self._job = {"state": "done", "answer": answer, "question": "", "proof": entry.get("tools", [])}
 
     def poll(self):
@@ -154,10 +163,69 @@ class Api:
             line = f"That failed: {err}"
         self._adding = {"running": False, "line": line}
 
+    # ---------- the HUD ----------
+    def hud(self):
+        """Read about eight times a second while the HUD shows: two small files and nothing slow."""
+        feed = hud.read()
+        if self._job["state"] in ("working", "asking"):  # typed here: this window knows its own state best
+            feed["state"] = "waiting" if self._job["state"] == "asking" else "acting" if feed["state"] == "acting" else "thinking"
+        cam = camera.status()
+        if cam["on"]:
+            cam["picture"] = _data_url(camera.picture_file())
+        return {**feed, "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
+
+    def screen(self):
+        """A small picture of your screen, only while he is acting. It goes from this PC to this window and is not kept."""
+        from . import sight
+        if gamemode.why() or sight.picture_block(sight.foreground_title()):
+            return ""
+        try:
+            from PIL import ImageGrab
+            image = ImageGrab.grab()
+            image.thumbnail((400, 400))
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=60)
+        except Exception:
+            return ""
+        return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+
+    def set_earth(self, on):
+        appdata.set_earth(bool(on))
+        return bool(on)
+
+    def camera(self, on):
+        """The Camera button. The first time, it downloads the parts; the page has asked you before calling this."""
+        if not on:
+            features.set_on("camera", False)
+            camera.shutdown()
+            return ""
+        if not camera.installed():
+            with self._lock:
+                if self._installing:
+                    return self._installing
+                self._installing = "Starting the download..."
+            threading.Thread(target=self._install_camera, daemon=True, name="app-camera").start()
+            return self._installing
+        features.set_on("camera", True)
+        return "" if camera.start() else "I could not start the camera."
+
+    def _install_camera(self):
+        problem = camera.install(lambda line: setattr(self, "_installing", line))
+        self._installing = ""
+        if not problem:
+            self.camera(True)
+        else:
+            hud.answer(problem)
+
+    def delete_store(self, key):
+        said = privacy.delete(str(key))
+        return {"said": said, "stores": privacy.listing()}
+
     def open_page(self, name):
         appdata.use(name)
         data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
                 "settings": self.settings, "help": lambda: [], "rules": self.rules, "why": why.recent,
+                "fans": lambda: [], "privacy": privacy.listing,
                 "storage": self.storage,
                 "phone": lambda: phone.info() if features.on("phone") else [["Phone", "switched off: turn it on in Settings"]]}.get(name)
         return {"name": name, "data": data() if data else [], "parts": appdata.visible()}
@@ -197,6 +265,7 @@ class Api:
 
     def live(self):
         reading = appdata.live()
+        reading["net"] = appdata.network(time.time())
         appdata.sample(time.time(), reading)
         return reading
 
@@ -222,6 +291,13 @@ class Api:
 
     def delete_history(self):
         return appdata.delete_history()
+
+
+def _data_url(path):
+    try:
+        return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+    except OSError:
+        return ""
 
 
 def _brain():
@@ -265,6 +341,9 @@ def main() -> int:
     except ImportError:
         print("pywebview is not installed. Run .\\setup.ps1")
         return 1
+    if sys.platform == "win32":  # the window draws all the time: the voice must always get the processor first
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
     api = Api()
     api.first = next((a for a in sys.argv[1:] if a == "settings"), "")
     if api.first:

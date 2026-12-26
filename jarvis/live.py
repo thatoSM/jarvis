@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -2717,14 +2717,18 @@ class LiveSession:
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
         confirm.set_second_opinion(self._local_hearing)  # only asked for if the tool asks a yes/no
         stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
+        step, ok = hud.step_start(name, request.safe_args(args)), False
         try:
             with req.tool():  # the permission to ask you lasts exactly as long as this tool runs
-                return res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+                value = res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
+            ok = not res.bad(value)
+            return value
         except TypeError as err:
             return res.failed(f"Wrong arguments for {name}: {err}", "bad_arguments")
         except Exception as err:
             return res.failed(f"{name} failed: {err}", "error", say="That did not work.")
         finally:
+            hud.step_end(step, ok)
             intent.set_user_text(None)
             confirm.set_second_opinion(None)
 
