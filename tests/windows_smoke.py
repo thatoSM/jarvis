@@ -198,6 +198,19 @@ def _():
     return f"{d['apps']['count']} apps, {d['services']['count']} services, {len(d['startup']['items'])} startup items, {len(d['repos']['items'])} repos, {snap['seconds']} s"
 
 
+@check("research search reaches the open web", optional=True)  # the internet's mood must not fail CI
+def research_search():
+    from jarvis import config, jobs
+    was, config.UNDER_TEST = config.UNDER_TEST, False
+    try:
+        hits = jobs.search("are solar geysers worth it in South Africa")
+    finally:
+        config.UNDER_TEST = was
+    sites = sorted({h[2].split("/")[2] for h in hits})
+    assert len([s for s in sites if "wikipedia" not in s]) >= 3, sites
+    return f"{len(hits)} results from {len(sites)} sites: {sites[:8]}"
+
+
 if FAILED:
     print("\nFAILED: " + ", ".join(FAILED))
     sys.exit(1)

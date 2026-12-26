@@ -12,7 +12,8 @@ def _start(topic, deep, minutes):
     if job is None:
         return res.failed("Too many jobs are already waiting. Cancel one first.", "too_many")
     when = "I'm on it" if job.status == "running" else "It is next in line"
-    line = f"{when}. Keep talking, I'll tell you when it's done."
+    most = round(job.seconds / 60)
+    line = f"{when}. It can take up to {most} minute{'' if most == 1 else 's'}. Keep talking, I'll tell you when it's done."
     return res.ok(line, "the job started", say=line)
 
 

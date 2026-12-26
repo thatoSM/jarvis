@@ -16,7 +16,7 @@ PAGE = "A long page about kettles. " * 30
 class Base(unittest.TestCase):
     def setUp(self):
         self.said = []
-        for target, name, value in ((timers, "_notify", self.said.append), (jobs, "_jobs", [])):
+        for target, name, value in ((timers, "_notify", self.said.append), (jobs, "_jobs", []), (jobs, "PAUSE", 0)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -58,8 +58,28 @@ class Research(Base):
         with mock.patch.object(jobs, "fetch", lambda url: ""):
             jobs.start("kettles")
             self.wait(lambda: self.said)
-        self.assertIn("nothing to report", self.said[0])
+        self.assertIn("found nothing that answers kettles", self.said[0])
+        self.assertIn("Try", self.said[0])
         self.assertIsNone(jobs.report())
+
+    def test_it_searches_again_until_the_pages_answer_and_reads_only_chosen_ones(self):
+        searched, written = [], []
+
+        def reply(p):
+            if "Which of these" in p:
+                return "2, 3"
+            if "Answer only from" in p:
+                written.append(p)
+                return "NOTHING" if len(written) == 1 else "SHORT: Yes, they pay off.\nThey save power [1]."
+            return "solar geyser cost" if "tried" not in p else f"solar geyser payback {len(searched)}"
+        self.web(reply)
+        hits = lambda q: searched.append(q) or [(f"Page {n}", "", f"https://s{len(searched)}-{n}.test/a") for n in range(1, 4)]
+        with mock.patch.object(jobs, "search", hits):
+            jobs.start("are solar geysers worth it")
+            self.wait(lambda: self.said)
+        self.assertIn("Yes, they pay off", self.said[0])
+        self.assertGreater(len(searched), 1)
+        self.assertNotIn("-1.test", jobs.report().read_text(encoding="utf-8"))
 
     def test_you_keep_talking_while_it_runs_and_can_stop_it(self):
         gate = threading.Event()
@@ -77,12 +97,14 @@ class Research(Base):
     def test_a_restart_starts_the_cut_off_job_again(self):
         gate = threading.Event()
         self.web(lambda p: gate.wait(5) and "SHORT: done")
-        jobs.start("solar panels")
+        first = jobs.start("solar panels")
+        self.addCleanup(first.cancel.set)  # or its thread speaks into the next test
         jobs._jobs.clear()  # the program ended
         jobs.restore()
         self.assertIn("starting again on solar panels", self.said[0])
         self.assertEqual([j.topic for j in jobs.active()], ["solar panels"])
         jobs.cancel()
+        first.cancel.set()
         gate.set()
 
     def test_a_quote_that_is_in_no_page_is_marked(self):

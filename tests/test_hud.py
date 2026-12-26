@@ -5,7 +5,8 @@ from unittest import mock
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
-from jarvis import appdata, appwindow, camera, captions, config, features, hud, memory, privacy, request, status
+from jarvis import appdata, appwindow, camera, captions, config, confirm, features, hud, memory, privacy, request, status
+from jarvis import result as res
 from jarvis.tools import camera_tool
 from jarvis.tools.camera_tool import camera_look
 
@@ -95,9 +96,14 @@ class Privacy(Base):
 
 
 class Camera(Base):
+    def setUp(self):
+        super().setUp()
+        camera._said.clear()
+
     def test_off_until_you_turn_it_on_and_off_again_after_a_restart(self):
         self.assertFalse(features.on("camera"))
-        self.assertIn("off", str(camera_look("where are my keys")))
+        with mock.patch.object(camera, "installed", lambda: True):
+            self.assertIn("off", str(camera_look("where are my keys")))
         features.set_on("camera", True)
         camera.off_at_start()
         self.assertFalse(features.on("camera"))
@@ -106,10 +112,32 @@ class Camera(Base):
         (config.DATA_DIR / "camera.on").write_text("on")
         camera._status(gesture="")
         camera.picture_file().write_bytes(b"jpg")
-        with mock.patch.object(camera_tool, "_ask", lambda jpg, q: "It says milk."):
+        with mock.patch.object(camera_tool, "_ask", lambda jpg, q: "It says milk."), mock.patch.object(camera, "installed", lambda: True):
             self.assertEqual(str(camera_look("read this")), "It says milk.")
         camera.shutdown()
         self.assertFalse(camera.picture_file().exists())
+
+    def test_missing_parts_never_say_on_and_ask_with_new_words_each_time(self):
+        asked = []
+        with mock.patch.object(camera, "installed", lambda: False), \
+                mock.patch.object(confirm, "permission", lambda q: asked.append(q) or res.refused("no", "user_no")):
+            said = [features.try_local("turn on camera").say for _ in range(3)]
+        self.assertEqual(len(set(asked)), 3)
+        self.assertIn("200 MB", asked[0])
+        self.assertFalse(features.on("camera"))
+        self.assertFalse(any("camera is on" in line.lower() for line in said))
+        self.assertNotEqual(said[0], said[1])
+
+    def test_another_app_holding_the_webcam_is_named(self):
+        with mock.patch.object(camera, "installed", lambda: True), mock.patch.object(camera, "holder", lambda: "the Camera app"), \
+                mock.patch.object(confirm, "permission", lambda q: res.refused("no", "user_no", "You said no, so I changed nothing.")):
+            first = features.try_local("turn on camera")
+            second = camera_look("what am I holding")
+        self.assertEqual(first.say, "Close the Camera app, it is holding the webcam.")
+        self.assertNotEqual(second.say, first.say)
+        self.assertFalse(features.on("camera"))
+        self.assertEqual(camera.app_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "the Camera app")
+        self.assertEqual(camera.app_name("C:#Program Files#Zoom#bin#Zoom.exe"), "Zoom")
 
     def test_a_hand_sign_counts_once_when_held_and_scroll_repeats(self):
         hands = camera.Gestures()
