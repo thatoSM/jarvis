@@ -6,6 +6,7 @@ dropped lines, new ones for every seed. Google, Windows and the sound are fakes;
 
 Accents need real speech models, so tests/accents.py measures them first and leaves data/accents.json for this one."""
 import argparse
+import asyncio
 import contextlib
 import io
 import json
@@ -23,9 +24,10 @@ import conversation  # noqa: E402  (fake SDK and sound library first)
 import test_live as tl  # noqa: E402
 import test_live_drops as drops  # noqa: E402
 import test_live_followup_countdown as countdown  # noqa: E402
-from jarvis import chesscoach, chesspage, claims, config, features, gamemode, gpumanager, identity, live, request, scorecard, winfocus, wordstop  # noqa: E402
+import test_talk_over as talk_over  # noqa: E402
+from jarvis import chesscoach, chesspage, claims, config, features, gamemode, gpumanager, identity, live, names, request, scorecard, winfocus  # noqa: E402
 from jarvis import result as res  # noqa: E402
-from jarvis.tools import ALL_TOOLS, pc  # noqa: E402
+from jarvis.tools import ALL_TOOLS, apps, pc  # noqa: E402
 
 ACCENTS = TESTS.parent / "data" / "accents.json"
 
@@ -86,7 +88,10 @@ def stopping_him(rng):
         words = " ".join(filter(None, [rng.choice(["", "okay", "hey Jarvis", "Jarvis", "no no", "yo"]),
                                        rng.choice(["stop", "stop it", "stop talking", "be quiet", "shut up", "that's enough", "hold on", "wait"]),
                                        rng.choice(["", "please", "now", "man"])]))
-        yield words, "" if wordstop.decide(words, rng.choice(FACTS).format(rng.choice(TOPICS))) else "he talked on"
+        with case(talk_over.HeStops, "test_your_words_stop_him") as c:
+            c.convo.model_text = rng.choice(FACTS).format(rng.choice(TOPICS))
+            asyncio.run(c.hear(words))
+            yield words, "" if c.player.cleared == 1 else "he talked on"
 
 
 def accents(rng):
@@ -123,6 +128,19 @@ def goodbyes(rng):
             _n, seconds = c.run_session([c.goodbye(words)])
         after = seconds - 20  # his voice plays for 20 s
         yield words, "" if 4 < after < 14 else f"closed {after:.0f} s after his goodbye"
+
+
+# ---------- 3 starting early ----------
+def starts_early(rng):
+    """While you still talk he opens the app you named, once more words follow it. Nothing else starts before you have finished."""
+    for _ in range(60):
+        name, other = app(rng), app(rng)
+        with mock.patch.object(names, "installed", lambda: [name]):
+            first = f"{rng.choice(['', 'hey Jarvis, ', 'yo ', 'please '])}open {name}"
+            more = rng.choice([" and then", ", so", " because"]) + " I want to"
+            yield first + more, "" if apps.named_first(first + more).lower() == name.lower() or first.startswith("yo ") else "waited"
+            for words in (first, first.replace("open", "delete") + more, first.replace("open", "send") + more, f"open {other} the third" + more):
+                yield words, "" if not apps.named_first(words) else "started on a guess"
 
 
 # ---------- 4 PC control ----------
@@ -171,7 +189,7 @@ def spoken_moves(rng):
         else:
             words = f"{piece} {rng.choice(['takes', 'captures', 'takes on'] if board.is_capture(move) else ['to', 'goes to', ''])} {spoken}"
         words = " ".join(f"{rng.choice(['', 'I play', 'is', 'what about', 'should I go'])} {words} {rng.choice(['', '?', 'good', 'here'])}".split())
-        yield f"{words} ({board.fen()})", "" if move in chesscoach.parse_move(words, board) else "not understood"
+        yield f"{words} ({board.fen()})", "" if move in chesscoach.find_moves(words, board) else "not understood"
 
 
 def no_help_against_people(rng):
@@ -272,7 +290,7 @@ def corrections(rng):
         yield f"{about}: {right}", "" if about in prompt and right in prompt else "forgotten"
 
 
-CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (2, any_name), (2, goodbyes), (4, any_app), (5, spoken_moves),
+CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (2, any_name), (2, goodbyes), (3, starts_early), (4, any_app), (5, spoken_moves),
           (5, no_help_against_people), (5, any_game), (6, asks_first), (6, no_false_done), (7, dropped_lines), (9, corrections)]
 
 

@@ -28,8 +28,9 @@ def stays_open_after_a_job() -> bool:
     case.setUp()
     try:
         asked, sound, last = case.answer("Go to the tab so I can see.", "Here it is.")
+        job = tl.msg(tool_call=NS(function_calls=[NS(name="list_timers", args={}, id="0")]))
         end = tl.msg(tool_call=NS(function_calls=[NS(name="conversation_control", args={"action": "end"}, id="1")]))
-        _n, seconds = case.run_session([[asked, end, sound, last]])
+        _n, seconds = case.run_session([[asked, job, end, sound, last]])
     finally:
         case.doCleanups()
     return seconds > 20 + WINDOW - 2  # his voice plays for 20 s
@@ -37,7 +38,7 @@ def stays_open_after_a_job() -> bool:
 
 def holds_while_you_talk(quiet: float) -> bool:
     """The time ran out `quiet` seconds after your voice was last heard."""
-    return live.LiveSession._still_speaking(None, NS(last_voice_at=100.0, spoke_at=100.0, held_for_speech=None), 100.0 + quiet)
+    return live.LiveSession._still_speaking(None, NS(locked=False, last_voice_at=100.0, spoke_at=100.0, held_for_speech=None), 100.0 + quiet)
 
 
 def on_this_code(traces, corrections, lines):
