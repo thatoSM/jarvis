@@ -2,9 +2,11 @@
 
 Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the first time because of downloads).
 
-## Browser questions and ending a conversation (real brain)
+## Is he good enough to stop? (the scorecard)
 
-**The stop line.** After an evening of normal use: `.\run.ps1 -Mode scorecard`. It reads your own logs and prints PASS or FAIL for four things: no hang-ups, no false "done", under 1 in 10 actions failed, nothing asked twice. Each miss is listed with its time, so you can tell me if one is counted wrongly. All four PASS = Jarvis is good enough to stop.
+After an evening of normal use: `.\run.ps1 -Mode scorecard`. It reads your own logs and prints PASS or FAIL for four things: no hang-ups, no false "done", under 1 in 10 actions failed, nothing asked twice. Each miss is listed with its time, so you can tell me if one is counted wrongly. All four PASS = Jarvis is good enough to stop.
+
+## Browser questions and ending a conversation (real brain)
 
 1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 15 s.
 2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 15 s.
