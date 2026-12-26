@@ -86,7 +86,7 @@ class HeStops(unittest.IsolatedAsyncioTestCase):
         self.session = live.LiveSession(connect=None, models=["m"], clock=lambda: 100.0)
         self.convo, self.player, self.lines = live._Convo(lambda: 100.0), Player(), []
         self.convo.source = NS(echo="on")
-        self.session._player = self.player
+        self.session._player, self.convo.over = self.player, True
 
     async def hear(self, words):
         await self.session._on_content(content(input_transcription=said(words)), self.player, self.convo, self.lines.append)
@@ -96,6 +96,12 @@ class HeStops(unittest.IsolatedAsyncioTestCase):
         await self.hear("no wait, open the other one")
         self.assertEqual(self.player.cleared, 1)
         self.assertIn("other one", self.convo.user_text)
+
+    async def test_a_late_word_of_your_question_does_not_stop_him(self):
+        self.convo.over = False
+        self.convo.model_text = "The weather tomorrow is sunny with a light wind."
+        await self.hear("and in Durban")
+        self.assertEqual(self.player.cleared, 0)
 
     async def test_the_rest_of_an_unfinished_answer_is_dropped_but_not_the_next_one(self):
         self.convo.answer.complete = False
