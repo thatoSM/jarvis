@@ -299,7 +299,7 @@ class Models(unittest.TestCase):
     def test_one_model_unless_the_env_file_says_more(self):
         self.assertEqual(config.LIVE_MODELS, ["gemini-4-live"])
 
-    def test_quota_or_permission_errors_fall_to_the_next_model_and_the_bad_one_is_skipped_for_an_hour(self):
+    def test_quota_or_permission_errors_at_the_start_fall_to_the_next_model_and_he_stays_on_it(self):
         from tests.test_live import FakeConnect
         session = FakeSession([[msg(server_content=content(input_transcription=said("hi"), output_transcription=said("Hello"),
                                                            model_turn=audio(), turn_complete=True))]])
@@ -316,7 +316,25 @@ class Models(unittest.TestCase):
         session.scripts = [[msg(server_content=content(input_transcription=said("hi"), output_transcription=said("Hi"),
                                                        model_turn=audio(), turn_complete=True))]]
         s.converse(None, say=lambda *_: None)
-        self.assertEqual(connect.models, ["old"])  # not retried: no wasted second
+        self.assertEqual(connect.models, ["old"])  # one model until you quit
+
+    def test_a_passing_429_uses_whisper_for_a_minute_and_then_the_same_model_again(self):
+        from tests.test_live import FakeConnect
+        config.GEMINI_API_KEY = config.GEMINI_API_KEY or "fake"
+        now = [1000.0]
+        connect = FakeConnect(fail={"one": RuntimeError("429 RESOURCE_EXHAUSTED")})
+        s = live.LiveSession(connect=connect, source_factory=FakeSource, player_factory=FakePlayer, models=["one", "other"],
+                             probe=lambda: True, clock=lambda: now[0])
+        s.model = "one"  # it worked earlier this evening
+        with self.assertRaises(live.LiveUnavailable):
+            s.converse(None, say=lambda *_: None)
+        self.assertEqual(connect.models, ["one"])  # never another model half way through the evening
+        self.assertFalse(s.available())
+        now[0] += 61
+        self.assertTrue(s.available())
+        with self.assertRaises(live.LiveUnavailable):
+            s.converse(None, say=lambda *_: None)
+        self.assertEqual(connect.models, ["one", "one"])
 
 
 class Resumption(unittest.TestCase):
