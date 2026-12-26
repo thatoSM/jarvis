@@ -3,10 +3,13 @@ import time
 import unittest
 from unittest import mock
 
-from jarvis import cancel, config, confirm, main, request
+from jarvis import config, confirm, main, pagetext, request
 
 
 class Limits(unittest.TestCase):
+    def setUp(self):
+        pagetext.forget()  # a page read by an earlier test in the same Python would refuse the tool at once
+
     def reply(self, ask):
         cues = []
         brain = mock.Mock(active="gemini", timings={})
