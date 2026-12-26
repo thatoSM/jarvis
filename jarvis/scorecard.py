@@ -179,7 +179,7 @@ def points(checks, rows, seen=None, replayed=False):
     for number, (name, judged, yours) in enumerate(POINTS, 1):
         mine = [c for c in checks if c["point"] == number]
         notes = [f"{c['what']} {c['tried'] - len(c['missed'])} of {c['tried']}." for c in mine]
-        failed = any(c["missed"] for c in mine)
+        failed = any(c["missed"] and c.get("judged", True) for c in mine)
         for c in mine:
             notes += [f"missed: {m}" for m in c["missed"][:3]]
         open_ = [] if number == 10 or str(number) in seen else [f"only you can show: {yours}"]

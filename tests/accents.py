@@ -49,13 +49,13 @@ def main():
     for accent, speaker in SPEAKERS.items():
         for text in CALLS:
             ok = wakes(speak(speaker, text))
-            rows.append({"accent": accent, "said": text, "ok": ok, "got": "he did not wake"})
+            rows.append({"accent": accent, "said": text, "job": "wake", "ok": ok, "got": "he did not wake"})
         for text in rng.choice(bench.OTHERS, 2, replace=False):
             ok = not wakes(speak(speaker, str(text)))
-            rows.append({"accent": accent, "said": str(text), "ok": ok, "got": "he woke"})
+            rows.append({"accent": accent, "said": str(text), "job": "wake", "ok": ok, "got": "he woke"})
         for text in COMMANDS:
             got = stt.transcribe(speak(speaker, text))
-            rows.append({"accent": accent, "said": text, "ok": wer(text, got) <= HEARD, "got": f"heard as {got!r}"})
+            rows.append({"accent": accent, "said": text, "job": "words", "ok": bool(wer(text, got) <= HEARD), "got": f"heard as {got!r}"})
     for row in rows:
         print("ok  " if row["ok"] else "MISS", row["accent"], repr(row["said"]), "" if row["ok"] else row["got"])
     out = bench.ROOT / "data" / "accents.json"
