@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .browser import why
-from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, packs, persona, phone, privacy, rules, trace
+from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, packs, persona, phone, plugins, privacy, rules, trace
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -226,6 +226,7 @@ class Api:
         data = {"pc": appdata.pc_info, "history": appdata.history, "logs": appdata.logs, "memory": appdata.facts,
                 "settings": self.settings, "help": lambda: [], "rules": self.rules, "why": why.recent,
                 "fans": lambda: [], "privacy": privacy.listing,
+                "plugins": plugins.listing,
                 "storage": self.storage,
                 "phone": lambda: phone.info() if features.on("phone") else [["Phone", "switched off: turn it on in Settings"]]}.get(name)
         return {"name": name, "data": data() if data else [], "parts": appdata.visible()}

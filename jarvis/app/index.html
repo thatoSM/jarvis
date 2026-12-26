@@ -70,8 +70,8 @@ const S={idle:{v:0,sp:.35,co:0,ro:.12,c:'#8fe3ee',a:0},thinking:{v:0,sp:1.5,co:1
 const ctl={fan:1,vol:1,net:0};let cur=S.idle,foc=null,load=0,PARTS=[],LIVE={cpu:0,gpu:{},fans:[],why_no_temp:'no reading yet',game:false},LINE={now:0,samples:[],events:[]};
 const has=p=>PARTS.includes(p);
 function set(k){$('app').dataset.s=k;cur=S[k];document.documentElement.style.setProperty('--sig',cur.c);if(still&&window.draw)draw(1)}
-const NAMES={pc:'PC',fans:'Fans',history:'History',why:'Why',logs:'Logs',memory:'Memory',rules:'Rules',phone:'Phone',storage:'Storage',privacy:'Privacy',settings:'Settings',help:'Help'};
-const CORE=['pc','fans','history','logs','privacy'];  // always in the menu
+const NAMES={pc:'PC',fans:'Fans',history:'History',why:'Why',logs:'Logs',memory:'Memory',plugins:'Plugins',rules:'Rules',phone:'Phone',storage:'Storage',privacy:'Privacy',settings:'Settings',help:'Help'};
+const CORE=['pc','fans','history','logs','plugins','privacy'];  // always in the menu
 function parts(list){PARTS=[...new Set([...CORE,...list])];$('nav').replaceChildren(...Object.keys(NAMES).filter(has).map(k=>{const b=el('button',NAMES[k]);b.dataset.p=k;return b}),...[['earth','Earth'],['camera','Camera']].map(([t,n])=>{const b=el('button',n);b.dataset.t=t;return b}));line()}
 try{
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'low-power'});R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x0b1214);
@@ -187,6 +187,7 @@ const VIEW={
    el('p','When you are online, what you say and any screen or camera picture you ask about go to Google Gemini (or Groq, if you add its key) to be answered. Your keys are in .env and are not shown or deleted here.','d'),
    ...data.map(s=>{const c=card(s.title,[[s.what,s.size]]);for(const w of s.where)c.append(el('p',w,'d'));
      if(!s.empty){const b=el('button','Delete');b.onclick=()=>{if(b.dataset.sure){b.disabled=true;api().delete_store(s.key).then(r=>{show('privacy',r.stores);$('pb').prepend(el('p',s.title+': '+r.said,'d'))})}else{b.dataset.sure=1;b.textContent='Sure? Delete '+s.title.toLowerCase()}};c.append(b)}return c})],
+ plugins:data=>[card('Plugins',data),el('p','Say "turn on the dice plugin". He asks once, and again if the file changes.','d')],
  help:()=>[card('By voice or typing',[['Open the app','open Jarvis'],['A page','show the PC page'],['Everything','show everything in the app'],['Camera','turn on the camera'],['Hands','open hand stops, fist mutes, victory skips, point up or thumb down scrolls'],['Undo a mistake','no, I said ...'],['Stop','stop']]),card('Keys',[['Find anything','Ctrl+K'],['Close','Esc']])]};
 // a rule as a small form: one box per setting, so it can be changed without writing code
 const TRIGGER={timer:{seconds:60},hotkey:{keys:'<ctrl>+<alt>+j'},window:{title:''},file:{path:''},colour:{at:[0,0]},text:{area:[0,0,500,120],has:''},api:{url:'',field:'',every:60},manual:{}};

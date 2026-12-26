@@ -285,6 +285,32 @@ nothing leaves the PC. Password boxes, `.env` and key files and terminals are ne
 replayed: he stops there and hands it to you. Steps are found by name, so a job that needs exact screen positions or dragging
 will not work.
 
+## Plugins (add your own tools)
+
+A plugin is one small Python file in the `plugins` folder. Its name, what it does and what it needs are at the top:
+
+```python
+PLUGIN = {"name": "dice", "what": "Rolls dice.", "permissions": []}  # name = the file name
+
+
+def run(text: str) -> str:  # text is what you asked for; what it returns is the answer
+    return "You rolled 4."
+```
+
+| Permission | What it allows |
+|---|---|
+| (none) | Working things out: `math`, `random`, `re`, `json`, `datetime` and the like |
+| `"files"` | Reading and writing your files. Never `.env`, Jarvis's own data, or writing into Jarvis's folder. Its own place is `DATA_DIR` |
+| `"internet"` | Web requests (`urllib.request`, `requests`, sockets) |
+| `"PC control"` | Running programs, keyboard and mouse. This means it can do **anything** on your PC |
+
+- Two examples: `dice` (no permissions) and `shopping` (files).
+- The app's **Plugins** page lists them. Say "turn on the dice plugin": Jarvis says what it asks for and waits for your yes.
+  Change the file and he asks again. "Turn off the dice plugin" needs no question.
+- A file that uses something it did not declare is never run. One that tries it while running is stopped and switched off.
+- **This is not a sandbox.** The checks catch mistakes and plain misbehaviour; someone who sets out to get round them in
+  Python may manage it. Only turn on code you have read or trust.
+
 ## Speaker lock (only YOUR voice is answered)
 
 The TV, the radio and other people no longer get answers. Once you have enrolled, every request (after "hey jarvis", in the follow-up window,
