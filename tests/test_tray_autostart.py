@@ -161,7 +161,7 @@ class TrayTests(unittest.TestCase):
         # game mode's own menu line depends on a setting another test may have left behind: fix it, so this file passes on its own
         with mock.patch.object(autostart.features, "on", lambda name: name != "rules"):
             autostart.run_tray(sup, pystray=fake, image_factory=lambda status="running": status, opener=lambda: opened.append(1))
-        self.assertEqual(items, ["Open Jarvis", "Open log", "Restart Jarvis", "Update Jarvis", "Show captions", "Quit"])
+        self.assertEqual(items, ["Open Jarvis", "Do not disturb", "Open log", "Restart Jarvis", "Update Jarvis", "Show captions", "Quit"])
         sup.start.assert_called_once()
 
     def test_menu_actions_call_the_supervisor(self):
