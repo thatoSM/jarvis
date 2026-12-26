@@ -37,6 +37,16 @@ class Hearing(unittest.TestCase):
         self.assertEqual(len(talk.feed(block(9000), True)), echo.BEFORE + 1)
         self.assertIn(sum(len(talk.feed(block(10), True)) for _ in range(20)), (echo.AFTER, echo.AFTER + 1))
 
+    def test_with_headphones_your_voice_is_left_as_it_is(self):
+        sd = NS(query_devices=lambda kind: {"name": "Headphones (Realtek Audio)"})
+        with mock.patch.dict(sys.modules, {"sounddevice": sd}), mock.patch.object(echo.config, "HEADSET", ""):
+            talk = echo.talk_over(Loud())
+        np.testing.assert_array_equal(talk.apm(block(0), block(9000)), block(9000))
+        for name, setting, wears in (("Speakers (HyperX)", "", False), ("Speakers (HyperX)", "1", True), ("Headphones", "0", False)):
+            sd = NS(query_devices=lambda kind: {"name": name})
+            with mock.patch.dict(sys.modules, {"sounddevice": sd}), mock.patch.object(echo.config, "HEADSET", setting):
+                self.assertEqual(echo.headphones(), wears, (name, setting))
+
     def test_what_he_plays_reaches_the_canceller_in_step(self):
         pairs = []
         talk = echo.TalkOver(Loud(), canceller=lambda far, near: pairs.append((far[0], near[0])) or near)

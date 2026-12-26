@@ -3,10 +3,13 @@ exactly what he is playing, and WebRTC's echo canceller (the one in web browsers
 
 Only sound that still has a voice in it afterwards goes to Google. If his own words come back anyway (very loud speakers), the
 old rule returns for the rest of the run: the microphone is shut while he talks."""
+import re
 import threading
 from collections import deque
 
 import numpy as np
+
+from . import config
 
 RATE, FRAME = 16000, 160  # the canceller works in steps of 10 ms
 VOICED = 0.6  # the voice detector's score that counts as speech
@@ -70,6 +73,23 @@ class TalkOver:
             return [clean]
         self._before.append(clean)
         return []
+
+
+def headphones() -> bool:
+    """With headphones his voice never reaches the microphone, and the canceller would only thin yours (about 3 dB, measured with no
+    echo at all). Judged by the name of the playing device; many gaming headsets call themselves "Speakers", so HEADSET=1 in .env."""
+    if config.HEADSET:
+        return config.HEADSET != "0"
+    try:
+        import sounddevice as sd
+        return bool(re.search(r"head ?(set|phone)|earphone|earbud", sd.query_devices(kind="output")["name"], re.I))
+    except Exception:
+        return False  # not known: taking out an echo that is not there costs less than hearing himself
+
+
+def talk_over(vad):
+    """The one a conversation uses: without echo removal when you wear headphones."""
+    return TalkOver(vad, canceller=(lambda far, near: near) if headphones() else None)
 
 
 def _canceller():

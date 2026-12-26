@@ -99,6 +99,7 @@ WAKE_CHIME = _flag("WAKE_CHIME", False)  # a short "ding" when "hey jarvis" is h
 THINKING_SOUND = _flag("THINKING_SOUND", True)  # a soft hum from the end of your sentence until he starts talking
 # Barge-in is on by default now (it worked on the PC's speakers). BARGE_IN_DEFAULT=0 in .env or --no-barge-in (run.ps1 -NoBargeIn) turns it off.
 BARGE_IN_DEFAULT = _flag("BARGE_IN_DEFAULT", True)
+HEADSET = os.getenv("HEADSET", "").strip()  # 1 = you wear headphones (no echo removal), 0 = speakers; empty = judged by the device name
 # Wake word: "auto" lifts a quiet mic before the model hears it (a number like 3 = fixed gain, 1 = off).
 _wake_gain = os.getenv("WAKE_GAIN", "auto").strip().lower()
 WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)

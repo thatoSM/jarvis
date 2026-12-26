@@ -467,8 +467,8 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
             speaker.divert_level, speaker.divert_stop = live.voice_level, live.hush
         from silero_vad_lite import SileroVAD
         live.vad_factory = lambda: SileroVAD(16000)  # notices speech that Google never reacts to
-        from .echo import TalkOver
-        live.echo_factory = lambda: TalkOver(SileroVAD(16000))  # you can talk over him
+        from .echo import talk_over
+        live.echo_factory = lambda: talk_over(SileroVAD(16000))  # you can talk over him
         if stt.device != "CPU":  # on the CPU this would slow everything else down
             from .tools import apps
             live.ahead = (stt.transcribe_plain, apps.named_first)

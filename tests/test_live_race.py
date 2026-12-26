@@ -74,6 +74,8 @@ class Race(unittest.TestCase):
             ticking = asyncio.create_task(tick())
             await self.s._on_tool_call(self.session, TYPES, call, self.c)
             ticking.cancel()
+            # the PC's own line is spoken just after the call is answered: on a slow PC it was not said yet when we looked
+            await asyncio.gather(*(asyncio.all_tasks() - {asyncio.current_task(), ticking}))
 
         async def tick():
             while True:
