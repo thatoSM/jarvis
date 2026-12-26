@@ -576,7 +576,6 @@ class LiveSession:
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
-        self._bad = {}  # model -> time until which it is skipped (it said not found / no quota / no permission)
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
@@ -837,8 +836,6 @@ class LiveSession:
         connector = self._connector()
         last = None
         for name in [self.model] if self.model else self.models:  # one model from the first conversation until you quit
-            if self._bad.get(name, 0) > self.clock():
-                continue
             types = self._types()
             thought = thinking_setting(types, name) if name not in self._no_thinking else None
 
@@ -868,11 +865,10 @@ class LiveSession:
             except Exception as err:
                 last = err
                 text = str(err).lower()
-                # WHY quota / permission / billing too: Jarvis never enables billing. Without a model he uses Whisper for an hour.
+                # WHY quota / permission / billing too: Jarvis never enables billing. Without a model he uses Whisper for a minute, then tries again.
                 if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument", "quota",
                                            "429", "exhausted", "permission", "403", "billing", "free tier", "not available")):
                     say(f"(live: model {name} is not available: {str(err)[:120]})")
-                    self._bad[name] = self.clock() + 3600
                     continue
                 raise LiveUnavailable(f"could not connect: {str(err)[:200]}") from err
             self.model = name
