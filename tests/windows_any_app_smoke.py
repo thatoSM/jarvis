@@ -125,7 +125,7 @@ def password_box():
         ask("open the page")
         said = apps.open_website(url)
         check("a page counts as open when the browser shows it", said.status == "ok", said)
-        pc.pc_wait_for(window=env.PAGE_TITLE, seconds=30)
+        print("waiting for the page:", pc.pc_wait_for(window=env.PAGE_TITLE, seconds=30)[:300], "| windows:", [t for _h, t in winfocus.windows()], flush=True)
         for _ in range(8):
             pc.pc_look(True)
             if box := next((e for e in pc._elements if e[2] == "edit" and "password" in e[3].lower()), None):
@@ -185,13 +185,17 @@ def fan_program():
     check("FanControl is found", program is not None, program)
     folder = program.parent / "Configurations"
     subprocess.Popen([str(program), "-m"], cwd=program.parent)
-    end = time.monotonic() + 60
-    while not list(folder.glob("*.json")) and time.monotonic() < end:
-        time.sleep(1)
+    time.sleep(25)
+    subprocess.run([str(program), "-e"], cwd=program.parent, timeout=60)  # it writes its first configuration when it closes
+    time.sleep(8)
+    print("files:", [str(f.relative_to(program.parent)) for f in program.parent.rglob("*") if f.suffix in (".json", ".txt", ".log") or f.name == "CACHE"][:40])
+    subprocess.Popen([str(program), "-m"], cwd=program.parent)
+    time.sleep(10)
     print("folder:", [f.name for f in folder.glob("*")] if folder.exists() else "missing", "| found while running:", fans.find_program())
-    first = next(folder.glob("*.json"))
+    print("CACHE before:", (folder / "CACHE").read_text(encoding="utf-8", errors="replace") if (folder / "CACHE").exists() else "none")
+    first = next(folder.glob("*.json"), None)  # a machine without fans saves none: an empty one is enough to switch to
     for name in ("Quiet test", "Loud test"):
-        (folder / f"{name}.json").write_bytes(first.read_bytes())
+        (folder / f"{name}.json").write_text(first.read_text(encoding="utf-8") if first else "{}", encoding="utf-8")
     time.sleep(10)
     for name in ("Loud test", "Quiet test"):
         said = fans.use(name.split()[0].lower())

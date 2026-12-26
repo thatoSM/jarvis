@@ -32,6 +32,10 @@ jobs:
       - name: Download Windows-MCP once
         shell: cmd
         run: python -m uv tool run windows-mcp==0.8.5 --help
+      - name: No welcome screens in Edge (your own Edge is past them)
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: Jobs, drawn buttons, honest keys, password boxes, speed test
         run: python -u tests/windows_any_app_smoke.py
       - name: A real FanControl switches configuration

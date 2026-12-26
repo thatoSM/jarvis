@@ -237,7 +237,7 @@ def _beside(url: str, words: str) -> str | None:
         return None
 
 
-BROWSER_SECONDS = 2.0  # the longest the browser gets to show that it took the address
+BROWSER_SECONDS, BROWSER_START_SECONDS = 2.0, 10.0  # the longest an open browser gets to show the page, and one that still has to start
 
 
 def _start_browser(url: str) -> bool:
@@ -257,13 +257,13 @@ def _start_browser(url: str) -> bool:
 def _browser_came(before) -> bool:
     """A new window or a new title shows at once. After BROWSER_SECONDS a browser in front is enough: the page may have the same title."""
     handles, front, title = before
-    end = time.monotonic() + BROWSER_SECONDS
+    began = time.monotonic()
     while True:
         now = sight.foreground_title()
         if winfocus.is_browser(now):
-            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() >= end:
+            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() - began >= BROWSER_SECONDS:
                 return True
-        elif time.monotonic() >= end:
+        elif time.monotonic() - began >= BROWSER_START_SECONDS:
             return False
         time.sleep(0.05)
 

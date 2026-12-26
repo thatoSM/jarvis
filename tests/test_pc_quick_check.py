@@ -52,7 +52,7 @@ class QuickCheck(PcBase):
         self.addCleanup(stopflag.clear)
         for target, name, value in ((fastpc, "on", lambda: True), (fastpc, "still_there", lambda *a: True),
                                     (fastpc, "click_before", lambda *a: {}), (pc, "_grab_sig", lambda: None),
-                                    (pc, "FIELD_WAIT", 0.0), (pc, "DOUBLE_CLICK", 0.0)):
+                                    (pc, "FIELD_WAIT", 0.0), (pc, "PASTE_WAIT", 0.0), (pc, "DOUBLE_CLICK", 0.0)):
             self.patch(target, name, value)
         self.proof = ""
         self.patch(fastpc, "wait_for_click", lambda *a: self.proof)

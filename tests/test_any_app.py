@@ -155,12 +155,23 @@ class Honest(Base):
             self.assertIn('Replace what is in "Page"', self.asked[0])
             pc._my_words.append(pc._squash("my own words"))
             self.assertIsNone(pc._type_reason("new", 10, 10, clear=True))
+            pc._remember_words("a second line")
+            box["text"] = "my own words\na second line"  # typed in two goes: still all his
+            self.assertIsNone(pc._type_reason("new", 10, 10, clear=True))
+            box["text"] += " and yours"
+            self.assertEqual(pc._type_reason("new", 10, 10, clear=True), "replace")
 
     def test_a_password_box_refuses_every_way_of_putting_text_in(self):
         with mock.patch.object(fastpc, "field", lambda *a: {"password": True}):
             for name, args, refused in (("Type", {"text": "x"}, True), ("Shortcut", {"shortcut": "ctrl+v"}, True), ("Shortcut", {"shortcut": "A"}, True),
                                         ("Shortcut", {"shortcut": "tab"}, False)):
                 self.assertEqual(getattr(pc._guard(name, args), "reason", None) == "password", refused, args)
+
+    def test_a_refusal_stays_a_refusal(self):
+        no = res.refused(pc.PASSWORD, "password", say=pc.PASSWORD_SAY)
+        with mock.patch.object(pc, "_do_press", lambda k: no):  # the screen check after it must not turn it into "maybe"
+            said = pc.aimed(pc.pc_press)("h", target="Zorp")
+        self.assertEqual((said.status, said.reason, said.say), (res.REFUSED, "password", pc.PASSWORD_SAY))
 
     def test_a_website_is_open_only_when_a_browser_shows(self):
         with mock.patch.object(apps, "_can_verify", True), mock.patch.object(apps, "_start_browser", lambda url: True), mock.patch.object(apps, "BROWSER_SECONDS", 0):
