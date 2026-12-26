@@ -18,16 +18,19 @@ def _root(*names):
 def stores() -> list:
     return [
         ("memory", "Memory", "Things you asked him to remember, your notes and the chat history. Also removed from the daily backups.", [memory.DB_PATH]),
-        ("corrections", "Corrections", "What you corrected and the words he learned from it.",
-         _data("learned-corrections.jsonl", "corrections.json", "mistakes.jsonl", "test-cases.jsonl")),
-        ("skills", "Skills and rules", "Your rules, routines, saved web steps and taught skills.",
+        ("corrections", "Corrections", "What you corrected, and the names and words he learned or you added.",
+         _data("learned-corrections.jsonl", "corrections.json", "mistakes.jsonl", "test-cases.jsonl", "my-words.txt")),
+        ("skills", "Skills and rules", "Your rules, routines, saved web steps, and the jobs you showed him with \"watch me\" (with their screenshots).",
          _data("my-rules.txt", "rules.json", "routines.json", "browser-scripts.json", "skills.json", "skills")),
         ("logs", "Logs", "What you said, what he did and said, timings and errors.",
          _data("traces*.jsonl", "tool-calls.jsonl", "actions.jsonl", "why.jsonl", "agent-tasks.jsonl", "model-calls.jsonl", "conversation-decisions.jsonl",
                "interruptions.jsonl", "gemini-failures.csv", "speaker-scores.csv", "wake-triggers.csv", "pc-steps*.csv", "screen-times.csv",
-               "live-local.csv", "live-stages.csv", "live-turns.csv", "selftest-latency.log", "failures", "hud.json", "app-samples.csv", "usage.json")
+               "live-local.csv", "live-stages.csv", "live-turns.csv", "selftest-latency.log", "failures", "hud.json", "app-samples.csv", "usage.json", "selfcheck.json")
          + _root("logs")),
-        ("voice", "Your voice", "Your voiceprint and the recordings made to set it up or test it.", _data("voiceprint.npz", "enrol-audio", "hearme")),
+        ("voice", "Your voice", "Your voiceprint and the recordings made to set it up or test it.", _data("voiceprint.npz", "enrol-audio", "hearme", "selfcheck-hey.wav")),
+        ("wake", "Wake word", "Your recordings of the wake word and the room, the zip made for Kaggle, and the model trained from them. "
+         "A copy you uploaded to Kaggle is not removed from there.", _data("wake-train", "wake-model")),
+        ("research", "Research", "Reports from the jobs you asked for, and any job still to finish.", _data("research", "jobs.json")),
         ("browser", "His browser", "The separate Chrome or Edge he uses: history, cookies and the sites you signed in to.", _data("chrome-profile", "edge-profile")),
         ("camera", "Camera", "The one picture the camera panel shows. It is removed when the camera goes off.", _data("camera.jpg", "camera.json", "camera-stop")),
     ]

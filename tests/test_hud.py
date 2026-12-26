@@ -60,6 +60,20 @@ class Feed(Base):
 
 
 class Privacy(Base):
+    def test_taught_jobs_wake_recordings_and_research_are_listed_and_deletable(self):
+        from jarvis import jobs, selfcheck, wakemodel, watchme, words
+        kept = [watchme._file(), words.path(), selfcheck._path(), wakemodel.train_dir() / "positive" / "1.wav",
+                wakemodel.model_dir() / "hey_jarvis.onnx", jobs._folder() / "report.md", config.DATA_DIR / "jobs.json"]
+        for path in kept:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+        covered = [p for s in privacy.stores() for p in privacy._found(s[3])]
+        for path in kept:
+            self.assertTrue(any(path == c or c in path.parents for c in covered), path.name)
+        for key in ("wake", "research"):
+            self.assertEqual(privacy.delete(key), "Deleted.")
+        self.assertFalse(wakemodel.train_dir().exists() or wakemodel.model_dir().exists() or jobs._folder().exists())
+
     def test_one_kind_is_deleted_with_its_backup_and_the_rest_stays(self):
         day = config.DATA_DIR / "backup" / "2026-01-01"
         day.mkdir(parents=True, exist_ok=True)
