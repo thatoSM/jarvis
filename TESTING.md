@@ -1102,3 +1102,12 @@ A correction never changes a safety rule: he still asks before send, pay and del
 4. "Every morning, open YouTube and tell me the weather in Sebokeng." **Expected:** "Saved the morning routine with 2 steps. It runs every day at 07:00 while I'm on."
 5. "Run my morning routine." **Expected:** YouTube opens, then a few seconds later the weather is said.
 6. "Every day at <two minutes from now>, open notepad", wait. **Expected:** Notepad opens by itself. Then "delete the day routine".
+
+## HUD V2 (the app's screen) - needs your PC
+1. Start Jarvis, say "open Jarvis". Say "hey jarvis" and talk: the rings and dust move with your voice, then with his.
+2. Ask him to research something: the Research panel slides in with its stage and sources.
+3. "Set a timer for five minutes": Reminders appears. "How is the PC doing?": the System arcs appear.
+4. Menu > Earth: the HoloLab globe and system arcs stay on screen.
+5. Menu > Settings > Calm motion: nothing slides or spins quickly.
+6. Start a full-screen game: the app stops drawing until you close it.
+7. Check it is smooth: Task Manager > Performance > GPU should stay low while Jarvis is idle.

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .browser import why
 from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, packs, persona, phone, privacy, rules, trace
+from . import hudpanels
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
@@ -21,9 +22,17 @@ SWITCHES = [name for name in features.FEATURES]
 def page() -> str:
     """The whole app as one piece of text: nothing is fetched, so it works offline and needs no port."""
     read = lambda name: (PAGE / name).read_text(encoding="utf-8")  # noqa: E731
-    html = identity.show(read("index.html").replace("/*HUDCSS*/", read("hud.css"), 1).replace("/*HUD*/", read("hud.js"), 1))
+    css = read("hud.css").replace("/*FONTS*/", _fonts(), 1)
+    html = identity.show(read("index.html").replace("/*HUDCSS*/", css, 1).replace("/*HUD*/", read("core.js") + read("hud.js"), 1))
     earth = "data:image/jpeg;base64," + base64.b64encode((PAGE / "earth.jpg").read_bytes()).decode()
     return html.replace("/*EARTH*/", earth, 1).replace("/*THREE*/", read("three.min.js"), 1)
+
+
+def _fonts() -> str:
+    """The two free fonts (SIL Open Font License, app/fonts/OFL.txt), put into the page so nothing is fetched."""
+    face = "@font-face{{font-family:'{}';font-weight:{};src:url(data:font/woff2;base64,{}) format('woff2')}}"
+    return "".join(face.format(name, weight, base64.b64encode((PAGE / "fonts" / file).read_bytes()).decode())
+                   for name, weight, file in (("Exo 2", "100 900", "exo2.woff2"), ("Rajdhani", "600", "rajdhani.woff2")))
 
 
 class Api:
@@ -172,7 +181,11 @@ class Api:
         cam = camera.status()
         if cam["on"]:
             cam["picture"] = _data_url(camera.picture_file())
-        return {**feed, "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
+        return {**feed, **hudpanels.extras(), "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
+
+    def levels(self):
+        """How loud you and he are right now, for the reactor."""
+        return hudpanels.levels()
 
     def screen(self):
         """A small picture of your screen, only while he is acting. It goes from this PC to this window and is not kept."""
@@ -234,6 +247,7 @@ class Api:
         switches = [[n, features.FEATURES[n][0], features.on(n)] for n in SWITCHES]
         if features.on("rules"):
             switches.append(["gamemode", "Game mode", gamemode.active()])
+        switches.append(["calm", "Calm motion", appdata.state()["calm"]])
         return {"all": appdata.state()["all"], "switches": switches}
 
     def rules(self, problem=""):
@@ -257,6 +271,8 @@ class Api:
     def set_switch(self, name, on):
         if name == "all":
             appdata.show_all(on)
+        elif name == "calm":
+            appdata.set_calm(bool(on))
         elif name == "gamemode":
             gamemode.set_on(bool(on))
         elif name in features.FEATURES:
@@ -348,7 +364,7 @@ def main() -> int:
     api.first = next((a for a in sys.argv[1:] if a == "settings"), "")
     if api.first:
         appdata.use("settings")
-    window = webview.create_window(identity.name(), html=page(), js_api=api, width=1100, height=720, min_size=(420, 520), background_color="#0b1214")
+    window = webview.create_window(identity.name(), html=page(), js_api=api, width=1100, height=720, min_size=(420, 520), background_color="#04090f")
     api.on_change = lambda: window.set_title(identity.name())
     webview.start()
     return 0

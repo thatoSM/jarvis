@@ -24,7 +24,7 @@ def state() -> dict:
         saved = json.loads(_state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
-    return {"used": [p for p in saved.get("used", []) if p in PARTS], "all": bool(saved.get("all")), "earth": bool(saved.get("earth"))}
+    return {"used": [p for p in saved.get("used", []) if p in PARTS], "all": bool(saved.get("all")), "earth": bool(saved.get("earth")), "calm": bool(saved.get("calm"))}
 
 
 def _save(value):
@@ -51,6 +51,13 @@ def show_all(on: bool) -> dict:
 def set_earth(on: bool) -> None:
     value = state()
     value["earth"] = bool(on)
+    _save(value)
+
+
+def set_calm(on: bool) -> None:
+    """Less motion in the app: nothing slides or turns quickly."""
+    value = state()
+    value["calm"] = bool(on)
     _save(value)
 
 

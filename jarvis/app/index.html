@@ -35,13 +35,25 @@ h1{margin:0;font-weight:400;font-size:16px;line-height:1.4;display:none}[data-s=
 <header><h1 id="st"></h1><p id="say"></p><dl id="sp"></dl><button id="back">Back to whole PC</button></header>
 <div id="pins"></div><div id="pal" hidden><input id="palq" autocomplete="off" aria-label="Find"><div id="palr"></div></div>
 <section id="hud" data-s="idle">
- <div id="globe" hidden><canvas id="earth" aria-label="The Earth, turning"></canvas></div>
- <dl id="stats" hidden></dl>
- <div id="core"><canvas id="rc" role="img" aria-label="Ready"></canvas><h1 id="who">Jarvis</h1></div>
- <div id="talk" aria-live="polite"><p id="heard"></p><p id="ans"></p><ul id="doing"></ul><img id="shot" alt="Your screen while he works" hidden></div>
+ <canvas id="fx" aria-hidden="true"></canvas>
+ <div class="col" id="colL">
+  <section class="pnl" id="task" aria-label="Working on" aria-hidden="true" inert><h2>Working</h2><ul id="doing"></ul><img id="shot" alt="Your screen while he works" hidden></section>
+  <section class="pnl" id="research" aria-label="Research" aria-hidden="true" inert><h2>Research <small id="count"></small></h2><p id="topic"></p><p id="rstep"></p><div id="rbar"></div><ul id="sources"></ul></section>
+  <aside class="pnl" id="news" aria-label="Watched news" aria-hidden="true" inert><h2>News watch</h2><ul id="headlines"></ul></aside>
+ </div>
+ <div id="main">
+  <div id="core" role="img" aria-label="Ready"><h1 id="who">Jarvis</h1></div>
+  <div id="talk"><p id="heard"></p><p id="ans" aria-hidden="true"><span id="typed"></span><span id="rest"></span></p><p id="sr" aria-live="polite"></p></div>
+ </div>
+ <div class="col" id="colR">
+  <section class="pnl" id="sys" aria-label="This PC" aria-hidden="true" inert><h2>System</h2><div id="gauges"></div><p id="net"><span>Down <b id="down">-</b> MB/s</span><span>Up <b id="up">-</b> MB/s</span></p></section>
+  <section class="pnl" id="globe" aria-label="The Earth" aria-hidden="true" inert><h2>HoloLab <small>Earth</small></h2><canvas id="earth" aria-label="The Earth, turning"></canvas></section>
+  <section class="pnl" id="remind" aria-label="Timers and reminders" aria-hidden="true" inert><h2>Reminders</h2><ul id="due"></ul></section>
+  <section class="pnl" id="quiet" aria-label="Quiet" aria-hidden="true" inert><h2>Quiet</h2><p id="why"></p></section>
+  <figure class="pnl" id="cam" aria-hidden="true" inert><img id="view" alt="Camera"><figcaption id="gest"></figcaption></figure>
+ </div>
  <form id="ask"><input id="q" autocomplete="off" aria-label="Ask Jarvis" placeholder="Type to ask"></form>
  <div id="yn"><p id="question"></p><button id="yes">Yes</button><button id="no">No</button></div>
- <figure id="cam" hidden><img id="view" alt="Camera"><figcaption id="gest"></figcaption></figure>
 </section>
 <button id="menu" aria-label="Menu" aria-expanded="false"><i></i></button>
 <style>
@@ -208,7 +220,7 @@ const show=(name,data)=>{$('panel').classList.add('on');$('pt').textContent=NAME
 const air=on=>{$('app').classList.toggle('air',on);if(on){dispatchEvent(new Event('resize'));line()}};
 const open=name=>{menu(false);if(!name){$('panel').classList.remove('on');air(false);return}return api().open_page(name).then(r=>{air(name==='pc'||name==='fans');parts(r.parts);show(name,r.data);$('shut').focus()})};
 const menu=on=>{$('nav').hidden=!on;$('menu').setAttribute('aria-expanded',on)};$('menu').onclick=()=>menu($('nav').hidden);
-$('nav').onclick=e=>{const d=e.target.dataset;if(d.p)open(d.p);else if(d.t==='earth'){globe();menu(false)}else if(d.t==='camera'){if($('cam').hidden&&!d.sure){d.sure=1;e.target.textContent='Sure? 200 MB the first time'}else{cameraButton();delete d.sure;e.target.textContent='Camera';menu(false)}}};$('shut').onclick=()=>open();
+$('nav').onclick=e=>{const d=e.target.dataset;if(d.p)open(d.p);else if(d.t==='earth'){globe();menu(false)}else if(d.t==='camera'){if(!(feed_.camera&&feed_.camera.on)&&!d.sure){d.sure=1;e.target.textContent='Sure? 200 MB the first time'}else{cameraButton();delete d.sure;e.target.textContent='Camera';menu(false)}}};$('shut').onclick=()=>open();
 const unzoom=()=>{if(foc===null)return;foc=null;$('app').classList.remove('zoom');$('st').textContent='';if(still&&window.draw)draw(1)};$('back').onclick=unzoom;
 /*HUD*/
 // ---------- Ctrl+K ----------

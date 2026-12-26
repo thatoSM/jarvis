@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, runtime, speakerid, stages, status, stopflag, trace
+from . import hudpanels
 from .brain import Brain
 from .streaming import Interrupted
 from .voiceloop import VoiceLoop
@@ -721,6 +722,7 @@ def main():
     myrules.ensure()  # data\my-rules.txt, so there is something to edit
     camera.off_at_start()
     hud.watch_camera_stop()
+    hudpanels.publish_levels()
     features.start_background()
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar

@@ -40,6 +40,7 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | pywebview (the Jarvis app window) | BSD-3-Clause |
 | pycaw, comtypes (volume control) | MIT |
 | livekit (only its WebRTC echo canceller) | Apache-2.0 |
+| Exo 2 and Rajdhani fonts (in `jarvis/app/fonts/`, the app's text) | SIL Open Font License 1.1, see `jarvis/app/fonts/OFL.txt` |
 | three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
 | mediapipe, OpenCV (optional camera, `requirements-camera.txt`), MediaPipe gesture model | Apache-2.0 |
 | Earth picture `jarvis/app/earth.jpg` (NASA imagery, via the three.js example textures, as in HoloLab) | three.js MIT; NASA imagery is public domain |
