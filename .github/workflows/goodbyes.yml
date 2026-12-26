@@ -28,5 +28,8 @@ jobs:
           cache: pip
       - run: pip install -r requirements-ci.txt
       - run: curl -fsSL https://ollama.com/install.sh | sh
-      - run: ollama pull "$OLLAMA_MODEL"
+      - name: Download the model
+        run: |
+          for i in $(seq 60); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done  # the server starts a moment after the install
+          ollama pull "$OLLAMA_MODEL"
       - run: python tools_tmp/probe.py '${{ matrix.ways }}'
