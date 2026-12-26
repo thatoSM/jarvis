@@ -132,13 +132,13 @@ def goodbyes(rng):
 
 # ---------- 3 starting early ----------
 def starts_early(rng):
-    """While you still talk he opens the app you named, once more words follow it. Nothing else starts before you have finished."""
+    """While you still talk he opens the app you named, once more words follow a plain "open X" (said another way, he waits for the end). Nothing else starts before you have finished."""
     for _ in range(60):
         name, other = app(rng), app(rng)
         with mock.patch.object(names, "installed", lambda: [name]):
-            first = f"{rng.choice(['', 'hey Jarvis, ', 'yo ', 'please '])}open {name}"
+            first = f"{rng.choice(['', 'hey Jarvis, ', 'can you ', 'please '])}open {name}"
             more = rng.choice([" and then", ", so", " because"]) + " I want to"
-            yield first + more, "" if apps.named_first(first + more).lower() == name.lower() or first.startswith("yo ") else "waited"
+            yield first + more, "" if apps.named_first(first + more).lower() == name.lower() else "waited"
             for words in (first, first.replace("open", "delete") + more, first.replace("open", "send") + more, f"open {other} the third" + more):
                 yield words, "" if not apps.named_first(words) else "started on a guess"
 
