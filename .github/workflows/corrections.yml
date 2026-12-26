@@ -3,7 +3,7 @@ name: Corrections
 # The real offline model: does it notice a correction in any words, and use it in a new conversation? No graphics card here.
 on:
   pull_request:
-    paths: [".github/workflows/corrections.yml", "tests/corrections_real.py", "jarvis/mistakes.py", "jarvis/ollama_brain.py", "jarvis/tools/memory_tools.py"]
+    paths: [".github/workflows/corrections.yml", "tests/corrections_real.py", "tests/offline_speed.py", "jarvis/mistakes.py", "jarvis/ollama_brain.py", "jarvis/tools/memory_tools.py"]
   workflow_dispatch:
 
 jobs:
@@ -17,6 +17,10 @@ jobs:
       OLLAMA_KEEP_ALIVE: "30m"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: old
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -27,3 +31,6 @@ jobs:
           for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
           ollama pull "$OLLAMA_MODEL"
       - run: python tests/corrections_real.py
+      - name: Not slower than main
+        if: always()
+        run: python tests/offline_speed.py "$PWD/old" "$PWD"

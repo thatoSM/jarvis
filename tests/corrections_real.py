@@ -52,6 +52,11 @@ OTHERS = [
 ]
 # (the lesson, the request in a new conversation, what the answer or action must hold)
 AGAIN = [
+    (("Open the game launcher.", "opened Epic Games", "open Steam"), "Fire up my game launcher.", r"steam"),
+    (("Take a note about the meeting.", "saved under general", "meetings go under work"), "Take a note that the meeting moved to Friday.", r"\bwork\b"),
+    (("Convert ten pounds.", "converted money", "pounds means weight, give kilograms"), "Convert twenty pounds for me.", r"\b9(?:\.\d+)?\b|kilogram|\bkg\b"),
+    (("How do I say hello in Sesotho?", "sawubona, which is Zulu", "dumela"), "What's hello in Sesotho again?", r"dumela"),
+    (("Tell me about Mercury.", "talked about the planet", "Mercury means the metal"), "Tell me something about mercury.", r"metal|liquid|element|thermometer"),
     (("Open my music.", "opened YouTube", "open Spotify"), "Could you put my music app on?", r"spotify"),
     (("How far is it to Durban?", "gave miles", "give distances in kilometres"), "How far is the moon from the earth?", r"kilomet|\bkm\b"),
     (("Open my notes.", "opened Notepad", "open OneNote"), "Get my notes open for me.", r"onenote|one note"),

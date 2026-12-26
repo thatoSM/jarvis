@@ -290,7 +290,7 @@ LIVE_LANGUAGE = os.getenv("LIVE_LANGUAGE", "en-US").strip()  # the language Live
 
 
 PC_NEEDS_INTERNET = "I can't look at your screen or use your PC offline. That needs Gemini and the internet."  # what the local model says instead of pretending to look at or click the screen
-LOCAL_PC_PROMPT = (" You have no tools to look at the screen, click or type: that needs Gemini and internet. "
+LOCAL_PC_PROMPT = (" You can open and start any app, also the browser, with open_app. You have no tools to look at the screen, click or type: that needs Gemini and internet. "
                    f"If asked to, say exactly: {PC_NEEDS_INTERNET} Never claim you saw or did anything on the PC or in the browser, "
                    "and never write a tool name in your reply.")
 
