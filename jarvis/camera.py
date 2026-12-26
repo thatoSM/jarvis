@@ -9,15 +9,21 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 from . import config
+from . import result as res
 from .winproc import NO_WINDOW
 
 HOLD, COOLDOWN, SCROLL_EVERY = 0.6, 1.5, 0.5
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task"
 GESTURES = {"Open_Palm": "stop", "Closed_Fist": "mute", "Victory": "next", "Pointing_Up": "up", "Thumb_Down": "down"}
-MISSING = "The camera parts are not installed yet. Open the app, press Camera and agree to the download."
+MISSING = "The camera parts are not installed (about 200 MB). Say \"turn on the camera\" and I will offer the download."
+# Windows notes here which app has the webcam now (a stop time of 0 means "still using it")
+USE_KEY = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"
+_said = {}  # how often each problem has been said, so the same line is never repeated
+_installing = ""
 
 
 def _flag():
@@ -42,6 +48,133 @@ def installed() -> bool:
 
 def missing() -> str:
     return "" if installed() else MISSING
+
+
+def app_name(entry: str) -> str:
+    """'Microsoft.WindowsCamera_8wekyb3d8bbwe' or 'C:#Program Files#Zoom#Zoom.exe' -> what you call it."""
+    if entry.startswith("Microsoft.WindowsCamera"):
+        return "the Camera app"
+    if "#" in entry:
+        return entry.split("#")[-1].rsplit(".", 1)[0]
+    return entry.split("_")[0].split(".")[-1]
+
+
+def holder() -> str:
+    """The name of another app that has the webcam right now, or "". Windows gives it to one at a time."""
+    if sys.platform != "win32" or config.UNDER_TEST:
+        return ""
+    import ctypes
+    import winreg
+    ticks = ctypes.windll.kernel32.GetTickCount64
+    ticks.restype = ctypes.c_ulonglong
+    boot = time.time() - ticks() / 1000  # an app that crashed before the last restart still looks "in use"
+    for path in (USE_KEY, USE_KEY + r"\NonPackaged"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as apps:
+                for i in range(winreg.QueryInfoKey(apps)[0]):
+                    entry = winreg.EnumKey(apps, i)
+                    name = app_name(entry)
+                    if name.lower().startswith(("python", "jarvis", "nonpackaged")):
+                        continue  # that is our own camera program
+                    try:
+                        with winreg.OpenKey(apps, entry) as one:
+                            began = winreg.QueryValueEx(one, "LastUsedTimeStart")[0] / 1e7 - 11644473600
+                            ended = winreg.QueryValueEx(one, "LastUsedTimeStop")[0]
+                    except OSError:
+                        continue
+                    if ended == 0 and began >= boot:
+                        return name
+        except OSError:
+            continue
+    return ""
+
+
+def _times(problem: str) -> int:
+    _said[problem] = _said.get(problem, -1) + 1
+    return _said[problem]
+
+
+def busy(app: str):
+    """Another app holds the webcam. A different answer each time; None once it has been closed for you."""
+    n = _times("busy")
+    if n == 0:
+        line = f"Close {app}, it is holding the webcam."
+    elif app == "the Camera app" and n == 1:
+        from . import confirm
+        if (no := confirm.permission("The Camera app still has the webcam. Close it for you?")) is not None:
+            return no
+        subprocess.run(["taskkill", "/IM", "WindowsCamera.exe", "/F"], capture_output=True, creationflags=NO_WINDOW)
+        time.sleep(1.0)
+        if not holder():
+            return None
+        line = "I could not close it. Please use the X at the top right of the Camera app."
+    else:
+        lines = (f"{app[:1].upper()}{app[1:]} has not let go. Quit it fully, check the icons by the clock, then ask again.",
+                 f"Still blocked by {app}. Restarting the PC will free the camera if closing it does not.")
+        line = lines[n % 2]
+    return res.failed(line, "camera_busy", say=line)
+
+
+def _offer():
+    """The parts are missing: say so and ask once, by voice, whether to download them."""
+    global _installing
+    from . import confirm
+    n = _times("missing")
+    if _installing:
+        line = ("The camera parts are still downloading. I'll tell you when the camera is on.",
+                "Not finished yet. It is about 200 MB, so give it a few minutes.")[n % 2]
+        return res.ok(line, "the download is running", say=line)
+    question = ("The camera parts are not installed. Download them now, about 200 MB?",
+                "I still cannot see without those 200 MB of camera parts. Start the download?",
+                "Say yes and I fetch the camera parts myself. Shall I?")[n % 3]
+    if (no := confirm.permission(question)) is not None:
+        if no.reason != "user_no":
+            return no
+        line = ("Okay, no download. The camera stays off.", "Fine, leaving the camera off.")[n % 2]
+        return res.refused(line, "user_no", say=line)
+    _installing = "Starting the download..."
+    threading.Thread(target=_finish_install, daemon=True, name="camera-install").start()
+    line = "Downloading them now. I'll tell you when the camera is on."
+    return res.ok(line, "the download started", say=line)
+
+
+def _finish_install():
+    global _installing
+    from .tools import timers  # the same voice that says a timer is done
+    try:
+        problem = install(lambda step: print(f"({step})"))
+    finally:
+        _installing = ""
+    timers._notify(problem or turn_on().say)
+
+
+def turn_on():
+    """"Turn on the camera": says "on" only when it really is, else what is in the way."""
+    from . import features
+    if not installed():
+        features.set_on("camera", False)
+        return _offer()
+    if (app := holder()) and (problem := busy(app)) is not None:
+        features.set_on("camera", False)
+        return problem
+    features.set_on("camera", True)
+    if not start():
+        features.set_on("camera", False)
+        return res.failed("I could not start the camera.", "not_started", say="I could not start the camera.")
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        now = status()
+        if now["error"]:
+            features.set_on("camera", False)
+            shutdown()
+            line = now["error"][:1].upper() + now["error"][1:].rstrip(".") + "."
+            return res.failed(line, "camera_error", say=line)
+        if picture_file().exists():
+            _said.clear()
+            return res.ok("The camera is on.", "a picture arrived", say="The camera is on.")
+        time.sleep(0.2)
+    line = "The camera is still starting. Give it a few seconds."
+    return res.ok(line, "the camera program was started", say=line)
 
 
 def status(now=None) -> dict:
@@ -176,9 +309,14 @@ def main() -> int:
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         if not camera.isOpened():
             raise RuntimeError("I could not open a camera")
+        looked = 0.0
         hands, last, saved, label, start_at = Gestures(), "", 0.0, "", time.monotonic()
         while _flag().exists():
             ok, frame = camera.read()
+            if time.monotonic() - looked >= 2:  # another app taking it gives blocked pictures, not an error
+                looked = time.monotonic()
+                if app := holder():
+                    raise RuntimeError(f"Close {app}, it is holding the webcam")
             if not ok:
                 raise RuntimeError("the camera stopped giving pictures")
             now = time.monotonic()
@@ -194,7 +332,8 @@ def main() -> int:
                 _status(gesture=last)
             time.sleep(max(0.0, 0.1 - (time.monotonic() - now)))  # ten looks a second is plenty for a hand
     except Exception as err:
-        _status(error=str(err)[:160])
+        app = holder()
+        _status(error=f"Close {app}, it is holding the webcam" if app else str(err)[:160])
         return 1
     finally:
         if camera is not None:

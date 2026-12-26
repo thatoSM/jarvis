@@ -206,6 +206,8 @@ class Api:
                 self._installing = "Starting the download..."
             threading.Thread(target=self._install_camera, daemon=True, name="app-camera").start()
             return self._installing
+        if app := camera.holder():
+            return f"Close {app}, it is holding the webcam."
         features.set_on("camera", True)
         return "" if camera.start() else "I could not start the camera."
 

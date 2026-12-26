@@ -66,6 +66,10 @@ def start_background():
 
 
 def _set(name, label, value):
+    forced = os.getenv(f"FEATURE_{name.upper()}", "").strip().lower()
+    if value and forced in ("", "1", "true", "on", "yes"):
+        if turn_on := getattr(importlib.import_module(FEATURES[name][2]), "turn_on", None):
+            return turn_on()  # it may be missing parts or blocked, so it decides what "on" means
     set_on(name, value)
     if on(name) != value:
         return res.failed(f"{label} is set in your .env file (FEATURE_{name.upper()}), so I cannot change it here.", "set in .env", "the setting")
