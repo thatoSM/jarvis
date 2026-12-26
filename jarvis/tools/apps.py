@@ -121,7 +121,7 @@ def open_app(app_name: str) -> str:
     """Open an application on the user's PC by its name, like 'notepad', 'chrome', 'spotify' or 'word'.
 
     Args:
-        app_name: The plain name of the app, as it appears in the Start Menu.
+        app_name: Its plain name, as in the Start Menu.
     """
     app_name = clean_name(app_name)
     key = app_name.strip().lower()

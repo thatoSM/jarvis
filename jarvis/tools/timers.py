@@ -133,15 +133,15 @@ def _say_duration(seconds):
 
 
 def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open_website: str = "", at: str = "", every: str = "") -> str:
-    """Start a countdown timer, or a reminder at a clock time (at). Jarvis says out loud when it ends, also after a restart. It cannot
-    click, type or open an app then, only one website.
+    """Start a countdown timer, or a reminder at a clock time (at). Jarvis says out loud when it ends. It can then
+    open one website and nothing else.
 
     Args:
         minutes: How many minutes, for example 0.5.
         seconds: How many extra seconds.
         label: Its name, or what to remind the user of ('call the dentist').
         then_open_website: Full address (https://...) to open when it ends.
-        at: Instead of minutes: HH:MM (the next time it is that late) or YYYY-MM-DD HH:MM. Call get_time first for 'tomorrow' or a weekday.
+        at: Instead of minutes: HH:MM or YYYY-MM-DD HH:MM. Call get_time first for 'tomorrow' or a weekday.
         every: 'day' or 'week' repeats a reminder that has a clock time.
     """
     label, at, total = label.strip(), at.strip(), float(minutes) * 60 + float(seconds)

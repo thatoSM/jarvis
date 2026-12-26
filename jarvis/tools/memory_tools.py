@@ -27,14 +27,12 @@ def remember_fact(key: str, value: str) -> str:
 
 
 def learn_correction(about: str, wrong: str, right: str) -> str:
-    """Learn from a mistake of yours, so it does not happen again. Call it whenever the user's latest message sets you straight,
-    in any words: you got something wrong, or they tell you what they meant, use or want instead of what you just said or did.
-    Call it before the tool that puts it right, never instead of it. Not for a new request, thanks or a follow-up question.
-    Never put a password or card number in it.
+    """Learn from a mistake of yours, so it does not happen again: call it as soon as the user sets you straight, before the tool that
+    puts it right. Not for a new request, thanks or a follow-up question. Never put a password or card number in it.
 
     Args:
         about: The request that went wrong, in the user's own earlier words
-        wrong: What you said or did that was wrong, short
+        wrong: What you said or did, short
         right: What it should have been, short, from the user's words
     """
     req = confirm.current()

@@ -146,7 +146,7 @@ def function_declarations(tools=None):
         if props:  # Gemini rejects an object schema with no properties
             decl["parameters"] = {
                 "type": "OBJECT",
-                "properties": {k: {"type": v["type"].upper(), "description": v["description"],
+                "properties": {k: {**v, "type": v["type"].upper(),
                                    **({"items": {"type": v["items"]["type"].upper()}} if "items" in v else {})} for k, v in props.items()},
                 "required": spec["parameters"]["required"],
             }

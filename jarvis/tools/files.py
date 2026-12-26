@@ -73,11 +73,11 @@ def _none(name, all_seen):
 
 
 def find_file(name: str = "", days: int = 0) -> str:
-    """Find the user's own files on this PC by part of the name, newest first. Works offline. It sees names, folders and dates, never what is inside.
+    """Find the user's own files on this PC by part of the name, newest first. It sees names, folders and dates, not what is inside.
 
     Args:
-        name: Words from the file's name or folder, for example 'physics notes' or 'budget xlsx'. Empty = any file.
-        days: Only files changed in the last this many days, for example 1 for yesterday and today. 0 = any time.
+        name: Words from its name or folder ('physics notes', 'budget xlsx'). Empty = any file.
+        days: Only files changed in the last this many days. 0 = any time.
     """
     root = Path.home()
     if problem := fileguard.refusal_for_secret(name):
@@ -93,10 +93,10 @@ def find_file(name: str = "", days: int = 0) -> str:
 
 
 def open_file(name: str) -> str:
-    """Open one of the user's own documents, pictures, songs or videos in its normal program. Give its name; add the folder when several share it.
+    """Open one of the user's own documents, pictures, songs or videos in its normal program.
 
     Args:
-        name: The file's name, or words from it, for example 'physics notes' or 'report.docx in Downloads'.
+        name: Its name or words from it, with the folder when several share it ('report.docx in Downloads').
     """
     if overlay.show_me_on():
         return res.refused("Show-me mode is on, so I opened nothing. Tell the user where the file is.", "show_me")

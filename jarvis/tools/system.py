@@ -9,11 +9,10 @@ HOST = hostmod.Host()  # tests replace this with a fake PC
 
 
 def system_check(refresh: bool = False) -> str:
-    """Quick health check of this PC: disks, memory, graphics card heat, internet, Ollama, git projects. Use it ONLY when the
-    user asks how the computer is doing, or for a system check / system status.
+    """Quick health check of this PC. Use it ONLY when the user asks how the computer is doing, or for a system check.
 
     Args:
-        refresh: True to scan again now, False to reuse a scan from the last 5 minutes.
+        refresh: True to scan again now, False to reuse one of the last 5 minutes.
     """
     if not intent.asked_about_pc():
         return res.refused(intent.NOT_ASKED, "not_asked")
@@ -21,8 +20,7 @@ def system_check(refresh: bool = False) -> str:
 
 
 def system_details(topic: str, filter: str = "") -> str:
-    """Details about this PC found by scanning it. Topics: health, apps, services, startup, disks, memory, gpu,
-    temperatures, network, tools (Python, Ollama, WSL, git), repos (the user's git projects).
+    """Details about this PC found by scanning it (tools = Python, Ollama, WSL, git; repos = the user's git projects).
 
     Args:
         topic: One of health, apps, services, startup, disks, memory, gpu, temperatures, network, tools, repos.
