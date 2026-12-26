@@ -60,6 +60,11 @@ class Base(unittest.TestCase):
 
 
 class ByName(Base):
+    def test_one_look_at_a_page_does_not_slow_every_later_check(self):
+        pc._last_dom = True
+        pc.forget_screen()
+        self.assertFalse(pc._last_dom)
+
     def test_a_click_in_the_middle_looks_for_the_next_name_again(self):
         app = self.app(Window("YouTube", [(10, 10, "hyperlink", "Beta Squad"), (10, 30, "button", "Home"), (10, 50, "button", "Menu")]))
         app.on_click["Beta Squad"] = lambda: app.windows.update(YouTube=[(20, 20, "tab item", "Videos"), (1, 1, "button", "Home"), (2, 2, "button", "Menu")])
