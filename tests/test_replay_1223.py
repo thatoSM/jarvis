@@ -15,7 +15,7 @@ import numpy as np
 
 import replay
 import test_live_drops as drops
-from jarvis import actionlog, bargein, config, confirm, conversation, enrol, hearing, live, localcmd, main, names, speakerid, stopflag, tts, windowcmd
+from jarvis import actionlog, bargein, config, confirm, enrol, hearing, live, localcmd, main, names, speakerid, stopflag, tts, windowcmd
 from jarvis.gain import AutoGain
 from jarvis import result as res
 from jarvis.humantest import realcheck
@@ -91,11 +91,23 @@ class At1924EndedByHimself(unittest.TestCase):
         r.recv(turn_complete=True)
         self.assertTrue(r.c.ending)
 
-    def test_only_a_whole_goodbye_is_a_goodbye(self):
-        for words in realcheck.ENDINGS + ["sala hantle", "hamba kahle, Jarvis"]:
-            self.assertTrue(conversation.means_goodbye(words), words)
-        for words in realcheck.LOOKALIKES + [self.ASKED, "thanks", "okay", ""]:
-            self.assertFalse(conversation.means_goodbye(words), words)
+    def test_words_that_started_a_job_cannot_end_it_even_as_the_rest_of_them_arrives(self):
+        r = self.r
+        r.recv(said="Go to Wikipedia, search for Table Mountain,")
+        r.calls("web_lookup", site="wikipedia", search="Table Mountain")
+        r.recv(said=" and tell me how high it is.")
+        self.assertIn("NOT ENDED", r.calls("conversation_control", action="end"))
+        r.says(self.ANSWER)
+        self.assertFalse(r.c.ending)
+
+    def test_the_same_word_that_started_a_job_can_end_a_later_turn(self):
+        r = self.r
+        r.recv(said="okay")
+        r.calls("web_lookup", site="wikipedia", search="Table Mountain")
+        r.says(self.ANSWER)
+        r.recv(said="okay, I leave it at this")
+        r.calls("conversation_control", action="end")
+        self.assertTrue(r.c.ending)
 
 
 class RealcheckAt1912(unittest.TestCase):

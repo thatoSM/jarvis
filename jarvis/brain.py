@@ -6,7 +6,7 @@ from google.genai import types
 
 import time
 
-from . import checkpoint, config, confirm, connectivity, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
+from . import checkpoint, config, confirm, connectivity, conversation, geminilog, intent, memory, offline, request, screenread, speechclean, thinking, verify
 from .ollama_brain import OllamaBrain
 from . import stopflag
 from .browser import lookup
@@ -68,7 +68,7 @@ class GeminiBrain:
             history=history,
             config=types.GenerateContentConfig(
                 system_instruction=config.system_prompt(),
-                tools=[request.recorded(f) for f in ALL_TOOLS],  # the SDK runs these itself: each keeps the request's record
+                tools=[*(request.recorded(f) for f in ALL_TOOLS), conversation.end_conversation],  # the SDK runs these itself: each keeps the request's record
                 # PC control chains many calls (look, click, type, look...); the SDK stops at 10 by default
                 automatic_function_calling={"maximum_remote_calls": config.PC_MAX_STEPS},  # a dict: the SDK turns it into AutomaticFunctionCallingConfig
             ),

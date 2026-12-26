@@ -5,19 +5,8 @@ import re
 
 from . import identity
 
-END_PHRASES = {
-    "thats all", "that is all", "that will be all", "thats it", "thanks", "thank you", "cheers",
-    "stop listening", "nothing else", "no thanks", "never mind", "nevermind", "goodbye", "bye",
-}
-
-
 def words(text):
     return re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("’", "'")).replace("'", "").split()
-
-
-def is_end_phrase(text):
-    """"That's all", "thanks Jarvis", "stop listening"... (whole sentence, so "thanks, what time is it" is NOT an end)."""
-    return " ".join(w for w in words(text) if w != "jarvis") in END_PHRASES
 
 
 def looks_like_echo(heard, said):

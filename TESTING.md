@@ -6,7 +6,7 @@ Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the fi
 
 1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 15 s.
 2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 15 s.
-3. Say "ight that's it, you can go off". Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
+3. Say "nah I'm sorted", "I'm out, later" or "I leave it at this" (any words you like). Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
 4. Say "that's it, that's the one". Pass: the line stays open.
 5. End again, and speak within 5 s of the goodbye. Pass: he carries on and remembers what you were talking about.
 
@@ -197,7 +197,7 @@ Both Gemini and Ollama now stream: Jarvis starts talking when the first sentence
 2. Say "hey jarvis, tell me a long story". Talk over him with "wait, what time is it". **Expected:** he goes silent, **one** voice answers the time, no second voice, and he does **not** ask whether to continue.
 3. Say "hey jarvis, what time is it", then wait for him to finish. **Expected:** a line `[state] follow-up window open for 8s: no wake word needed`. Without saying the wake word, ask "and what is the date?". **Expected:** he answers, and the window opens again.
 4. Open the window and say nothing. **Expected:** after about 8 s `[state] follow-up window closed: silence`, then `[state] waiting for the wake word`. "hey jarvis" works again.
-5. Open the window and say "that's all" (or "thanks Jarvis", "stop listening"). **Expected:** `closed: end phrase`, no reply.
+5. Open the window and say goodbye in your own words ("nah I'm sorted", "I leave it at this"). **Expected:** one short goodbye, then a 5 s window in case you carry on, then `waiting for the wake word`.
 6. Echo check, on speakers with a long answer: after he finishes, stay quiet. **Expected:** he never answers himself. If you see `[state] follow-up window closed: that was his own echo`, that is the guard working; if he answers himself instead, raise `FOLLOWUP_SETTLE=0.8` in `.env` and tell me.
 7. Old behaviour: put `FOLLOWUP_SECONDS=0` in `.env`. **Expected:** wake word needed for every question again.
 

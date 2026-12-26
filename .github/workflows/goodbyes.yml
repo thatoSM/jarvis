@@ -1,0 +1,28 @@
+name: Goodbyes
+
+# 30 ways of ending a conversation and 30 lookalikes, judged by the real offline model. The Gemini half needs a key, so it
+# runs on the PC: .\run.ps1 -Mode realcheck
+on:
+  pull_request:
+    paths: [".github/workflows/goodbyes.yml", "jarvis/conversation.py", "jarvis/ollama_brain.py"]
+  workflow_dispatch:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OLLAMA_MODEL: "qwen3.5:4b"
+      OLLAMA_FALLBACK_MODEL: "qwen3.5:4b"
+      OLLAMA_TIMEOUT: "900"
+      OLLAMA_KEEP_ALIVE: "30m"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-ci.txt
+      - run: curl -fsSL https://ollama.com/install.sh | sh
+      - run: ollama pull "$OLLAMA_MODEL"
+      - run: python -m jarvis.humantest.realcheck talk --offline
