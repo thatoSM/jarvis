@@ -308,6 +308,7 @@ def run(text: str) -> str:  # text is what you asked for; what it returns is the
 - The app's **Plugins** page lists them. Say "turn on the dice plugin": Jarvis says what it asks for and waits for your yes.
   Change the file and he asks again. "Turn off the dice plugin" needs no question.
 - A file that uses something it did not declare is never run. One that tries it while running is stopped and switched off.
+- Plugins need Gemini: the Groq backup and the offline model do not have them (their size limits are full).
 - **This is not a sandbox.** The checks catch mistakes and plain misbehaviour; someone who sets out to get round them in
   Python may manage it. Only turn on code you have read or trust.
 
