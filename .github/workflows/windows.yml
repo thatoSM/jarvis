@@ -92,6 +92,9 @@ jobs:
       - name: Daily 30 practice window - can it be shown and read
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_practice_smoke.py
+      - name: Test modes leave nothing open - programs, windows, also when the test is killed
+        shell: cmd
+        run: .\venv\Scripts\python.exe tests\windows_testmode_smoke.py
       - name: The new bar - opens, keeps out of focus, processor use
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_look_smoke.py

@@ -249,11 +249,11 @@ class VoiceLoop:
         if self.barge and self.barge.interrupted:
             self._enter(State.LISTENING, "barge-in")  # no wake word and no ding: you are already talking
             self.prefix = self.barge.captured  # the recorder keeps these frames at the start of your request
-        elif answer and config.FOLLOWUP_SECONDS > 0:
-            self.last_answer = answer
+        elif config.FOLLOWUP_SECONDS > 0:  # also after a failure: say it again without "hey Jarvis"
+            self.last_answer = answer or ""
             # after a goodbye only a moment, in case you carry on
             self.window_seconds = min(config.FOLLOWUP_SECONDS, config.END_LINGER_SECONDS) if ended else config.FOLLOWUP_SECONDS
-            self._enter(State.FOLLOWUP, "reply finished")  # the mic stayed closed until reply() returned, so he never heard himself
+            self._enter(State.FOLLOWUP, "reply finished" if answer else "reply failed")  # the mic stayed closed until reply() returned, so he never heard himself
         else:
             self.sleep(config.SPEAK_COOLDOWN)  # same echo guard before the wake word listens again
             self._enter(State.IDLE, "reply finished" if answer else "reply failed")

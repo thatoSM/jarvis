@@ -30,7 +30,9 @@ JARVIS_LOCK = runtime.LOCK_PATH
 
 BACKOFF = (5, 10, 20, 40, 60)  # seconds to wait before starting a crashed Jarvis again
 FAST_CRASH_SECONDS = 60  # a Jarvis that dies sooner than this counts as a "fast crash"
-MAX_FAST_CRASHES = 5  # then we stop trying and say so, instead of restarting forever
+MAX_FAST_CRASHES = 5  # then something is really wrong: only one try every SLOW_RETRY seconds, and the log says why
+SLOW_RETRY = 600
+BLOCKED_RETRY = 5  # another Jarvis has the microphone (a test, or one you started by hand): look again this often
 CREATE_NO_WINDOW = 0x08000000  # Windows: no console window for the child
 
 log = logging.getLogger("jarvis.autostart")
@@ -173,7 +175,8 @@ class Supervisor:
         # Someone started Jarvis by hand (or the previous one is still closing): do not start a second voice
         holder = runtime.lock_holder(self.jarvis_lock)
         if holder is not None:
-            self._set("blocked", f"Another Jarvis is already running (process id {holder or '?'}). Close it, then choose Restart.")
+            if self.status != "blocked":  # said once, not at every look
+                self._set("blocked", f"Another Jarvis is already running (process id {holder or '?'}). I start again when it closes.")
             return False
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         cmd = child_command()
@@ -220,7 +223,7 @@ class Supervisor:
             self._wake.clear()
             if not self._spawn():
                 if self.status == "blocked" and not self._quit:
-                    self._wake.wait()  # wait for Restart; nothing to retry on a timer
+                    self._wake.wait(timeout=BLOCKED_RETRY)
                     continue
                 return
             started = self.clock()
@@ -247,8 +250,8 @@ class Supervisor:
             else:
                 self.fast_crashes = 0
             if self.fast_crashes >= MAX_FAST_CRASHES:
-                self._set("stopped", f"Jarvis crashed {MAX_FAST_CRASHES} times in a row (last exit code {code}). Not trying again: open the log, fix the cause, then Restart.")
-                self._wake.wait()
+                self._set("stopped", f"Jarvis crashed {MAX_FAST_CRASHES} times in a row (last exit code {code}). Open the log for the cause. I try again in {SLOW_RETRY // 60} minutes, or when you choose Restart.")
+                self._wake.wait(timeout=SLOW_RETRY)
                 continue
             delay = BACKOFF[min(self.fast_crashes, len(BACKOFF)) - 1] if self.fast_crashes else BACKOFF[0]
             self._set("waiting", f"Jarvis exited with code {code}. Starting again in {delay} s")

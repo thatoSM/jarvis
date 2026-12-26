@@ -16,6 +16,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
+GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "10"))  # seconds Gemini (text) may be silent before the next brain answers; twice that when it thinks hard. Google refuses less than 10
 GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again
 # Online ears (Gemini Live API): after "hey jarvis", Gemini hears you and answers by voice in one streaming connection.
 # Free tier: Google may use the audio to improve its products (README). Whisper + Ollama stay the offline path.
@@ -42,7 +43,7 @@ PAUSE_GIVE_UP = float(os.getenv("PAUSE_GIVE_UP", "30"))  # a pause longer than t
 # WHY 127.0.0.1 and not "localhost": Windows tries IPv6 (::1) first, Ollama does not listen there, and every request
 # waits for that to fail before using IPv4.
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").replace("//localhost", "//127.0.0.1")  # not named OLLAMA_HOST: Ollama itself reads that one, in a different format
-OLLAMA_FALLBACK_MODEL = os.getenv("OLLAMA_FALLBACK_MODEL", "llama3.2:3b")  # 3B: small enough to share the 6GB card with Whisper
+OLLAMA_FALLBACK_MODEL = os.getenv("OLLAMA_FALLBACK_MODEL", "llama3.2:3b")  # only used when OLLAMA_MODEL is not downloaded
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "60s")  # Ollama frees the VRAM this long after the last question
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")  # small (about 270 MB), runs on Ollama for local notes search
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))  # first request also loads the model into VRAM
@@ -171,8 +172,8 @@ def offline_verdict() -> dict:
         return {}
 
 
-# The offline brain: your .env wins, then the measurement, else the small model that is known to fit beside Whisper.
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL") or offline_verdict().get("model") or OLLAMA_FALLBACK_MODEL
+# The offline brain: your .env wins, then the measurement, else qwen3.5:4b (what does not fit on the card runs on the processor).
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL") or offline_verdict().get("model") or "qwen3.5:4b"
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX") or offline_verdict().get("num_ctx") or 4096)  # bigger = more video memory
 # The name and voice picked in the app (data/identity.json) win over .env. With no file nothing here changes.
 from . import identity  # noqa: E402  (needs DATA_DIR above)

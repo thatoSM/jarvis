@@ -25,7 +25,7 @@ try:
 except ImportError:
     from tests import test_commands  # noqa: F401
 
-from jarvis import brain as brain_module, config, confirm, encyclopedia, facts, gpumanager, localcmd, memory, modelbench, offline, offline40  # noqa: E402
+from jarvis import ollama_api, brain as brain_module, config, confirm, encyclopedia, facts, gpumanager, localcmd, memory, modelbench, offline, offline40  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain, local_tool_functions  # noqa: E402
 
 Card = namedtuple("Card", "name temp_c used_mb total_mb")
@@ -60,17 +60,49 @@ class ModelChoice(unittest.TestCase):
         modelbench.save_verdict(row("qwen3.5:4b", 5700), folder / "offline-model.json")
         with mock.patch.object(config, "DATA_DIR", folder):
             self.assertEqual(config.offline_verdict()["model_mb"], 3789)
-            self.assertTrue(gpumanager.fits("qwen3.5:4b", card(1900), gaming=False)[0])
+            self.assertTrue(gpumanager.fits("qwen3.5:4b", card(1800), gaming=False)[0])
             self.assertFalse(gpumanager.fits("qwen3.5:4b", card(2200), gaming=False)[0])
 
-    def test_no_room_means_the_small_model_answers(self):
-        brain = OllamaBrain.__new__(OllamaBrain)
-        brain.model = brain.preferred = "qwen3.5:4b"
-        brain.host = "http://127.0.0.1:1"
-        with mock.patch("jarvis.gpu.read", return_value=card(2800)), mock.patch.object(OllamaBrain, "_on_card", return_value=False), \
-                mock.patch("jarvis.gpumanager.game_running", return_value=False), mock.patch("builtins.print"):
-            self.assertIsNone(brain._pick_model())
-        self.assertEqual(brain.model, config.OLLAMA_FALLBACK_MODEL)
+    def layers(self, used, temp=50, game=False, loaded=False):
+        """num_gpu as Ollama is told it, or "all"."""
+        with mock.patch("jarvis.gpu.read", return_value=card(used)._replace(temp_c=temp)), mock.patch.object(ollama_api, "_loaded", return_value=loaded), \
+                mock.patch.object(ollama_api, "_blocks", return_value=32), mock.patch("builtins.print"), \
+                mock.patch("jarvis.gpumanager.game_running", return_value=game), mock.patch.object(config, "offline_verdict", return_value={"model": "qwen3.5:4b", "model_mb": 3700}):
+            return ollama_api.options("qwen3.5:4b").get("num_gpu", "all")
+
+    def test_the_card_is_never_overfilled_and_a_hot_card_or_a_game_gets_none(self):
+        self.addCleanup(ollama_api._placed.clear)
+        self.assertEqual(self.layers(1000), "all")
+        for used in range(0, 6144, 50):
+            ollama_api._placed.clear()
+            got = self.layers(used)
+            on_card = 3700 * (1 if got == "all" else got / 32)
+            self.assertLessEqual(on_card, max(0, gpumanager.LIMIT_MB - used), f"{used} MB in use: {got} layers")
+        self.assertEqual(self.layers(500, temp=88), 0)
+        self.assertEqual(self.layers(500, game=True), 0)
+
+    def test_a_loaded_model_is_not_moved_because_of_its_own_memory(self):
+        ollama_api._placed.clear()
+        self.addCleanup(ollama_api._placed.clear)
+        first = self.layers(3500)
+        self.assertGreater(first, 0)
+        self.assertEqual(self.layers(5800, loaded=True), first)
+
+    def test_a_stopped_ollama_is_started_once_without_a_window(self):
+        tries = []
+
+        def reach(*_a, **_k):
+            tries.append(1)
+            if len(tries) in (1, 2):
+                raise OSError("refused")
+            return mock.Mock()
+        with mock.patch.object(config, "UNDER_TEST", False), mock.patch("jarvis.packs.ollama_exe", return_value="ollama"), mock.patch("builtins.print"), \
+                mock.patch.object(ollama_api, "_started_at", float("-inf")), mock.patch.object(ollama_api.subprocess, "Popen") as popen, \
+                mock.patch.object(ollama_api.urllib.request, "urlopen", side_effect=reach), mock.patch.object(ollama_api.time, "sleep"):
+            self.assertTrue(ollama_api.start())
+            self.assertTrue(ollama_api.start())
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args[0][0], ["ollama", "serve"])
 
     def test_the_local_model_gets_no_page_tools_and_no_internet_tools_offline(self):
         names = [f.__name__ for f in local_tool_functions()]
@@ -78,7 +110,7 @@ class ModelChoice(unittest.TestCase):
         brain = OllamaBrain()
         offline.set_offline(True)
         self.addCleanup(offline.set_offline, False)
-        sent = [t["function"]["name"] for t in brain._request_body([], None)["tools"]]
+        sent = [t["function"]["name"] for t in brain._request_body([])["tools"]]
         self.assertNotIn("web_search", sent)
         self.assertNotIn("search_studystash", sent)
         self.assertIn("search_notes", sent)

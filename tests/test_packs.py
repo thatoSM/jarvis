@@ -53,16 +53,16 @@ class Disk(unittest.TestCase):
 
     def test_storage_lists_sizes_and_what_the_pack_would_add(self):
         self.whisper(packs.SMALL_WHISPER, 100)
-        self.ollama("llama3.2:3b", 2000)
+        self.ollama("qwen3.5:4b", 2000)
         with mock.patch.object(packs, "has_nvidia_gpu", return_value=True):
             found = packs.storage()
         rows = {r["key"]: r for r in found["rows"]}
-        self.assertEqual((rows["whisper_small"]["bytes"], rows["llama"]["bytes"]), (100, 2005))
-        self.assertTrue(rows["llama"]["removable"])
+        self.assertEqual((rows["whisper_small"]["bytes"], rows["qwen"]["bytes"]), (100, 2005))
+        self.assertTrue(rows["qwen"]["removable"])
         self.assertFalse(rows["whisper_big"]["installed"])
         self.assertIn("1.6 GB", rows["whisper_big"]["size"])
-        self.assertNotIn(packs.PARTS["llama"][0], [name for name, _ in found["add"]])
-        self.assertNotIn("qwen", rows)  # an extra you do not have is not listed
+        self.assertNotIn(packs.PARTS["qwen"][0], [name for name, _ in found["add"]])
+        self.assertNotIn("llama", rows)  # an extra you do not have is not listed
 
     def test_remove_deletes_that_part_only(self):
         self.whisper(packs.SMALL_WHISPER)

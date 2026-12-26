@@ -114,9 +114,9 @@ class WakeLoopFollowUpTests(unittest.TestCase):
                                   "wake", "record(timeout=None)", "reply(two)", "wake"])
         self.assertNotIn("follow-up", printed)
 
-    def test_a_failed_reply_does_not_open_the_window(self):
-        events, _ = self.run_loop(["one"], [None])
-        self.assertEqual(events, ["wake", "record(timeout=None)", "reply(one)", "wake"])
+    def test_after_a_failed_reply_you_can_say_it_again_without_the_wake_word(self):
+        events, _ = self.run_loop(["one", "one again", None], [None, "Yes."])
+        self.assertEqual(events, ["wake", "record(timeout=None)", "reply(one)", "record(timeout=8.0)", "reply(one again)", "record(timeout=8.0)", "wake"])
 
 
 class OneReplyAtATimeTests(unittest.TestCase):

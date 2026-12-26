@@ -164,4 +164,11 @@ if ($doctorFailed) {
     Write-Host "SETUP NOT FINISHED: fix the [FAIL] lines above, then run setup again (or just: .\venv\Scripts\python.exe -m jarvis.doctor)." -ForegroundColor Red
     exit 1
 }
+# Asked only of a person at the keyboard, and only while it is not installed yet
+if (-not $env:CI -and -not [Console]::IsInputRedirected -and -not (Get-ScheduledTask -TaskName "Jarvis autostart" -ErrorAction SilentlyContinue)) {
+    if ((Read-Host "Start Jarvis by itself when you log in, with no window? (y/n)") -match "^\s*y") {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+        if ($LASTEXITCODE -ne 0) { Write-Host "Not installed. Everything else is; try again later with .\install-autostart.ps1" -ForegroundColor Yellow }
+    }
+}
 Write-Host "Setup finished. Start Jarvis with:  .\run.ps1  (say hey jarvis; .\run.ps1 -Menu to pick a mode)" -ForegroundColor Green
