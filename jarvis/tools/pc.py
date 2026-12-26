@@ -756,6 +756,22 @@ def _type_refusal(text: str, x: int, y: int, press_enter: bool = False, clear: b
 _safe_typed = None
 _my_words = []  # what Jarvis typed lately: replacing that needs no question
 SAFE_TYPED_SECONDS = 30.0
+
+
+def _remember_words(text: str) -> None:
+    _my_words.append(_squash(text))
+    del _my_words[:-50]
+
+
+def _only_mine(held: str) -> bool:
+    """Is all of this text what Jarvis typed lately? Anything left over is yours."""
+    if held in _my_words:
+        return True
+    for words in sorted((w for w in _my_words if len(w) > 3), key=len, reverse=True):  # a short word could be a piece of yours
+        held = held.replace(words, "")
+    return not held
+
+
 _KEEPS_FOCUS = ("backspace", "ctrl+a", "delete", "del")  # keys after which the cursor is still in that box
 
 
@@ -785,7 +801,7 @@ def _type_reason(text, x, y, press_enter=False, clear=False):
     if clear and el is not None and el[2] in EDITOR_KINDS and fileguard.is_editor(title) and not fileguard.ours(title) \
             and not fileguard.new_and_empty(title):
         return "clear: " + title + " did not write"  # wiping a field that holds text we did not write
-    if clear and not _is_safe_field(el) and (held := _squash((fastpc.field(x, y) or {}).get("text"))) and held not in _my_words:
+    if clear and not _is_safe_field(el) and (held := _squash((fastpc.field(x, y) or {}).get("text"))) and not _only_mine(held):
         return "replace"
     return None
 
@@ -864,8 +880,7 @@ def _do_type(text, x, y, press_enter=False, clear=False) -> str:
         fileguard.mark_ours(front_window(el))  # from now on this document holds only text we wrote
     global _safe_typed
     _safe_typed = (front_window(el), time.monotonic()) if _is_safe_field(el) else None
-    _my_words.append(_squash(text))
-    del _my_words[:-50]
+    _remember_words(text)
     if fastpc.on() and not overlay.show_me_on() and (done := _type_checked(text, x, y, press_enter, clear)) is not None:
         return done
     return _call("Type", {"text": text, "loc": [int(x), int(y)], "clear": bool(clear), "press_enter": bool(press_enter)})
@@ -1304,6 +1319,7 @@ def pc_type_window(window: str, text: str) -> str:
             return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result.", "not_read_back")
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
         return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
+    _remember_words(text)
     if _is_notepad(title):
         fresh = fileguard.new_and_empty(title)
         if fresh:

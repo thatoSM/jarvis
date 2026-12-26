@@ -155,6 +155,11 @@ class Honest(Base):
             self.assertIn('Replace what is in "Page"', self.asked[0])
             pc._my_words.append(pc._squash("my own words"))
             self.assertIsNone(pc._type_reason("new", 10, 10, clear=True))
+            pc._remember_words("a second line")
+            box["text"] = "my own words\na second line"  # typed in two goes: still all his
+            self.assertIsNone(pc._type_reason("new", 10, 10, clear=True))
+            box["text"] += " and yours"
+            self.assertEqual(pc._type_reason("new", 10, 10, clear=True), "replace")
 
     def test_a_password_box_refuses_every_way_of_putting_text_in(self):
         with mock.patch.object(fastpc, "field", lambda *a: {"password": True}):
