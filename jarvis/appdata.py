@@ -9,7 +9,7 @@ import time
 from . import config, failures, gpumanager, memory, trace
 from .winproc import NO_WINDOW
 
-PARTS = ("pc", "history", "why", "logs", "memory", "rules", "phone", "storage", "settings", "help")
+PARTS = ("pc", "fans", "history", "why", "logs", "memory", "rules", "phone", "storage", "privacy", "settings", "help")
 SAMPLE_EVERY = 60  # one line a minute in the timeline
 KEEP_DAYS = 7
 PC_WORDS = r"\b(pc|computer|processor|cpu|graphics|gpu|ram|memory|disk|drive|storage|fan|temperature|hot|battery|screen|network|driver|bios)\b"
@@ -24,7 +24,7 @@ def state() -> dict:
         saved = json.loads(_state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
-    return {"used": [p for p in saved.get("used", []) if p in PARTS], "all": bool(saved.get("all"))}
+    return {"used": [p for p in saved.get("used", []) if p in PARTS], "all": bool(saved.get("all")), "earth": bool(saved.get("earth"))}
 
 
 def _save(value):
@@ -46,6 +46,12 @@ def show_all(on: bool) -> dict:
     value["all"] = bool(on)
     _save(value)
     return value
+
+
+def set_earth(on: bool) -> None:
+    value = state()
+    value["earth"] = bool(on)
+    _save(value)
 
 
 def visible() -> list:
@@ -172,11 +178,35 @@ def sensors(run=_run) -> dict:
     return {"cpu_temp": round(max(cpu), 1) if cpu else None, "fans": fans}
 
 
+_net = None  # (time, bytes received, bytes sent) at the last reading
+_board = (0.0, {})
+
+
+def network(now, counters=None):
+    """[MB/s down, MB/s up] since the last call; None on the first one."""
+    global _net
+    if counters is None:
+        import psutil
+        counters = psutil.net_io_counters()
+    last, _net = _net, (now, counters.bytes_recv, counters.bytes_sent)
+    if not last or now <= last[0]:
+        return None
+    return [max(0, _net[i] - last[i]) / (now - last[0]) / 1024 ** 2 for i in (1, 2)]
+
+
+def _sensors_now_and_then(every=15):
+    """Asking for temperatures starts PowerShell, so not on every reading."""
+    global _board
+    if time.monotonic() - _board[0] > every or not _board[0]:
+        _board = (time.monotonic(), sensors())
+    return _board[1]
+
+
 def live(gpu=None, board=None) -> dict:
     import psutil
     mem, disk = psutil.virtual_memory(), psutil.disk_usage("C:\\" if sys.platform == "win32" else "/")
     gpu = gpu_read() if gpu is None else gpu
-    board = sensors() if board is None else board
+    board = _sensors_now_and_then() if board is None else board
     return {"cpu": psutil.cpu_percent(interval=0.1), "ram_used": mem.used / 1024 ** 3, "ram_total": mem.total / 1024 ** 3,
             "disk_free": disk.free / 1024 ** 3, "disk_total": disk.total / 1024 ** 3, "gpu": gpu,
             "cpu_temp": board.get("cpu_temp"), "fans": board.get("fans") or [],

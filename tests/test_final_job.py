@@ -176,7 +176,7 @@ class TwoLists(Base):
 
     def test_everything_finished_is_on_but_the_phone(self):
         with mock.patch.object(features, "_saved", lambda: {}), mock.patch.dict("os.environ", {}, clear=True):
-            self.assertEqual({n for n in features.FEATURES if not features.on(n)}, {"phone"})
+            self.assertEqual({n for n in features.FEATURES if not features.on(n)}, {"phone", "camera"})
 
 
 class AnyApp(Base):
