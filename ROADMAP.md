@@ -88,7 +88,7 @@ Status: `todo`, `doing`, `done (PR #)`.
 | # | Item | Status |
 |---|------|--------|
 | 16 | Review, correct and delete saved facts by voice | done: "what do you know about me", "change fact 1 to ...", "forget fact 1" (yes/no). Voice NOT TESTED |
-| 17 | Opt-in mistake log, and "fix that", which saves a test case | done: `MISTAKE_LOG=1` for "that was wrong"; "fix that, it should be ..." saves a test case in data/ |
+| 17 | Learning from corrections | done: tell him in any words what was wrong and what was right. The model saves it in data\learned-corrections.jsonl and uses it the next time (this replaced the fixed phrases "that was wrong" and "fix that") |
 | 18 | Action history, with undo where possible | done: "what did you do", "undo that"; written to disk only with `ACTION_LOG=1` |
 
 ## Checkpoint (after phase 4)

@@ -15,26 +15,26 @@ from jarvis import config, failures, mistakes
 class Recording(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        for name, value in (("DATA_DIR", self.dir), ("MISTAKE_LOG", False), ("RECORD_FAILURES", True),
-                            ("MISTAKE_LOG_FILE", self.dir / "m.jsonl"), ("TEST_CASES_FILE", self.dir / "t.jsonl"),
+        for name, value in (("DATA_DIR", self.dir), ("RECORD_FAILURES", True),
+                            ("CORRECTIONS_FILE", self.dir / "c.jsonl"),
                             ("ACTION_LOG_FILE", self.dir / "a.jsonl")):
             patch = mock.patch.object(config, name, value)
             patch.start()
             self.addCleanup(patch.stop)
         failures._ring.clear()
-        mistakes.last = ("what is on my screen", "a maths question")
+        mistakes.note("what is on my screen", "a maths question")
 
     def test_off_by_default_nothing_is_kept(self):
         self.assertFalse(config._flag("RECORD_FAILURES_UNSET_FOR_TEST", False))
         with mock.patch.object(config, "RECORD_FAILURES", False):
             self.assertIsNone(failures.start(mic=None))
-            mistakes.wrong()
+            mistakes.save("that is not it", "what is on my screen", "a maths question", "an email")
         self.assertFalse(failures.folder().exists())
 
     def test_saves_only_the_last_30_seconds(self):
         for _ in range(40 * failures.RATE // failures.BLOCK):
             failures.feed(np.ones(failures.BLOCK, dtype=np.int16))
-        mistakes.wrong()
+        mistakes.save("that is not it", "what is on my screen", "a maths question", "an email")
         (saved,) = failures.folder().iterdir()
         with wave.open(str(saved / "last-30s.wav")) as f:
             self.assertAlmostEqual(f.getnframes() / f.getframerate(), 30.0, delta=0.1)

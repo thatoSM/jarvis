@@ -5,7 +5,7 @@ import re
 _KINDS = {"save": r"saved|noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
 _PC = {"pc_click", "pc_press", "pc_type", "pc_type_window", "pc_use", "pc_tabs"}
-_DOERS = {"save": _PC | {"remember_fact", "add_note"}, "remove": _PC | {"forget_fact", "delete_note", "clear_chat_history"}, "send": _PC}
+_DOERS = {"save": _PC | {"remember_fact", "add_note", "learn_correction"}, "remove": _PC | {"forget_fact", "delete_note", "clear_chat_history"}, "send": _PC}
 _ALL = "|".join(_KINDS.values())
 _CLAIM = re.compile(
     rf"\bI(?:'ve|'m| have| am)?(?:\s+(?!you\b)[\w,]+){{0,4}}?\s+(?P<a>{_ALL})\b"                      # I have securely saved
@@ -19,7 +19,7 @@ _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
-            "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "find_file"}  # request.LOOKS (which imports this)
+            "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "find_file", "learn_correction"}  # request.LOOKS (which imports this)
 _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did) (?:you|we)\b", re.I)
 UNSURE = "I tried, but I can't confirm it worked."
 LINES = {"act": UNSURE, "save": UNSURE, "remove": UNSURE, "send": UNSURE,

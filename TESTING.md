@@ -1053,3 +1053,11 @@ Voices come only from Google's fixed list and stock Piper voices. There is no wa
 1. "Hey Jarvis, which files did I change today?" **Expected:** real names from your folders, newest first.
 2. "Open <the name of one of your documents>." **Expected:** it opens. If several fit, he asks which one. Say a name with "password" in it: he refuses.
 3. "Remind me at <two minutes from now> to drink water." Close Jarvis, wait three minutes, start him again. **Expected:** "While I was off, you missed: drink water at ...".
+
+## Learning from corrections (3 min, NOT TESTED on a real PC)
+1. Say "hey Jarvis, open my music". Whatever he opens, say in your own words that it should be another app ("nah, my music is on Spotify").
+2. He puts it right. Then run `Get-Content data\learned-corrections.jsonl -Tail 1`: one line with what went wrong and what is right.
+3. Restart Jarvis and say "hey Jarvis, open my music" again. He should open the right one the first time, online and offline.
+4. "Delete my logs" and then "yes" makes him forget all corrections.
+
+A correction never changes a safety rule: he still asks before send, pay and delete, and never touches passwords or .env.

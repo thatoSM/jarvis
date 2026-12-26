@@ -307,28 +307,32 @@ CHESS_PROMPT = (" Chess: you cannot judge a move yourself, so never praise, sugg
                 "from what it says, short, in your own words. If it says NOT JUDGED, say that or ask which move they mean.")
 
 
-def system_prompt(local: bool = False) -> str:
-    return identity.show(_system_prompt(local))
+# last in the instructions: a small model puts the thing right and forgets to learn from it when this stands further up
+LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any words (you got something wrong, or they tell you what they meant, "
+                "use or want instead of what you just said or did), call learn_correction first, and in the same turn also do it right. "
+                "Doing it right without that call means the same mistake next time.")
 
 
-def _system_prompt(local: bool = False) -> str:
-    """Base prompt plus saved facts, so Jarvis knows the user from the first message.
+def system_prompt(local: bool = False, asked: str = "") -> str:
+    return identity.show(_system_prompt(local, asked))
+
+
+def _system_prompt(local: bool = False, asked: str = "") -> str:
+    """Base prompt plus saved facts and your corrections, so Jarvis knows the user from the first message.
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
-    from . import memory, offline  # imported here to avoid loading sqlite until needed
+    from . import memory, mistakes, offline  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
     base = SYSTEM_PROMPT + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
-    if not facts:
-        return base
-    return base + "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+    if facts:
+        base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
+    return base + mistakes.lessons(asked, mistakes.LOCAL if local else mistakes.ONLINE) + LEARN_PROMPT
 
 
 ACTION_LOG = _flag("ACTION_LOG", False)  # OFF: the history of what Jarvis did lives in memory only
 ACTION_LOG_FILE = DATA_DIR / "actions.jsonl"
-MISTAKE_LOG = _flag("MISTAKE_LOG", False)  # OFF: "that was wrong" records nothing
-MISTAKE_LOG_FILE = DATA_DIR / "mistakes.jsonl"
-RECORD_FAILURES = _flag("RECORD_FAILURES", False)  # OFF: 1 = "that was wrong" saves the last 30 s of sound and log, on this PC only
-TEST_CASES_FILE = DATA_DIR / "test-cases.jsonl"  # written only when you say "fix that ..."
+CORRECTIONS_FILE = DATA_DIR / "learned-corrections.jsonl"  # what you corrected, used the next time (jarvis/mistakes.py)
+RECORD_FAILURES = _flag("RECORD_FAILURES", False)  # OFF: 1 = correcting him also saves the last 30 s of sound and log, on this PC only
 FORCE_OFFLINE = False  # set by --offline and the offline test
 
 
