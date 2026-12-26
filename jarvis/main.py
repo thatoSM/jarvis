@@ -453,19 +453,15 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
     if live:
-        from . import chesscoach
         from .live import LiveVoiceLoop
         live.local_handler = localcmd.try_plain  # whole-sentence commands run on the PC, Gemini's own answer for them is dropped
         live.local_matcher = localcmd.plain
-        live.local_owns = chesscoach.owns
         if "--offline" not in sys.argv:
             from . import connectivity
             live.net_check = lambda: connectivity.reachable(timeout=0.8)
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
         live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
-        live.coach = chesscoach
-        chesscoach.notify = live.say_coach if speaker else None  # "Checking." and the final verdict, never a second voice
-        # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line (the chess coach's too)
+        # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line
         live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:
             speaker.divert = live.announce

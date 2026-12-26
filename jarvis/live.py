@@ -12,7 +12,6 @@ Privacy: the mic audio of a conversation goes to Google. On the free tier Google
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
 import concurrent.futures
-import functools
 from collections import deque
 import json
 import queue
@@ -25,7 +24,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import chesspage, config, confirm, figures, gamemode, geminilog, intent, interruptlog, look, memory, mistakes, reader, sight, speakerid, status, stopflag, thinking, trace
-from . import ack, checkpoint, chesstalk, connectivity, conversation, features, request, screenread, stages, turnlog
+from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
 from . import result as res
@@ -75,25 +74,20 @@ ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
 ACK_AFTER = 1.5  # an answer not started this long after your words, with a job running: the saved "On it."
 ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need to wait for the tool call
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
-SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen"}
+SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"open_app", "open_website", "windows_search", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
-               "add_note", "list_notes", "search_notes", "remember_fact", "recall_facts", "offline_help", conversation.NAME,
+               "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
 FRAGMENT_WAIT = 3.0  # how long half an "On it." waits for its other half
-WORDS_WAIT = 1.6  # the chess coach is on: a tool call may beat your words by this much
 QUIET_EARLY, TEXT_EARLY = 0.5, 0.25  # mic quiet this long and the transcript still this long: a command need not wait the full settle
 STILL_TALKING = 0.3  # a voice this recent: you have not finished ("open YouTube ... and search cats")
 ALREADY_DONE = "Already done by the PC. Say nothing."
 SPEAKING_GRACE, SPEAKING_HOLD_MAX = 4.0, 20.0  # seconds of quiet before closing (you may pause to think); the most talk can delay it
 PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a TV must not hold it for ever)
-_IGNORE = object()
-IGNORE_HOLDS = 5.0  # seconds an ignored turn stays ignored if Google never ends it
 CHECK_AFTER, CHECK_ANYWAY = 0.5, 3.0  # words are checked on this PC once they stop, or after this long if they do not
-_TURN_END = type("TurnEnd", (), {"interrupted": False, "input_transcription": None, "output_transcription": None,
-                                 "model_turn": None, "generation_complete": False, "turn_complete": True})()
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
 # Google sometimes stops in the middle of a sentence. He is then told, once, to finish it.
 _FINISH = ('This is a message from the PC, not from the user. Your last answer stopped half way, after: "{tail}". Say only the rest of '
@@ -409,13 +403,9 @@ class _Convo:
         self.claimed_at = float("-inf")
         self.local_running = False
         self.pc_hold = False  # sound is held until we know whether these words are for this PC
-        self.deciding = False  # the chess coach is on: this PC's own hearing is being asked too
-        self.turn_waiting = False  # Google's turn ended while we were still deciding
         self.lines = 0  # lines of ours waiting to be read or being read
         self.stage = None  # timings of the request in hand (jarvis/stages.py)
         self.local_answer = ""
-        self.ignored = False  # this turn was not for him: no reply, no command, no tool, until Google ends it
-        self.ignored_at = 0.0
         # the follow-up window counts from speech this PC's own ears confirmed (only when there are ears: self.transcribe)
         self.window_from = clock()
         self.real = True  # the exchange in hand: True confirmed, False no words heard, None not checked yet
@@ -582,7 +572,7 @@ class LiveSession:
         self._down_until = 0.0
         self.net_check = None  # main.py sets it: a quick "is there internet?", asked while a conversation runs
         self.lost_internet = False
-        self.verdict_clips = {}  # word -> "Mistake." in the Live voice
+
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
@@ -597,8 +587,8 @@ class LiveSession:
         self._spoken_text, self._spoken_until = "", float("-inf")  # his last finished answer, kept until 3 s after it has played
         self.local_speak = None  # main.py sets it: speaks a sentence with the local voice
         self.local_matcher = None  # main.py sets it (localcmd.matches): would the PC do these words? Looks only
-        self.local_owns = None  # main.py sets it: words whose answer only this PC may give (chess)
-        self.coach = None  # main.py sets it (jarvis/chesscoach.py): while it listens, this PC's own hearing is used too
+
+
         self.one_voice = False  # main.py sets it: our own lines are read by the Live voice, the local voice is the backup
         self._reader = None
         self._running = None  # (loop, conversation, say) of the conversation in progress
@@ -647,22 +637,10 @@ class LiveSession:
         if self._player is not None:
             self._player.clear()
 
-    def say_coach(self, text):
-        """The coach speaks by itself ("Checking.", a final verdict): in his Live voice, else only on the subtitles."""
-        if self.announce(text, verdict=True) is None:
-            print(f"(live: no conversation to say it in: {text})")  # one voice: never the local one instead
-            if self.captions is not None:
-                self._show(text)
-
     def _show(self, text):
-        """Put a line on the captions. A chess verdict also carries a fuller explanation that is shown, not spoken."""
-        more = getattr(text, "caption", "")
-        if more:
-            self.captions.live_reply(more, _speaking_time(more), full=True)
-        else:
-            self.captions.live_reply(text, _speaking_time(text))
+        self.captions.live_reply(text, _speaking_time(text))
 
-    def announce(self, text, verdict=False):
+    def announce(self, text):
         """Any thread: have `text` read by the Live voice. A future to wait on, or None (no conversation: speak it yourself)."""
         running = self._running
         if running is None or not self.one_voice or self._reader is None:
@@ -674,7 +652,7 @@ class LiveSession:
         except RuntimeError:
             pass
         try:
-            return asyncio.run_coroutine_threadsafe(self._line(convo, text, say, caption=True, verdict=verdict), loop)
+            return asyncio.run_coroutine_threadsafe(self._line(convo, text, say, caption=True), loop)
         except RuntimeError:  # the conversation has just ended
             return None
 
@@ -701,19 +679,18 @@ class LiveSession:
         if last is not None and last.started is not None and (last.ends > at or (last is convo.answer and not last.complete)):
             self._cut = (last, max(0.0, at - last.started), at)
 
-    def _queue_line(self, convo, text, say, verdict=False):
+    def _queue_line(self, convo, text, say):
         """On the loop: read `text` as a task of its own."""
-        task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True, verdict=verdict))  # the subtitle always shows it
+        task = asyncio.get_running_loop().create_task(self._line(convo, text, say, caption=True))  # the subtitle always shows it
         convo.tool_tasks.add(task)
         task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
 
-    async def _line(self, convo, text, say, caption=False, verdict=False):
+    async def _line(self, convo, text, say, caption=False):
         """Read one line in the Live voice; the local voice only when Google cannot or has not started in time."""
         self._lines.add(asyncio.current_task())
         asyncio.current_task().add_done_callback(self._lines.discard)
         convo.lines += 1
         convo.deadline = None
-        ready = self.clock()
         before = stopflag.stopped_at()
 
         def stopped():  # a stop said after this line was asked for (an old stop must not swallow a timer)
@@ -746,39 +723,20 @@ class LiveSession:
                     if self._turn is not None:
                         self._turn["end"] = max(self._turn["end"] or 0.0, self.clock())
                     self._last_audio_end = self.clock()
-                word, rest = ack.split_verdict(text) if verdict else ("", text)
-                clip = self.verdict_clips.get(word, b"")
-                if clip:  # the verdict at once, in his voice; the details follow as soon as they are checked
-                    for i in range(0, len(clip), RECV_RATE // 5):  # 100 ms pieces, so a stop can still empty the queue
-                        play(clip[i:i + RECV_RATE // 5])
-                    say(f"[voice] {word!r} clip at +{self.clock() - ready:.2f}s after the verdict was ready")
-                else:
-                    rest = text
-                # WHY a sentence at a time: nothing is played until it has been checked, so short pieces start sooner
-                parts = [x for x in re.split(r"(?<=[.?!])\s+", rest) if x] if verdict else [rest]
-                for number, part in enumerate(parts, 1):
-                    if stopped():
-                        break
-                    asked = self.clock() - ready
-                    try:
-                        await self._reader.read(part, play, say)
-                    except reader.NotSaid as err:
-                        if heard:
-                            say(f"(live: reading stopped: {err})")
-                        elif verdict or identity.voice() or await asyncio.to_thread(connectivity.reachable):
-                            say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
-                            if self.captions is not None:
-                                self._show(text)
-                        else:
-                            say(f"(live: no internet, the local voice reads it: {err})")
-                            self._reading = False
-                            await asyncio.to_thread(self.say_local, text)
-                        break
-                    if verdict:
-                        marks = getattr(self._reader, "marks", {})
-                        say(f"[voice] part {number}/{len(parts)}: asked at +{asked:.2f}s, Google's first sound "
-                            f"+{marks.get('sound', 0.0):.2f}s, checked and playing +{marks.get('checked', 0.0):.2f}s, "
-                            f"all received +{self.clock() - ready - asked:.2f}s")
+                try:
+                    if not stopped():
+                        await self._reader.read(text, play, say)
+                except reader.NotSaid as err:
+                    if heard:
+                        say(f"(live: reading stopped: {err})")
+                    elif identity.voice() or await asyncio.to_thread(connectivity.reachable):
+                        say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
+                        if self.captions is not None:
+                            self._show(text)
+                    else:
+                        say(f"(live: no internet, the local voice reads it: {err})")
+                        self._reading = False
+                        await asyncio.to_thread(self.say_local, text)
                 while player.busy() and not stopped():
                     await asyncio.sleep(0.05)
         finally:
@@ -946,12 +904,6 @@ class LiveSession:
                     if not self.ack_clip and config.LIVE_ACK_TEXT:
                         async with self._line_lock:
                             self.ack_clip = ack.load(self.model) or await ack.record(self._reader, self.model, say)
-                    for word in ack.VERDICTS:
-                        if word not in self.verdict_clips:
-                            async with self._line_lock:  # taken one word at a time: a verdict can go in between
-                                clip = ack.load(self.model, word) or await ack.record(self._reader, self.model, say, word)
-                            if clip:
-                                self.verdict_clips[word] = clip
                 except Exception as err:
                     say(f"(live: the line reader could not connect yet: {describe(err)})")
             warm = asyncio.create_task(warm_up())
@@ -1089,7 +1041,7 @@ class LiveSession:
                 req = convo.request
                 slow = convo.screen_seen or "get_time" in convo.acting or (req is not None and (req.problem() or req.figures or req.apart))  # checked whole
                 whole = not slow or (_WHOLE.search(convo.held_text) and now - convo.held_at >= HOLD_MAX)
-                if convo.held_since is not None and now - convo.held_since >= (HOLD_MAX if whole else HOLD_FAILED) and not convo.deciding:
+                if convo.held_since is not None and now - convo.held_since >= (HOLD_MAX if whole else HOLD_FAILED):
                     self._release(player, convo, say)
                     convo.turn_done = True  # Google may never close this turn: without this the line would stay open
                 if convo.answer_due is not None and now >= convo.answer_due:
@@ -1100,7 +1052,7 @@ class LiveSession:
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
                 if (convo.deadline is not None and now > convo.deadline and not player.busy() and not convo.tool_running
-                        and not waiting_for_google and not self._owes_answer(convo) and not convo.lines and not convo.deciding
+                        and not waiting_for_google and not self._owes_answer(convo) and not convo.lines
                         and not convo.waiting
                         and not convo.confirming
                         and not self._still_speaking(convo, now)):
@@ -1289,7 +1241,7 @@ class LiveSession:
     # --- is it really you? ---
     def _confirm_due(self, convo, now, say, ending=False):
         """Have this PC's own ears listen to what Google wrote down. Only words they hear keep the line open."""
-        if (self.transcribe is None or convo.confirming or convo.deciding or convo.turn_confirmed
+        if (self.transcribe is None or convo.confirming or convo.turn_confirmed
                 or len(convo.user_text) <= convo.checked_len):
             return
         still = now - (convo.last_user_text_at or now)
@@ -1396,13 +1348,8 @@ class LiveSession:
         heard = convo.last_voice_at > float("-inf")
         return self.local_matcher is not None and heard and quiet >= QUIET_EARLY and still >= TEXT_EARLY
 
-    def _coach_on(self):
-        return self.coach is not None and self.coach.listening()
-
     def _maybe_pc(self, convo):
         """Might this PC be about to answer these words itself? Then not one sound of Gemini's is played yet."""
-        if convo.deciding:
-            return True
         if convo.local_handled or convo.request is not None or convo.relay is not None or self.local_matcher is None:
             return False
         text = self._utterance(convo)
@@ -1410,14 +1357,13 @@ class LiveSession:
             return convo.answer.started is None  # his sound came before your words did
         if convo.local_due is None:
             return False
-        return self._coach_on() or self.local_matcher(text) or bool(self.local_owns and self.local_owns(text))
+        return bool(self.local_matcher(text))
 
     def _local_due(self, convo, player, now, say):
         """Your words have settled: a command the PC knows is done here (no model) and Gemini's own tool call and answer for
         these words are dropped, so nothing runs or is said twice. Words that do not fully match stay with Gemini, and so does
-        everything once Gemini has already run a tool for them. While the chess coach is on, this PC's own hearing of the
-        same words is asked too, and Gemini waits until that is back."""
-        if convo.local_due is None or convo.local_handled or convo.deciding or stopflag.is_stopped() or not self._local_ready(convo, now):
+        everything once Gemini has already run a tool for them."""
+        if convo.local_due is None or convo.local_handled or stopflag.is_stopped() or not self._local_ready(convo, now):
             return
         convo.local_due = None
         text = self._utterance(convo)
@@ -1425,102 +1371,12 @@ class LiveSession:
             return
         if self._try_resume(convo, player, say):
             return
-        if self._coach_on() and self.transcribe is not None:
-            # a command this PC knows by name ("open notepad") needs no second hearing
-            if not (self.local_matcher and self.local_matcher(text) and not self.coach.owns(text)):
-                self._decide_chess(convo, player, text, say)
-                return
         if self.local_matcher is None:
             if self.local_handler is None or (convo.answer.started is not None and not convo.drop_audio):
                 return  # without a way to look first, an answer that has started is never taken over
         elif not self.local_matcher(text):
             return
         self._take(convo, player, text, say, self.local_handler)
-
-    def _decide_chess(self, convo, player, text, say):
-        """Ask this PC's own ears, then: the coach's words are the coach's (no other tool may run for them), else carry on."""
-        def decide(mine):
-            mine, job = mine or "", None
-            try:
-                job = self.coach.heard(text, mine)
-                if job is not None:
-                    say(f"(live: chess. Google heard {text!r}, this PC heard {mine!r})")
-                elif not any(self.coach.for_him(t) for t in (text, mine) if t):
-                    say(f"(live: not for me, so no answer: {text!r})")
-                    return _IGNORE  # the coach is on and this was not said to him
-            except Exception as err:
-                say(f"(live: the second hearing failed: {err})")
-                if self.coach.owns(text):
-                    job = self.coach.heard(text, "")
-            if job is None and self.local_matcher and self.local_matcher(text):
-                return lambda: self.local_handler(text)
-            return job
-        sure = getattr(self.coach, "sure", None)
-        self._ask_both(convo, player, text, say, decide, first=sure and functools.partial(sure, text))
-
-    def _ask_both(self, convo, player, text, say, decide, first=None):
-        """Hear the sentence on this PC, then do what `decide(its words)` says: a job, _IGNORE, or None (leave it to him)."""
-        audio = b"".join(list(self._recent))  # taken now: a finished turn empties it
-        convo.deciding = True
-        convo.tools_active += 1
-        convo.tool_running = True
-        convo.deadline = None
-
-
-        async def run():
-            job = None
-            try:
-                if first is not None:  # Google's words may be enough: then this PC does not hear it a second time
-                    try:
-                        job = await asyncio.to_thread(first)
-                    except Exception as err:
-                        say(f"(live: reading the board failed: {err})")
-                if job is not None:
-                    say(f"(live: chess. Google heard {text!r})")
-                    convo.checked_len = len(convo.user_text)
-                    self._heard_as(convo, None, self.clock())
-                else:
-                    try:
-                        mine = await asyncio.to_thread(self._hear, audio)  # "" = no words, None = could not listen
-                    except Exception as err:
-                        say(f"(live: the second hearing failed: {err})")
-                        mine = None
-                    job = decide(mine)
-                    convo.checked_len = len(convo.user_text)
-                    self._heard_as(convo, "" if job is _IGNORE else mine, self.clock())
-            finally:
-                convo.deciding = False
-                convo.tools_active -= 1
-                convo.tool_running = convo.tools_active > 0
-            try:
-                if job is _IGNORE:
-                    self._ignore(convo, player)
-                elif job is not None:
-                    self._take(convo, player, text, say, lambda _words: job())
-                else:
-                    self._release(player, convo, say)
-            finally:
-                if convo.turn_waiting:  # Google's turn ended while we listened: finish it now
-                    convo.turn_waiting = False
-                    await self._on_content(_TURN_END, player, convo, say)
-
-        task = asyncio.get_running_loop().create_task(run())
-        convo.tool_tasks.add(task)
-        task.add_done_callback(lambda t, c=convo: self._tool_task_done(t, c))
-
-    def _ignore(self, convo, player):
-        """Talk that is not for him: nothing is said and no tool runs for it."""
-        convo.claimed = convo.local_handled = convo.drop_audio = True
-        convo.claimed_at = self.clock()
-        convo.local_from = len(convo.user_text)
-        convo.held, convo.held_text, convo.held_since, convo.caption_queue, convo.pc_hold = [], "", None, [], False
-        convo.promise_due, convo.silent_due, convo.turn_done = None, None, True
-        convo.ignored, convo.ignored_at = True, self.clock()
-        convo.local_answer, convo.truth, convo.relay, convo.answer_due = "", None, None, None
-        self._turn = convo.stage = None  # nothing was said to him, so it is not a speed figure
-        if not convo.turn_confirmed:
-            convo.real = False
-        player.clear()
 
     def _hear(self, audio):
         if self.transcribe is None or not audio:
@@ -1610,12 +1466,7 @@ class LiveSession:
 
     def _local_finish(self, convo, text, answer, took, kind, say):
         bad = isinstance(answer, res.Result) and failed(answer)
-        own_voice = getattr(answer, "own_voice", False)  # chess: never reworded by Gemini
-        more = getattr(answer, "caption", "")
         answer = checkpoint.local(answer) if answer else ""
-        if more and answer:
-            answer = ack.Line(answer)
-            answer.caption = more
         convo.local_answer = answer
         self.local_log.append(took)
         request.log_call("local command", {}, (answer or "no answer")[:160], bad or not answer)
@@ -1631,9 +1482,9 @@ class LiveSession:
             return None
         if self.one_voice and self._reader is not None and self._running is not None:
             self._note_local(convo, text, answer, say)  # the words show at once, his voice reads them
-            self._queue_line(convo, answer, say, verdict=own_voice)
+            self._queue_line(convo, answer, say)
             return None
-        if self.local_speak is None or self.local_matcher is None or (config.LOCAL_ANSWER_VOICE == "gemini" and not own_voice):
+        if self.local_speak is None or self.local_matcher is None or config.LOCAL_ANSWER_VOICE == "gemini":
             self._have_said(convo, answer, recorded=True)
             return None
         self._note_local(convo, text, answer, say)
@@ -1659,16 +1510,6 @@ class LiveSession:
         go straight through; only a full match waits, until your words have settled."""
         began = time.monotonic()
         while True:
-            if convo.deciding:
-                await asyncio.sleep(0.02)
-                continue
-            if self._coach_on() and convo.local_due is not None and self.transcribe is not None and convo.request is None:
-                # WHY: with the coach on no tool runs for a sentence until both hearings have been looked at
-                if self._local_ready(convo, self.clock()) or time.monotonic() - began > config.LIVE_LOCAL_SETTLE + 1.5:
-                    convo.local_due = self.clock()
-                    self._local_due(convo, player, self.clock(), say)
-                await asyncio.sleep(0.02)
-                continue
             if convo.claimed or convo.local_handled:
                 while convo.local_running:
                     await asyncio.sleep(0.02)
@@ -1680,13 +1521,12 @@ class LiveSession:
             text = self._utterance(convo)
             waited = time.monotonic() - began
             if not text:
-                if not self._coach_on() or waited >= WORDS_WAIT:
-                    return False
+                return False
             elif convo.local_due is None or not self.local_matcher(text):
                 return False
             elif self._local_ready(convo, self.clock()):
                 self._local_due(convo, player, self.clock(), say)
-                if not (convo.claimed or convo.deciding):
+                if not convo.claimed:
                     return False
                 continue
             if waited > config.LIVE_LOCAL_SETTLE + 1.5:
@@ -1902,7 +1742,7 @@ class LiveSession:
             interruptlog.log("interrupted", trigger="Google sent interrupted", heard=convo.model_text.strip()[-200:])
             convo.cut_by_google = True
             # Gemini heard something while it was answering. What it already sent still plays: only YOU stopping him cuts it.
-            convo.drop_audio = convo.ignored  # the old answer is over: the next audio is the new one
+            convo.drop_audio = False  # the old answer is over: the next audio is the new one
         it = getattr(content, "input_transcription", None)
         if it is not None and it.text and _norm(convo.gate.text) == "it":
             convo.gate.clear()
@@ -1924,10 +1764,8 @@ class LiveSession:
             convo.promise_due, convo.nudged = None, False
             convo.asked_himself = convo.prompted = False
             now = self.clock()
-            if convo.ignored and now - convo.ignored_at > IGNORE_HOLDS:
-                convo.ignored = convo.drop_audio = False  # Google never ended that turn
             # WHY not on every late scrap of transcript: it would let Gemini run what the PC has just done
-            if (convo.claimed and not convo.ignored and not convo.local_running and re.search(r"[a-z0-9]", it.text, re.I)
+            if (convo.claimed and not convo.local_running and re.search(r"[a-z0-9]", it.text, re.I)
                     and (convo.turn_done or convo.last_voice_at > convo.claimed_at or now - convo.claimed_at > 1.5)):
                 convo.claimed = convo.local_handled = False
             if convo.stage is not None and (convo.stage["spoken"] is not None or convo.stage["done"] is not None):
@@ -1993,7 +1831,7 @@ class LiveSession:
                     self._on_voice(text, audio, player, convo, say)
         if getattr(content, "generation_complete", False):
             convo.generated = True
-        if getattr(content, "generation_complete", False) and not convo.deciding and not convo.pc_hold:
+        if getattr(content, "generation_complete", False) and not convo.pc_hold:
             # all his words are here (turn_complete only comes after the playing time): check them now, then play
             self._catch_own_question(convo, say)
             self._release(player, convo, say)
@@ -2001,9 +1839,6 @@ class LiveSession:
             convo.own_ack = False
             if convo.local_due is not None and self.local_matcher is not None:  # Google says you have finished: no need to wait
                 self._local_due(convo, player, max(self.clock(), convo.local_due), say)
-            if convo.deciding:
-                convo.turn_waiting = True
-                return
             self._on_voice(*convo.gate.end_turn(), player, convo, say)
             if convo.job is not None and not convo.ending and not convo.decision:
                 self._replace_job(convo, say)
@@ -2049,7 +1884,6 @@ class LiveSession:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._finish_turn(convo, say)
-            convo.ignored = False
             convo.audio_seen = False
             if (req is not None and req.handed_back and not req.final and not req.stopped and not convo.tools_active and not convo.outbox
                     and not convo.truth and convo.relay is None and convo.promise_due is None and all(_PREAMBLE.match(x) for x in req.spoken)):
@@ -2117,8 +1951,8 @@ class LiveSession:
                     player.clear()
                     convo.drop_audio = True
                     self._have_said(convo, claims_check.LINES[unproven])
-                claims = chesstalk.model_claims(convo.model_text + text)
-                if claims and not chesstalk.model_claims(convo.model_text):
+                claims = convo.relay is None and chesscoach.unchecked(convo.model_text + text, convo.request)
+                if claims and not chesscoach.unchecked(convo.model_text, convo.request):
                     self._have_said(convo, checkpoint.NO_CHESS)
                 if claims or pattern.search(convo.model_text + text) or _COORDS.search(convo.model_text + text):  # streaming: cut it off
                     player.clear()
@@ -2164,10 +1998,6 @@ class LiveSession:
             pass
         self._recent.clear()  # the next exchange starts with fresh audio
         user, model = convo.user_text.strip(), convo.model_text.strip()
-        if convo.ignored:  # not for him: nothing was answered, so nothing is shown or remembered as an answer
-            if user:
-                say(f"(live: ignored {user!r})")
-            user = model = ""
         model = claims_check.honest(convo.request, model, user)  # history must not remember a claim that was not said
         if user:
             hearing.note(user)  # "no, I said X" teaches what the sentence before it meant
@@ -2188,7 +2018,7 @@ class LiveSession:
                 self._history.append((user, model))
                 mistakes.note(user, model)  # so "that was wrong" knows what it was about in Live too
                 convo.exchanges += 1
-        if user and not convo.ignored:
+        if user:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))
         convo.decision = ""
         convo.last_words = user or convo.last_words
@@ -2246,14 +2076,14 @@ class LiveSession:
                 return
         else:
             words = self._utterance(convo)
-            if (waited < ACK_QUIET or not words or convo.local_due is not None or convo.deciding
+            if (waited < ACK_QUIET or not words or convo.local_due is not None
                     or not (web_lookup.lookup_job(words) or web_agent.web_job(words))):
                 return
         self._say_on_it(convo, player, say)
 
     def _say_on_it(self, convo, player, say):
         """Once per request, and only into silence: it never cuts into an answer or stands in for one."""
-        if (not self.ack_clip or convo.acked_clip or convo.claimed or convo.local_handled or convo.ignored or convo.ending
+        if (not self.ack_clip or convo.acked_clip or convo.claimed or convo.local_handled or convo.ending
                 or convo.answer.started is not None or convo.held or convo.waiting or convo.truth or convo.relay or player.busy()
                 or self._reading or self._local_talking or stopflag.is_stopped() or confirm.is_asking()
                 or (convo.request is not None and convo.request.spoken and not convo.answered)):
@@ -2360,8 +2190,8 @@ class LiveSession:
             convo.repeat = True
             self._have_said(convo, claims_check.LINES[unproven])
             return
-        if convo.relay is None and chesstalk.model_claims(text):
-            say(f"(live: not saying {text.strip()[:60]!r}: only the chess coach judges moves)")
+        if convo.relay is None and chesscoach.unchecked(text, convo.request):
+            say(f"(live: not saying {text.strip()[:60]!r}: Stockfish did not check it)")
             convo.repeat = True
             self._have_said(convo, checkpoint.NO_CHESS)
             return
@@ -2606,7 +2436,7 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
-        if self._turn is not None and not convo.ignored:
+        if self._turn is not None:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]
         if self._player is not None:

@@ -65,7 +65,6 @@ class CaptionModel:
         self._heard = []  # [Word]
         self._partial = False
         self._reply = []  # sentences Jarvis has started saying in this reply
-        self._full = False  # this reply is an explanation to read: it may take more lines
         self._show_reply = False
         self._until = 0.0  # visible (full strength) until this time
 
@@ -84,7 +83,7 @@ class CaptionModel:
 
     def reply_begin(self):
         with self._lock:
-            self._reply, self._full = [], False
+            self._reply = []
 
     def reply_sentence(self, text, seconds=0.0):
         """Jarvis started saying `text`; it lasts `seconds`, and the 4 s fade starts after it ends."""
@@ -93,17 +92,16 @@ class CaptionModel:
             return
         with self._lock:
             self._reply.append(text)
-            self._full = False
             self._show_reply = True
             self._until = self.clock() + max(0.0, seconds) + self.fade_after
 
-    def set_reply(self, text, seconds=0.0, full=False):
+    def set_reply(self, text, seconds=0.0):
         """Gemini Live: everything Jarvis has said so far in this answer (it grows). Replaces the sentences, keeps the same fade rules."""
         sentences = [x for x in re.split(r"(?<=[.!?])\s+", identity.show((text or "").strip())) if x]
         if not sentences:
             return
         with self._lock:
-            self._reply, self._show_reply, self._full = sentences, True, full
+            self._reply, self._show_reply = sentences, True
             self._until = self.clock() + max(0.0, seconds) + self.fade_after
 
     def clear(self):
@@ -129,14 +127,13 @@ class CaptionModel:
 
     def _reply_lines(self):
         # All sentences of this reply if they fit; otherwise only the sentence being said now (never a half-cut older one)
-        limit = max(self.max_lines, 6) if self._full else self.max_lines
         tokens = [(w, "reply") for s in self._reply for w in s.split()]
         lines = self._wrap(tokens)
-        if len(lines) <= limit:
+        if len(lines) <= self.max_lines:
             return lines
         lines = self._wrap([(w, "reply") for w in self._reply[-1].split()])
-        if len(lines) > limit:
-            lines = lines[:limit]
+        if len(lines) > self.max_lines:
+            lines = lines[:self.max_lines]
             lines[-1] = lines[-1] + [("\u2026", "reply")]  # a very long sentence: show its start, then "..."
         return lines
 
@@ -406,9 +403,9 @@ class Captions:
         if self.enabled() and text and text.strip():
             self.model.heard(words_from_text(text), final=final)
 
-    def live_reply(self, text, seconds=0.0, full=False):
+    def live_reply(self, text, seconds=0.0):
         if self.enabled():
-            self.model.set_reply(text, seconds, full)
+            self.model.set_reply(text, seconds)
 
     def clear(self):
         """A stop: the words on the bar go at once."""

@@ -126,26 +126,13 @@ class YourChessSentences(Base):
         board = chess.Board()
         for san in ("e4", "e5"):
             board.push_san(san)
-        self.assertEqual(chesscoach.parse_move("Ng3.", board), [])  # never the g pawn
-        self.assertEqual(chesscoach.parse_move("N B3.", board), [])  # never the b pawn
-        self.assertEqual([board.san(m) for m in chesscoach.parse_move("knight to C3.", board)], ["Nc3"])
+        self.assertEqual(chesscoach.find_moves("Ng3.", board), [])  # never the g pawn
+        self.assertEqual(chesscoach.find_moves("N B3.", board), [])  # never the b pawn
+        self.assertEqual([board.san(m) for m in chesscoach.find_moves("knight to C3.", board)], ["Nc3"])
 
     def test_d5is_and_knighton_c6(self):
         self.assertTrue(reader.same("Great: pawn to d5 is the only good move. It attacks the knight on c6.",
                                     "Great: pawn to d5is the only good move. It attacks the knighton c6."))
-
-    def test_push_the_d_pawn_is_for_the_coach(self):
-        self.front("Repertoire Drill - Google Chrome")
-        for said in ("I'm going to push the D pawn one step forward.", "Yeah, so my move is D4.", "Okay, I played bishop on F to D3."):
-            self.assertTrue(chesscoach.owns(said), said)
-
-    def test_spar_starts_the_coach_and_other_apps_are_left_alone(self):
-        with mock.patch.object(features, "on", lambda name: False):
-            self.front("Repertoire Drill - Google Chrome")
-            self.assertTrue(chesscoach.listening())
-        self.front("Untitled - Notepad")
-        self.assertFalse(chesscoach.listening())  # with everything on by default, chatter elsewhere is not swallowed
-        self.assertFalse(chesscoach.owns("Take the knight out of the box"))
 
 
 class TwoLists(Base):

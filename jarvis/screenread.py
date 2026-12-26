@@ -510,11 +510,9 @@ def _model_stream(images, prompt):
         yield chunk.text or ""
 
 
-def chess_refusal(question: str, title: str) -> str:
-    """No move advice from a picture, whatever the page: only the chess coach judges moves, where chesspage.py allows it."""
-    if refusal := chesspage.picture_refusal(title):
-        return refusal
-    return chesspage.CHESS_PICTURE if chesstalk.is_move_talk(question) else ""
+def chess_refusal(title: str) -> str:
+    """No move advice from a picture, whatever the page: only Stockfish judges moves, where chesspage.py allows it."""
+    return chesspage.picture_refusal(title)
 
 
 def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, title=None):
@@ -526,7 +524,7 @@ def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, titl
         on_sentence(refusal)
         return refusal
     front = (title or sight.foreground_title)()
-    if chess := chess_refusal(question, front):
+    if chess := chess_refusal(front):
         on_sentence(chess)
         return chess
     why = sight.picture_block(front)
@@ -608,7 +606,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     if game := gamemode.why():
         return res.refused(f"Nothing was looked at: {game}.", "game_mode", f"Nothing was looked at: {game}.")
     front = (title or sight.foreground_title)()
-    if chess := chess_refusal(question, front):
+    if chess := chess_refusal(front):
         return res.refused(chess, "sensitive", chess)
     why = sight.picture_block(front)
     if why:

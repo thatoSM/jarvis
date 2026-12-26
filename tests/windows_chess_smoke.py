@@ -69,14 +69,14 @@ def main():
         print(f"ready in {time.monotonic() - began:.1f}s, {len(chesscoach._cache[found.board.fen()]['moves'])} extra moves scored")
         for _ in range(3):
             began = time.monotonic()
-            reply = chesscoach.try_local("my move is bishop c4", "my move is bishop c4")
+            reply = chesscoach.answer("bishop c4")
             took = time.monotonic() - began
             print(f"verdict in {took:.3f}s: {reply}")
-        assert reply.status == "ok" and chesscoach._last["mine"][0].uci() == "f1c4", str(reply)  # the move judged; the words no longer name it
+        assert reply.status == "ok" and chesscoach._facts["move"].uci() == "f1c4", str(reply)  # the move judged; the words no longer name it
         assert took < 1.0, f"the text took {took:.2f}s"
         open_.append(show(folder, "person", "Play mxolisi_m (1532) • lichess.org", f"<p>mxolisi_m 1532</p>{MOVES}"))
         assert not chesscoach.step()
-        refused = chesscoach.try_local("hint", "hint")
+        refused = chesscoach.answer()
         print("person:", refused.say)
         assert refused.say == chesspage.PERSON and chesscoach._engine["it"] is None and not chesscoach._cache
         print("chess: OK")

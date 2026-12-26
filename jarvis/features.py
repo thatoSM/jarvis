@@ -126,12 +126,9 @@ def jobs(t: str, original: str = ""):
         yield job
     for name, (_, _, module) in FEATURES.items():
         if on(name):
-            if job := importlib.import_module(module).job(t, original):
+            job_of = getattr(importlib.import_module(module), "job", None)  # the chess coach has none: the model calls it as a tool
+            if job_of and (job := job_of(t, original)):
                 yield job
-    if not on("chess"):
-        from . import chesscoach
-        if job := chesscoach.off_job(t, original):
-            yield job
 
 
 def try_local(t: str, original: str = ""):

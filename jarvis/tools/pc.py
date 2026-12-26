@@ -419,7 +419,7 @@ def _read_screen(dom: bool, cap: int) -> str:
     _spent["ours"] += time.perf_counter() - after
     plain = plain_text(text)
     if chesspage.chess_title(front_window()):
-        plain = "(Chess page: the moves are hidden from you. Never suggest or judge a chess move.)\n" + chesspage.without_moves(plain)
+        plain = "(Chess page: the moves are hidden from you. For anything about the game call chess_coach.)\n" + chesspage.without_moves(plain)
     return res.ok(_cap(plain, cap), "the screen was read")
 
 

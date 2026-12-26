@@ -1,14 +1,14 @@
 """Gate: moments from logs\\jarvis.log of 24 December. Names and tab titles are changed: this repository is public.
 
 Each class is one moment. Every pull request must pass these."""
-import asyncio
+
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import replay
-from jarvis import chesscoach, chesstalk, config, features, gamemode, gpumanager, screenread, sight, turnlog, winfocus
+from jarvis import config, features, gamemode, gpumanager, screenread, sight, turnlog, winfocus
 from jarvis import confirm
 from jarvis import result as res
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
@@ -25,44 +25,6 @@ def data_dir(test):
     folder = tempfile.TemporaryDirectory()
     test.addCleanup(folder.cleanup)
     patched(test, config, "DATA_DIR", Path(folder.name))
-
-
-class At1307Comma(unittest.TestCase):
-    def test_a_comma_after_a_filler_word_is_still_a_command(self):
-        for said in ("Okay, close the tab that you just created.", "So, um, what time is it", "Hey, Jarvis, open the browser"):
-            self.assertTrue(chesstalk.is_for_him(said), said)
-
-    def test_a_follow_up_or_complaint_is_never_ignored(self):
-        for said in ("You didn't close the tab. It's still open.", "Still.", "No, that's the wrong tab.", "It didn't work.",
-                     "You haven’t done it"):
-            self.assertTrue(chesstalk.is_for_him(said), said)
-
-    def test_talk_to_someone_else_is_still_left_alone(self):
-        for said in ("Looking at him in that video he must be saying maybe I should tell her", "new clothes. Chatting with her and, you know."):
-            self.assertFalse(chesstalk.is_for_him(said), said)
-
-
-class At1307Coach(unittest.TestCase):
-    """The coach had been switched on by hand, and the browser showed an ordinary page."""
-
-    def setUp(self):
-        data_dir(self)
-        features.set_on("chess", True)
-
-    def front(self, title):
-        patched(self, sight, "foreground_title", lambda: title)
-
-    def test_off_in_every_other_app_even_when_switched_on_by_hand(self):
-        self.front("Some song - video site - Google Chrome")
-        self.assertFalse(chesscoach.listening())
-        self.assertFalse(chesscoach.owns("is that a good move"))
-        self.assertIsNone(chesscoach.job("what is the best move"))
-
-    def test_on_over_a_chess_page_and_off_again_after_it(self):
-        self.front("Analysis board • lichess.org - Google Chrome")
-        self.assertTrue(chesscoach.listening())
-        self.front("Inbox - Google Chrome")
-        self.assertFalse(chesscoach.listening())
 
 
 class At1110GameClosed(unittest.TestCase):
@@ -157,15 +119,6 @@ class At1306Tabs(unittest.TestCase):
         first = self.r.calls("pc_tabs", action="switch", names=["Zephyr"])
         self.assertIn("The closest is", first)
 
-
-class At1307Speed(unittest.TestCase):
-    def test_an_ignored_turn_is_not_a_speed_figure(self):
-        r = replay.Replay(self)
-        r.s._turn = turnlog.new(0.0)
-        r.s._turn["first"] = 0.19
-        r.s._ignore(r.c, r.p)
-        self.assertIsNone(r.s._turn)
-        self.assertIsNone(r.c.stage)
 
 
 if __name__ == "__main__":

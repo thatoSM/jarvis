@@ -182,16 +182,14 @@ class Matching(unittest.TestCase):
         for words in ("Open Notepad.", "open youtube", "what time is it", "switch to Chrome", "minimise", "maximise Notepad",
                       "close window", "close Notepad", "new tab", "close tab", "play", "pause the music", "next song",
                       "type Hello there in Notepad.", "turn on chess coach",
-                      "turn on chess code", "coach me"):  # off: he says so and offers to turn it on
+                      "turn on chess code"):
             self.assertTrue(localcmd.matches(words), words)
         for words in ("open youtube and search cats", "open you", "open youtube and search", "close it", "close the deal",
                       "close youtube", "minimise that", "switch to light mode", "play me a song about cats", "tell me a joke"):
             self.assertFalse(localcmd.matches(words), words)
-        self.patch(sight, "foreground_title", lambda: "Inbox - Google Chrome")
-        self.assertFalse(localcmd.matches("hint"), "no chess page in front: the coach is off")
 
     def test_features_match_only_while_on(self):
-        for name, words in (("chess", "hint"), ("control", "volume 30"), ("control", "lock the pc"), ("rules", "game mode on")):
+        for name, words in (("control", "volume 30"), ("control", "lock the pc"), ("rules", "game mode on")):
             features.set_on(name, True)
             self.assertTrue(localcmd.matches(words), words)
 

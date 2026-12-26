@@ -55,10 +55,8 @@ jobs:
           cache: pip
       - name: Install the libraries
         run: python -m pip install -r requirements.txt playwright
-      - name: Download the voice
-        run: python -m piper.download_voices en_GB-alan-medium --download-dir voices
       - name: Whole games in ${{ matrix.channel }}
         timeout-minutes: 20
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -u tests\spar_real.py windows --spar spar-page --channel ${{ matrix.channel }} --timing
+        run: python -u tests\spar_real.py windows --spar spar-page --channel ${{ matrix.channel }}

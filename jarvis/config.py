@@ -295,9 +295,9 @@ LOCAL_PC_PROMPT = (" You have no tools to look at the screen, click or type: tha
                    "and never write a tool name in your reply.")
 
 
-CHESS_PROMPT = (" Chess: you are not a chess engine. Never say you use Stockfish, and never judge, praise, suggest or predict a chess move, "
-                "also not from a picture or a move list. Moves are judged only by the chess coach on this PC; if asked, say to turn on "
-                "the chess coach.")
+CHESS_PROMPT = (" Chess: you cannot judge a move yourself, so never praise, suggest or predict one from your own knowledge, a picture or a "
+                "move list. Whenever the user says anything about a chess game on the screen, in any words, call chess_coach and answer "
+                "from what it says, short, in your own words. If it says NOT JUDGED, say that or ask which move they mean.")
 
 
 def system_prompt(local: bool = False) -> str:

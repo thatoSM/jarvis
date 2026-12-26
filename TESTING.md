@@ -872,7 +872,7 @@ Close your own Notepad, Calculator and YouTube first, and do not touch the mouse
 
 It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.
 
-## Chess coach (NOT TESTED on a real PC)
+## Chess (NOT TESTED on a real PC)
 
 ```powershell
 cd "C:\Users\Ryzen 5 PC\projects\jarvis"
@@ -881,31 +881,18 @@ git pull
 .\run.ps1 -Mode chess-setup
 .\run.ps1
 ```
-1. Say "turn on chess coach". It only acts while a chess page is in front: switch to another tab and talk about a move, and he answers as usual.
-2. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
+1. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
    The tab's name must start with "Repertoire drill; SPAR; ply=" and the number must go up with every move.
-3. Say "my move is knight f3 because it develops". Expected: only the verdict word and one short reason, on the subtitle bar and spoken. Time it: the aim is under 2 s.
-4. Say "why", "hint", "hint", "coach me", "how many moves have I found".
-5. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black, saying each move.
-6. **Refusals.** Open any game between two people (for example on lichess.org/tv) and say "hint": Jarvis must refuse. Do the same on a BOT's game.
-7. **Leaving.** Switch to another window and say "hint": it must say your game page is not in front.
-8. **One voice.** In a Live conversation say a move, then "open Notepad": only his normal voice, never two voices at once.
-9. **Why.** After a verdict say "why": one or two sentences. Say "show me the line" for the moves.
-10. **Wrong move.** Name a move that does not fit the board: he reads it again, then says "I can't see the latest board."
-11. **Coach off.** Turn it off, then ask "is knight c3 okay?": he says the coach is off and offers to turn it on.
+2. Talk normally: "I'm thinking of putting my rook on h2", "what about just h2", "was that any good?", "why?", "give me a small hint".
+   Expected: he answers in his own words, and the log shows `[tool] chess_coach` before every judgement.
+3. **Unsure.** Name a move that two pieces can make, then one that nobody can make: he asks which move you mean and judges nothing.
+4. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black.
+5. **Refusals.** Open any game between two people (for example on lichess.org/tv) and ask for a hint: Jarvis must refuse. Do the same on a BOT's game.
+6. **Leaving.** Switch to another window and ask about a move: he must not judge it.
+7. **Talk over him.** While he explains, say your next move: he stops and judges the new one.
+8. "Turn off chess coach" switches it off, "turn on chess coach" on again.
 
-With the coach on he ignores talk that is not chess, a command or a clear question.
-
-**Why questions (NOT TESTED on your PC).** After a verdict, ask these and check each answer against your board:
-
-1. "Why?"
-2. "Why not knight to c3?" (any move you considered)
-3. "That pawn is already defended." or "My bishop is blocked." (say one that is right and one that is wrong)
-4. While he is answering "why?", say your next move: he should stop and judge the new one (try speakers and headphones).
-
-Every answer starts with "You're right" or "No" when you stated something.
-
-**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, "why?" and every label against a
+**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, the reason and every label against a
 5-second Stockfish search (90% on the same level, 99% within one level). Speed: typical under 1 s, 95 in 100 under 1.5 s. It runs on the Windows check with a look-alike page. Speech itself is not in it.
 
 ```powershell

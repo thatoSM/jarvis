@@ -12,7 +12,7 @@ import chess
 import test_commands  # noqa: F401  (installs the offline fakes)
 
 from spar_title import spar_title
-from jarvis import chesscoach, chesspage, features, names, sight
+from jarvis import chesscoach, chesspage, features, sight
 
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
 TITLE = "Opening repertoire drill - Google Chrome"
@@ -33,7 +33,7 @@ class Words(unittest.TestCase):
     """Every square and file you name must fit."""
 
     def sans(self, said, board):
-        return [board.san(m) for m in chesscoach.parse_move(said, board)]
+        return [board.san(m) for m in chesscoach.find_moves(said, board)]
 
     def test_the_real_old_board_gives_no_verdict_for_rook_f1_to_d1(self):
         self.assertEqual(board_after(20).fen(), OLD.fen())
@@ -44,7 +44,7 @@ class Words(unittest.TestCase):
 
     def test_on_the_right_board_it_is_the_f_rook(self):
         board = board_after(24)
-        move = chesscoach.parse_move("Rook f1 to d1", board)
+        move = chesscoach.find_moves("Rook f1 to d1", board)
         self.assertEqual([m.uci() for m in move], ["f1d1"])
 
     def test_a_named_square_or_file_is_never_dropped(self):
@@ -91,7 +91,6 @@ class Coach(unittest.TestCase):
         features.set_on("chess", True)
         self.addCleanup(features.set_on, "chess", False)
         self.addCleanup(chesscoach._forget)
-        self.addCleanup(names.forget_question)
         self.title = spar_title(GAME[:24])
         for patch in (mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH), mock.patch.object(sight, "foreground_title", lambda: self.title),
                       mock.patch.object(chesscoach, "front", lambda: (1, self.title)), mock.patch.object(chesscoach, "REREADS", (0.0, 0.0))):
@@ -99,23 +98,22 @@ class Coach(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def say(self, words):
-        return chesscoach.try_local(words.lower().rstrip(".?"), words).say
+        return chesscoach.answer(words)
 
     def test_every_verdict_is_logged_with_its_board(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.say("my move is rook f1 to d1")
+            self.say("rook f1 to d1")
         self.assertIn(f"[chess] verdict: fen={board_after(24).fen()} | ply=24 | source=tab title | move=Rfd1", out.getvalue())
 
     def test_old_boards_and_bad_titles_give_no_verdict(self):
         """He is at ply 24 and names Rfd1, or at ply 28 and names h3: boards where Rfd1 is not there, or broken titles, judge nothing. A real older board where the very move you name is
         also legal (ply 22 here) cannot be told apart by its content: only reading the live title rules that out."""
-        offered = [(spar_title(GAME[:plies]), "my move is rook f1 to d1") for plies in (0, 8, 10, 18, 20)]
-        offered += [(title, "my move is rook f1 to d1") for title in (TITLE, spar_title(GAME[:24])[:100])]
+        offered = [(spar_title(GAME[:plies]), "rook f1 to d1") for plies in (0, 8, 10, 18, 20)]
+        offered += [(title, "rook f1 to d1") for title in (TITLE, spar_title(GAME[:24])[:100])]
         with mock.patch.object(chesscoach, "judge", side_effect=AssertionError("a verdict on an old board")):
             for self.title, words in offered:
-                for say in (lambda: self.say(words), lambda: chesscoach._run(lambda: chesscoach._either("rook f1 to d1", "rook d1", lambda: chesscoach.verdict("rook f1 to d1"), lambda: chesscoach.verdict("rook d1")))().say):
-                    self.assertIn(say(), ("I can't see the board.", "I can't see the latest board."), self.title)
+                self.assertIn("NOT JUDGED", str(self.say(words)), self.title)
 
 
 class Lichess(unittest.TestCase):
