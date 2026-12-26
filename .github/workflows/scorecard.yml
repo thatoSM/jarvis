@@ -11,22 +11,43 @@ on:
   workflow_dispatch:
 
 jobs:
-  score:
-    runs-on: ubuntu-latest
+  accents:
+    runs-on: windows-latest  # WHY: the wake word library and the sound library in the versions the PC has
     timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.txt
-      - run: sudo apt-get update && sudo apt-get install -y libportaudio2
       - run: pip install -r requirements.txt
-      - name: Accents, through the real wake word and Whisper
-        run: python tests/accents.py
+      - run: python tests/accents.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accents
+          path: data/accents.json
+
+  score:
+    needs: accents
+    if: always()  # without the accents the card says so
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: accents
+          path: data
       - name: The 10 points
         run: python tests/finish_line.py --seed ${{ github.run_number }}
       - name: The four lines
-        if: always()
         run: python tests/scorecard_replay.py
