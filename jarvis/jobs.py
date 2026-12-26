@@ -137,7 +137,8 @@ def search(query):
     merged = {}
     for row in itertools.zip_longest(*found):  # every engine's best first
         for hit in filter(None, row):
-            merged.setdefault(hit[2].rstrip("/"), hit)
+            if "." in (urllib.parse.urlsplit(hit[2]).hostname or ""):  # an engine's own leftover link ("v1") is no page
+                merged.setdefault(hit[2].rstrip("/"), hit)
     if merged:
         return list(merged.values())
     try:

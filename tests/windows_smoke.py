@@ -207,7 +207,7 @@ def research_search():
     finally:
         config.UNDER_TEST = was
     sites = sorted({h[2].split("/")[2] for h in hits})
-    assert len([s for s in sites if "wikipedia" not in s]) >= 3, sites
+    assert len([s for s in sites if "wikipedia" not in s]) >= 3, [h[2] for h in hits][:8]
     return f"{len(hits)} results from {len(sites)} sites: {sites[:8]}"
 
 

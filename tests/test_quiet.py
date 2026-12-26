@@ -104,7 +104,8 @@ class QuietTests(Base):
             def synthesize(self, _):
                 return [mock.Mock(audio_int16_array=np.full(100, 500, dtype=np.int16), sample_rate=16000)]
         quiet.set_dnd(True)
-        with mock.patch.object(tts.sd, "play", lambda audio, rate: played.append(int(np.abs(audio).max()))), mock.patch.object(tts.sd, "wait"):
+        with mock.patch.object(tts.sd, "play", lambda audio, rate: played.append(int(np.abs(audio).max())), create=True), \
+            mock.patch.object(tts.sd, "wait", create=True):
             speaker = tts.Speaker(voice=Voice())
             speaker.on_sentence_start = lambda sentence, seconds: shown.append(sentence)
             speaker.speak("Hello there.")

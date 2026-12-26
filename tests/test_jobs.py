@@ -62,6 +62,13 @@ class Research(Base):
         self.assertIn("Try", self.said[0])
         self.assertIsNone(jobs.report())
 
+    def test_an_engines_leftover_link_is_not_a_result(self):
+        def engine(name, query):
+            return [("junk", "", "https://v1/next"), ("page", "", "https://example.com/geysers")]
+
+        with mock.patch.object(config, "UNDER_TEST", False), mock.patch.object(jobs, "_engine", engine):
+            self.assertEqual([url for _, _, url in jobs.search("geysers")], ["https://example.com/geysers"])
+
     def test_it_searches_again_until_the_pages_answer_and_reads_only_chosen_ones(self):
         searched, written = [], []
 
