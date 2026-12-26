@@ -2,6 +2,12 @@
 
 Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the first time because of downloads).
 
+## Is he finished? (the scorecard)
+
+1. After an evening of normal use: `.\run.ps1 -Mode scorecard`. It takes about a minute and prints your 10 points, each PASS, FAIL or UNPROVEN, then four lines from your own logs: no hang-ups, no false "done", under 1 in 10 actions failed, nothing asked twice. Each miss is listed, so you can tell me if one is counted wrongly.
+2. UNPROVEN means only you can show it. The line under the point says what to try. When you tried points 1 and 8 and they were good: `.\run.ps1 -Mode scorecard -Seen "1,8"`. A FAIL always wins over that.
+3. Ten times PASS = FINISHED.
+
 ## Browser questions and ending a conversation (real brain)
 
 1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 10 s.

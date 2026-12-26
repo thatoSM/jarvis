@@ -1,0 +1,53 @@
+name: Scorecard
+
+# The 10 points of "finished" on made-up cases and accents (a new set each run), then the four lines from the logs.
+# The evening of 25 December scored as it was, then replayed with this code. The verdict (PASS or FAIL) is in the job summary.
+# WHY the job stays green on a FAIL verdict: some failures are Google's or Windows' and cannot be replayed here; the verdict that
+# counts is .\run.ps1 -Mode scorecard on the real PC. tests/test_scorecard.py goes red when this code does worse than that evening.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  accents:
+    runs-on: windows-latest  # WHY: the wake word library and the sound library in the versions the PC has
+    timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python tests/accents.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accents
+          path: data/accents.json
+
+  score:
+    needs: accents
+    if: always()  # without the accents the card says so
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: accents
+          path: data
+      - name: The 10 points
+        run: python tests/finish_line.py --seed ${{ github.run_number }}
+      - name: The four lines
+        run: python tests/scorecard_replay.py
