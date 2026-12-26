@@ -316,7 +316,9 @@ def install(say=print) -> int:
     else:
         say("No NVIDIA graphics card found, so the graphics card files and the big Whisper model are left out.")
     exe = ollama_exe()
-    for key in ("qwen", "embed"):
+    from . import config
+    brain = "llama" if config.OLLAMA_MODEL == _OLLAMA_KEYS["llama"] else "qwen"  # the one you picked (OLLAMA_MODEL in .env)
+    for key in (brain, "embed"):
         steps.append((key, lambda model=_OLLAMA_KEYS[key]: bool(exe) and _run([exe, "pull", model])))
     steps.append(("encyclopedia", _download_encyclopedia))
     needed = sum(PARTS[k][2] for k, _ in steps if not size(k))

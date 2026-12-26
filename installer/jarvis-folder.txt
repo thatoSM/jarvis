@@ -1,0 +1,1 @@
+This folder is a Jarvis install. Your key, voice and data live here.
