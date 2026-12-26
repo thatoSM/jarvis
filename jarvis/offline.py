@@ -43,7 +43,7 @@ from . import config as _config  # noqa: E402
 
 SCREEN_REFUSAL = _config.PC_NEEDS_INTERNET  # one sentence for every "the offline model cannot see or touch the PC" case
 _SCREEN_ASK = re.compile(
-    r"\b(my|the|this|your|that)\s+(screen|monitor|display|window|tab|browser|desktop)\b"
+    r"\b(my|the|this|your|that)\s+(screen|monitor|display|window|tab|browser|desktop)\b(?!\s+is\s+(?!showing)\w)"  # "my browser is Edge" asks for nothing
     r"|\b(solve|read|translate|explain|summari[sz]e)\s+(this|that|it)\b|\bwhat(?:'s| is| does)\s+(this|that)\s+(say|mean|show)\b"
     r"|\b(click|double[- ]click|scroll|type\s+(?:this|that|into|in)|press\s+(?:the\s+)?(?:enter|button)|take a screenshot)\b",
     re.I)

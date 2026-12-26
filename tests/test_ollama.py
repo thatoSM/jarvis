@@ -96,7 +96,9 @@ class OllamaTests(unittest.TestCase):
                 mock.patch.object(mistakes, "lessons", return_value=""):
             self.brain().ask("hello there")
         sent = json.dumps({k: REQUESTS[-1][k] for k in ("messages", "tools")}, ensure_ascii=False)
-        self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX)  # about 4 letters to a token
+        parts = ([len(m["content"]) for m in REQUESTS[-1]["messages"]],  # printed on failure: which part grew
+                 {t["function"]["name"]: len(json.dumps(t)) for t in REQUESTS[-1]["tools"]})
+        self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX, parts)
 
     def test_plain_answer_streams_sentences_and_timings(self):
         spoken, timings = [], {}

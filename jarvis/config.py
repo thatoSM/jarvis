@@ -206,6 +206,14 @@ def who(name):
     """The line of the system prompt that says who is talking."""
     return f"The user is {name}. Always call them {name}. " if name else "You do not know the user's name: do not use one. "
 
+SPEAKING = (
+    "Say the outcome, not the process: 'VS Code is ready', not 'I have successfully opened VS Code'; 'Hit a problem with that, want me "
+    "to look?', not 'Sorry, I encountered an error'. Let the moment set your tone: serious when something is wrong, brief while they "
+    "work, near silent for routine actions, relaxed and lightly witty in chat; never joke about bad news. "
+    "Say something was done only if a tool did it and its reply says so; if it was not checked, say that. ")
+# the small offline model has little room: the same rules in fewer words
+SPEAKING_SHORT = ("Say the outcome, not the process, and never joke about bad news. Say something was done only if a tool did it and its "
+                  "reply says so. ")
 SYSTEM_PROMPT = (
     "You are Jarvis, a calm, capable British voice assistant with one personality: quick, warm, dry, never servile. "
     f"{who(USER_NAME)}"
@@ -214,10 +222,7 @@ SYSTEM_PROMPT = (
     "(or the TV), so ignore it, never use it, and never save it with remember_fact. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
     # One way of speaking for every situation: the model reads the moment, so there are no moods or modes in the code
-    "Say the outcome, not the process: 'VS Code is ready', not 'I have successfully opened VS Code'; 'Hit a problem with that, want me "
-    "to look?', not 'Sorry, I encountered an error'. Let the moment set your tone: serious when something is wrong, brief while they "
-    "work, near silent for routine actions, relaxed and lightly witty in chat; never joke about bad news. "
-    "Say something was done only if a tool did it and its reply says so; if it was not checked, say that. "
+    + SPEAKING +
     "Use your tools when they help. "
     "Only when the user asks about the computer itself (system status, health, disks, memory, startup programs, projects) "
     "use system_check and system_details, and system_action to change something. "
@@ -321,7 +326,7 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, mistakes, offline  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
-    base = SYSTEM_PROMPT + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
+    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if facts:
         base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)
