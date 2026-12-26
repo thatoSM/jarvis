@@ -95,7 +95,8 @@ def check_key(key):
         return "unknown"
     try:
         from google import genai
-        next(iter(genai.Client(api_key=key).models.list()), None)
+        client = genai.Client(api_key=key)  # kept in a name: a client nobody holds is closed before it has asked
+        next(iter(client.models.list()), None)
         return "ok"
     except Exception as err:
         return "refused" if getattr(err, "code", None) in (400, 401, 403) else "unknown"
@@ -138,7 +139,8 @@ def user_step(ask):
 
 def run_module(name):
     """In its own process, on this console: each of these tools also runs by itself."""
-    return subprocess.run([sys.executable, "-m", name]).returncode
+    # WHY 0 and not NO_WINDOW: this only runs in your console window, and with NO_WINDOW you would not see what to read out loud
+    return subprocess.run([sys.executable, "-m", name], creationflags=0).returncode
 
 
 def mic_step(ask, run=run_module):
