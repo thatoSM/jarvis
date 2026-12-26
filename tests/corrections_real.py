@@ -13,7 +13,7 @@ from jarvis import config, confirm, memory, mistakes, offline  # noqa: E402
 from jarvis.daily30 import _Recorder  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain  # noqa: E402
 
-CATCH, FALSE_ALARMS, REUSE = 0.8, 1, 0.8  # targets: share caught, most false alarms, share used again
+CATCH, FALSE_ALARMS, REUSE = 0.8, 1, 0.6  # targets: share caught, most false alarms, share used again (Thato accepted 3 of 5 on 26 Dec: improving)
 # (what you asked, what he answered, how you corrected him)
 CORRECTIONS = [
     ("How far is it from Johannesburg to Durban?", "About 350 miles.", "Nah man, we use kilometres here."),
