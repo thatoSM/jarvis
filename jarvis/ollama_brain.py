@@ -13,11 +13,16 @@ from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_senten
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
 from .tools.jobs_tool import JOB_TOOLS
+from .tools.clipboard import CLIPBOARD_TOOLS
 
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 
 
 ONLINE_ONLY = ("web_search", "search_studystash", "open_website", "camera_look")  # not offered with no internet: a tool it cannot use only invites guessing
+
+
+# their descriptions are sent only when you speak of copying: with every question they would not fit the small model's memory
+_CLIPBOARD_WORDS = re.compile(r"clipboard|\bcop(?:y|ie[ds]|ying)\b|\bpaste", re.I)
 
 
 def local_tool_functions():
@@ -185,6 +190,9 @@ class OllamaBrain:
 
     def _request_body(self, messages):
         hidden = ONLINE_ONLY if offline.is_offline() or config.FORCE_OFFLINE else ()
+        said = " ".join([m.get("content") or "" for m in messages if m.get("role") == "user"][-2:])  # two: "yes, do that"
+        if not _CLIPBOARD_WORDS.search(said):
+            hidden += tuple(f.__name__ for f in CLIPBOARD_TOOLS)
         return {"model": self.model, "messages": messages, "stream": True,
                 "tools": [t for t in self.schemas if t["function"]["name"] not in hidden],
                 "think": False,  # thinking models would "think" for seconds before answering

@@ -100,6 +100,12 @@ class OllamaTests(unittest.TestCase):
                  {t["function"]["name"]: len(json.dumps(t)) for t in REQUESTS[-1]["tools"]})
         self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX, parts)
 
+    def test_clipboard_tools_are_sent_only_when_you_speak_of_copying(self):
+        SCRIPT["mode"] = "plain"
+        for words, offered in (("summarise what I copied", True), ("what time is it", False)):
+            self.brain().ask(words)
+            self.assertEqual("read_clipboard" in {t["function"]["name"] for t in REQUESTS[-1]["tools"]}, offered, words)
+
     def test_plain_answer_streams_sentences_and_timings(self):
         spoken, timings = [], {}
         answer = self.brain().ask("hi", on_sentence=spoken.append, timings=timings)
@@ -109,7 +115,7 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()})  # never the pc_* or web page tools
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()} - {"read_clipboard", "copy_to_clipboard"})  # never the pc_* or web page tools
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"

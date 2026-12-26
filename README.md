@@ -310,6 +310,14 @@ git pull
 - **Your wake word.** [WAKEWORD.md](WAKEWORD.md): record it, train it on Kaggle's free GPU, install it.
 - **Daily check.** When he starts with Windows he checks the microphone, wake word, Gemini, offline model and disk once a day, and says one sentence only if something got worse. `.\run.ps1 -Mode selfcheck` shows every line.
 
+## What you copied (clipboard)
+
+Copy some text, then say "summarise what I copied" (or translate, fix, explain). "Fix what I copied and copy it back" puts the result on the clipboard. "What did I copy 10 minutes ago?" reads the history.
+
+- History is up to 50 text copies from the last day, in `data\clipboard-history.jsonl`, only while Jarvis runs. `CLIPBOARD_HISTORY=0` in `.env` turns it off. The Privacy page deletes it.
+- Not stored and not read: copies a password manager marks or makes, copies from a window showing `.env` or a key file, and text that looks like a password, key or `.env` lines. A short simple password copied from somewhere else can slip through.
+- What he reads goes to the model that answers (Gemini when online). The Groq backup does not have these tools.
+
 ## Offline mode (Ollama)
 
 Rule: **default = Gemini first, Ollama as fallback** (no key, no network, quota error). **`--offline` = Ollama first, Gemini as fallback** (Ollama not running). Set `JARVIS_BACKEND=ollama` in `.env` to make offline the default. Both use the same tools, so the whitelist and the yes/no confirmation guard are identical.

@@ -722,6 +722,8 @@ def main():
     camera.off_at_start()
     hud.watch_camera_stop()
     features.start_background()
+    from . import cliphistory
+    cliphistory.start()
     if "--avatar" in sys.argv:  # optional face window; returns None (and says why) instead of ever failing
         from . import avatar
         avatar.start(speaker)

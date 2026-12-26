@@ -11,6 +11,8 @@ from . import packs
 
 load_dotenv()  # reads the local .env file into environment variables
 
+# The text you copy, kept for a day on this PC so you can ask about it (jarvis/cliphistory.py). 0 = keep nothing.
+CLIPBOARD_HISTORY = os.getenv("CLIPBOARD_HISTORY", "1").strip().lower() in {"1", "true", "yes", "on"}
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
