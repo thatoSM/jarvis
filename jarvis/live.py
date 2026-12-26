@@ -231,7 +231,8 @@ def _sound(content):
 
 # ---------- audio in / out ----------
 class MicSource:
-    """Reads the shared mic on a thread and hands 16-bit PCM bytes to `on_chunk`. Frames are dropped while `muted()`:
+    """Reads the shared mic on a thread and hands 16-bit PCM bytes to `on_chunk`, lifted for this PC's own ears and as the mic
+    gave them for Google. Frames are dropped while `muted()`:
     WHY: while he talks (or a tool waits for your yes/no) the mic would only hear his own voice."""
 
     def __init__(self, mic, muted=lambda: False, gain=True):
@@ -263,9 +264,8 @@ class MicSource:
                         self.overheard(loud.astype(np.int16).tobytes(), muted)
                     if muted:
                         continue
-                    if self.auto_gain is not None:
-                        block = self.auto_gain.apply(block)
-                    on_chunk(block.astype(np.int16).tobytes())
+                    loud = self.auto_gain.apply(block) if self.auto_gain is not None else block
+                    on_chunk(loud.astype(np.int16).tobytes(), block.astype(np.int16).tobytes())
         except Exception as err:  # unplugged mic: the watchdog ends the conversation
             print(f"(live: microphone stopped: {err})")
 
@@ -874,7 +874,7 @@ class LiveSession:
         """Try the models in order until one connects. Only 'model not found / not supported' moves on to the next."""
         connector = self._connector()
         last = None
-        for name in ([self.model] if self.model else []) + [m for m in self.models if m != self.model]:
+        for name in [self.model] if self.model else self.models:  # one model from the first conversation until you quit
             if self._bad.get(name, 0) > self.clock():
                 continue
             types = self._types()
@@ -906,8 +906,7 @@ class LiveSession:
             except Exception as err:
                 last = err
                 text = str(err).lower()
-                # WHY quota / permission / billing also move on: gemini-4-live may not be free on every key. Jarvis never
-                # enables billing: it just uses the next model on the list (and does not retry this one for an hour).
+                # WHY quota / permission / billing too: Jarvis never enables billing. Without a model he uses Whisper for an hour.
                 if any(w in text for w in ("not found", "404", "not supported", "unsupported", "invalid argument", "quota",
                                            "429", "exhausted", "permission", "403", "billing", "free tier", "not available")):
                     say(f"(live: model {name} is not available: {str(err)[:120]})")
@@ -972,7 +971,7 @@ class LiveSession:
                 talk.feed(pcm, is_muted and (player.busy() or self._reading) and not confirm.is_asking() and self._coach_on())
             source.overheard = overheard
 
-        def to_gemini(chunk):  # runs on the mic thread; the gate holds a voice back until it has been checked
+        def to_gemini(chunk, raw=None):  # runs on the mic thread; the gate holds a voice back until it has been checked
             self._recent.append(chunk)
             level = np.abs(np.frombuffer(chunk, dtype=np.int16)).mean() / 32768.0 if len(chunk) >= 2 else 0.0
             convo.loudest = 0.0 if player.busy() else max(convo.loudest, float(level))
@@ -982,8 +981,9 @@ class LiveSession:
             convo.mic_last_at, convo.boost = now, getattr(getattr(source, "auto_gain", None), "gain", 1.0)
             if level > config.LIVE_VOICE_LEVEL:
                 convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
-            for out in (gate.feed(chunk) if gate else [chunk]):
-                loop.call_soon_threadsafe(outq.put_nowait, out)
+            raw = chunk if raw is None else raw
+            for out, plain in (gate.feed(chunk, raw) if gate else [(chunk, raw)]):
+                loop.call_soon_threadsafe(outq.put_nowait, plain)  # WHY not the lifted sound: the lift is for the wake word
                 if vad is not None:
                     # WHY: with the speaker lock on, only speech it confirmed as yours may count as "you spoke". Quiet
                     # parts of a video slip under the lock's level, and they made the 5 s silent-line check reconnect.

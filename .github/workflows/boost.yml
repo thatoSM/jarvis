@@ -1,0 +1,26 @@
+name: Boost or not
+
+# The same clips with and without the wake-word boost, through Whisper (tests/boost_compare.py). The table is the result.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/boost.yml"
+      - "jarvis/gain.py"
+      - "tests/boost_compare.py"
+  workflow_dispatch:
+
+env:
+  GEMINI_API_KEY: "fake-key-for-ci"
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-ci.txt faster-whisper piper-tts
+      - run: python -m piper.download_voices en_GB-alan-medium en_US-lessac-medium en_US-ryan-medium --download-dir voices
+      - run: python tests/boost_compare.py voices/*.onnx | tee -a "$GITHUB_STEP_SUMMARY"
