@@ -692,6 +692,8 @@ def main():
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     timers.restore()  # the ones from before a restart
+    from . import jobs
+    jobs.restore()  # research a restart cut off is started again
     if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
         print(f"(Mic: {quiet})")
         if speaker:
