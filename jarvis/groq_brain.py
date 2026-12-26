@@ -45,9 +45,10 @@ class GroqBrain:
 
     def __init__(self):
         self.model = config.GROQ_MODEL
-        self.tools = {f.__name__: request.recorded(f) for f in ALL_TOOLS}
+        usable = [f for f in ALL_TOOLS if f.__name__ != "camera_look"]  # it needs Gemini, and every tool costs free tokens
+        self.tools = {f.__name__: request.recorded(f) for f in usable}
         self.tools[conversation.end_conversation.__name__] = conversation.end_conversation
-        self.schemas = [compact(to_ollama_tool(f)) for f in [*ALL_TOOLS, conversation.end_conversation]]
+        self.schemas = [compact(to_ollama_tool(f)) for f in [*usable, conversation.end_conversation]]
         self._quiet_until = 0.0  # after a 429: no calls until then
         self.load_history()
 
