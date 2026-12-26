@@ -16,7 +16,7 @@ from .tools import ALL_TOOLS
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 
 
-ONLINE_ONLY = ("web_search", "search_studystash")  # not offered with no internet: a tool it cannot use only invites guessing
+ONLINE_ONLY = ("web_search", "search_studystash", "open_website")  # not offered with no internet: a tool it cannot use only invites guessing
 
 
 def local_tool_functions():

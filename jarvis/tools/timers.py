@@ -133,15 +133,16 @@ def _say_duration(seconds):
 
 
 def set_timer(minutes: float = 0, seconds: float = 0, label: str = "", then_open_website: str = "", at: str = "", every: str = "") -> str:
-    """Start a countdown timer, or a reminder at a clock time (at). Jarvis says out loud when it ends. Works without internet and survives a restart. It can also open one web page when it ends (then_open_website). It cannot do anything else: no clicking, typing or other apps.
+    """Start a countdown timer, or a reminder at a clock time (at). Jarvis says out loud when it ends, also after a restart. It cannot
+    click, type or open an app then, only one website.
 
     Args:
-        minutes: How many minutes (can be a fraction, e.g. 0.5).
+        minutes: How many minutes, for example 0.5.
         seconds: How many extra seconds.
-        label: Optional name such as 'pasta', or what to remind the user of, such as 'call the dentist'.
-        then_open_website: Optional full address (https://...) to open in the browser when the timer ends, for example https://www.youtube.com.
-        at: Instead of minutes and seconds: the clock time, as HH:MM (the next time it is that late) or YYYY-MM-DD HH:MM. Call get_time first for 'tomorrow' or a weekday.
-        every: 'day' or 'week' to repeat a reminder that has a clock time. Empty = once.
+        label: Its name, or what to remind the user of ('call the dentist').
+        then_open_website: Full address (https://...) to open when it ends.
+        at: Instead of minutes: HH:MM (the next time it is that late) or YYYY-MM-DD HH:MM. Call get_time first for 'tomorrow' or a weekday.
+        every: 'day' or 'week' repeats a reminder that has a clock time.
     """
     label, at, total = label.strip(), at.strip(), float(minutes) * 60 + float(seconds)
     ends = _clock_time(at) if at else time.time() + total

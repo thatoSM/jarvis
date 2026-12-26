@@ -11,7 +11,7 @@ os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "ollama.db")
 os.environ["JARVIS_LATENCY_LOG"] = os.path.join(tempfile.mkdtemp(), "latency.log")
 os.environ["GEMINI_API_KEY"] = "fake-key"
 
-from jarvis import brain as brain_module, confirm, memory  # noqa: E402
+from jarvis import brain as brain_module, config, confirm, memory  # noqa: E402
 from jarvis.ollama_brain import OllamaBrain, OllamaError, status
 from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
@@ -86,6 +86,15 @@ class OllamaTests(unittest.TestCase):
 
     def brain(self):
         return OllamaBrain(host=self.url, model="fake:1b")
+
+    def test_what_goes_with_every_question_leaves_room_to_think(self):
+        """Past the model's memory, Ollama refuses every question ("the prompt is longer than the context length"). A tool or a rule
+        that pushes this over the line has to be written shorter."""
+        SCRIPT["mode"] = "plain"
+        with mock.patch.object(config, "FORCE_OFFLINE", True):
+            self.brain().ask("hello there")
+        sent = json.dumps({k: REQUESTS[-1][k] for k in ("messages", "tools")}, ensure_ascii=False)
+        self.assertLess(len(sent) / 4, 0.8 * config.OLLAMA_NUM_CTX)  # about 4 letters to a token
 
     def test_plain_answer_streams_sentences_and_timings(self):
         spoken, timings = [], {}
