@@ -78,8 +78,10 @@ def unproven(req, text: str, words: str = "") -> str:
     `words`: what you said, when there is no request to take it from."""
     here = {name for name, r in (req.results if req is not None else ()) if r.status == "ok"}
     done.update(here - _LOOKING)
-    # WHY: "I removed the duplicate tab", said a turn later, is true and must not be answered with "nothing was run"
-    ran = here | done
+    acts = [r.status for n, r in (req.results if req is not None else ()) if n not in _LOOKING]
+    # WHY: "I removed the duplicate tab", said a turn later, is true and must not be answered with "nothing was run". But when this
+    # job was tried, only its own record counts: a click that worked earlier does not make this one done
+    ran = here if acts else here | done
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
     for sentence in _SENTENCES.split((text or "").strip()):
         if _later(sentence, here):
@@ -91,7 +93,6 @@ def unproven(req, text: str, words: str = "") -> str:
             kind = "act" if match and not asked_past and not re.search(r"\b(?:earlier|before)\b", sentence, re.I) else ""
         if not kind or sentence.rstrip().endswith("?") or _NOT.search(sentence[:match.end()]):
             continue
-        acts = [r.status for n, r in (req.results if req is not None else ()) if n not in _LOOKING]
         if not (_backed(match[0], acts, ran) if kind == "act" else ran & _DOERS[kind]):
             return kind
     return ""

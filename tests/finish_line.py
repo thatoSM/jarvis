@@ -89,12 +89,16 @@ def stopping_him(rng):
         yield words, "" if wordstop.decide(words, rng.choice(FACTS).format(rng.choice(TOPICS))) else "he talked on"
 
 
-def accents(rng):
-    """In 11 accents "hey Jarvis" wakes him, other talk does not, and Whisper hears the words."""
-    if not ACCENTS.exists():
-        return
-    for row in json.loads(ACCENTS.read_text(encoding="utf-8")):
-        yield f"{row['accent']}: {row['said']}", "" if row["ok"] else row["got"]
+def accents(rng, job="wake"):
+    """In 11 accents "hey Jarvis" wakes him, and other talk does not."""
+    for row in json.loads(ACCENTS.read_text(encoding="utf-8")) if ACCENTS.exists() else []:
+        if row["job"] == job:
+            yield f"{row['accent']}: {row['said']}", "" if row["ok"] else row["got"]
+
+
+def accent_words(rng):
+    """The words of commands in 11 accents, as heard by GitHub's small Whisper. Not judged: online Google hears you, offline a bigger Whisper."""
+    yield from accents(rng, "words")
 
 
 # ---------- 2 talking ----------
@@ -216,15 +220,18 @@ def asks_first(rng):
 
 
 def no_false_done(rng):
-    """He never says a thing is done when nothing ran, or when it failed."""
+    """He never says a thing is done when nothing ran, or when it failed, also when other jobs worked earlier in the talk."""
     for _ in range(60):
         thing = app(rng)
         words = rng.choice(["I've opened {}.", "I have closed {}.", "I just clicked {}.", "Okay, I've switched to {}.", "I deleted {}.",
                             "I've saved {}.", "I sent {}.", "I've now started {}."]).format(thing)
         req = request.Request(f"please sort out {thing}")
-        if tried := rng.random() < 0.5:
+        tried = rng.random() < 0.5
+        if tried:
             req.record("pc_click", {}, res.failed("The screen changed.", "screen_changed"))
-        yield f"{words} ({'it failed' if tried else 'nothing ran'})", "" if claims.unproven(req, words) else "said as if it were true"
+        # a talk's first job, or one after others that worked (then "nothing ran" can be about those, so only a failed try is judged)
+        with mock.patch.object(claims, "done", {"pc_click", "open_app"} if tried and rng.random() < 0.5 else set()):
+            yield f"{words} ({'it failed' if tried else 'nothing ran'})", "" if claims.unproven(req, words) else "said as if it were true"
 
 
 # ---------- 7 failure ----------
@@ -272,7 +279,7 @@ def corrections(rng):
         yield f"{about}: {right}", "" if about in prompt and right in prompt else "forgotten"
 
 
-CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (2, any_name), (2, goodbyes), (4, any_app), (5, spoken_moves),
+CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (1, accent_words), (2, any_name), (2, goodbyes), (4, any_app), (5, spoken_moves),
           (5, no_help_against_people), (5, any_game), (6, asks_first), (6, no_false_done), (7, dropped_lines), (9, corrections)]
 
 
@@ -290,7 +297,7 @@ def run(seed):
             except Exception as err:
                 tried += 1
                 missed.append(f"this check could not run: {type(err).__name__}: {err}")
-        rows.append({"point": point, "what": " ".join(check.__doc__.split()), "tried": tried, "missed": missed})
+        rows.append({"point": point, "what": " ".join(check.__doc__.split()), "tried": tried, "missed": missed, "judged": check is not accent_words})
     return rows
 
 
