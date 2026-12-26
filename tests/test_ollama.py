@@ -15,7 +15,7 @@ from jarvis import brain as brain_module, config, confirm, memory, mistakes  # n
 from jarvis.ollama_brain import OllamaBrain, OllamaError, status
 from jarvis.streaming import pop_sentences  # noqa: E402
 from jarvis.tool_schema import clean_arguments, to_ollama_tool  # noqa: E402
-from jarvis.ollama_brain import local_tool_functions  # noqa: E402
+from jarvis.ollama_brain import _ON_REQUEST, local_tool_functions  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps  # noqa: E402
 
 from unittest import mock as _mock  # noqa: E402
@@ -106,6 +106,12 @@ class OllamaTests(unittest.TestCase):
             self.brain().ask(words)
             self.assertEqual("read_clipboard" in {t["function"]["name"] for t in REQUESTS[-1]["tools"]}, offered, words)
 
+    def test_news_and_quiet_tools_are_sent_only_when_you_speak_of_them(self):
+        SCRIPT["mode"] = "plain"
+        for words, tool in (("watch for news about rain", "watch_news"), ("do not disturb please", "quiet_mode")):
+            self.brain().ask(words)
+            self.assertIn(tool, {t["function"]["name"] for t in REQUESTS[-1]["tools"]}, words)
+
     def test_plain_answer_streams_sentences_and_timings(self):
         spoken, timings = [], {}
         answer = self.brain().ask("hi", on_sentence=spoken.append, timings=timings)
@@ -115,7 +121,8 @@ class OllamaTests(unittest.TestCase):
         sent = REQUESTS[0]
         self.assertEqual(sent["messages"][0]["role"], "system")
         self.assertEqual(sent["messages"][-1], {"role": "user", "content": "hi"})
-        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()} - {"read_clipboard", "copy_to_clipboard"})  # never the pc_* or web page tools
+        self.assertEqual({t["function"]["name"] for t in sent["tools"]}, {f.__name__ for f in local_tool_functions()}
+                         - {n for _, names in _ON_REQUEST for n in names})  # never the pc_* or web page tools
 
     def test_tool_call_runs_and_result_goes_back(self):
         SCRIPT["mode"] = "tool_open"
