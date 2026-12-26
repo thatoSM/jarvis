@@ -94,7 +94,11 @@ class Hooks(unittest.TestCase):
 
 class Skills(unittest.TestCase):
     def setUp(self):
+        on = mock.patch.object(localcmd, "ENABLED", True)  # another test file switches local commands off
+        on.start()
+        self.addCleanup(on.stop)
         watchme.save({})
+        self.addCleanup(watchme.save, {})
         watchme._state.update(recorder=None, unnamed=None, rest=None)
 
     def finish(self, name=""):

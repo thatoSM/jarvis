@@ -79,7 +79,14 @@ class Groq(Folder):
         self.assertEqual(sent.call_count, 1)
 
     def test_fits_in_the_free_tokens_a_minute(self):
-        size = len(json.dumps(self.groq.schemas)) + len(self.groq._system("what time is it"))
+        from jarvis.tools.apps import windows_search
+        from jarvis.tools.pc import PC_TOOLS  # Windows has PC control on, so measure with these tools on every machine
+        from jarvis.tools.skills import pc_run_skill
+        from jarvis.tools.system import internet_speed, pc_setting
+        every = list(dict.fromkeys([*groq_brain.ALL_TOOLS, *PC_TOOLS, windows_search, pc_setting, internet_speed, pc_run_skill]))
+        with mock.patch.object(groq_brain, "ALL_TOOLS", every), mock.patch.object(config, "PC_CONTROL", True):
+            groq = groq_brain.GroqBrain()
+            size = len(json.dumps(groq.schemas)) + len(groq._system("what time is it"))
         self.assertLess(size, 4 * 4000)  # about 4 characters a token; the free limit is 8,000 a minute and a tool needs two calls
 
     def test_order_is_gemini_groq_offline_and_no_key_means_no_groq(self):

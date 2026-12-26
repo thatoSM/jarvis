@@ -126,6 +126,9 @@ class Choice(unittest.TestCase):
 
 class Transcribing(unittest.TestCase):
     def test_gpu_call_uses_beam_5_and_hotwords(self):
+        no_words = mock.patch("jarvis.words.mine", return_value=[])  # words other tests logged are not this test's business
+        no_words.start()
+        self.addCleanup(no_words.stop)
         fake = Fake()
         t = make(fake, gpu_info=info())
         fake.calls.clear()

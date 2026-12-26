@@ -70,6 +70,7 @@ class Privacy(Base):
         covered = [p for s in privacy.stores() for p in privacy._found(s[3])]
         for path in kept:
             self.assertTrue(any(path == c or c in path.parents for c in covered), path.name)
+        self.addCleanup(lambda: [path.unlink(missing_ok=True) for path in kept])  # other tests read these files
         for key in ("wake", "research"):
             self.assertEqual(privacy.delete(key), "Deleted.")
         self.assertFalse(wakemodel.train_dir().exists() or wakemodel.model_dir().exists() or jobs._folder().exists())
