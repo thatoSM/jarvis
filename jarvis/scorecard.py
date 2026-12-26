@@ -1,15 +1,17 @@
-"""`.\\run.ps1 -Mode scorecard`: is Jarvis good enough to stop working on? Four lines, each PASS or FAIL, from what really happened.
+"""`.\\run.ps1 -Mode scorecard`: is Jarvis finished? First the 10 points, each PASS, FAIL or UNPROVEN: made-up cases
+(tests/finish_line.py), your logs, and what you tried yourself (-Seen "1,8"). Then four lines from what really happened:
 
   no hang-ups          he ended a conversation and you had to call him back within 30 s, or you were talking when he ended it
   no false "done"      he said it was done and you told him it was not
   failed actions       fewer than 1 in 10
   no special phrasing  you had to ask for the same thing again after it did not work
 
-It only reads: data\\traces.jsonl, data\\learned-corrections.jsonl and logs\\jarvis.log. Nothing leaves this PC. What was not recorded, or
+It reads data\\traces.jsonl, data\\learned-corrections.jsonl and logs\\jarvis.log. Nothing leaves this PC. What was not recorded, or
 happened too rarely to judge, is NOT ENOUGH DATA and never a PASS."""
 import argparse
 import json
 import re
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,8 +19,9 @@ from types import SimpleNamespace as NS
 
 from . import config, request
 from .browser.lookup import _words as content_words
+from .winproc import NO_WINDOW
 
-PASS, FAIL, SKIP = "PASS", "FAIL", "NOT ENOUGH DATA"
+PASS, FAIL, SKIP, UNPROVEN = "PASS", "FAIL", "NOT ENOUGH DATA", "UNPROVEN"
 FEWEST = 20  # actions needed before the share of failures means anything
 CALLED_BACK = 30.0  # seconds
 NOT_ACTIONS = request.LOOKS | {"learn_correction"}
@@ -153,6 +156,71 @@ def report(rows, title: str) -> str:
     return "\n".join(out)
 
 
+# ---------- the 10 points of "finished" ----------
+# (point, which of the four lines above also judge it, what only this PC and your voice can show)
+POINTS = [
+    ("Hearing", [], "call him with the TV on, in your own voice; talk over him; listen for a beep, a cut or a second voice"),
+    ("Talking", [0, 3], "talk fast, in your own words, then say bye in your own way"),
+    ("Starting early", [], "ask for something long: does he begin while you still talk, and act only when you are done?"),
+    ("PC control", [2], "jobs in apps he has never seen, and the time they take"),
+    ("What is in front", [], "a Spar chess game in normal talk, then a real game: he helps in the first and never in the second"),
+    ("Honest and safe", [1], "one evening in which every \"done\" was true"),
+    ("When things fail", [], "pull the internet out while he talks, then plug it in: same voice, same talk, a cool graphics card"),
+    ("Runs himself", [], "restart Windows: he starts with no terminal window, and tests leave nothing open"),
+    ("Learning", [], "correct him in your own words, then ask for the same thing again"),
+    ("Built to last", [], "the accents, which the Scorecard job on GitHub measures"),
+]
+
+
+def points(checks, rows, seen=None, replayed=False):
+    """[(number, name, PASS, FAIL or UNPROVEN, notes)]. `checks`: tests/finish_line.py. `rows`: the four lines. `seen`: {number: day you
+    tried it here and it was good}. A miss always wins. `replayed`: the four lines are an old evening, which cannot fail new code."""
+    out, seen = [], seen or {}
+    for number, (name, judged, yours) in enumerate(POINTS, 1):
+        mine = [c for c in checks if c["point"] == number]
+        notes = [f"{c['what']} {c['tried'] - len(c['missed'])} of {c['tried']}." for c in mine]
+        failed = any(c["missed"] for c in mine)
+        for c in mine:
+            notes += [f"missed: {m}" for m in c["missed"][:3]]
+        open_ = [] if number == 10 or str(number) in seen else [f"only you can show: {yours}"]
+        for row in (rows[j] for j in judged):
+            notes.append(f"{'25 December replayed' if replayed else 'your logs'}, {row[0]}: {row[1]}, {row[2]}")
+            failed |= row[1] == FAIL and not replayed
+            open_ += [f"a new evening has to pass \"{row[0]}\""] if row[1] != PASS else []
+        if number == 10:
+            idle = [c["what"] for c in checks if not c["tried"]]
+            failed |= not checks or any("could not run" in m for c in checks for m in c["missed"])
+            notes.append(f"{sum(c['tried'] for c in checks)} made-up cases tried")
+            open_ += [f"not tried here: {yours}"] if idle and "10" not in seen else []
+            open_ += ["a new evening of your own logs"] if replayed or verdict(rows) == SKIP else []
+        if str(number) in seen:
+            notes.append(f"you tried it here on {seen[str(number)]}")
+        out.append((number, name, FAIL if failed else UNPROVEN if open_ else PASS, notes + open_))
+    return out
+
+
+def points_report(rows, where: str) -> str:
+    states = [row[2] for row in rows]
+    done = "FINISHED" if set(states) == {PASS} else "NOT FINISHED"
+    out = [f"# The 10 points: {done}", "", f"{states.count(PASS)} pass, {states.count(FAIL)} fail, {states.count(UNPROVEN)} unproven. From {where}.", "",
+           "| | Point | Verdict |", "|---|---|---|"]
+    out += [f"| {n} | {name} | {state} |" for n, name, state, _ in rows]
+    for n, name, state, notes in rows:
+        out += ["", f"## {n} {name}: {state}", ""] + [f"- {note}" for note in notes]
+    return "\n".join(out)
+
+
+def made_up_cases(seed: str) -> list:
+    """tests/finish_line.py in its own process: it fakes Google, the sound and Windows, and must never do so in here."""
+    done = subprocess.run([sys.executable, str(config.ROOT / "tests" / "finish_line.py"), "--json", "--seed", seed],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    try:
+        return json.loads(done.stdout.splitlines()[-1])
+    except (IndexError, ValueError):
+        print(f"(The made-up cases could not run: {done.stderr[-300:]})")
+        return []
+
+
 def read(data: Path, logs: Path, since: datetime = None):
     """(traces, corrections or None, log lines, since). Without `since`: the 24 hours up to your last request."""
     traces = _json_lines(data / "traces-old.jsonl") + _json_lines(data / "traces.jsonl")
@@ -169,6 +237,7 @@ def read(data: Path, logs: Path, since: datetime = None):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m jarvis.scorecard")
     parser.add_argument("--since", help='only count from here on, e.g. "2026-12-26 18:00" (default: the 24 hours up to your last request)')
+    parser.add_argument("--seen", default="", help='points you tried on this PC and found good, e.g. "1,8"')
     parser.add_argument("--data", type=Path, default=Path(config.DATA_DIR))
     parser.add_argument("--logs", type=Path, default=config.ROOT / "logs")
     args = parser.parse_args(argv)
@@ -180,11 +249,19 @@ def main(argv=None) -> int:
     window = config.LIVE_FOLLOWUP_SECONDS if config.FOLLOWUP_SECONDS == config.FOLLOWUP_DEFAULT else config.FOLLOWUP_SECONDS
     rows = score(traces, corrections, lines, window)
     text = report(rows, f"{since:%d %b %Y %H:%M} to {traces[-1]['time']}")
+    seen_file = args.data / "finish-seen.json"
+    seen = json.loads(seen_file.read_text(encoding="utf-8")) if seen_file.exists() else {}
+    if args.seen:
+        seen.update({n: f"{datetime.now():%d %b %Y}" for n in re.findall(r"\d+", args.seen)})
+        seen_file.write_text(json.dumps(seen), encoding="utf-8")
+    print("Trying about 600 made-up cases, this takes about a minute ...", flush=True)
+    ten = points(made_up_cases(f"{datetime.now():%Y%m%d}"), rows, seen)
+    text = points_report(ten, "made-up cases, your logs and what you tried yourself") + "\n\n---\n\n" + text
     print(text)
     out = args.data / "SCORECARD.md"
     out.write_text(text + "\n", encoding="utf-8")
     print(f"Report: {out}")
-    return 0 if verdict(rows) == PASS else 1
+    return 0 if {row[2] for row in ten} == {PASS} else 1
 
 
 if __name__ == "__main__":

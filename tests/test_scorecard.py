@@ -1,6 +1,8 @@
 """The scorecard counts what happened, and never passes what was not measured."""
+import random
 import unittest
 
+import finish_line
 import scorecard_replay
 from jarvis import scorecard as sc
 
@@ -71,6 +73,44 @@ class RealEvening(unittest.TestCase):
         self.assertEqual(counts[0][0], 4)  # the four times you were cut off
         self.assertEqual(counts[1][0], 0)
         self.assertTrue(all(now < before for before, now in zip(*counts)), counts)
+
+
+class TenPoints(unittest.TestCase):
+    CLEAN = sc.score(GOOD, [], [WOKE])
+
+    def checks(self, **missed):
+        return [{"point": n, "what": "A check.", "tried": 9, "missed": missed.get(f"p{n}", [])} for n in range(1, 11)]
+
+    def states(self, *args, **kw):
+        return [row[2] for row in sc.points(*args, **kw)]
+
+    def test_what_only_you_can_show_is_unproven_until_you_tried_it(self):
+        self.assertEqual(self.states(self.checks(), self.CLEAN), [sc.UNPROVEN] * 9 + [sc.PASS])
+        seen = {str(n): "27 Dec 2026" for n in range(1, 11)}
+        self.assertEqual(self.states(self.checks(), self.CLEAN, seen), [sc.PASS] * 10)
+        self.assertEqual(self.states(self.checks(p6=["x: typed"]), self.CLEAN, seen)[5], sc.FAIL, "a miss wins over what you saw")
+
+    def test_your_logs_can_fail_a_point_but_an_old_evening_cannot(self):
+        rows = [(name, sc.FAIL, "9", []) for name, *_ in self.CLEAN]
+        self.assertEqual([n for n, state in enumerate(self.states(self.checks(), rows), 1) if state == sc.FAIL], [2, 4, 6])
+        self.assertNotIn(sc.FAIL, self.states(self.checks(), rows, replayed=True))
+
+    def test_nothing_tried_is_never_a_pass(self):
+        self.assertNotIn(sc.PASS, self.states([], self.CLEAN))
+        crashed = self.checks(p3=["this check could not run: KeyError"])
+        self.assertEqual(self.states(crashed, self.CLEAN)[9], sc.FAIL)
+
+
+class MadeUpCases(unittest.TestCase):
+    """What holds today for any name, app, move or game must go on holding. (Stops, goodbyes and dropped lines: the Scorecard job.)"""
+
+    def test_nothing_that_works_is_lost(self):
+        f = finish_line
+        for check in (f.one_voice, f.any_name, f.any_app, f.spoken_moves, f.no_help_against_people, f.any_game, f.asks_first, f.no_false_done):
+            with self.subTest(check.__name__):
+                cases = list(check(random.Random(1)))
+                self.assertGreater(len(cases), 10)
+                self.assertEqual([case for case in cases if case[1]], [])
 
 
 if __name__ == "__main__":

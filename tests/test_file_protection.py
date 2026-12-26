@@ -151,7 +151,7 @@ class FileProtection(base.PcBase):
         self.assertEqual(self.typed(), [])
 
     def test_secret_files_are_refused_even_after_a_yes(self):
-        for title in (".env - Notepad", "id_rsa - Notepad", "passwords.txt - Notepad", "server.pem - Notepad", "credentials.json - Notepad"):
+        for title in (".env - Notepad", "prod.env - Notepad", "id_rsa - Notepad", "passwords.txt - Notepad", "server.pem - Notepad", "credentials.json - Notepad"):
             self.open(title)
             self.assertIn("secret", pc.pc_type("x", 400, 300).lower(), title)
             self.assertIn("secret", pc.pc_press("ctrl+a").lower(), title)

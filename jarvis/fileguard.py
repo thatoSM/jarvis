@@ -10,7 +10,7 @@ import re
 
 # A window title with one of these is a secret file. Matched on the title, e.g. ".env - Notepad".
 SECRET_PATTERNS = (
-    r"(?<![a-z0-9])\.env(?:\.[a-z]+)?(?![a-z0-9])", r"\.pem\b", r"\.key\b", r"\.pfx\b", r"\.p12\b", r"\.kdbx\b", r"\.ppk\b",
+    r"(?<!\bprocess)\.env(?:\.[a-z]+)?(?![a-z0-9])", r"\.pem\b", r"\.key\b", r"\.pfx\b", r"\.p12\b", r"\.kdbx\b", r"\.ppk\b",
     r"id_rsa", r"id_ed25519", r"credentials", r"secrets?\b", r"passwords?\b", r"api[_ -]?keys?\b", r"private[_ -]?key", r"\btokens?\b",
 )
 _SECRET = re.compile("|".join(SECRET_PATTERNS), re.I)
@@ -93,7 +93,7 @@ def replace_question(title: str, words: str, selected):
 
 
 # ---------- a secret file that is on screen but not in front ----------
-_SECRET_FILE = re.compile(r"(?<![a-z0-9])\.env(?:\.[a-z]+)?(?![a-z0-9])|\.(?:pem|key|pfx|p12|kdbx|ppk)\b|id_rsa|id_ed25519", re.I)
+_SECRET_FILE = re.compile(r"(?<!\bprocess)\.env(?:\.[a-z]+)?(?![a-z0-9])|\.(?:pem|key|pfx|p12|kdbx|ppk)\b|id_rsa|id_ed25519", re.I)
 # whole words only: "Password help - Chrome" is not an editor just because "password" holds "word"
 _EDITOR = re.compile(r"\b(?:" + "|".join(map(re.escape, EDITOR_WORDS)) + r")\b", re.I)
 SEEN_PIXELS = 40  # a thinner strip than this shows no text

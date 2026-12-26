@@ -74,4 +74,5 @@ if __name__ == "__main__":
             + scorecard.report(new, "The same evening replayed with this code"))
     print(text)
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
-        Path(summary).write_text(text, encoding="utf-8")
+        with open(summary, "a", encoding="utf-8") as f:  # the 10 points come first
+            f.write(text)
