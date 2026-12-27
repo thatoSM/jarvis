@@ -111,6 +111,7 @@ class AnyWording(unittest.TestCase):
 
 class CameraUsesTheLiveView(unittest.TestCase):
     def look(self, can_see):
+        confirm.begin_turn("what is on the camera")  # an earlier test's words about the screen must not stay
         asked = []
         sight = NS(watching=True, asked=lambda: asked.append(1), can_see=lambda: can_see)
         photos = []
