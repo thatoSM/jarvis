@@ -293,3 +293,16 @@ class ASumThatStartsWithPlusIsNotTyped(unittest.TestCase):
         with mock.patch.object(sight, "foreground_title", lambda: "Calculator"), \
                 mock.patch.object(winsearch, "press", lambda *a: self.fail("cleared the old sum")):
             self.assertIn("whole sum", str(pc.pc_type_window("Calculator", "+8=")))
+
+
+class TextSavedInTheNamedFileIsNotLost(unittest.TestCase):
+    def test_only_a_fresh_file_with_the_words_counts(self):
+        import tempfile
+        from pathlib import Path
+        from jarvis.humantest.realuse import saved_as_asked
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(saved_as_asked([folder]))
+            Path(folder, "game.txt").write_text("something else", encoding="utf-8")
+            self.assertIsNone(saved_as_asked([folder]))
+            Path(folder, "game.txt").write_text("Do not lose this", encoding="utf-8")
+            self.assertEqual(saved_as_asked([folder]).name, "game.txt")
