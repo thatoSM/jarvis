@@ -11,6 +11,7 @@ import webbrowser
 from pathlib import Path
 
 from .browser import why
+from . import result as res
 from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, news, packs, persona, phone, plugins, privacy, rules, trace
 from . import hudpanels
 from .winproc import NO_WINDOW
@@ -342,6 +343,24 @@ def launch(open_on: str = "") -> bool:
         return True
     except OSError:
         return False
+
+
+def is_mine(spoken) -> bool:
+    """"Jarvis", "the Jarvis app" (or your own name for him): this app, not a program in the Start menu."""
+    words = [w for w in "".join(c if c.isalnum() else " " for c in (spoken or "").lower()).split() if w not in ("the", "app", "application")]
+    return " ".join(words) in ("jarvis", identity.name().lower())
+
+
+def bring_up():
+    """The app in front, started when it is not open."""
+    from . import winfocus
+    title = identity.name()
+    said = "Opening Jarvis."
+    if winfocus.focus(lambda t: t == title):  # the exact title: a console window that mentions him is not the app
+        return res.ok(said, "its window is in front", say=said)
+    if launch():
+        return res.ok(said, "started the app", say=said)
+    return res.failed("I could not start the app.", "it did not start", "the app program")
 
 
 def _only_one():

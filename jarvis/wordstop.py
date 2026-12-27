@@ -6,7 +6,8 @@ writes down as "stop" / "jarvis" does not depend on that score.
 
 How his own voice is kept from triggering it (all three must pass):
   1. only a SHORT phrase is looked at (0.2-2.5 s). His sentences are longer, so they are dropped without Whisper.
-  2. the text must be a stop command ("stop", "cancel", "never mind"...) or contain "jarvis", in at most MAX_WORDS words.
+  2. the text must be a stop command ("stop", "cancel", "never mind"...) or just his name ("hey jarvis"), in at most
+     MAX_WORDS words.
   3. the text must not be what he is saying right now: it is compared with the last words he spoke. "I'm Jarvis, ..." said
      by him is therefore never a stop; the same words said by you while he is silent are.
 The mic thread only cuts phrases; the decision logic is `decide()`, which the tests call directly (no mic, no Whisper)."""
@@ -27,6 +28,7 @@ MAX_BLOCKS = 80  # ~2.5 s: longer is talk (his voice, the TV), dropped without a
 PRE_ROLL = 3
 MAX_WORDS = 8
 OWN_TAIL_WORDS = 15  # how much of his latest speech "what he is saying right now" means
+_CALLING = {"hey", "hi", "yo", "ok", "okay", "please", "wait", "no", "excuse", "me"}  # words that only call him
 
 
 def _words(text):
@@ -48,15 +50,23 @@ def decide(text, spoken="") -> str | None:
     words = _words(text)
     if not words or len(words) > MAX_WORDS:
         return None
-    if followup.mentions_wake(text):
-        why = "jarvis"
-    elif stopflag.is_stop_phrase(text):
+    if stopflag.is_stop_phrase(text):
         why = "stop"
+    elif _just_the_name(text):
+        why = "jarvis"
     else:
         return None
     if is_his_own(text, spoken):
         return None
     return f"voice (Whisper heard {why}): {text.strip()!r}"
+
+
+def _just_the_name(text):
+    """"Jarvis!" or "hey Jarvis". WHY: "Open, Jarvis" or "Jarvis, what's on the camera?" is something you are asking for, and
+    stopping on it cancelled the very job the sentence asked for (07:50:24 on 27 December)."""
+    if not followup.mentions_wake(text):
+        return False
+    return not [w for w in _words(followup._JARVIS.sub(" ", text)) if w not in _CALLING]
 
 
 def decide_mixed(text, spoken="") -> str | None:

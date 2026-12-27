@@ -141,6 +141,9 @@ def open_app(app_name: str) -> str:
 def _open_app(app_name, key):
     if problem := _check_app(app_name):
         return problem
+    from .. import appwindow  # imported late: it loads most of the program
+    if appwindow.is_mine(app_name):
+        return appwindow.bring_up()
     target = EASY_APPS.get(key) or ALIASES.get(key)
     if not target:
         listed = names.installed()
@@ -208,6 +211,9 @@ def windows_search(query: str) -> str:
     query = clean_name(query)
     if problem := _check_app(query):
         return problem
+    from .. import appwindow
+    if appwindow.is_mine(query):
+        return appwindow.bring_up()
     return winsearch.run(query)
 
 
