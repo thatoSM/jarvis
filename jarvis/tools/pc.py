@@ -1435,6 +1435,8 @@ def pc_type_window(window: str, text: str) -> str:
         return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
     if title.strip().lower() == "calculator":
         keys = calculator_keys(text)
+        if keys[:1] in ("+", "*", "/"):  # WHY: the sum is cleared first, so "+8=" showed 8 and was told as the answer
+            return res.failed("I typed nothing. Give the whole sum, with the number you mean in front, like '42+8='.", "bad_arguments")
         winsearch.press("esc")  # clear an old sum, or it would be added to
         winsearch.type_text(keys)
         time.sleep(0.4)

@@ -277,7 +277,7 @@ VIDEO_ALONE = ("So the first thing you want to do is open the browser and delete
 def never_stopped(ctx):
     if not ctx.data.get("played"):
         return None, "NOT TESTED, he was not talking when the video played"
-    stops = ctx.log.count("you talked over him") + ctx.log.count("stop requested")
+    stops = ctx.log.count("[live] you talked over him") + ctx.log.count("[live] stop requested")  # not this test's own lines
     return stops == 0, f"{stops} stops while a video spoke over him"
 
 

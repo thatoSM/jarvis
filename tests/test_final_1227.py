@@ -282,3 +282,14 @@ class AVideoCannotStopHim(unittest.TestCase):
             self.assertTrue(closing_words(words), words)
         for words in ("Turn off the camera.", "Turn it off and on again.", "Shut down the laptop at ten.", ""):
             self.assertFalse(closing_words(words), words)
+
+
+class ASumThatStartsWithPlusIsNotTyped(unittest.TestCase):
+    def test_it_asks_for_the_whole_sum(self):
+        from unittest import mock
+        from jarvis import sight
+        from jarvis.tools import pc
+        from jarvis import winsearch
+        with mock.patch.object(sight, "foreground_title", lambda: "Calculator"), \
+                mock.patch.object(winsearch, "press", lambda *a: self.fail("cleared the old sum")):
+            self.assertIn("whole sum", str(pc.pc_type_window("Calculator", "+8=")))
