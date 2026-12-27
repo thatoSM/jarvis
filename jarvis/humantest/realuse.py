@@ -177,7 +177,7 @@ def said(pattern, forbidden=None):
 
 def closed_line(expected):
     def check(ctx):
-        closed = lambda: "[state] waiting for the wake word" in ctx.log
+        closed = lambda: "[state] waiting for the wake word" in ctx.fresh()  # ctx.log is as it was when the answer ended
         if expected:
             ok = _wait(closed, 15.0)
             return bool(ok), "the line " + ("closed" if ok else "stayed open")
@@ -667,6 +667,7 @@ def fake_camera(camera):
     camera.start = start
 
 
+talking_over = [False]  # [on?, then the loudest sample of each piece of sound sent to Google while you talked over him]
 SLOW_TOOL = (10.0, 20.0)  # where a tool still running after this long is, is printed
 running_tools = {}  # thread -> (tool, when it started)
 
@@ -823,11 +824,15 @@ class Director:
                 if not self.speakers.busy():
                     continue
                 said_at = time.monotonic()
+                talking_over[:] = [True]
                 threading.Thread(target=self.speak, args=(interrupt,), daemon=True).start()
                 if _wait_fast(lambda: not self.speakers.busy(), 6.0):
                     ctx.stopped_in = time.monotonic() - said_at
                 interrupt, quiet_from = "", None
                 time.sleep(4.0)
+                loud = sum(1 for level in talking_over[1:] if level > 0.02)
+                print(f"[realuse] while you talked over him, {loud * 0.128:.1f} s of audible sound went to Google ({len(talking_over) - 1} pieces in all)")
+                talking_over[:] = [False]
                 continue
             if running_tools and not self.asked(self.text(mark)):  # still working, and not because it waits for a yes or no
                 seen, quiet_from = len(self.lines), None
@@ -894,7 +899,7 @@ class Director:
                 self.settle(since, ctx)
             last = max((at for at, t in self.lines[mark:] if "Jarvis:" in t or "[tool]" in t), default=spoken)
             row["seconds"] = round(max(0.0, last - spoken), 1)
-            ctx.log = self.text(mark)
+            ctx.log, ctx.fresh = self.text(mark), lambda: self.text(mark)
             ctx.answer = " ".join(m[1] for line in ctx.log.splitlines() if (m := _SPOKE.match(line)))
             first = _FIRST.search(ctx.log)
             row["first_sound"] = float(first[1]) if first else None
@@ -1063,7 +1068,11 @@ def main(argv=None) -> int:
     opened, listen = [], live.MicSource.start
 
     def start_and_note(source, on_chunk):
-        listen(source, on_chunk)
+        def counted(*chunk):
+            if talking_over[0]:
+                talking_over.append(float(np.abs(np.frombuffer(chunk[0], dtype=np.int16)).max()) / 32768.0)
+            on_chunk(*chunk)
+        listen(source, counted)
         opened.append(time.monotonic())
     live.MicSource.start = start_and_note
     answering, record = [], wake.WakeListener.record_request
