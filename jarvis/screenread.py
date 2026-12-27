@@ -185,6 +185,14 @@ def end_timing():
 def answer(brain, text, on_sentence=None):
     """One request. A plain screen question goes straight to one reading call (no model round before and after it);
     anything else goes to the brain. Screen questions are timed."""
+    from . import camera, camsight
+    if camsight.asks_camera(text) and camera.status()["on"]:  # the camera is on: one new picture for every such question
+        from .tools import camera_tool
+        looked = res.of(camera_tool.camera_look(text))
+        line = str(looked) if looked.status == res.OK else looked.say
+        if on_sentence is not None:
+            on_sentence(line)
+        return line
     if not is_screen_question(text):
         return brain.ask(text, on_sentence=on_sentence)
     start_timing()

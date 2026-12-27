@@ -41,6 +41,7 @@ class Now:
         self.reading = 0  # one-shot screen reads in progress
         self.sight = None  # None, "on" or the reason it is paused
         self._voice = (0.0, 0.05, ())  # start time, seconds per step, loudness steps 0-1
+        self.counts = {"steps": 0, "ok": 0, "fail": 0, "stops": 0}  # for the app's reactor (jarvis/hudpanels.py)
 
     def voice(self, audio, rate):
         """A piece of his speech starts playing now (int16 or float samples)."""

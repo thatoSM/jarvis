@@ -121,11 +121,13 @@ def read_frame(max_age: float = 1.0) -> bytes:
         shm.close()
 
 
-def picture() -> bytes:
-    """One picture for a question or the app's panel, wherever it is kept now."""
+def picture(max_age: float = 0.0) -> bytes:
+    """One picture for a question or the app's panel, wherever it is kept now. max_age: b"" when it is older than that."""
     if live_state() is not None:
         return read_frame()
     try:
+        if max_age and time.time() - picture_file().stat().st_mtime > max_age:
+            return b""
         return picture_file().read_bytes()
     except OSError:
         return b""

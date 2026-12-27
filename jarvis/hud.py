@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from . import config, news, status
+from . import config, look, news, status
 
 KEEP_STEPS = 6
 STALE = 180  # a step still "running" after this long is one whose program stopped
@@ -75,6 +75,7 @@ def step_start(name, args=None):
     """A tool is running: this is what turns the core to "acting"."""
     detail = ", ".join(str(v)[:40] for v in (args or {}).values() if isinstance(v, (str, int)) and str(v))
     step = {"text": f"{name.replace('_', ' ')}: {detail}" if detail else name.replace("_", " "), "at": time.time(), "state": "running"}
+    look.now.counts["steps"] += 1
     with _lock:
         _data["steps"] = (_data["steps"] + [step])[-KEEP_STEPS:]
     _changed()
@@ -82,9 +83,19 @@ def step_start(name, args=None):
 
 
 def step_end(step, ok):
+    """ok: True = confirmed done, False = failed, None = could not be confirmed (the HUD then celebrates nothing)."""
+    if ok is not None:
+        look.now.counts["ok" if ok else "fail"] += 1
     with _lock:
-        step["state"] = "done" if ok else "failed"
+        step["state"] = "unsure" if ok is None else "done" if ok else "failed"
     _changed()
+
+
+def running(now=None) -> bool:
+    """A tool is at work right now (from memory: nothing is read from disk)."""
+    now = time.time() if now is None else now
+    with _lock:
+        return any(s.get("state") == "running" and now - s.get("at", 0) < STALE for s in _data["steps"])
 
 
 def read(now=None) -> dict:

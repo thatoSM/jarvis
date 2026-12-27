@@ -305,7 +305,7 @@ def recorded(fn):
             value = res.failed(f"Tool {name} failed: {err}", "error", say="That did not work.")
         finally:
             req.long = 0.0
-        hud.step_end(step, not failed(value))
+        hud.step_end(step, None if value.status == res.UNCONFIRMED else not failed(value))
         req.record(name, given, value)
         return value
 
