@@ -17,7 +17,7 @@ TOWNS = {
     "nelspruit": (-25.5, 31.0), "newcastle": (-27.8, 29.9), "paarl": (-33.7, 19.0), "pietermaritzburg": (-29.6, 30.4),
     "polokwane": (-23.9, 29.5), "port elizabeth": (-34.0, 25.6), "potchefstroom": (-26.7, 27.1), "pretoria": (-25.7, 28.2),
     "randburg": (-26.1, 28.0), "richards bay": (-28.8, 32.0), "roodepoort": (-26.2, 27.9), "rustenburg": (-25.7, 27.2),
-    "sandton": (-26.1, 28.1), "sasolburg": (-26.8, 27.8), "sebokeng": (-26.6, 27.8), "soweto": (-26.3, 27.9),
+    "sandton": (-26.1, 28.1), "sasolburg": (-26.8, 27.8), "soweto": (-26.3, 27.9),
     "springs": (-26.3, 28.4), "stellenbosch": (-33.9, 18.9), "tembisa": (-26.0, 28.2), "thohoyandou": (-23.0, 30.5),
     "tshwane": (-25.7, 28.2), "umhlanga": (-29.7, 31.1), "upington": (-28.5, 21.3), "vanderbijlpark": (-26.7, 27.8),
     "vereeniging": (-26.7, 27.9), "welkom": (-28.0, 26.7), "witbank": (-25.9, 29.2), "worcester": (-33.6, 19.4),
