@@ -196,7 +196,7 @@ const VIEW={
    ...LIVE.fans.map(f=>bar(f[0],f[1]+' rpm',f[1]/30)),card('Graphics card',[['Fan',LIVE.gpu.fan==null?'not available':Math.round(LIVE.gpu.fan)+'%'],['Temperature',LIVE.gpu.temp==null?'not available':Math.round(LIVE.gpu.temp)+' °C']]),
    card('Processor',[['Temperature',LIVE.cpu_temp==null?'not available':Math.round(LIVE.cpu_temp)+' °C'],['Load',Math.round(LIVE.cpu)+'%']]),el('p','Readings only: fan speeds are set in your BIOS or the maker’s app.','d')],
  privacy:data=>[el('p',String(data.filter(s=>!s.empty).length),'num'),el('p','kinds of thing stored on this PC','d'),
-   el('p','When you are online, what you say and any screen or camera picture you ask about go to Google Gemini (or Groq, if you add its key) to be answered. Your keys are in .env and are not shown or deleted here.','d'),
+   el('p','When you are online, what you say and any screen or camera picture you ask about (and, while he is watching your camera, one a second) go to Google Gemini (or Groq, if you add its key) to be answered. Your keys are in .env and are not shown or deleted here.','d'),
    ...data.map(s=>{const c=card(s.title,[[s.what,s.size]]);for(const w of s.where)c.append(el('p',w,'d'));
      if(!s.empty){const b=el('button','Delete');b.onclick=()=>{if(b.dataset.sure){b.disabled=true;api().delete_store(s.key).then(r=>{show('privacy',r.stores);$('pb').prepend(el('p',s.title+': '+r.said,'d'))})}else{b.dataset.sure=1;b.textContent='Sure? Delete '+s.title.toLowerCase()}};c.append(b)}return c})],
  plugins:data=>[card('Plugins',data),el('p','Say "turn on the dice plugin". He asks once, and again if the file changes.','d')],

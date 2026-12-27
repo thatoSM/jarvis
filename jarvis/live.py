@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import camsight, chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import hearing, identity, names
@@ -80,7 +80,7 @@ ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need
 SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"read_clipboard", "copy_to_clipboard", "open_app", "open_file", "find_file", "open_website", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
-               "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "recall_facts", "offline_help", conversation.NAME,
+               "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "camera_watch", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows", "quiet_mode"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
@@ -363,6 +363,7 @@ class _Convo:
         self.checks = set()  # this PC listening back to what Google wrote down
         self.pc_running = False  # a pc_* / open_* tool is running: sight (screen pictures) is on
         self.pc_last_end = float("-inf")
+        self.camera = None  # the webcam watcher of this conversation (jarvis/camsight.py)
         self.session = self.cm = None  # the live connection (swapped by a resumption reconnect)
         self.handle = None  # last session-resumption token from Google
         self.reconnect = False  # the connection is being replaced
@@ -585,6 +586,7 @@ class LiveSession:
         self.ack_clip = b""  # "On it." in the Live voice, recorded once (jarvis/ack.py): played the moment a PC tool is called
         self._no_thinking = set()  # models that refused the thinking setting
         self._turn = None  # timings of the turn in hand (jarvis/turnlog.py)
+        self.camera_factory = None  # main.py sets it: (send, notify) -> camsight.CamSight
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
@@ -967,7 +969,16 @@ class LiveSession:
             if not convo.reconnect:
                 loop.call_soon_threadsafe(outq.put_nowait, ("video", jpeg))
 
+        def camera_line(line):  # the watcher's thread: the webcam was taken away
+            if self.announce(line) is None:
+                self.say_local(line)
+
+        cam_obj = self.camera_factory(picture, camera_line) if self.camera_factory is not None else None
+        convo.camera = cam_obj
+
         def pc_active():
+            if cam_obj is not None and cam_obj.watching:
+                return False  # one video stream at a time: the camera has it
             if stopflag.is_stopped():
                 return False  # "stop" means he stops looking too
             return convo.pc_running or self.clock() - convo.pc_last_end < config.SIGHT_TAIL
@@ -995,6 +1006,8 @@ class LiveSession:
         sight_obj = self.sight_factory(picture, pc_active) if (self.sight_factory is not None and config.SIGHT) else None
         if sight_obj is not None:
             watchers.append(sight_obj)
+        if cam_obj is not None:
+            watchers.append(cam_obj)
         for w in watchers:
             w.start()
         convo.source = source
@@ -1079,7 +1092,8 @@ class LiveSession:
                 age = now - convo.start
                 task_running = convo.tool_running or now - convo.last_tool_end < config.LIVE_TASK_GRACE
                 # WHY: LIVE_MAX_SECONDS is for a chat that drags on, it must not cut a PC task in half
-                if (age > config.LIVE_MAX_SECONDS and not task_running and not player.busy() and not self._still_speaking(convo, now)) or age > config.LIVE_HARD_SECONDS:
+                watching = convo.camera is not None and convo.camera.watching  # only silence, "off" or the hard limit end that
+                if (age > config.LIVE_MAX_SECONDS and not task_running and not watching and not player.busy() and not self._still_speaking(convo, now)) or age > config.LIVE_HARD_SECONDS:
                     convo.why_closed = "time limit"
                     break
         finally:
@@ -1286,7 +1300,8 @@ class LiveSession:
 
     def _window(self, convo):
         """How long the line stays open in silence: your own setting, or longer when you asked him to wait."""
-        return max(convo.window or 0.0, idle_seconds())
+        watching = convo.camera is not None and convo.camera.watching
+        return max(convo.window or 0.0, idle_seconds(), config.CAMERA_SIGHT_SILENCE if watching else 0.0)
 
     # --- is it really you? ---
     def _confirm_due(self, convo, now, say, ending=False):
@@ -1740,6 +1755,8 @@ class LiveSession:
                 continue
             await asyncio.sleep(delay)
             recap = "" if handle else self._recap(convo)
+            if not handle and convo.camera is not None and convo.camera.watching:
+                recap += "\n" + camsight.NOTE
             try:
                 convo.cm, convo.session = await asyncio.wait_for(
                     self._open(lambda lang: live_config(types, self.tool_list, handle, recap, language=lang), say), CONNECT_TIMEOUT)

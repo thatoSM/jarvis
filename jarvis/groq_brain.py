@@ -18,7 +18,7 @@ RESULT_CHARS = 2500  # of one tool result
 DESCRIPTION_CHARS = 65
 # Left to the other brains, to stay inside the free tokens: page-by-page browsing (web_lookup still answers), pointing, chess,
 # the camera (it needs Gemini), plugins, news watches and quiet time (the fast commands take those) and the offline help.
-LEFT_OUT = ("camera_look", "offline_help", "quiet_mode", "chess_coach", "use_plugin", "pc_point", "pc_show_me_how", "web_open", "web_look", "web_click",
+LEFT_OUT = ("camera_look", "camera_watch", "offline_help", "quiet_mode", "chess_coach", "use_plugin", "pc_point", "pc_show_me_how", "web_open", "web_look", "web_click",
             "web_type", "web_press", "web_code", "web_see", "web_find", "web_task", "web_play", "web_research",
             "read_clipboard", "copy_to_clipboard",  # no room for them in the free tokens
             "watch_news", "stop_news_watch", "watched_news")

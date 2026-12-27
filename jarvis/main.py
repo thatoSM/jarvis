@@ -496,6 +496,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
             live.interrupt_factory = live_voice_stop(listener, stt, live)
         from .interrupt import InputWatcher
         live.input_watcher_factory = lambda on_stop: InputWatcher(on_stop)  # Esc twice + mouse pause
+        live.camera_factory = make_cam_sight
         if config.SIGHT and config.PC_CONTROL:
             live.sight_factory = make_sight
             print("Screen sight on while a PC task runs in Live (about 1 picture/s, memory only, paused on password and bank pages). SIGHT=0 turns it off.")
@@ -558,6 +559,13 @@ def watch_mic(mic, listener, speaker):
     health.watch(mic)
     listener.health = health
     return health
+
+
+def make_cam_sight(send, notify):
+    """The webcam watcher of one Live conversation. It does nothing until you ask him to see what you see."""
+    from . import camsight
+    from .tools import pc
+    return camsight.CamSight(send, notify=notify, elements=lambda: pc._elements)
 
 
 def make_sight(send, active):

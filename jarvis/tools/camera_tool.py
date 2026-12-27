@@ -1,5 +1,5 @@
 """One look through the camera, only while you have turned it on: find a lost thing, read handwriting, say what you hold up."""
-from .. import camera, config
+from .. import camera, camsight, config
 from .. import result as res
 
 PROMPT = ("This is ONE picture from the user's webcam. Answer their question in one or two short spoken sentences: \"{question}\"\n"
@@ -31,11 +31,33 @@ def camera_look(question: str) -> str:
         return res.failed(line, "camera_error", say=line)
     if not state["on"]:
         return res.failed("The camera is off. Say \"turn on the camera\" first.", "camera_off", say="The camera is off. Say turn on the camera first.")
+    live = camera.live_state()
+    if live and live["paused"]:
+        line = f"I am not looking right now: {live['paused']}."
+        return res.refused(line, "camera_paused", say=line)
     try:
-        jpeg = camera.picture_file().read_bytes()
+        jpeg = camera.picture()
+        if not jpeg:
+            raise OSError("no picture yet")
         answer = _ask(jpeg, question).strip()
     except Exception as err:
         return res.failed(f"I could not look: {err}", "error", say="I could not look just now. That needs the internet.")
     if not answer:
         return res.failed("Nothing came back.", "empty", say="I could not make that out.")
     return res.ok(answer, "one camera picture read by Gemini")
+
+
+def camera_watch(on: bool) -> str:
+    """Watch the webcam live, so you see what the user sees. on=true for "see what I see", "watch me", "look at this while
+    I show you". on=false for "stop watching" or "stop looking". For one single question about the camera use camera_look.
+
+    Args:
+        on: true to start watching, false to stop.
+    """
+    sight = camsight.current()
+    if sight is None:
+        if not on:
+            return res.ok("I am not watching.", "no live watching is running", say="I am not watching.")
+        line = "I can only watch live while we are talking online. Ask me about one picture instead."
+        return res.failed(line, "not_live", say=line)
+    return sight.turn_on() if on else sight.turn_off()
