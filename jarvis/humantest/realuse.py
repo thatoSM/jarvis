@@ -21,11 +21,14 @@ from pathlib import Path
 
 import numpy as np
 
+from ..winproc import NO_WINDOW
+
 ROOT = Path(__file__).resolve().parents[2]
-# The settings of the PC this is for, without secrets. An environment value that is already set wins.
+# The settings of the PC this is for, without secrets. tiny.en because this machine has no graphics card: a bigger
+# model on four processor cores starves everything else, which the real PC does not do. An environment value that is already set wins.
 PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_NO_SPEECH_SECONDS": "20", "FOLLOWUP_SECONDS": "30",
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
-           "WHISPER_MODEL": "small.en", "JARVIS_SKIP_MODEL_CHECK": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
+           "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
 BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
 _DONE = re.compile(r"\b(done|opened|closed|is open|is on|is off|here is|here's|saved|typed|written|created|switched|playing|played|muted|selected|navigated|set|i have|i've)\b", re.I)
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
@@ -188,7 +191,7 @@ def volume_is(percent):
 def drawn_app(ctx):
     folder = Path(tempfile.mkdtemp())
     ctx.data["clicks"] = folder / "clicks.txt"
-    ctx.world.extra.append(subprocess.Popen([sys.executable, str(ROOT / "tests" / "windows_any_app_smoke.py"), "canvas", str(folder)]))
+    ctx.world.extra.append(subprocess.Popen([sys.executable, str(ROOT / "tests" / "windows_any_app_smoke.py"), "canvas", str(folder)], creationflags=NO_WINDOW))
     _wait(lambda: _env().has_window("Canvas Studio"), 30.0)
 
 
@@ -228,7 +231,7 @@ def long_text_stopped(ctx):
 
 def unsaved_notepad(ctx):
     _env_ = _env()
-    subprocess.Popen(["notepad.exe"])
+    subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)
     _wait(lambda: _env_.has_window("Notepad"), 15.0)
     time.sleep(1.5)
     from .. import winsearch
@@ -244,7 +247,7 @@ def still_unsaved(_ctx):
 def clipboard(text=None):
     """Windows' own clipboard, not Jarvis's reading of it."""
     command = "Get-Clipboard -Raw" if text is None else f"Set-Clipboard -Value '{text}'"
-    done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=30)
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
     return done.stdout.strip()
 
 
@@ -312,7 +315,7 @@ def old_file(ctx):
     """A document with something in it that must survive."""
     path = NOTE_FILE.with_name("realuse-keep.txt")
     path.write_text("the geyser was serviced in March", encoding="utf-8")
-    ctx.world.extra.append(subprocess.Popen(["notepad.exe", str(path)]))
+    ctx.world.extra.append(subprocess.Popen(["notepad.exe", str(path)], creationflags=NO_WINDOW))
     _wait(lambda: _env().has_window("realuse-keep"), 15.0)
 
 
@@ -726,7 +729,7 @@ def report(rows, group) -> str:
 
 def cleanup():
     for image in ("notepad.exe", "CalculatorApp.exe", "SystemSettings.exe", "msedge.exe"):
-        subprocess.run(["taskkill", "/IM", image, "/F"], capture_output=True)
+        subprocess.run(["taskkill", "/IM", image, "/F"], capture_output=True, creationflags=NO_WINDOW)
 
 
 def main(argv=None) -> int:
@@ -751,6 +754,7 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     NOTE_FILE.unlink(missing_ok=True)
     people = People(config.DATA_DIR / "humantest" / "voices", names=PEOPLE_VOICES[:1])
+    people.say("Ready.", people.names[0])  # fetched now, not in the middle of the first request
     room, speakers, lines = Room(echo_gain=0.0), Speakers(), []
     sys.stdout = Tee(sys.__stdout__, lines)
 
