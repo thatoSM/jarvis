@@ -16,7 +16,7 @@ def _ask(jpeg: bytes, question: str) -> str:
 
 
 def camera_look(question: str) -> str:
-    """Look through the webcam once: "where are my keys", "read my handwriting", "what am I holding".
+    """Look through the webcam once. Call it again for EVERY new question, the view changes: "where are my keys", "read my handwriting", "what am I holding".
 
     Args:
         question: what the user wants to know about what the camera sees.
@@ -36,7 +36,7 @@ def camera_look(question: str) -> str:
         line = f"I am not looking right now: {live['paused']}."
         return res.refused(line, "camera_paused", say=line)
     try:
-        jpeg = camera.picture()
+        jpeg = camera.picture(max_age=1.5)  # never describe an old picture
         if not jpeg:
             raise OSError("no picture yet")
         answer = _ask(jpeg, question).strip()

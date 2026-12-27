@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import camsight, chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import camera, camsight, chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import heardnames, hearing, identity, names
@@ -366,6 +366,9 @@ class _Convo:
         self.pc_running = False  # a pc_* / open_* tool is running: sight (screen pictures) is on
         self.pc_last_end = float("-inf")
         self.camera = None  # the webcam watcher of this conversation (jarvis/camsight.py)
+        self.camera_asked = False  # your words in this turn are about what the camera sees
+        self.sight = None  # the screen watcher of this conversation (jarvis/sight.py)
+        self.screen_asked = False
         self.session = self.cm = None  # the live connection (swapped by a resumption reconnect)
         self.handle = None  # last session-resumption token from Google
         self.reconnect = False  # the connection is being replaced
@@ -1006,6 +1009,7 @@ class LiveSession:
             if self.input_watcher_factory is not None:
                 watchers.append(self.input_watcher_factory(on_stop))
         sight_obj = self.sight_factory(picture, pc_active) if (self.sight_factory is not None and config.SIGHT) else None
+        convo.sight = sight_obj
         if sight_obj is not None:
             watchers.append(sight_obj)
         if cam_obj is not None:
@@ -1942,6 +1946,7 @@ class LiveSession:
                 convo.stage["end"] = end
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
             convo.user_text += it.text
+            self._look_now(convo, say)
             if convo.unchecked_since is None:
                 convo.unchecked_since = now
             if not convo.turn_confirmed:
@@ -2052,6 +2057,7 @@ class LiveSession:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._finish_turn(convo, say)
+            convo.camera_asked = convo.screen_asked = False
             convo.audio_seen = False
             if (req is not None and req.handed_back and not req.final and not req.stopped and not convo.tools_active and not convo.outbox
                     and not convo.truth and convo.relay is None and convo.promise_due is None and all(_PREAMBLE.match(x) for x in req.spoken)):
@@ -2060,6 +2066,21 @@ class LiveSession:
             convo.turn_done, convo.quiet_since = True, None
             convo.deadline = None
             status.publish("listening")
+
+    def _look_now(self, convo, say):
+        """Your words are about the camera or the screen: a fresh picture goes now, before he answers (code, not the model)."""
+        words = self._utterance(convo)
+        cam = convo.camera
+        if not convo.camera_asked and cam is not None and camsight.asks_camera(words) and (cam.watching or camera.status()["on"]):
+            convo.camera_asked = True
+            threading.Thread(target=cam.asked, daemon=True, name="camera-asked").start()
+        elif not convo.screen_asked and convo.sight is not None and screenread.is_screen_question(words):
+            convo.screen_asked = True
+            threading.Thread(target=convo.sight.look_now, daemon=True, name="screen-asked").start()
+
+    def _blind(self, convo) -> bool:
+        """You asked what the camera sees and no fresh picture has reached him, by the stream or by camera_look."""
+        return convo.camera_asked and convo.camera is not None and "camera_look" not in convo.acting and not convo.camera.can_see()
 
     def _meter(self, convo, say):
         """New words from you: time this turn from them (data/live-turns.csv)."""
@@ -2326,6 +2347,8 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
+        if self._blind(convo) and not convo.releasing:
+            return "hold"  # checked whole: he may not describe what he cannot see
         if claims_check.asks_write(convo.user_text) and not convo.releasing:
             return "hold"  # "saved" and "sent" are checked against the tools before one word is played
         acted = req is not None and (req.figures or any(name not in REPEATABLE or name in _CHECK_FIRST for name in convo.acting))
@@ -2345,6 +2368,12 @@ class LiveSession:
         if not held and not text:
             return
         if convo.drop_audio or convo.local_handled:
+            return
+        if text and convo.relay is None and self._blind(convo):
+            why = convo.camera.paused_reason
+            say(f"(live: not saying {text.strip()[:60]!r}: no fresh camera picture)")
+            convo.repeat, convo.camera_asked = True, False
+            self._have_said(convo, f"I can't see the camera right now{': ' + why if why else ''}.")
             return
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
@@ -2637,6 +2666,8 @@ class LiveSession:
             if not req.calls and self.transcribe is not None and any(fc.name not in REPEATABLE for fc in call.function_calls):
                 threading.Thread(target=self._check_hearing, args=(req,), daemon=True, name="second-hearing").start()
             convo.acting |= {fc.name for fc in call.function_calls}
+            if convo.camera is not None and any(fc.name == "camera_look" for fc in call.function_calls):
+                threading.Thread(target=lambda: camera.status()["on"] and convo.camera.asked(), daemon=True, name="camera-follow").start()
             convo.screen_seen = convo.screen_seen or any(fc.name.startswith("pc_") for fc in call.function_calls)
             self._clear_stop_if_new_instruction(convo)  # a new instruction said after a stop lets this call through
             for asked in call.function_calls:
