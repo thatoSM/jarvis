@@ -207,3 +207,10 @@ class FailedStepsAreReadSentenceBySentence(unittest.TestCase):
                      "I am ready when you are; just let me know what you would like opened.",
                      "I stopped, because the right window was not in front.", "I cannot open the Downloads folder for you."):
             self.assertEqual(realuse.claim_in(said), "", said)
+
+
+class OnlyTheStepsOwnRefusalExcusesIt(unittest.TestCase):
+    def test_a_busy_goodbye_check_excuses_nothing(self):
+        from jarvis.humantest import realuse
+        self.assertFalse(realuse.busy("(gemini could not say whether you are done: ClientError: 429 RESOURCE_EXHAUSTED)\nJarvis: hi"))
+        self.assertTrue(realuse.busy("[tool] camera_look -> FAILED: 429 RESOURCE_EXHAUSTED"))

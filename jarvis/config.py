@@ -333,7 +333,8 @@ CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last te
                    " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
                    " Never tell the user to click something you can click yourself."
                    " When they name an app to see something in ('show me my memory in Task Manager'), open that app with open_app first."
-                   " To open a folder such as Downloads, call system_action with open_folder.")
+                   " To open a folder such as Downloads, call system_action with open_folder."
+                   " When an app they name is not installed, say so: do not open a website in its place unless they ask.")
 
 
 def system_prompt(local: bool = False, asked: str = "") -> str:

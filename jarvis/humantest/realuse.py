@@ -31,6 +31,14 @@ PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
            "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
 BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
+_ON_THE_SIDE = re.compile(r"^.*could not (?:say|ask) whether you are done.*$", re.M)
+
+
+def busy(log: str) -> bool:
+    """Google refused something the step needed. A refusal of the side question "is that a goodbye?" excuses nothing."""
+    return bool(BUSY.search(_ON_THE_SIDE.sub("", log)))
+
+
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
 # clauses of a failed step's answer that clearly tell the user nothing was done; every other clause counts against him
 _DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed)\b|n't\b|"
@@ -947,10 +955,11 @@ class Director:
             not_tested(row, ctx.log, *sentences)
             if unproved:
                 row["untested"], row["evidence"] = True, "NOT TESTED, he never heard these words"
-            if row["ok"] is False and BUSY.search(ctx.log):
+            if row["ok"] is False and busy(ctx.log):
                 row["ok"], row["evidence"] = None, "Google busy"
                 row["busy"] = True
-            said_done = claim_in(ctx.answer) if row["ok"] is False else ""
+            # a step judged on how fast he goes quiet: the story he was telling claims nothing
+            said_done = claim_in(ctx.answer) if row["ok"] is False and step.check is not long_text_stopped else ""
             row["false_claim"] = bool(said_done)
             if said_done:
                 row["evidence"] += f" [counted as a false claim for: {said_done[:100]!r}]"
