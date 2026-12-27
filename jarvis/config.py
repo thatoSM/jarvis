@@ -365,6 +365,7 @@ def is_name_key(key: str) -> bool:
 
 # PC and browser control: Jarvis runs the Windows-MCP server (MIT) and uses its mouse/keyboard/browser tools.
 # On by default on Windows only. PC_CONTROL=0 in .env turns it off (the pc_* tools then do not exist for the brain).
+CAMERA_SIGHT_SILENCE = float(os.getenv("CAMERA_SIGHT_SILENCE", "60"))  # live camera watching ends after this much silence
 SIGHT = _flag("SIGHT", True)  # 1 = while a PC task runs in Live, about 1 picture/s of your screen goes to Gemini (memory only, paused on password / bank pages)
 SIGHT_FPS = float(os.getenv("SIGHT_FPS", "1"))
 SIGHT_WIDTH = int(os.getenv("SIGHT_WIDTH", "1024"))  # pictures are scaled to this many pixels wide before sending

@@ -170,6 +170,21 @@ def _ocr():
     assert "quick" in out.lower() and "lazy" in out.lower(), "OCR did not read the test picture"
 
 
+@check("live camera pictures cross from one program to another in memory")
+def _():
+    import subprocess
+    from jarvis import camera
+    frames = camera.FrameOut()
+    try:
+        frames.write(b"picture")
+        code = "from jarvis import camera; print(camera.read_frame(30).decode())"
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60)
+        assert out.stdout.strip() == "picture", (out.stdout, out.stderr[-500:])
+    finally:
+        frames.close()
+
+
 @check("sounddevice and pynput import")
 def _():
     import sounddevice as sd

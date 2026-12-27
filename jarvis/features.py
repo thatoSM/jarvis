@@ -38,7 +38,7 @@ ABOUT = {
     "typing": "types what the user dictates",
     "routines": "runs several steps from one phrase",
     "news": "watches free news sources for a topic",
-    "camera": "the webcam: shown in the Jarvis app, and camera_look sees through it",
+    "camera": "the webcam: shown in the Jarvis app; camera_look takes one look, camera_watch keeps watching live",
     "phone": "a page to use you from a phone (only the user's own words \"turn on phone\" switch it on)",
     "agent": "uses a web browser for multi-step jobs",
 }

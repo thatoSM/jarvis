@@ -663,6 +663,26 @@ git pull
 7. Check `data\` and `%TEMP%`: no picture files. `SIGHT=0` in `.env` turns it all off.
 8. Free quota: AI Studio > your project > Usage. If `gemini-4-live` shows charges, set `GEMINI_LIVE_MODEL=gemini-3.1-flash-live-preview,gemini-2.5-flash-native-audio-preview-12-2025` and tell me. Jarvis never enables billing.
 
+## Live camera sight (10 min, webcam, mic, speakers, internet, your PC)
+
+Offline tests use a fake camera (`tests/test_live_camera.py`). The real webcam and real Gemini video are not tested.
+
+```powershell
+git pull
+.\run.ps1 -Mode doctor
+```
+
+Then restart Jarvis (tray icon > Restart Jarvis) and open the app ("open Jarvis").
+
+1. Say "hey jarvis, see what I see". Expected: the webcam light comes on, the camera panel shows you and says **Jarvis is watching** in red.
+2. Hold up a mug and ask "what am I holding?". Then show three fingers and ask "how many fingers?". Expected: right answers within about 2 seconds, and no music skipping or muting.
+3. Open a page with "sign in" in its title. Expected: the panel says **Watching paused**. Close it: watching carries on.
+4. Say "stop watching". Expected: the panel closes and the webcam light goes off.
+5. Start again and stay quiet for a minute. Expected: it turns itself off.
+6. Start again and keep talking to him for 5 minutes. Expected: it keeps going.
+7. Open the Windows Camera app, then ask him to watch. Expected: he names the Camera app as holding the webcam.
+8. Check the `data` folder while he watches: there is no `camera.jpg`.
+
 ## Screen overlay and "show me how" (10 min, your PC, a quiet desk: he uses your real mouse)
 
 Offline tests cover the rules (`tests/test_overlay.py`, a fake window layer: nothing is drawn in normal control, show-me mode sends no click/key/typing/scroll and asks no yes/no, passwords are still refused, a stop clears the ring, show-me never acts with `OVERLAY=0`). **Nothing below has been run on a real PC**: the real window (`jarvis/overlay.py`, tkinter + Win32 flags) is untested.

@@ -3,10 +3,12 @@
 Hand gestures, read on this PC by MediaPipe (free, processor only):
     open hand = stop talking    fist = mute / unmute    victory sign = next track    point up / thumb down = scroll up / down
 It writes one small picture for the app's camera panel (data/camera.jpg, overwritten, removed when the camera goes off).
+While Jarvis is watching live (jarvis/camsight.py) no file is written: pictures stay in shared memory, and hand signs are off.
 Nothing is recorded or sent anywhere. Only "look at this" questions send one picture to Gemini (jarvis/tools/camera_tool.py)."""
 import importlib.util
 import json
 import os
+import struct
 import subprocess
 import sys
 import threading
@@ -40,6 +42,103 @@ def picture_file():
 
 def model_file():
     return config.DATA_DIR / "models" / "gesture_recognizer.task"
+
+
+# ---------- live watching: pictures stay in memory ----------
+FRAME_NAME, FRAME_BYTES, FRAME_SIDE = "JarvisCameraFrame", 1 << 20, 768  # 768x768 is what Gemini Live recommends
+_HEAD = struct.Struct("<IdI")  # counter (odd while being written), time, length
+
+
+def live_file():
+    return config.DATA_DIR / "camera.live"
+
+
+def set_live(paused: str = "") -> None:
+    """The voice program says it is watching. It repeats this all the time, so a program that died stops counting."""
+    live_file().parent.mkdir(parents=True, exist_ok=True)
+    _write(live_file(), json.dumps({"at": time.time(), "paused": paused}).encode())
+
+
+def clear_live() -> None:
+    live_file().unlink(missing_ok=True)
+
+
+def live_state(now=None):
+    """{"paused": why or ""} while Jarvis is watching, else None."""
+    try:
+        found = json.loads(live_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    now = time.time() if now is None else now
+    return {"paused": found.get("paused", "")} if now - found.get("at", 0) < 3 else None
+
+
+class FrameOut:
+    """The newest picture, in shared memory: the other programs of Jarvis read it, nothing reaches the disk."""
+
+    def __init__(self):
+        from multiprocessing import shared_memory
+        try:
+            self.shm = shared_memory.SharedMemory(name=FRAME_NAME, create=True, size=FRAME_BYTES)
+        except FileExistsError:  # a reader still holds the block of an earlier camera program
+            self.shm = shared_memory.SharedMemory(name=FRAME_NAME)
+        self.count = 0
+
+    def write(self, jpeg: bytes) -> None:
+        if len(jpeg) > FRAME_BYTES - _HEAD.size:
+            return
+        buf = self.shm.buf
+        _HEAD.pack_into(buf, 0, self.count + 1, 0.0, 0)
+        buf[_HEAD.size:_HEAD.size + len(jpeg)] = jpeg
+        self.count += 2
+        _HEAD.pack_into(buf, 0, self.count, time.time(), len(jpeg))
+
+    def clear(self) -> None:
+        self.write(b"")
+
+    def close(self) -> None:
+        self.clear()
+        self.shm.close()
+        try:
+            self.shm.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def read_frame(max_age: float = 1.0) -> bytes:
+    """The newest live picture (JPEG), or b"" when there is none or it is old."""
+    from multiprocessing import shared_memory
+    try:
+        shm = shared_memory.SharedMemory(name=FRAME_NAME)
+    except (OSError, ValueError):
+        return b""
+    try:
+        count, at, length = _HEAD.unpack_from(shm.buf, 0)
+        data = bytes(shm.buf[_HEAD.size:_HEAD.size + length])
+        whole = count % 2 == 0 and _HEAD.unpack_from(shm.buf, 0)[0] == count
+        return data if whole and time.time() - at <= max_age else b""
+    finally:
+        shm.close()
+
+
+def picture() -> bytes:
+    """One picture for a question or the app's panel, wherever it is kept now."""
+    if live_state() is not None:
+        return read_frame()
+    try:
+        return picture_file().read_bytes()
+    except OSError:
+        return b""
+
+
+def square_jpeg(frame) -> bytes:
+    """A camera frame (BGR) as a 768x768 JPEG. Black bars, not a crop: something held up at the edge must stay in."""
+    import io
+    from PIL import Image, ImageOps
+    image = ImageOps.pad(Image.fromarray(frame[:, :, ::-1].copy()), (FRAME_SIDE, FRAME_SIDE), color="black")
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=70)
+    return out.getvalue()
 
 
 def installed() -> bool:
@@ -169,7 +268,7 @@ def turn_on():
             shutdown()
             line = now["error"][:1].upper() + now["error"][1:].rstrip(".") + "."
             return res.failed(line, "camera_error", say=line)
-        if picture_file().exists():
+        if picture():
             _said.clear()
             return res.ok("The camera is on.", "a picture arrived", say="The camera is on.")
         time.sleep(0.2)
@@ -206,6 +305,7 @@ def start() -> bool:
 
 def shutdown() -> None:
     _flag().unlink(missing_ok=True)
+    clear_live()
     picture_file().unlink(missing_ok=True)
 
 
@@ -297,7 +397,7 @@ def main() -> int:
         if ctypes.windll.kernel32.GetLastError() == 183:
             return 0
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
-    camera = None
+    camera = frames = None
     try:
         import cv2
         import mediapipe as mp
@@ -320,6 +420,22 @@ def main() -> int:
             if not ok:
                 raise RuntimeError("the camera stopped giving pictures")
             now = time.monotonic()
+            if (live := live_state()) is not None:
+                # WHY no hand signs: a victory sign shown to Jarvis must not skip your song
+                frames = frames or FrameOut()
+                picture_file().unlink(missing_ok=True)
+                if live["paused"]:
+                    frames.clear()
+                else:
+                    frames.write(square_jpeg(frame))
+                if now - saved >= 0.25:
+                    saved = now
+                    _status(gesture="")
+                time.sleep(max(0.0, 0.1 - (time.monotonic() - now)))  # ten pictures a second
+                continue
+            if frames is not None:
+                frames.close()
+                frames = None
             small = cv2.cvtColor(cv2.resize(frame, (640, round(640 * frame.shape[0] / frame.shape[1]))), cv2.COLOR_BGR2RGB)
             found = finder.recognize_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=small), int((now - start_at) * 1000))
             label = found.gestures[0][0].category_name if found.gestures and found.gestures[0][0].score >= 0.6 else ""
@@ -338,6 +454,8 @@ def main() -> int:
     finally:
         if camera is not None:
             camera.release()
+        if frames is not None:
+            frames.close()
         picture_file().unlink(missing_ok=True)
     _status(at=0)
     return 0

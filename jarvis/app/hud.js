@@ -94,8 +94,8 @@ function system(f){const hot=LIVE.ram_total?gauges(LIVE):false;if(!hot)hotSince=
  panel('sys',!!(f.earth||sustained||talking&&PC.test(f.heard)),f.earth?0:15000);
  const globe_=!!(f.earth||talking&&WORLD.test(f.heard));if(panel('globe',globe_,f.earth?0:15000))buildEarth()}
 
-function camera(cam){const showCam=cam.on||!!cam.installing||!!cam.error;panel('cam',showCam);$('view').hidden=!cam.picture;if(cam.picture)$('view').src=cam.picture;
- $('gest').textContent=cam.installing||cam.error||(cam.gesture?'Last hand sign: '+cam.gesture:'Camera on')}
+function camera(cam){const w=cam.watching,showCam=cam.on||!!w||!!cam.installing||!!cam.error;$('cam').classList.toggle('watching',!!w&&!w.paused);panel('cam',showCam);$('view').hidden=!cam.picture;if(cam.picture)$('view').src=cam.picture;
+ $('gest').textContent=cam.installing||cam.error||(w&&(w.paused?'Watching paused: '+w.paused:'● Jarvis is watching'))||(cam.gesture?'Last hand sign: '+cam.gesture:'Camera on')}
 
 function paint(f){feed_=f;calm=still||!!f.calm;paused=!!f.paused;hud.classList.toggle('calm',calm);hud.classList.toggle('paused',paused);
  show_state(f.state);$('who').textContent=f.name;
