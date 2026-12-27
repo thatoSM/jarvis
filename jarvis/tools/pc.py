@@ -17,11 +17,13 @@ import functools
 import inspect
 import json
 import re
+import subprocess
 import sys
 import threading
 import time
 
 from .. import paste
+from ..winproc import NO_WINDOW
 from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import fastpc, seeit, winapi
@@ -674,7 +676,26 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     titled = sight.foreground_title()
     done = _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
                    picture=picture, titled=titled, uia_before=uia_before)
-    return claims.clicked_save(done, el[3] if el else "")
+    label = el[3] if el else ""
+    if re.search(r"\b(send|post|delete|remove|close)\b", label, re.I):
+        res.of(done).once = True  # the same click again for this request is not made
+    return claims.clicked_save(_save_left_open(done, label), label)
+
+
+_SAVE_WINDOW = re.compile(r"(?i)^\s*(confirm )?save( as)?\s*$")
+
+
+def _save_left_open(done, label: str):
+    """A Save button clicked with the Save window still in front afterwards saved nothing: never "ok" then."""
+    if not claims.is_save_button(label) or res.of(done).status != res.OK:
+        return done
+    end = time.monotonic() + PROOF_WAIT * 1.5
+    while _SAVE_WINDOW.match(sight.foreground_title() or ""):
+        if time.monotonic() >= end:
+            return res.partial(f"{done} But the Save window is still open: nothing is saved yet. Look at it and finish saving.",
+                               "needs_name", say="The save window is still open, so it is not saved yet.")
+        time.sleep(0.1)
+    return done
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -1276,13 +1297,17 @@ _NEW_TAB = re.compile(r"\s*(?:a )?new notepad(?: tab)?\s*", re.I)
 
 def _new_notepad_tab():
     """Ctrl+N in Notepad, then check that an empty tab is really in front. None, or why nothing was typed."""
-    before, _aim.name = aim(), "Notepad"
-    try:
-        sent = _call("Shortcut", {"shortcut": "ctrl+n"})
-    finally:
-        _aim.name = before
-    if res.bad(sent):
-        return sent
+    handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
+    if handle and not title.startswith("Untitled") and uia.tabs(handle) == []:
+        subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)  # no tabs here: ctrl+n would replace the document, so a new window
+    else:
+        before, _aim.name = aim(), "Notepad"
+        try:
+            sent = _call("Shortcut", {"shortcut": "ctrl+n"})
+        finally:
+            _aim.name = before
+        if res.bad(sent):
+            return sent
     end = time.monotonic() + 2.0
     while not sight.foreground_title().lstrip("*").startswith("Untitled"):
         if time.monotonic() > end:
@@ -1360,7 +1385,7 @@ def pc_type_window(window: str, text: str) -> str:
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
         if shown is None:
-            return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result.", "not_read_back")
+            return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result. If this was only a sum, work it out yourself and answer it.", "not_read_back")
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
         return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
     _remember_words(text)
@@ -1479,7 +1504,11 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     if (stopped := stopflag.refusal()) is not None:
         return stopped
     from .. import screenread
-    return screenread.read_screen(question)
+    answer = screenread.read_screen(question)
+    if re.search(r"\b(?:click|tap)\b", confirm.current().words or "", re.I) and res.of(answer).status == res.OK:
+        more = f"{answer}\nThe user asked you to CLICK it: reading is not enough. Click it now with pc_use or pc_click, then say what you clicked."
+        return res.of(answer).with_text(more)
+    return answer
 
 
 def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1) -> str:
@@ -1691,6 +1720,7 @@ def _run_steps(steps, parsed):
     else:
         outcome = res.ok(report, "each step was sent")
     finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    finished = _save_left_open(finished, next((a["name"] for k, a in parsed if k == "click" and claims.is_save_button(a["name"])), ""))
     if saved:
         res.of(finished).save_step = True
     return finished

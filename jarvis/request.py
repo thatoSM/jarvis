@@ -91,6 +91,29 @@ def safe_result(name, args, result) -> str:
     return line[:160]
 
 
+_ONCE_NAME = re.compile(r"close|delete|remove|send|forget|erase|clear_", re.I)
+_ONCE_WORDS = re.compile(r"\b(close|delete|remove|send|post)\b", re.I)
+_ONCE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q", "delete", "shift+delete", "ctrl+enter"}
+_ONCE_ACTIONS = ("close_program", "stop_program", "clean_temp_files")
+
+
+def _key(name, args) -> str:
+    return name + " " + json.dumps(args or {}, sort_keys=True, default=str).lower()
+
+
+def once_key(name, args):
+    """A key for a call that closes, deletes or sends, else None. WHY: Gemini asked for "close the last 2" twice, and four tabs went."""
+    if args is None:
+        return None
+    action = str(args.get("action", "")).lower()
+    named = " ".join(map(str, [args.get("control", ""), *(args.get("steps") or [])]))
+    risky = (_ONCE_NAME.search(name) or (name == "pc_tabs" and action.startswith("close"))
+             or (name == "system_action" and action in _ONCE_ACTIONS)
+             or (name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in _ONCE_KEYS)
+             or (name in ("pc_use", "pc_steps") and _ONCE_WORDS.search(named)))
+    return _key(name, args) if risky else None
+
+
 class Request:
     def __init__(self, words: str = ""):
         self.words = (words or "").strip()
@@ -110,6 +133,7 @@ class Request:
         self.model = ""  # which model is working on it
         self.dug = False  # the answer was dug out of a page (find, code, picture): its steps are not worth replaying
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
+        self.once = {}  # closing, deleting and sending already done for it -> how it went: never run again
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
         self.traced = False  # its line in data/traces.jsonl has been written
@@ -165,9 +189,12 @@ class Request:
                 return int(found[1]), int(found[2])
         return None
 
-    def gave_up(self, name):
+    def gave_up(self, name, args=None):
         """Text to return instead of running `name`: after a refusal that ended the request, two failures for the same reason,
         or an order that came from a page and not from you."""
+        if (before := self.once.get(once_key(name, args))) is not None:
+            line = "Not run again: exactly this was already done for this request. Say once what was done."
+            return res.ok(line, "already done") if before == res.OK else res.unconfirmed(line + " It was not confirmed: say so.", "already_done")
         if name not in LOOKS and dismissal(self.words):
             return res.refused("NOT RUN: those words only end the conversation. Call conversation_control with action end. Never shut "
                                "down the PC or quit for them.", "own_window", "")
@@ -195,6 +222,9 @@ class Request:
         if claims.is_save(name, args, result):
             result.save_step = True
         self.results.append((name, result))
+        key = once_key(name, args) or (getattr(result, "once", False) and _key(name, args))
+        if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):
+            self.once[key] = result.status
         from . import testcleanup  # late: it is only needed here
         testcleanup.note(name, args, result.status)
         pagetext.seen(name, result)
@@ -294,12 +324,12 @@ def recorded(fn):
         from . import confirm  # late: confirm imports this module
         req = confirm.current()
         name = fn.__name__
-        if (stop := req.gave_up(name)) is not None:
-            return stop
         try:
             given = dict(signature.bind_partial(*args, **kwargs).arguments)
         except TypeError:
             given = {}
+        if (stop := req.gave_up(name, given)) is not None:
+            return stop
         req.long = getattr(fn, "give_up_seconds", 0.0)  # a browser job takes minutes
         from . import hud
         step = hud.step_start(name, safe_args(given))

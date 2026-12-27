@@ -24,8 +24,11 @@ class EveryTab(unittest.TestCase):
     def test_when_it_cannot_tell_it_asks(self):
         self.assertTrue(why(["notes.txt", "Untitled"]))
         self.assertTrue(why(None))
-        self.assertTrue(why(["Inbox", "GitHub"], "Inbox - Google Chrome"))
+        self.assertTrue(why(["Report", "Notes"], "Report - Word"))
+
+    def test_a_program_without_documents_is_not_asked_about(self):
         self.assertEqual(why(None, "Calculator"), "")
+        self.assertEqual(why(["Inbox", "GitHub"], "Inbox - Google Chrome"), "")
 
     def test_the_front_title_still_counts(self):
         self.assertTrue(why([], "*draft.txt - Notepad"))

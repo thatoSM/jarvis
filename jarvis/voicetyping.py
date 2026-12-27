@@ -52,13 +52,13 @@ def clean(text):
     return re.sub(r"[\r\n\t]+", " ", text).strip()  # never an Enter, never a Tab
 
 
-def type_text(text):
+def type_text(text, said="Typed."):
     text = clean(text)
     why = refusal()
     if why:
         return _say(res.refused, f"I typed nothing: {why}.", "not_allowed")
     send(text + " ")
-    return _say(res.unconfirmed, "Typed.", "not read back", "nothing")
+    return _say(res.unconfirmed, said, "not read back", "nothing")
 
 
 def _sign(show):
@@ -96,9 +96,10 @@ def job(t: str, original: str = ""):
             return lambda: _dictate(original)
     if re.fullmatch(r"(?:start|turn on)(?: voice)? typing(?: mode)?|start dictation", t):
         return _start
-    m = re.search(r"(?:^|\b)type this\W+(.+)$", original.strip(), re.I | re.S)
+    # WHY the lookahead: "type this in Notepad: ..." names a place, so the model handles it and reads the box back
+    m = re.search(r"(?:^|\b)type this(?!\s+(?:in|into|on|to)\b)\W+(.+)$", original.strip(), re.I | re.S)
     if m and t.startswith("type this"):
-        return lambda: type_text(m.group(1))
+        return lambda: type_text(m.group(1), "I sent the words, but I can't check that they arrived.")
     return None
 
 

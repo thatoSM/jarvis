@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 
 from .. import actionlog, config, confirm, intent, names, overlay, sight, winfocus
@@ -259,15 +260,27 @@ def _start_browser(url: str) -> bool:
     return webbrowser.open(url)
 
 
-def _browser_came(before) -> bool:
+def _site_name(url: str) -> str:
+    parts = (urllib.parse.urlparse(url).hostname or "").split(".")
+    while len(parts) > 1 and parts[-1] in ("com", "org", "net", "co", "za", "uk", "io", "ac", "gov"):
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def _browser_came(before, url: str = "") -> bool:
     """A new window or a new title shows at once. After BROWSER_SECONDS a browser in front is enough: the page may have the same title."""
     handles, front, title = before
     began = time.monotonic()
     while True:
         now = sight.foreground_title()
         if winfocus.is_browser(now):
-            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() - began >= BROWSER_SECONDS:
+            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title):
                 return True
+            # WHY: a browser that was already in front proves nothing, unless it already shows that site
+            if time.monotonic() - began >= BROWSER_SECONDS and _site_name(url) in now.lower():
+                return True
+            if time.monotonic() - began >= BROWSER_START_SECONDS:
+                return False
         elif time.monotonic() - began >= BROWSER_START_SECONDS:
             return False
         time.sleep(0.05)
@@ -291,9 +304,12 @@ def open_website(url: str) -> str:
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
     request.apart = True
-    if _can_verify and not _browser_came(before):
+    if _can_verify and not _browser_came(before, url.strip()):
         return res.unconfirmed(f"I asked the browser to open {url.strip()}, but no browser window came to the front. Do not say it is open.", "no_window",
                                say="I asked the browser to open it, but I don't see it.")
+    more = ""
+    if "youtube" in url.lower() and re.search(r"\b(play|video|put on)\b", intent.heard() or request.words or "", re.I):
+        more = " Nothing is playing yet: a channel or search page is not the video. Click the video's own title and check its page opened."
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
-                  "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
+                  "so never say alongside, next to or beside. Wait a moment, then use pc_look." + more,
                   "the browser took the address", say="Opened it in the browser.")

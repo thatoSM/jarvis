@@ -131,6 +131,11 @@ def unsaved(title: str) -> bool:
 _TABBED = re.compile(r"notepad|visual studio code|sublime|\bword\b|\bexcel\b|powerpoint|chrome|\bedge\b|firefox|brave", re.I)
 
 
+# programs that hold documents: only their windows are ever asked about. A calculator or a player closes at once.
+_DOCUMENTS = re.compile(_TABBED.pattern.split("|chrome")[0] + r"|wordpad|paint\b|onenote|libreoffice|writer|impress|photoshop|gimp|blender|"
+                        r"audacity|outlook|studio", re.I)
+
+
 def _tab_saved(name: str):
     """True or False when the tab's own name says whether it is saved, None when it does not."""
     low = (name or "").strip().lower()
@@ -143,7 +148,7 @@ def unsaved_window(handle, title: str) -> str:
     """Why closing this whole window could lose work: "" when it cannot. Every tab counts, not only the one in front."""
     if unsaved(title):
         return "It has work you have not saved."
-    if "close unsaved work" not in load()[0]:
+    if "close unsaved work" not in load()[0] or not _DOCUMENTS.search(title or ""):
         return ""
     names = uia.tabs(handle) if handle else None
     if names is None:

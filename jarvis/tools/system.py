@@ -2,6 +2,7 @@
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
 from .. import intent
 from .. import result as res
+from .. import myrules, winfocus
 from ..confirm import destructive
 from ..dashboard import CACHE, actions, checks, host as hostmod
 
@@ -46,7 +47,16 @@ def _question(action: str, target: str = ""):
     return actions.ACTIONS[action.strip().lower()]["ask"](HOST, target)
 
 
-@destructive(_question, precheck=_precheck)
+def _needs_question(action: str, target: str = "") -> bool:
+    """Closing a program asks only when work could be lost; its own "save?" box stays as well."""
+    if action.strip().lower() != "close_program":
+        return True
+    titles = dict(winfocus.windows())
+    handles = actions._windows(HOST, actions._named(target))
+    return any(not titles.get(h) or myrules.unsaved_window(h, titles[h]) for h in handles)
+
+
+@destructive(_question, precheck=_precheck, ask_if=_needs_question)
 def system_action(action: str, target: str = "") -> str:
     """Change something on this PC; it asks the user yes/no itself. close_program closes a program's windows (its services keep
     running). stop_program ends its processes: ONLY when the user says stop, kill or end the service or process, never for "close".

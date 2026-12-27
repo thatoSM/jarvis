@@ -141,6 +141,7 @@ def stockfish(move: str = "", side: str = "") -> str:
             if why := sight.picture_block(title):
                 return res.failed(f"I did not look at the screen: {why}.", "sensitive", say=f"I did not look: {why}.")
             from .. import screenread
+            screenread._think.level = "low"  # WHY: reading where the pieces are needs no long thought, and "high" took 20 to 35 s
             board, note = _from_picture(side, _picture, screenread._model_call)
             board, move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
             if fitted:

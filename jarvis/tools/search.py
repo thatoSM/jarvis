@@ -61,7 +61,8 @@ def _first_good(query, sources=None, give_up=GIVE_UP):
 
 
 def web_search(query: str) -> str:
-    """Search the web and return the top results (title, snippet, link).
+    """Search the web and return the top results (title, snippet, link). It only reads: when the user wants to SEE a page
+    ("find me the page about", "show me", "pull up"), open it with open_website.
 
     Args:
         query: What to search for.

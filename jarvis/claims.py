@@ -89,6 +89,10 @@ def is_save(name: str, args: dict, result) -> bool:
     return False
 
 
+def is_save_button(label: str) -> bool:
+    return bool(_SAVE_BUTTON.match(label or ""))
+
+
 def clicked_save(result, label: str):
     """Mark a click that worked on a button called Save."""
     if _SAVE_BUTTON.match(label or "") and getattr(result, "status", "") == "ok":

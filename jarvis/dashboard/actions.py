@@ -182,6 +182,9 @@ def check_folder(host, target):
 
 def _folder_for(target):
     data, t = _snapshot()["data"], target.strip().lower()
+    mine = re.sub(r"^(?:my|the) | folder$", "", t)
+    if mine in ("downloads", "documents", "pictures", "desktop", "music", "videos") and (Path.home() / mine.title()).is_dir():
+        return str(Path.home() / mine.title())
     for r in data.get("repos", {}).get("items", []):
         if r["name"].lower() == t:
             return r["path"]
@@ -205,5 +208,5 @@ ACTIONS = {
                              "run": lambda h, t: _run_startup(h, t, False), "target": "name of one of your startup items"},
     "enable_startup_item": {"check": lambda h, t: _check_startup(h, t, True), "ask": lambda h, t: f"Let {t} start with Windows again?",
                             "run": lambda h, t: _run_startup(h, t, True), "target": "name of one of your startup items"},
-    "open_folder": {"check": check_folder, "ask": lambda h, t: f"Open {t} in the file explorer?", "run": run_folder, "target": "a project name or a drive letter"},
+    "open_folder": {"check": check_folder, "ask": lambda h, t: f"Open {t} in the file explorer?", "run": run_folder, "target": "Downloads, Documents, Pictures, Desktop, Music, Videos, a project name or a drive letter"},
 }

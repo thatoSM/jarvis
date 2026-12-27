@@ -67,6 +67,7 @@ _REST = ('This is a message from the PC, not from the user. The connection dropp
 REPEATABLE = request.READS  # safe to run again after a dropped line
 ALREADY_RUN = ("Not run again: this was already started before the connection dropped, so it may be done. "
                "Tell the user in one sentence and ask them to check.")
+LATE_END_SECONDS = 10.0  # how long after your words the model's "end" still counts as being about them
 ACTION_MEMORY = 60.0  # seconds an action counts as "may just have happened" when the line is replaced
 CONNECT_TIMEOUT = 4.0  # a working line answers in about 1 s
 RESUME_LIMIT = 5.0  # seconds spent on resuming the old session; then one new session is tried, then this PC takes over
@@ -452,6 +453,7 @@ class _Convo:
         self.shorter = False
         self.decision = ""  # what the model decided about this turn
         self.job_said = (None, "")  # (turn, your words) the newest tool was called for
+        self.finished, self.local_turn = ("", 0.0, -1), -1  # (your words, when, turn) of the last turn that was only talk
         self.end_asked = None  # turn in which the model asked to end before your words for it had arrived
         self.answering_here = False  # this PC is writing the answer Google has not given yet
         self.why_closed = ""
@@ -1544,6 +1546,7 @@ class LiveSession:
         spoke_at = convo.last_user_text_at or self.clock()
         before = convo.drop_audio
         convo.claimed = convo.local_handled = convo.drop_audio = True
+        convo.local_turn = convo.turn_no
         convo.claimed_at = self.clock()
         convo.local_from = len(convo.user_text)
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
@@ -2270,6 +2273,10 @@ class LiveSession:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))
         convo.decision = ""
         convo.last_words = user or convo.last_words
+        if user:  # a turn that did a job is never a goodbye, so its words are not kept for a late "end"
+            job = convo.turn_actions or convo.job_said[0] == convo.turn_no or convo.local_turn == convo.turn_no
+            job = job or (convo.request is not None and convo.request.acted())
+            convo.finished = ("" if job else user, self.clock(), convo.turn_no)
         convo.named = None
         convo.user_text, convo.model_text = "", ""
         convo.answer, convo.local_from = _Answer(), 0
@@ -2673,8 +2680,15 @@ class LiveSession:
         task.add_done_callback(convo.checks.discard)
 
     def _may_end(self, convo):
+        if not convo.user_text.strip() and self._just_said(convo):
+            return True
         turn, said = convo.job_said
         return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
+
+    def _just_said(self, convo) -> str:
+        """The words of the turn that has just been finished, when it was only talk: else ""."""
+        words, at, turn = convo.finished
+        return words if turn == convo.turn_no - 1 and self.clock() - at < LATE_END_SECONDS else ""
 
     def _control(self, convo, args, say):
         action = str(args.get("action", "")).strip().lower()
@@ -2694,7 +2708,9 @@ class LiveSession:
                 return ("NOT ENDED: the user has not said goodbye. A finished job is never a reason to end. Say nothing about this: "
                         "answer what they asked, and say nothing more if you already have.")
             say(f"[live] ending, because you said: {words[:120]!r}")
-        convo.decision, convo.control_turn = action, convo.turn_no
+        # WHY one back for a late "end": your next words, and the "not a goodbye" check, both belong to the turn that was finished
+        late = action == "end" and not convo.user_text.strip() and bool(self._just_said(convo))
+        convo.decision, convo.control_turn = action, convo.turn_no - late
         if action == "end":
             convo.ending, convo.ending_at = True, self.clock()
             reply = "Say ONE short goodbye, worded differently from earlier ones, and nothing else."
@@ -2739,6 +2755,7 @@ class LiveSession:
                 return
             call = SimpleNamespace(function_calls=others)
         convo.job_said = (convo.turn_no, convo.user_text.strip())
+        convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye
         if self._turn is not None:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]
@@ -2777,7 +2794,7 @@ class LiveSession:
                     result = res.unconfirmed(ALREADY_RUN, "already_run", say="That may already be done, so please check.")
                 elif fc.name == "web_task_done":
                     result = "web_task has already done this whole job. Say its result once."
-                elif (result := req.gave_up(fc.name)) is None:
+                elif (result := req.gave_up(fc.name, dict(fc.args or {}))) is None:
                     if fc.name == "web_task":  # one job at a time
                         for old in (convo.job, self._job):
                             if old is not None and old.req is not req and not old.replaced:
@@ -2787,7 +2804,7 @@ class LiveSession:
                         result = await self._run_one(fc, req)
                     else:
                         async with convo.action_lock:
-                            if (ended := req.gave_up(fc.name)) is not None:  # refused while this one waited its turn
+                            if (ended := req.gave_up(fc.name, dict(fc.args or {}))) is not None:  # refused while this one waited its turn
                                 result = ended
                             else:
                                 convo.actions.append((self.clock(), *key))
