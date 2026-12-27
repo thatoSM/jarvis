@@ -509,8 +509,8 @@ GROUPS = {
         Step("camera_on", "Turn the camera on.", said(r"camera", r"did not finish")),
         Step("camera_change", ("What do you see now?", "Look again, what is it now?"), said(r"circle|blue|round|ball", r"did not finish"),
              setup=show_blue_circle),
-        Step("why_chess", ("I want to play d4, is that good?", "What about d4?"), said(r"d4|pawn|centre|center|best|good|mistake"), setup=chess_board),
-        Step("why", "Why?", said(r"\w{4,}.*\w{4,}")),
+        Step("why_chess", ("I want to play d4, is that good?", "What about d4?"), said(r"d4|pawn|centre|center|best|good|mistake", r"blue circle|abstract|camera feed"), setup=chess_board),
+        Step("why", "Why?", said(r"pawn|centre|center|d4|knight|bishop|develop|king", r"blue circle|abstract|camera feed")),
     ],
     # requests nobody has tried yet: new wording, apps not used before
     "new": [
