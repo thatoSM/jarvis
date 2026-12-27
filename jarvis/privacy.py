@@ -36,7 +36,7 @@ def stores() -> list:
         ("research", "Research", "Reports from the jobs you asked for, any job still to finish, and your news watches with the headlines found.",
          _data("research", "jobs.json", "news.json")),
         ("browser", "His browser", "The separate Chrome or Edge he uses: history, cookies and the sites you signed in to.", _data("chrome-profile", "edge-profile")),
-        ("camera", "Camera", "The one picture the camera panel shows. It is removed when the camera goes off.", _data("camera.jpg", "camera.json", "camera-stop")),
+        ("camera", "Camera", "The one picture the camera panel shows. It is removed when the camera goes off.", _data("camera.jpg", "camera.json", "camera.live", "camera-stop")),
     ]
 
 

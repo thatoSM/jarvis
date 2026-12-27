@@ -185,8 +185,9 @@ class Api:
         if self._job["state"] in ("working", "asking"):  # typed here: this window knows its own state best
             feed["state"] = "waiting" if self._job["state"] == "asking" else "acting" if feed["state"] == "acting" else "thinking"
         cam = camera.status()
-        if cam["on"]:
-            cam["picture"] = _data_url(camera.picture_file())
+        cam["watching"] = camera.live_state()
+        if cam["on"] and (jpeg := camera.picture()):
+            cam["picture"] = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
         return {**feed, **hudpanels.extras(), "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
 
     def levels(self):

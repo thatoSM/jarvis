@@ -19,7 +19,7 @@ from .tools.news_tool import NEWS_TOOLS
 MAX_TOOL_ROUNDS = 4  # a tiny model can loop on tools forever; stop it
 
 
-ONLINE_ONLY = ("web_search", "search_studystash", "open_website", "camera_look")  # not offered with no internet: a tool it cannot use only invites guessing
+ONLINE_ONLY = ("web_search", "search_studystash", "open_website", "camera_look", "camera_watch")  # not offered with no internet: a tool it cannot use only invites guessing
 
 
 # these descriptions are sent only when you speak of the thing: with every question they would not fit the small model's memory
@@ -33,7 +33,7 @@ _ON_REQUEST = (
 def local_tool_functions():
     """WHY no pc_* and no web_* page tools: a small model claimed actions it never ran, and their long descriptions filled
     most of its 4096-token memory and slowed every answer. No use_plugin: that memory is full."""
-    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ not in ("camera_look", "use_plugin")  # the camera needs Gemini
+    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ not in ("camera_look", "camera_watch", "use_plugin")  # the camera needs Gemini
             and f not in JOB_TOOLS  # they need the internet; routines work by voice without them
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
 

@@ -105,6 +105,8 @@ Say **"open Jarvis"** or use the tray. A core in the middle shows by its motion 
 
 The camera is off until you turn it on ("turn on the camera" or the menu), and off again after a restart. Open hand = stop talking, fist = mute, victory sign = next track, point up / thumb down = scroll. "Where are my keys?" and "read my handwriting" send one picture to Gemini.
 
+**Live sight** (online only): say **"see what I see"**. While you talk, Gemini gets one 768x768 picture a second, and one sooner when something moves, never more than one a second on average. The pictures stay in memory and are never saved. The camera panel says **Jarvis is watching** in red. It stops on **"stop watching"**, "stop", after 60 quiet seconds (`CAMERA_SIGHT_SILENCE`), or after 30 minutes. It pauses during games and on password or bank pages. Hand signs are off while he watches.
+
 The window is pywebview (already on your PC with Edge's WebView2), chosen over Electron and Tauri because it adds no second browser and no new build tools.
 
 ## The look

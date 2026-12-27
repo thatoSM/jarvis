@@ -620,7 +620,9 @@ def _watch(m):
 
 
 def _stop_watching(m):
-    from . import watch
+    from . import camsight, watch
+    if (seeing := camsight.current()) is not None and seeing.watching:
+        return seeing.turn_off()  # the same words stop the live camera
     name, why = watch.stop()
     if why:
         return _say(res.failed, f"I saved nothing: {why}.", why, "what was recorded")

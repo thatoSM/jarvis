@@ -89,7 +89,7 @@
 #due .warm b{color:var(--warm);animation:blink 1s steps(2,start) infinite}
 #quiet{--rgb:255,180,84;--c:#ffb454}#why{margin:0;font-size:13px}
 
-#view{display:block;width:100%;transform:scaleX(-1);min-height:40px;border:1px solid rgba(var(--rgb),.3)}#gest{font-size:12px;color:var(--soft);margin-top:4px;text-align:right}
+#view{display:block;width:100%;transform:scaleX(-1);min-height:40px;border:1px solid rgba(var(--rgb),.3)}#gest{font-size:12px;color:var(--soft);margin-top:4px;text-align:right}#cam.watching #gest{color:#ff5d5d;font-weight:700}#cam.watching #view{border-color:#ff5d5d}
 
 /* ---- typing box and yes/no ---- */
 #hud #ask{grid-column:2;grid-row:2;position:relative;left:auto;bottom:auto;transform:none;visibility:visible;justify-self:center;width:min(520px,100%);margin:0;opacity:.0;transition:opacity .25s;z-index:2}
