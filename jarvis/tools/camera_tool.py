@@ -35,12 +35,12 @@ def _meant_the_screen():
 JUST_ON = 30.0  # seconds after the camera came on during which a question is answered from a still photo
 
 
-def _from_the_live_view(wait: float = 3.0):
+def _from_the_live_view(wait: float = 3.0, just_on: bool = True):
     """In a Live conversation he already sees the webcam: no photo and no second request. None = not live."""
     sight = camsight.current()
     if sight is None:
         return None
-    if time.monotonic() - getattr(sight, "_since", float("-inf")) < JUST_ON:
+    if just_on and time.monotonic() - getattr(sight, "_since", float("-inf")) < JUST_ON:
         sight.asked()
         return None  # WHY a photo: just switched on, he has twice called the stream black or empty. One still cannot be misread
     before, began = getattr(sight, "_last_sent", None), time.monotonic()
@@ -85,13 +85,17 @@ def camera_look(question: str) -> str:
         return res.refused(line, "camera_paused", say=line)
     if (answer := _from_the_live_view()) is not None:
         return answer
+    watching = camsight.current() is not None
     try:
         jpeg = camera.picture(max_age=1.5)  # never describe an old picture
         if not jpeg:
             raise OSError("no picture yet")
         answer = _ask(jpeg, question).strip()
     except Exception as err:
-        return res.failed(f"I could not look: {err}", "error", say="I could not look just now. That needs the internet.")
+        # WHY: no free photo readings left (429) must not blind him while the live view still shows the camera
+        if watching and (answer := _from_the_live_view(just_on=False)) is not None:
+            return answer
+        return res.failed(f"I could not look: {str(err)[:80]}", "error", say="I could not look just now. That needs the internet.")
     if not answer:
         return res.failed("Nothing came back.", "empty", say="I could not make that out.")
     return res.ok(answer, "one camera picture read by Gemini")

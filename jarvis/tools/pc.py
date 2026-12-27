@@ -1640,7 +1640,11 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
         seconds: The longest to wait, 1 to 60.
         web_page: True to look inside the web page (browser content) for the text.
     """
-    return _finish("wait_for", _do_wait_for(text, window, seconds, web_page), state_on_fail=True)
+    found = _do_wait_for(text, window, seconds, web_page)
+    if text and res.bad(found):
+        found = res.of(found).with_text(f"{found} A program that draws its own buttons shows Windows no text: try pc_use with the button's "
+                                        "name, which also looks at the picture.")
+    return _finish("wait_for", found, state_on_fail=True)
 
 
 # ---------- several safe steps in one call ----------
