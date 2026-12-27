@@ -24,7 +24,7 @@
 #   .\run.ps1 -Mode selftest  Jarvis walks you through every real-life situation out loud and saves a log to paste back
 #   .\run.ps1 -Mode humantest  made-up people talk to the real pipeline from audio files (-Quick = 10 min, -NoiseMinutes 60, -Brain real)
 #   .\run.ps1 -Mode scorecard    is he finished? 10 points, PASS, FAIL or UNPROVEN (-Seen "1,8" = I tried those and they were good; -Since "2026-12-26 18:00")
-#   .\run.ps1 -Mode realcheck    real brain: ten jobs on real websites and 40 ways of (not) ending a conversation
+#   .\run.ps1 -Mode realcheck    real brain: ten jobs on real websites and 10 ways of (not) ending a conversation
 #   .\run.ps1 -Mode browsertest  ten browser jobs on practice pages (-Brain real = the free Gemini model plans them); report in data\humantest\BROWSER.md
 #   .\run.ps1 -Mode pcbench   PC control benchmark: 20 real tasks x 3 runs (-Brain real = Gemini text plans, -Brain live = spoken to Gemini Live; default = scripted, no key; -Runs 1, -Only calc_add); it takes over mouse and keyboard for about 15 minutes
 #   .\run.ps1 -Mode voices   plays a short sample of every Gemini Live voice (-Gender female|male, -Voice Kore,Puck, -Extended); changes nothing
@@ -189,7 +189,7 @@ if ($Mode -eq "browsertest") {
 }
 
 if ($Mode -eq "realcheck") {
-    # Real model, real public websites, your key: ten look-up jobs and 40 conversation lines. Report in data\humantest\REALCHECK.md
+    # Real model, real public websites, your key: ten look-up jobs and 10 conversation lines. Report in data\humantest\REALCHECK.md
     & $py -m jarvis.testmode humantest.realcheck
     exit $LASTEXITCODE
 }

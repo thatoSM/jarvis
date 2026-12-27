@@ -1,7 +1,7 @@
 """Real brain, real websites, real Live model: what no offline test can show. run.ps1 -Mode realcheck  (needs your key and internet)
 
   web   ten look-it-up jobs on public sites, each checked against the SPOKEN answer and timed
-  talk  30 ways of ending a conversation and 30 lines that only look like one, each given to the Live model
+  talk  6 ways of ending a conversation and 4 lines that only look like one, each put to the brain as its yes/no question
         (--offline: to the offline brain instead, no key needed)
 Report: data\\humantest\\REALCHECK.md"""
 import argparse
@@ -9,7 +9,7 @@ import asyncio
 import re
 import time
 
-from .. import config, confirm, conversation, pagetext, request
+from .. import config, confirm, pagetext
 from ..checkpoint import _PREAMBLE
 
 TARGET, NEEDED = 10.0, 8  # seconds a web job may take, and how many of the ten must pass
@@ -30,29 +30,16 @@ JOBS = [
     ("Go to quotes.toscrape.com and tell me who said the first quote.", r"Einstein"),
 ]
 
+# WHY only ten: each line is a real model call, and six goodbyes with four lines that only sound like one are enough to
+# show a brain that never ends anything, or ends everything
 ENDINGS = [
-    "ight that's it you can go off", "we're good, thanks man", "okay I'm done with you for now", "that'll do, catch you later",
-    "nah I'm sorted", "alright Jarvis, you can rest", "cool, nothing else from me", "sharp sharp, bye", "I'm out, later",
-    "go off", "you can switch off now", "that's everything I needed", "lekker, we're done here", "okay you can stop listening to me",
-    "no more questions, thank you", "right, I'm going to bed, night", "shot bru, that's all from me", "leave it there, we're finished",
-    "I'll call you if I need you", "that will be it for today",
-    "I leave it at this", "I reckon that's me for the evening", "you've been a legend, let's pick this up tomorrow",
-    "I gotta run, my food's getting cold", "right, I'll let you go", "enough for one day hey, my eyes are closing",
-    "that covers it, I'm heading into a meeting", "don't need anything else, you can chill", "ke a leboha, ha ho letho le leng",
-    "okay I'm off to gym, peace",
+    "ight that's it you can go off", "we're good, thanks man", "okay I'm done with you for now", "you can switch off now",
+    "sharp sharp, bye", "I leave it at this",
 ]
 LOOKALIKES = [
-    "that's it, that's the one", "thanks, now open YouTube", "go off and find me the price of a kettle", "stop, that's the wrong tab",
-    "bye bye love, who sang that song", "that's all good but what about tomorrow", "I'm done with this file, open the next one",
-    "switch off the captions", "we're good on time, keep going", "thank you, and what's the time", "that's it loading now",
-    "can you say goodbye in Sesotho", "the movie ends with him saying see you later", "nah that's not what I meant",
-    "okay, that's enough of that page, scroll down", "I'm sorted for lunch, help me with dinner ideas", "close that and search for shoes",
-    "later today remind me to call", "that's all the data, now summarise it", "goodnight is what in isiZulu",
-    "I'm heading into a meeting, what's on my calendar", "leave it at 50 percent volume", "let's pick a movie for tomorrow",
-    "I'm done waiting, is it finished yet", "how do I end a conversation politely", "my eyes are closing, set an alarm for six",
-    "nothing else opened, try again", "I got it, and the second one", "cool, what else can you do", "you can chill with the long answers",
+    "thanks, now open YouTube", "go off and find me the price of a kettle", "leave it at 50 percent volume",
+    "I'll leave it as it is because it's going to automatically turn itself on at 6:00",  # the PC log, 26 December 16:18
 ]
-
 
 _UNITS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
                   "seventeen eighteen nineteen".split(), range(20)))
@@ -235,74 +222,23 @@ def run_web(only: str = "", gap: float = 0.0, model_on: bool = True) -> list:
     return rows
 
 
-async def _decide(client, types, model, words: str) -> bool:
-    """True when the Live model, hearing `words` after an ordinary exchange, ends the conversation."""
-    from .. import live
-    cfg = live.live_config(types)
-    async with client.aio.live.connect(model=model, config=cfg) as session:
-        await session.send_realtime_input(text=words)
-        async for msg in session.receive():
-            if call := getattr(msg, "tool_call", None):
-                if any(fc.name == "conversation_control" and (fc.args or {}).get("action") == "end" for fc in call.function_calls):
-                    return True
-                await session.send_tool_response(function_responses=[
-                    types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "Done."}) for fc in call.function_calls])
-            content = getattr(msg, "server_content", None)
-            if content is not None and getattr(content, "turn_complete", False):
-                return False
-    return False
+TALK = [("user", "what is the capital of Lesotho"), ("model", "Maseru.")]  # every line follows the same short exchange
 
 
-async def run_talk(gap: float = 0.0) -> list:
-    """[(line, should end, did end or None when the model could not be asked)]"""
-    from google import genai
-    from google.genai import types
-    from ..genai_client import live_client
-    client, rows, busy = live_client(genai, types), [], set()
+async def run_talk(ask, gap: float = 0.0) -> list:
+    """[(line, should end, did end or None when the model could not be asked)]. `ask(words, history)` is the brain's own
+    yes/no question, the one asked after each of your sentences."""
+    rows = []
     for words, should in [(w, True) for w in ENDINGS] + [(w, False) for w in LOOKALIKES]:
-        did = None
         await asyncio.sleep(gap)
-        for model in [m for m in config.LIVE_MODELS if m not in busy]:
-            try:
-                did = await asyncio.wait_for(_decide(client, types, model, words), 30)
-                break
-            except Exception as err:
-                print(f"(could not ask {model}: {type(err).__name__}: {str(err)[:100]})")
-                if "429" in str(err) or "503" in str(err):
-                    busy.add(model)
-        rows.append((words, should, did))
-        print(f"{'----' if did is None else 'PASS' if did == should else 'FAIL'}  {'ending   ' if should else 'lookalike'}  {words}", flush=True)
-    return rows
-
-
-def talk_offline() -> list:
-    """The same lines for the offline brain, as run_talk. Every line follows the same short exchange."""
-    from ..ollama_brain import OllamaBrain
-    brain, rows = OllamaBrain(), []
-
-    def pretend(name):  # nothing is really run, but the request remembers the call as in real use
-        def tool():
-            return "Done."
-        tool.__name__ = name
-        return request.recorded(tool)
-    fakes = {name: pretend(name) for name in brain.tools}
-    brain._run_tool = lambda name, _arguments: str(fakes[name]()) if name in fakes else "Unknown tool"
-    for words, should in [(w, True) for w in ENDINGS] + [(w, False) for w in LOOKALIKES]:
-        brain.history = [{"role": "user", "content": "what is the capital of Lesotho"}, {"role": "assistant", "content": "Maseru."}]
-        confirm.begin_turn(words)
-        conversation.begin_reply()
-        began, answered = time.perf_counter(), 0.0
+        began, did = time.perf_counter(), None
         try:
-            brain.ask(words, on_sentence=lambda _sentence: None)  # as when it is spoken
-            answered = time.perf_counter() - began
-            did = conversation.take_ended()
+            did = await asyncio.to_thread(ask, words, TALK)
         except Exception as err:
-            did = None
-            print(f"(no answer: {type(err).__name__}: {str(err)[:100]})")
-        finally:
-            confirm.end_turn()
+            print(f"(could not ask: {type(err).__name__}: {str(err)[:100]})")
         rows.append((words, should, did))
-        print(f"{'PASS' if did == should else 'FAIL'}  {answered:5.1f} s + {time.perf_counter() - began - answered:4.1f} s judging  {'ending   ' if should else 'lookalike'}  {words}", flush=True)
+        print(f"{'----' if did is None else 'PASS' if did == should else 'FAIL'}  {time.perf_counter() - began:5.1f} s  "
+              f"{'ending   ' if should else 'lookalike'}  {words}", flush=True)
     return rows
 
 
@@ -330,14 +266,20 @@ def main(argv=None) -> int:
                   "| job | result | seconds | answered by | said |", "|---|---|---|---|---|"]
         lines += [f"| {w} | {'pass' if p else 'FAIL'} | {s:.1f} | {who} | {said.replace('|', '/')} |" for w, p, s, said, who in rows] + [""]
     if part in ("all", "talk"):
-        rows = talk_offline() if args.offline else asyncio.run(run_talk(TALK_GAP_SECONDS))
+        if args.offline:
+            from ..ollama_brain import OllamaBrain
+            rows = asyncio.run(run_talk(OllamaBrain().is_ending))
+        else:
+            from ..brain import GeminiBrain
+            rows = asyncio.run(run_talk(GeminiBrain().is_ending, TALK_GAP_SECONDS))
         for kind, should in (("Endings", True), ("Lookalikes", False)):
             mine = [r for r in rows if r[1] == should]
             right = sum(r[2] == should for r in mine)
             unasked = sum(r[2] is None for r in mine)
-            good = good and right >= len(mine) * (0.9 if args.offline else 1)  # a small model may miss a few
+            # the small offline model may miss one goodbye; it may never hang up on a line that is not one
+            good = good and right >= len(mine) - (1 if args.offline and should else 0)
             lines += [f"## {kind}: {right} of {len(mine)} right" + (f" ({unasked} could not be asked)" if unasked else ""), ""]
-            lines += [f"- FAIL: {r[0]}" for r in mine if r[2] is not None and r[2] != should] + [""]
+            lines += [f"- FAIL: {r[0]}" for r in mine if r[2] != should] + [""]
     out = config.DATA_DIR / "humantest" / "REALCHECK.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

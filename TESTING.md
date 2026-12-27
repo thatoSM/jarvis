@@ -10,11 +10,14 @@ Total time: about 5 minutes after setup (setup itself takes 10-20 minutes the fi
 
 ## Browser questions and ending a conversation (real brain)
 
-1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 10 s.
+1. `.\run.ps1 -Mode realcheck` (about 10 minutes, hands off; it waits between jobs to spare the free quota). It prints PASS or FAIL per job and writes `data\humantest\REALCHECK.md`. Pass: at least 8 of 10 web jobs, each under 10 s, and all 6 goodbyes and 4 lookalikes right.
 2. Say "hey jarvis, go to Wikipedia, search for GTX 1660 Super, and tell me what date it launched". Pass: the date, the page's name, under 10 s.
 3. Say "nah I'm sorted", "I'm out, later" or "I leave it at this" (any words you like). Pass: one short goodbye, and the line closes about 5 s later. The PC and Jarvis stay on.
 4. Say "that's it, that's the one". Pass: the line stays open.
 5. End again, and speak within 5 s of the goodbye. Pass: he carries on and remembers what you were talking about.
+6. Say "I'll leave it as it is because it's going to automatically turn itself on at 6:00". Pass: the line stays open.
+7. Turn Wi-Fi off for a few seconds in the middle of a conversation, turn it back on, and say nothing. Pass: he does not say "I'm still here", and the line ends without waiting for the time limit.
+8. With Wi-Fi off, repeat step 3. Pass: the offline brain also says goodbye and closes the line.
 
 Every end/hold/stay decision is in `data\conversation-decisions.jsonl`; every model call's time is in `data\model-calls.jsonl`.
 

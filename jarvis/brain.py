@@ -122,6 +122,15 @@ class GeminiBrain:
         self._use(main)
         raise error
 
+    def is_ending(self, words: str, history=()):
+        """Is the user ending the conversation? Asked of the light model, outside the chat. True, False or None."""
+        client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=6000))
+        reply = client.models.generate_content(
+            model=config.GEMINI_FALLBACK_MODEL or config.GEMINI_MODEL, contents=conversation.ending_input(words, history),
+            config=types.GenerateContentConfig(system_instruction=conversation.ENDING_QUESTION, temperature=0,
+                                               thinking_config=types.ThinkingConfig(thinking_level="minimal")))
+        return conversation.yes_or_no(reply.text)
+
     def _request_config(self, text):
         """Per request: the thinking level it deserves (see jarvis/thinking.py). The tools are never trimmed: the prompt names them,
         the model calls what it was told about, and the SDK raises KeyError for a tool that is not in this request."""
@@ -347,6 +356,8 @@ class Brain:
                 answer = checkpoint.answer(confirm.current(), answer)
             self.active = backend.name
             self._refresh_mode()
+            if on_sentence:
+                self._ask_if_ending(text, memory.recent_messages(4), backend)
             # Saved only after success, so a failed call never leaves a lone user turn
             action = confirm.turn_asked()
             memory.save_message("user", text, action)
@@ -356,6 +367,25 @@ class Brain:
         failure = RuntimeError("; ".join(errors))
         failure.sentence = failed_sentence if failed_sentence else None  # main.py says it aloud
         raise failure
+
+    def is_ending(self, words: str, history=(), first=None):
+        """The yes/no question, put to the brain that is answering now (the others when it cannot). None: nobody could say."""
+        first = first or self.active
+        order = sorted((b for b in self.backends if not self._is_down(b.name)), key=lambda b: b.name != first)
+        for backend in order:
+            try:
+                answer = backend.is_ending(words, history)
+            except Exception as err:
+                print(f"({backend.name} could not say whether you are done: {type(err).__name__}: {str(err)[:100]})")
+                continue
+            if answer is not None:
+                return answer
+        return None
+
+    def _ask_if_ending(self, text, history, backend):
+        if confirm.current().acted():
+            return  # words that started a job are not a goodbye
+        conversation.judge(lambda: self.is_ending(text, history, backend.name), getattr(backend, "rewarm", None))
 
     def warm(self):
         """Called at "hey jarvis". Only a local model needs it (Gemini has nothing to load)."""

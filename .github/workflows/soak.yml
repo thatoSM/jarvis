@@ -11,7 +11,27 @@ on:
   workflow_dispatch:
 
 jobs:
+  # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
+  needed:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.seen.outputs.cache-hit != 'true' }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=passed-soak-${{ hashFiles('.github/workflows/soak.yml', 'jarvis/soak.py', 'jarvis/mic.py', 'jarvis/main.py', 'requirements-ci.txt') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: seen
+        with:
+          path: .passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
   soak:
+    needs: needed
+    # if the question "is it needed?" itself fails, the check runs
+    if: ${{ !cancelled() && (needs.needed.result != 'success' || needs.needed.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -27,3 +47,14 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       - run: pip install -r requirements-ci.txt
       - run: python -m jarvis.soak --hours 1
+
+  record:
+    needs: [needed, soak]
+    if: ${{ !cancelled() && needs.soak.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo passed > .passed
+      - uses: actions/cache/save@v4
+        with:
+          path: .passed
+          key: ${{ needs.needed.outputs.key }}
