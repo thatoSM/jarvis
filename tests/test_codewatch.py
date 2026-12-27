@@ -43,40 +43,40 @@ class StaleTests(unittest.TestCase):
 
 
 class WatchTests(unittest.TestCase):
-    def run_watch(self, stale_values, idle=True):
-        said, t = [], [0.0]
-        calls = iter(range(len(stale_values) + 1))
-        flags = list(stale_values)
+    def run_watch(self, stale=True, idle=lambda: True, root=None, checks=6):
+        said, restarts, t, n = [], [], [0.0], [0]
 
         def stop():
-            return next(calls) >= len(flags)
+            n[0] += 1
+            return n[0] > checks
 
         def sleep(s):
             t[0] += s
 
-        state = {"i": 0}
+        with mock.patch.object(codewatch, "is_stale", lambda root=None: stale), \
+                mock.patch.object(codewatch, "snapshot", lambda root=None: 123.0), mock.patch.object(codewatch, "_started", None):
+            codewatch.watch(said.append, idle=idle, sleep=sleep, clock=lambda: t[0], stop=stop, root=root or make_tree(),
+                            restart=lambda: restarts.append(1))
+        return said, len(restarts)
 
-        def is_stale(root=None):
-            v = flags[min(state["i"], len(flags) - 1)]
-            state["i"] += 1
-            return v
-
-        with mock.patch.object(codewatch, "is_stale", is_stale), mock.patch.object(codewatch, "snapshot", lambda root=None: 123.0):
-            codewatch.watch(said.append, idle=lambda: idle, sleep=sleep, clock=lambda: t[0], stop=stop)
-        return said
-
-    def test_says_it_once_when_stale_and_idle(self):
-        said = self.run_watch([True] * 6)
-        self.assertEqual(said, [codewatch.NOTICE])
+    def test_says_so_once_and_restarts_when_stale_and_idle(self):
+        self.assertEqual(self.run_watch(), ([codewatch.NOTICE], 1))
 
     def test_silent_when_not_stale(self):
-        self.assertEqual(self.run_watch([False] * 6), [])
+        self.assertEqual(self.run_watch(stale=False), ([], 0))
 
-    def test_silent_while_he_is_busy(self):
-        self.assertEqual(self.run_watch([True] * 6, idle=False), [])
+    def test_waits_while_he_is_busy(self):
+        self.assertEqual(self.run_watch(idle=lambda: False), ([], 0))
+
+    def test_stays_on_the_old_code_when_the_new_one_does_not_load(self):
+        root = make_tree()
+        (root / "jarvis" / "a.py").write_text("def broken(:\n")
+        said, restarts = self.run_watch(root=root)
+        self.assertEqual((said, restarts), ([codewatch.BROKEN.format(file="a.py")], 0))
 
     def test_notice_has_no_wake_word(self):
-        self.assertNotIn("jarvis", codewatch.NOTICE.lower())  # his own voice must not trigger himself
+        for text in (codewatch.NOTICE, codewatch.BROKEN, codewatch.PACKAGES):
+            self.assertNotIn("jarvis", text.lower())  # his own voice must not trigger himself
 
 
 class RestartTests(unittest.TestCase):

@@ -146,6 +146,32 @@ class Supervisor:
         self.fast_crashes = 0
         self._restart = True
         self._wake.set()
+        if self._thread is not None and not self._thread.is_alive() and not self._quit:
+            log.warning("The supervisor had stopped working: starting it again")
+            self.start()
+
+    def _stop_other(self):
+        """Restart means restart: a Jarvis this tray did not start (by hand, or left over) holds the microphone. Stop it.
+        WHY (27 Dec 07:33): the tray only waited for it to close, so Restart wrote one log line and did nothing."""
+        holder = runtime.lock_holder(self.jarvis_lock)
+        if holder is None:
+            return
+        if holder.isdigit() and int(holder) != os.getpid() and self.is_jarvis(int(holder)):
+            log.info("Stopping the other Jarvis (process id %s) so a new one can start", holder)
+            self.kill(int(holder))
+            self.status = "starting"  # so a failure to start is reported again
+        else:
+            log.warning("Another program holds Jarvis's lock (process id %s): close it in Task Manager, then Restart", holder or "?")
+            self.status = "starting"
+
+    @staticmethod
+    def is_jarvis(pid):
+        """A process id can be reused by Windows: only ever stop a Python that was started with jarvis."""
+        import psutil
+        try:
+            return "jarvis" in " ".join(psutil.Process(pid).cmdline()[1:]).lower()
+        except psutil.Error:
+            return False
 
     def quit(self):
         log.info("Quit requested from the tray")
@@ -219,8 +245,21 @@ class Supervisor:
 
     def _run(self):
         while not self._quit:
-            self._restart = False
+            try:
+                self._supervise()
+                return
+            except Exception:  # an icon or log error must not end the thread: the tray would look alive and do nothing
+                log.exception("The supervisor hit an error and carries on")
+                self.sleep(BACKOFF[0])
+
+    def _supervise(self):
+        while not self._quit:
+            asked, self._restart = self._restart, False
             self._wake.clear()
+            if asked:
+                self._stop_other()
+            if self.child is not None and self.child.poll() is None:
+                self._stop_child()  # only after an error above: never two
             if not self._spawn():
                 if self.status == "blocked" and not self._quit:
                     self._wake.wait(timeout=BLOCKED_RETRY)
