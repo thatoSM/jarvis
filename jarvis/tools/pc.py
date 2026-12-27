@@ -1740,6 +1740,9 @@ def _run_steps(steps, parsed):
             result = _step_other(kind, a)
         result = res.of(result)
         _log_step(f"batch {kind}", not res.bad(result))
+        if result.reason == "not_playing_yet" and i < len(parsed):
+            done.append(f"{i} {steps[i - 1].strip()[:40]}")  # the list of videos is open: the next steps click one
+            continue
         if result.status != res.OK:  # the next steps would land in the wrong place
             return stop(i, result)
         done.append(f"{i} {steps[i - 1].strip()[:40]}")

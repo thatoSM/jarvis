@@ -39,12 +39,17 @@ def _from_the_live_view(wait: float = 3.0):
         return None
     before, began = getattr(sight, "_last_sent", None), time.monotonic()
     sight.asked()  # a fresh picture goes now
-    until = began + wait
+    until, count = began + wait, getattr(sight, "sent", None)
     # WHY wait for a new one too: asked right after the camera came on, he described an old, black screen picture
     while not sight.can_see() or (before is not None and sight._last_sent == before and time.monotonic() - began < 1.5):
         if not sight.watching or time.monotonic() > until:
             return None
         time.sleep(0.05)
+    if count is not None:  # a second picture, about a second on: he had answered "I cannot see" before taking in the first
+        sight.asked()
+        until = time.monotonic() + 1.2
+        while sight.watching and sight.sent < count + 2 and time.monotonic() < until:
+            time.sleep(0.05)
     return res.ok(f"You are watching the webcam live: answer the question now from the newest picture, "
                   f"which is the camera and never an earlier picture of the screen. {camsight.NOTE}",
                   "the live camera view", say="I am watching live. Ask me again.")

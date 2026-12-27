@@ -123,3 +123,12 @@ class SmallThingsTheRealRunFound(unittest.TestCase):
         from jarvis.humantest import realuse
         said = "The domain is negative seven to negative three, and the range is negative fifteen to zero."
         self.assertTrue(realuse.right_maths(SimpleNamespace(answer=said))[0])
+
+
+class ALinksLongTextIsNotAButton(unittest.TestCase):
+    def test_a_channel_description_that_says_post_is_not_asked_about(self):
+        from jarvis import myrules
+        link = "Sidemen Verified 23M subscribers Welcome to the official channel. We post new videos every single Sunday!"
+        self.assertIsNone(myrules.asks_for(link))
+        self.assertIsNotNone(myrules.asks_for("Post"))
+        self.assertIsNotNone(myrules.asks_for("Delete all of your messages from every folder in this mailbox, permanently and for everyone"))

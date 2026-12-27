@@ -85,8 +85,13 @@ def _has(text: str, words) -> bool:
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in words)
 
 
+LONG_LABEL = 80  # longer than any button or menu item's name
+
+
 def asks_for(label: str):
     """The ASK FIRST category a button or menu item falls under, else None."""
+    if len(label or "") > LONG_LABEL:
+        label = label[:40]  # a link's whole description is not a button name ("we post new videos" does not post anything)
     for category, words in load()[0].items():
         if category != "run a command" and _has(label, words):
             return category

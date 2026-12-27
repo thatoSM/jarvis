@@ -283,7 +283,6 @@ PC_PROMPT = (
     "Click and type without asking. Never type a password or make a payment: tell the user to do that. "
     "Do only what was asked: if the user said type, do not press Enter. Do not clear or replace a document the user already has open "
     "unless they asked: open a NEW empty tab or document first (ctrl+n in Notepad) and type there. "
-    "'Carry on' or 'go on' means: continue what you were last telling them, with more about it. "
     "Never read, type into or show .env, key, token or password files: tell the user to do that themselves. "
     "The tools themselves ask the user yes/no before anything is deleted, sent, posted, bought, installed, run as a command, or closed with "
     "unsaved work, so just call them; never ask first yourself and never refuse anything else. "
@@ -328,6 +327,10 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
                 "Doing it right without that call means the same mistake next time.")
 
 
+# not for the small offline model: one more line there pushed its first sentence from 1.6 s to 3.3 s
+CARRY_ON_PROMPT = " 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
+
+
 def system_prompt(local: bool = False, asked: str = "") -> str:
     return identity.show(_system_prompt(local, asked))
 
@@ -337,7 +340,7 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, mistakes, offline, watchme, words  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
-    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
+    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT + CARRY_ON_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     if not local:  # the small local model has no room for it, and no jarvis_feature tool
         from . import features
         base += features.prompt()
