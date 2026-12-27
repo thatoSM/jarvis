@@ -1,0 +1,131 @@
+name: Real use
+
+# The real Jarvis on a GitHub Windows machine, spoken to through its microphone, with the real Gemini Live brain and real
+# apps. Results are judged from Windows, not from what Jarvis says (jarvis/humantest/realuse.py).
+# What to run is in .github/realuse.txt: set=short or full, ref= older code to take Jarvis from (empty = this branch).
+# The key is the repository secret GEMINI_API_KEY. Without it the run says NOT RUN and fails: it never passes.
+# Never use pull_request_target or a self-hosted runner here: this repository is public.
+on:
+  pull_request:
+    paths:
+      - "jarvis/**"
+      - ".github/workflows/realuse.yml"
+      - ".github/realuse.txt"
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "short or full"
+        default: "full"
+      ref:
+        description: "Take Jarvis itself from this commit (empty = this branch)"
+        default: ""
+      seed:
+        description: "Which wording of each request is spoken (0, 1, 2...)"
+        default: "0"
+
+concurrency:
+  group: realuse-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      ref: ${{ steps.plan.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          KEY: ${{ secrets.GEMINI_API_KEY }}
+          SET: ${{ github.event.inputs.set }}
+          REF: ${{ github.event.inputs.ref }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::NOT RUN: there is no repository secret GEMINI_API_KEY, so nothing was tested."
+            echo "NOT RUN: add the repository secret GEMINI_API_KEY." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          set_name="${SET:-$(sed -n 's/^set=//p' .github/realuse.txt)}"
+          ref="${REF:-$([ '${{ github.event_name }}' = workflow_dispatch ] || sed -n 's/^ref=//p' .github/realuse.txt)}"
+          if [ "$set_name" = full ]; then groups='["apps","notepad","risky","tabs","web","sight","talk","older","new"]'; else groups='["notepad","tabs","talk"]'; fi
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+  realuse:
+    needs: plan
+    name: real use (${{ matrix.group }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3  # the free Gemini allowance does not stretch to more conversations at once
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Take Jarvis from older code, keep this test
+        if: needs.plan.outputs.ref != ''
+        shell: bash
+        env:
+          REF: ${{ needs.plan.outputs.ref }}
+        run: |
+          git checkout "$REF" -- jarvis requirements.txt setup.ps1 run.ps1
+          git checkout HEAD -- jarvis/humantest
+          git log -1 --format='Jarvis code from %h %s' "$REF"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            voices
+            data/models
+            data/humantest/voices
+            ~/.cache/huggingface
+          key: realuse-models-${{ hashFiles('setup.ps1') }}
+      - name: Run setup.ps1
+        shell: powershell
+        run: |
+          Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-setup"
+          powershell -ExecutionPolicy Bypass -File .\setup.ps1
+          Remove-Item .env
+      - name: Edge as the browser, without welcome screens
+        shell: powershell
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $launcher = Join-Path $env:RUNNER_TEMP "edge-launch.cmd"
+          Set-Content -Path $launcher -Encoding ascii -Value "@echo off`r`nstart `"`" `"$edge`" --no-first-run --no-default-browser-check %1"
+          Add-Content $env:GITHUB_ENV "BROWSER=$($launcher.Replace('\', '/')) %s"
+      - name: Talk to Jarvis
+        shell: powershell
+        timeout-minutes: 25
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PYTHONIOENCODING: "utf-8"
+          SEED: ${{ github.event.inputs.seed || github.run_number }}
+        run: |
+          .\venv\Scripts\python.exe -u -m jarvis.humantest.realuse --group ${{ matrix.group }} --seed $env:SEED
+          $code = $LASTEXITCODE
+          if ($code -eq 4) { Write-Host "::error::Google busy: not a pass and not a Jarvis failure. Re-run this job later." }
+          exit $code
+      - name: Report in the job summary
+        if: always()
+        shell: powershell
+        run: |
+          $report = "data\realuse\${{ matrix.group }}.md"
+          if (Test-Path $report) { Get-Content $report -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Get-Content $report -Encoding utf8 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: realuse-${{ matrix.group }}
+          path: |
+            data/realuse/
+            logs/jarvis.log
