@@ -904,6 +904,8 @@ class LiveSession:
         types = self._types()
         self.unanswered, self.dropped = [], False
         recap = self._chat_so_far()
+        if self.camera_factory is not None and camera.status()["on"]:
+            recap += "\n" + camsight.NOTE
         cm, session = await self._open(lambda lang: live_config(types, self.tool_list, convo.handle, recap, language=lang), say)
         self.carry_on = None
         convo.cm, convo.session = cm, session
@@ -982,8 +984,8 @@ class LiveSession:
         convo.camera = cam_obj
 
         def pc_active():
-            if cam_obj is not None and cam_obj.watching:
-                return False  # one video stream at a time: the camera has it
+            if cam_obj is not None and cam_obj.watching and not cam_obj.by_itself:
+                return False  # one video stream at a time: you asked him to watch, so the camera has it
             if stopflag.is_stopped():
                 return False  # "stop" means he stops looking too
             return convo.pc_running or self.clock() - convo.pc_last_end < config.SIGHT_TAIL
@@ -1016,6 +1018,10 @@ class LiveSession:
             watchers.append(cam_obj)
         for w in watchers:
             w.start()
+        if cam_obj is not None:
+            cam_obj.screen_busy = pc_active
+            if camera.status()["on"]:  # in its own thread: turning on can take a moment
+                threading.Thread(target=cam_obj.start_by_itself, daemon=True, name="camera-from-the-start").start()
         convo.source = source
         source.start(to_gemini)
         status.publish("listening")
@@ -1098,7 +1104,8 @@ class LiveSession:
                 age = now - convo.start
                 task_running = convo.tool_running or now - convo.last_tool_end < config.LIVE_TASK_GRACE
                 # WHY: LIVE_MAX_SECONDS is for a chat that drags on, it must not cut a PC task in half
-                watching = convo.camera is not None and convo.camera.watching  # only silence, "off" or the hard limit end that
+                # only silence, "off" or the hard limit end a watch you asked for
+                watching = convo.camera is not None and convo.camera.watching and not convo.camera.by_itself
                 if (age > config.LIVE_MAX_SECONDS and not task_running and not watching and not player.busy() and not self._still_speaking(convo, now)) or age > config.LIVE_HARD_SECONDS:
                     convo.why_closed = "time limit"
                     break
@@ -1306,7 +1313,7 @@ class LiveSession:
 
     def _window(self, convo):
         """How long the line stays open in silence: your own setting, or longer when you asked him to wait."""
-        watching = convo.camera is not None and convo.camera.watching
+        watching = convo.camera is not None and convo.camera.watching and not convo.camera.by_itself
         return max(convo.window or 0.0, idle_seconds(), config.CAMERA_SIGHT_SILENCE if watching else 0.0)
 
     # --- is it really you? ---

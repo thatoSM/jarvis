@@ -5,9 +5,10 @@ import time
 import unittest
 from unittest import mock
 
+from tests.test_live import FakeSession, content, msg, make, said  # noqa: E402
 from tests.test_live_camera import HAND, STILL, Base  # noqa: E402
 
-from jarvis import camera, camsight, features, live, screenread  # noqa: E402
+from jarvis import camera, camsight, config, features, live, screenread  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.tools import camera_tool  # noqa: E402
 
@@ -103,6 +104,69 @@ class At1007(Base):
         with mock.patch.object(camera_tool, "camera_look", lambda q: res.ok("A bed.", "one picture")):
             for words in ASKED:
                 self.assertEqual(screenread.answer(None, words), "A bed.")
+
+
+class FromTheFirstWord(Base):
+    """"live camera watching starts at the beginning of every online conversation by itself" (27 Dec 10:15)."""
+
+    def converse(self, camera_is_on):
+        video = []
+
+        class Video(FakeSession):
+            async def send_realtime_input(self, audio=None, video=None, text=None, **_):
+                if video is not None:
+                    seen.append(video)
+                elif audio is not None:
+                    self.sent_audio.append(audio)
+        seen = video
+        session = Video([[msg(server_content=content(input_transcription=said("hello"))), 0.6,
+                          msg(server_content=content(turn_complete=True))]])
+        made = []
+
+        def factory(send, notify):
+            made.append(camsight.CamSight(send, notify=notify, frame=lambda: STILL, title=lambda: "Notepad", say=lambda *_: None))
+            return made[0]
+        s, _ = make(session, tools=[camera_tool.camera_watch])
+        s.camera_factory = factory
+        if camera_is_on:
+            camera_on()
+
+        def turn_on():
+            camera_on()
+            return res.ok("The camera is on.", "a picture arrived")
+
+        def status(now=None):
+            return {"on": camera_is_on, "gesture": "", "error": ""}
+        with mock.patch.object(camera, "turn_on", turn_on), mock.patch.object(camera, "status", status), \
+                mock.patch.object(config, "FOLLOWUP_SECONDS", 0.3), mock.patch.object(config, "CAMERA_SIGHT_SILENCE", 30.0), \
+                mock.patch.object(config, "GEMINI_API_KEY", "fake"):
+            began = time.monotonic()
+            s.converse(None, say=lambda *_: None)
+        return video, made[0], time.monotonic() - began
+
+    def test_pictures_go_without_being_asked_for_and_stop_with_the_conversation(self):
+        video, watcher, took = self.converse(True)
+        self.assertTrue(video)
+        self.assertFalse(watcher.watching)
+        self.assertLess(took, 15)  # a watch he started himself does not hold the line open for a minute
+        self.assertTrue(features.on("camera"))  # the camera was on before: it stays on
+
+    def test_nothing_with_the_camera_off(self):
+        self.assertEqual(self.converse(False)[0], [])
+
+    def test_a_pc_tasks_screen_goes_first_until_you_ask_about_the_camera(self):
+        sent = []
+        sight = camsight.CamSight(sent.append, frame=lambda: STILL, title=lambda: "Notepad", say=lambda *_: None)
+        with mock.patch.object(camera, "turn_on", lambda: (camera_on(), res.ok("on", "on"))[1]):
+            camera_on()
+            sight.start_by_itself()
+            sight.screen_busy = lambda: True
+            sight.tick()  # the first picture
+            sight._next = 0.0
+            self.assertEqual(sight.tick(), "quiet")
+            sight.asked()
+            self.assertEqual(sight.tick(), "sent")
+        sight.turn_off()
 
 
 class TheScreenToo(unittest.TestCase):

@@ -60,6 +60,8 @@ class CamSight:
         self.elements = elements or (lambda: ())
         self.clock, self.say = clock, say
         self.watching = False
+        self.by_itself = False  # started because the camera is on, not because you asked: a PC task's screen goes first
+        self.screen_busy = lambda: False  # live.py: a PC task is showing him the screen
         self.paused_reason = ""
         self.sent = 0
         self._arming = False
@@ -135,7 +137,12 @@ class CamSight:
         """You asked about the camera: watching on and a picture now. The code decides this, not the model."""
         if not self.watching and res.bad(self.turn_on()):
             return
-        self._want = True
+        self.by_itself, self._want = False, True
+
+    def start_by_itself(self) -> None:
+        """A conversation started with the camera on: watching from the first word, so no question waits for a single photo."""
+        if not self.watching and camera.status()["on"] and not res.bad(self.turn_on()):
+            self.by_itself, self._want = True, True
 
     def can_see(self) -> bool:
         return self.watching and not self.paused_reason and self.clock() - self._last_sent <= FRESH
@@ -144,7 +151,7 @@ class CamSight:
         with self._lock:
             if not self.watching:
                 return res.ok("I am not watching.", "nothing was on", say="I am not watching.")
-            self.watching, self.paused_reason = False, ""
+            self.watching, self.paused_reason, self.by_itself = False, "", False
             camera.clear_live()
             if not self._was_on:  # it was only on for this
                 features.set_on("camera", False)
@@ -176,6 +183,8 @@ class CamSight:
         if why:
             self._last_sig = None
             return "paused"
+        if self.by_itself and not self._want and self.screen_busy():
+            return "quiet"  # one video stream at a time
         jpeg = self.frame()
         if not jpeg:
             return "waiting"
