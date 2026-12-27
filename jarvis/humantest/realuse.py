@@ -647,11 +647,32 @@ def watch_the_line(live):
             beat[0] = None
     live.LiveSession._converse = watched
 
+    from .. import uia
+    ask = uia._ask
+
+    def timed_ask(what, *args, **kwargs):
+        began = time.monotonic()
+        answer = ask(what, *args, **kwargs)
+        print(f"[realuse] Windows was asked for {what}: {time.monotonic() - began:.1f} s{'' if answer else ', no answer'}")
+        return answer
+    uia._ask = timed_ask
+
     def watch():
         import psutil
         psutil.cpu_percent()
-        reported = None
+        reported, counted, procs = None, time.monotonic(), {}
         while True:
+            if time.monotonic() - counted >= 20.0:  # who is using the processor
+                used = {}
+                for p in psutil.process_iter(["pid", "name"]):
+                    try:
+                        kept = procs.setdefault(p.pid, p)
+                        used[p.info["name"]] = used.get(p.info["name"], 0.0) + kept.cpu_percent() / psutil.cpu_count()
+                    except psutil.Error:
+                        pass
+                top = sorted(used.items(), key=lambda kv: -kv[1])[:5]
+                print("[realuse] processor use: " + ", ".join(f"{name} {share:.0f}%" for name, share in top))
+                counted = time.monotonic()
             began = time.monotonic()
             time.sleep(0.5)
             late, last = time.monotonic() - began - 0.5, beat[0]
