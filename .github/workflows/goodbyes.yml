@@ -10,6 +10,11 @@ permissions:
   contents: read
   pull-requests: read
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: goodbyes-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
   needed:

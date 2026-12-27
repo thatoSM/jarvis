@@ -6,8 +6,18 @@ on:
     paths: [".github/workflows/wakebench.yml", "tests/wake_bench.py", "jarvis/wake.py", "jarvis/followup.py", "jarvis/identity.py"]
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: wakebench-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bench:
+    name: bench ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [Jarvis, Athena, Orion, Nova]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -17,4 +27,10 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python tests/wake_bench.py
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            voices
+          key: speech-bench-${{ hashFiles('tests/wake_bench.py') }}
+      - run: python tests/wake_bench.py ${{ matrix.name }}

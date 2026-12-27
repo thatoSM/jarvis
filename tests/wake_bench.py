@@ -116,7 +116,7 @@ def main():
 
     rows = ["| Name | How it wakes | Missed (clean) | Missed (noisy) | Missed (quiet) | False wakes | Delay, middle | Delay, worst |",
             "|---|---|---|---|---|---|---|---|"]
-    for name in NAMES:
+    for name in sys.argv[1:] or NAMES:  # CI gives each name its own machine
         with identity.preview(name):
             config.WHISPER_HOTWORDS = f"{name}, YouTube, Chrome, Google"
             missed, tried, delays, ways = {c: 0 for c in CONDITIONS}, {c: 0 for c in CONDITIONS}, [], {}

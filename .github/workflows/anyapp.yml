@@ -14,6 +14,11 @@ on:
       - "jarvis/tools/apps.py"
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: anyapp-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   anyapp:
     runs-on: windows-latest

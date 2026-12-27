@@ -1,7 +1,9 @@
 """CI only (.github/workflows/corrections.yml): does the real offline model notice a correction in any words, leave everything else
 alone, and use the lesson in a NEW conversation?   python tests/corrections_real.py
+On several machines: `... corrections_real.py 2 4` runs every 4th case and writes counts-2.json; `... total <folder>` adds them up.
 
 Nothing is opened: apps and browser are faked, and the database and the corrections file are throwaway ones."""
+import json
 import re
 import sys
 import tempfile
@@ -83,8 +85,30 @@ def forget():
     mistakes._recent.clear()
 
 
-def main():
+def cases():
+    """Every case there is, in one fixed order: (kind, ...)."""
+    out = [("correction", *c) for c in CORRECTIONS + UNSEEN] + [("other", *c) for c in OTHERS]
+    return out + [("again", with_lesson, *c) for with_lesson in (False, True) for c in AGAIN]
+
+
+def verdict(caught, alarms, used):
+    print(f"\nNoticed {caught} of {len(CORRECTIONS + UNSEEN)} corrections, {alarms} false alarms in {len(OTHERS)}, used {used} of {len(AGAIN)} lessons again.")
+    return 0 if caught >= CATCH * len(CORRECTIONS + UNSEEN) and alarms <= FALSE_ALARMS and used >= REUSE * len(AGAIN) else 1
+
+
+def total(folder):
+    """Adds up the machines' counts. A machine that is missing is a failure, not a smaller test."""
+    parts = [json.loads(p.read_text()) for p in Path(folder).rglob("counts-*.json")]
+    ran = sorted(i for p in parts for i in p["ran"])
+    if ran != list(range(len(cases()))):
+        print(f"Only {len(ran)} of {len(cases())} cases have a result: a part did not finish.")
+        return 1
+    return verdict(*(sum(p[k] for p in parts) for k in ("caught", "alarms", "used")))
+
+
+def main(part=1, parts=1):
     caught = alarms = used = 0
+    mine = list(range(len(cases())))[part - 1::parts]
     with tempfile.TemporaryDirectory() as folder:
         memory.DB_PATH, config.CORRECTIONS_FILE = Path(folder) / "c.db", Path(folder) / "c.jsonl"
         config.FORCE_OFFLINE = True
@@ -93,21 +117,23 @@ def main():
         recorder = _Recorder(dry=True)
         for patch in recorder.patches():
             patch.start()
-        for wanted, cases in ((True, CORRECTIONS + UNSEEN), (False, OTHERS)):
-            for asked, answered, then in cases:
-                forget()
+        for i in mine:
+            kind, *case = cases()[i]
+            forget()
+            if kind != "again":
+                asked, answered, then = case
                 memory.save_message("user", asked)
                 memory.save_message("model", answered)
                 mistakes.note(asked, answered)
+                wanted = kind == "correction"
                 answer, did, tools = talk(recorder, then)
                 saved = mistakes.load()
                 caught += wanted and bool(saved)
                 alarms += not wanted and bool(saved)
-                print(f"{'PASS' if bool(saved) == wanted else 'FAIL'} {'correction' if wanted else 'other'}: {then} -> {tools} "
+                print(f"{'PASS' if bool(saved) == wanted else 'FAIL'} {kind}: {then} -> {tools} "
                       f"{ {k: saved[-1][k] for k in ('about', 'wrong', 'right')} if saved else ''} | {answer[:100]!r}", flush=True)
-        for with_lesson in (False, True):
-            for lesson, words, pattern in AGAIN:
-                forget()
+            else:
+                with_lesson, lesson, words, pattern = case
                 if with_lesson:
                     mistakes.save("", *lesson)
                 answer, did, _tools = talk(recorder, words)
@@ -115,9 +141,13 @@ def main():
                 used += with_lesson and good
                 print(f"{'yes' if good else 'no '} {'with the lesson' if with_lesson else 'without it'}: {words} -> {did[:80]} | {answer[:100]!r}", flush=True)
         memory._db.close()
-    print(f"\nNoticed {caught} of {len(CORRECTIONS + UNSEEN)} corrections, {alarms} false alarms in {len(OTHERS)}, used {used} of {len(AGAIN)} lessons again.")
-    return 0 if caught >= CATCH * len(CORRECTIONS + UNSEEN) and alarms <= FALSE_ALARMS and used >= REUSE * len(AGAIN) else 1
+    if parts == 1:
+        return verdict(caught, alarms, used)
+    Path(f"counts-{part}.json").write_text(json.dumps({"ran": mine, "caught": int(caught), "alarms": int(alarms), "used": int(used)}))
+    print(f"Part {part} of {parts}: {len(mine)} cases run. The pass mark is judged on all parts together.")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    args = sys.argv[1:]
+    sys.exit(total(args[1]) if args[:1] == ["total"] else main(*map(int, args)))
