@@ -12,7 +12,7 @@ import contextlib
 import threading
 import time
 
-from . import config, overlay, result
+from . import config, look, overlay, result
 
 _lock = threading.Lock()
 _stopped = False
@@ -46,6 +46,7 @@ def request_stop(reason: str, now=None) -> None:
         _stopped_at = time.monotonic() if now is None else now
         history.append((_stopped_at, reason))
         del history[:-50]
+    look.now.counts["stops"] += 1  # the app's reactor freezes and turns to listening
     overlay.clear()  # a ring still on screen would say "next click is here" after you told him to stop
 
 

@@ -11,7 +11,7 @@ reset by the listener itself every time it starts waiting (WakeListener.rearm). 
 import time
 from enum import Enum
 
-from . import cancel, config, conversation, features, followup, guard, latency, localcmd, speakerid, status, stopflag
+from . import cancel, config, conversation, features, followup, guard, latency, localcmd, look, speakerid, status, stopflag
 
 
 class State(Enum):
@@ -248,6 +248,7 @@ class VoiceLoop:
             return self._after_stop()  # Esc twice, or "hey jarvis" while he was thinking or working
         if self.barge and self.barge.interrupted:
             self._enter(State.LISTENING, "barge-in")  # no wake word and no ding: you are already talking
+            look.now.counts["stops"] += 1
             self.prefix = self.barge.captured  # the recorder keeps these frames at the start of your request
         elif config.FOLLOWUP_SECONDS > 0:  # also after a failure: say it again without "hey Jarvis"
             self.last_answer = answer or ""

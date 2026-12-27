@@ -680,6 +680,7 @@ class LiveSession:
     def _talked_over(self, convo, player, say):
         """You are saying something while he talks: he stops, and what he still had to say is dropped."""
         say("[live] you talked over him: he stops")
+        look.now.counts["stops"] += 1
         now = self.clock()
         self._keep_cut(convo, now)
         for task in self._lines:
@@ -2834,7 +2835,7 @@ class LiveSession:
         try:
             with req.tool():  # the permission to ask you lasts exactly as long as this tool runs
                 value = res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
-            ok = not res.bad(value)
+            ok = None if value.status == res.UNCONFIRMED else not res.bad(value)
             return value
         except TypeError as err:
             return res.failed(f"Wrong arguments for {name}: {err}", "bad_arguments")

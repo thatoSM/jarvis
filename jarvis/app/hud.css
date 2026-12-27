@@ -28,6 +28,14 @@
 #ans.typing #typed::after{content:'';display:inline-block;width:.42em;height:.86em;margin-left:.08em;vertical-align:-.06em;background:var(--c);box-shadow:0 0 14px var(--c)}
 #sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
+#orbit{position:absolute;inset:0;pointer-events:none}
+#orbit span{position:absolute;left:50%;top:50%;font:600 12px 'Rajdhani',sans-serif;letter-spacing:.08em;white-space:nowrap;color:var(--c);opacity:.7;transform:translate(-50%,-50%);animation:appear .2s both}
+#orbit span.in{opacity:0;transition:transform .35s cubic-bezier(.5,0,.8,.4),opacity .35s ease-in;animation:none}
+#orbit span.out{opacity:0;transition:opacity .2s;animation:none}
+@keyframes appear{from{opacity:0}}
+#greet{margin:0;height:0;overflow:visible;color:var(--soft);font:600 14px 'Rajdhani',sans-serif;letter-spacing:.18em;opacity:0;transition:opacity .4s;text-align:center}
+#greet.on{opacity:1}
+
 /* ---- holographic panels ---- */
 .col{grid-row:1;min-height:0;display:flex;flex-direction:column;gap:12px;position:relative;pointer-events:none;
  transform:translate(calc(var(--px)*-9px),calc(var(--py)*-6px));perspective:900px}
@@ -84,6 +92,7 @@
 
 #globe{padding-inline:8px}#earth{display:block;width:min(100%,26vh);aspect-ratio:1;margin:0 auto}
 
+#hud .pnl.on.front{transform:scale(1.06);filter:brightness(1.2);z-index:2}
 #due li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:3px 0;font-size:13.5px}
 #due span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#due b{font:600 21px/1.1 'Rajdhani',sans-serif;font-variant-numeric:tabular-nums;color:var(--c)}
 #due .warm b{color:var(--warm);animation:blink 1s steps(2,start) infinite}
@@ -109,6 +118,7 @@
 /* ---- calm: nothing slides or turns, it only fades ---- */
 #hud.calm .col{transform:none}
 #hud.calm .pnl,#hud.calm .pnl.on{transform:none;transition:opacity .4s,visibility .4s}
+#hud.calm #orbit{display:none}
 #hud.calm #doing i,#hud.calm #doing li,#hud.calm #sources li,#hud.calm #due b{animation:none}
 #hud.paused .pnl,#hud.paused #doing i{animation:none;transition:none}
 
