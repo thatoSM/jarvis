@@ -745,6 +745,13 @@ Offline tests: `tests/test_stop_everywhere.py`. Use `.\run.ps1 -NoLive` (or unpl
 5. Say "hey jarvis" then "stop" while nothing runs: no answer from the model, he goes back to waiting.
 6. `.\run.ps1 -Mode voice` (F9): hold F9, say something, release, press Esc twice while Whisper works. Expected: `(stopped: Esc twice)` and no answer.
 
+## Names, his own app and his features (5 min, your PC) - UNTESTED on the PC
+1. Say "hey Jarvis, open Jarvis". Expected: the Jarvis app comes to the front, and Windows search does not open "Configure Java".
+2. Say "open Java". Expected: it still looks for Java, not Jarvis.
+3. Say "Jarvis, what's on the camera?" while the camera is on. Expected: he answers; the console shows no `stop requested`.
+4. Say "open the camera in the Jarvis app". Expected: the camera turns on and the app comes to the front.
+5. Ask "can you open the camera?". Expected: he does not say he cannot.
+
 ## Voice stop backup: Whisper hears "stop" / "jarvis" (10 min, mic, speakers, your PC) - UNTESTED on the PC
 
 Offline tests: `tests/test_word_stop.py`. `WORD_STOP=0` in `.env` turns it off.

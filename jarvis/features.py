@@ -27,6 +27,33 @@ FEATURES = {
 }
 
 
+# what each feature does, for the model (and jarvis_feature). Every entry of FEATURES needs one: a test checks it.
+ABOUT = {
+    "chess": "coaches your chess games on screen",
+    "app": "your own window on this PC; open_app with Jarvis brings it to the front. It has a Camera button, an Earth button and pages for {pages}",
+    "control": "Windows settings and system commands by voice",
+    "usage": "counts Gemini and internet use",
+    "rules": "instant commands and game mode",
+    "projects": "checks the user's code projects",
+    "typing": "types what the user dictates",
+    "routines": "runs several steps from one phrase",
+    "news": "watches free news sources for a topic",
+    "camera": "the webcam: shown in the Jarvis app, and camera_look sees through it",
+    "phone": "a page to use you from a phone (only the user's own words \"turn on phone\" switch it on)",
+    "agent": "uses a web browser for multi-step jobs",
+}
+
+
+def prompt() -> str:
+    """What you can do, built from FEATURES so the model never denies something that exists."""
+    from .appcommands import PAGES
+    lines = [f"- {label} [{name}, {'on' if on(name) else 'off'}]: {ABOUT[name].format(pages=', '.join(dict.fromkeys(PAGES.values())))}"
+             for name, (label, _, _) in FEATURES.items()]
+    return ("\nYour features. Never say you cannot do one of these or that it does not exist: use your tools, and if it is off and the "
+            "user asks for it, turn it on with jarvis_feature. To open the camera in your app: jarvis_feature camera, then open_app Jarvis.\n"
+            + "\n".join(lines))
+
+
 def _file():
     return config.DATA_DIR / "features.json"
 

@@ -337,6 +337,9 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     from . import memory, mistakes, offline, watchme, words  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
     base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
+    if not local:  # the small local model has no room for it, and no jarvis_feature tool
+        from . import features
+        base += features.prompt()
     facts = [(k, v) for k, v in memory.all_facts() if not is_name_key(k)]  # a stored "name" fact must not override USER_NAME
     if facts:
         base += "\nKnown facts about the user:\n" + "\n".join(f"- {k}: {v}" for k, v in facts)

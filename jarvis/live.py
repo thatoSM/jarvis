@@ -26,7 +26,7 @@ import numpy as np
 from . import chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
-from . import hearing, identity, names
+from . import heardnames, hearing, identity, names
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -154,6 +154,7 @@ def function_declarations(tools=None):
     return out
 
 
+NAMED_TOOLS = {"open_app": "app_name", "windows_search": "query"}  # tools that act on a name you said
 PC_TOOL_NAMES = {"open_app", "open_website"}  # plus everything that starts with pc_: these are "a PC task"
 
 
@@ -331,6 +332,7 @@ class _Convo:
         self.acting = set()  # names of the tools called for it
         self.answered = False  # that request has had a finished turn or its results: your next words are a new one
         self.last_words = ""  # what you said in the exchange before this one ("On it." ends it while the tool is still running)
+        self.naming, self.named = False, None  # the second hearing of a name is running; the words it has checked
         self.outbox = []  # tool results waiting to be handed back together
         self.action_lock = asyncio.Lock()  # actions on the PC run one at a time, in the order asked
         self.ack_bytes = 0  # how much "On it." has been played while tools ran
@@ -1415,6 +1417,8 @@ class LiveSession:
         everything once Gemini has already run a tool for them."""
         if convo.local_due is None or convo.local_handled or stopflag.is_stopped() or not self._local_ready(convo, now):
             return
+        if self._names_pending(convo, say):
+            return  # "open Java" may be "open Jarvis": this PC listens first (local_due stays)
         convo.local_due = None
         text = self._utterance(convo)
         if not text or convo.request is not None or convo.tools_active:
@@ -1427,6 +1431,51 @@ class LiveSession:
         elif not self.local_matcher(text):
             return
         self._take(convo, player, text, say, self.local_handler)
+
+    def _names_pending(self, convo, say):
+        """True while this PC is still listening to words that name an app. Its names then replace Google's (jarvis/heardnames.py)."""
+        if convo.naming:
+            return True
+        text = self._utterance(convo)
+        if self.transcribe is None or convo.named == text or not heardnames.opens(text) or not self._recent:
+            return False
+        audio, turn = b"".join(list(self._recent)), convo.turn_no
+
+        def apply(mine):
+            if turn != convo.turn_no:
+                return
+            start = max(convo.local_from, convo.text_at_stop)
+            said = convo.user_text[start:]
+            fixed = heardnames.correct(said, mine)
+            if fixed != said:
+                say(f"(live: Google heard {said.strip()!r}, this PC heard {(mine or '').strip()!r}: going with {fixed.strip()!r})")
+                convo.user_text = convo.user_text[:start] + fixed
+                if convo.request is not None:
+                    convo.request.words = convo.user_text.strip()
+            convo.named = self._utterance(convo)
+
+        def listen():
+            try:
+                return self._hear(audio)
+            except Exception as err:
+                say(f"(live: the second hearing failed: {err})")
+                return None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            apply(listen())
+            return False
+        convo.naming = True
+
+        async def run():
+            try:
+                apply(await asyncio.to_thread(listen))
+            finally:
+                convo.naming = False
+        task = loop.create_task(run())
+        convo.checks.add(task)
+        task.add_done_callback(convo.checks.discard)
+        return True
 
     def _hear(self, audio):
         if self.transcribe is None or not audio:
@@ -1572,13 +1621,14 @@ class LiveSession:
             waited = time.monotonic() - began
             if not text:
                 return False
-            elif convo.local_due is None or not self.local_matcher(text):
+            elif convo.local_due is None or not (convo.naming or heardnames.opens(text) and convo.named != text or self.local_matcher(text)):
                 return False
             elif self._local_ready(convo, self.clock()):
                 self._local_due(convo, player, self.clock(), say)
-                if not convo.claimed:
+                if not convo.claimed and not convo.naming:
                     return False
-                continue
+                if convo.claimed:
+                    continue
             if waited > config.LIVE_LOCAL_SETTLE + 1.5:
                 return False
             await asyncio.sleep(0.03)
@@ -1936,6 +1986,10 @@ class LiveSession:
             convo.own_ack = False
             if convo.local_due is not None and self.local_matcher is not None:  # Google says you have finished: no need to wait
                 self._local_due(convo, player, max(self.clock(), convo.local_due), say)
+                if convo.naming:  # the turn must not be closed while this PC is still listening to the name
+                    while convo.naming:
+                        await asyncio.sleep(0.02)
+                    self._local_due(convo, player, max(self.clock(), convo.local_due or 0.0), say)
             self._on_voice(*convo.gate.end_turn(), player, convo, say)
             if convo.job is not None and not convo.ending and not convo.decision:
                 self._replace_job(convo, say)
@@ -2121,6 +2175,7 @@ class LiveSession:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))
         convo.decision = ""
         convo.last_words = user or convo.last_words
+        convo.named = None
         convo.user_text, convo.model_text = "", ""
         convo.answer, convo.local_from = _Answer(), 0
         convo.turn_confirmed, convo.checked_len, convo.unchecked_since = False, 0, None
@@ -2715,6 +2770,8 @@ class LiveSession:
         fn = self.tools.get(name)
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
+        if name in NAMED_TOOLS:
+            args = self._heard_name(NAMED_TOOLS[name], args, req)
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
         confirm.set_second_opinion(self._local_hearing)  # only asked for if the tool asks a yes/no
         stopflag.begin_task()  # a newer instruction ("do this instead") cancels this thread at its next action
@@ -2732,6 +2789,22 @@ class LiveSession:
             hud.step_end(step, ok)
             intent.set_user_text(None)
             confirm.set_second_opinion(None)
+
+    def _heard_name(self, key, args, req):
+        """The model decided from Google's ears. Before anything is opened by name, this PC's ears have the last word on it."""
+        if self.transcribe is None or not args.get(key):
+            return args
+        try:
+            mine = self._local_hearing()
+        except Exception as err:
+            print(f"(second hearing check failed: {err})")
+            return args
+        fixed = heardnames.correct(str(args[key]), mine, app_name=True)
+        if fixed == str(args[key]):
+            return args
+        print(f"(live: Google heard {args[key]!r}, this PC heard {mine!r}: opening {fixed!r})")
+        req.words = heardnames.correct(req.words, mine)
+        return {**args, key: fixed}
 
     def _local_hearing(self):
         """Local Whisper's version of your latest words (from the same microphone audio Gemini got)."""

@@ -101,10 +101,10 @@ class HeDoesNotStopHimself(Base):
         self.recv(text="I'm Jarvis, here and ready to help.", data=seconds(3))
         self.recv(turn_complete=True)  # Google is done sending; the voice is still playing
         self.t += 1.0
-        self.assertIsNone(wordstop.decide("I'm Jarvis here", self.s.spoken_now()))
+        self.assertIsNone(wordstop.decide("Jarvis!", self.s.spoken_now()))
         self.p.playing = False
         self.t += 6.0  # more than 3 s after playback ended: now the words are yours
-        self.assertIsNotNone(wordstop.decide("I'm Jarvis here", self.s.spoken_now()))
+        self.assertIsNotNone(wordstop.decide("Jarvis!", self.s.spoken_now()))
 
 
 class WakeWords(unittest.TestCase):

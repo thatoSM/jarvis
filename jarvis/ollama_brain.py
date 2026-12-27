@@ -33,7 +33,7 @@ _ON_REQUEST = (
 def local_tool_functions():
     """WHY no pc_* and no web_* page tools: a small model claimed actions it never ran, and their long descriptions filled
     most of its 4096-token memory and slowed every answer. No use_plugin: that memory is full."""
-    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ not in ("camera_look", "use_plugin")  # the camera needs Gemini
+    return [f for f in ALL_TOOLS if not f.__name__.startswith("pc_") and f.__name__ not in ("camera_look", "jarvis_feature", "use_plugin")  # the camera needs Gemini
             and f not in JOB_TOOLS  # they need the internet; routines work by voice without them
             and (not f.__name__.startswith("web_") or f.__name__ == "web_search")]
 

@@ -14,7 +14,9 @@ def _open_page(m):
     page = m.group(1) if m.groups() else None
     if page:
         appdata.use(PAGES[page])
-    said = f"The {PAGES[page]} page is in the app now." if page else "Opening Jarvis."
+    if not page:
+        return appwindow.bring_up()
+    said = f"The {PAGES[page]} page is in the app now."
     return res.ok(said, "started the app", say=said) if appwindow.launch() else res.failed("I could not start the app.", "it did not start", "the app program")
 
 
@@ -24,8 +26,17 @@ def _show_all(everything):
     return res.ok(said, "read the setting back", say=said)
 
 
+def _camera_in_app():
+    from . import appwindow, camera
+    line = camera.turn_on()
+    appwindow.bring_up()
+    return line
+
+
 def job(t: str, original: str = ""):
-    m = re.fullmatch(r"(?:open|show) (?:the )?(?:jarvis(?: app)?|your app|the app)", t) or \
+    if re.fullmatch(r"(?:open|show|turn on|start) (?:the |my )?(?:web ?)?cam(?:era)? (?:in|on) (?:the )?(?:jarvis(?: app)?|your app|the app|app)", t):
+        return _camera_in_app
+    m = re.fullmatch(r"(?:open|show) (?:up )?(?:the )?(?:jarvis(?: app)?|your app|the app)(?: for me)?(?: please)?", t) or \
         re.fullmatch(r"(?:open|show)(?: the)? (pc|p c|computer|history|logs?|memory|rules|phone|storage|fans?|privacy|settings|help) (?:page|in (?:the )?(?:app|jarvis))", t)
     if m:
         return lambda: _open_page(m)
