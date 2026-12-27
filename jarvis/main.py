@@ -702,8 +702,6 @@ def main():
         from . import appwindow
         print("First start: give your assistant a name and a voice in the window that opens (Settings), or keep Jarvis.")
         appwindow.launch("settings")
-    from . import gamemode
-    gamemode.clear_leftover()  # a game that closed while Jarvis was off must not keep PC control off
     # --offline: local Ollama model first, Gemini only if Ollama isn't running
     from . import connectivity
     config.FORCE_OFFLINE = "--offline" in sys.argv

@@ -99,8 +99,8 @@ def in_call(apps=None) -> bool:
 def in_game() -> bool:
     if sys.platform != "win32" or config.UNDER_TEST:
         return False
-    from . import gamemode
-    return gamemode.game_running()
+    from . import games
+    return games.running()
 
 
 def reason(now=None):

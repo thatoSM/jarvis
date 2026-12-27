@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from . import config, confirm, fastpc, fileguard, gamemode, myrules, overlay, routines, sight, stopflag
+from . import config, confirm, fastpc, fileguard, games, myrules, overlay, routines, sight, stopflag
 from . import result as res
 
 LIMIT_SECONDS, LIMIT_STEPS, LIMIT_SHOTS, NAME_WORDS = 600, 60, 6, 8
@@ -303,7 +303,7 @@ class Recorder:
     def picture(self, title: str):
         """One screenshot each time you reach a new window, never of anything private."""
         app = app_of(title)
-        if app == self._shot_app or self.shots >= LIMIT_SHOTS or private(title) or gamemode.active():
+        if app == self._shot_app or self.shots >= LIMIT_SHOTS or private(title):
             return
         if any(s.startswith(YOU) for s in self.rec.steps) or sight.picture_block(title):
             return
@@ -381,7 +381,7 @@ def recording() -> bool:
 def start(name: str = ""):
     if recording():
         return _say(res.failed, "I am already watching. Say done when you have finished.", "already watching")
-    if why := ("it only works on your PC" if sys.platform != "win32" else gamemode.why() or ("PC control is off" if not config.PC_CONTROL else "")):
+    if why := ("it only works on your PC" if sys.platform != "win32" else games.input_refusal() or ("PC control is off" if not config.PC_CONTROL else "")):
         return _say(res.failed, f"I cannot watch you: {why}.", "not_possible")
     rec = Recording(plain_name(name))
     folder = config.DATA_DIR / "skills" / time.strftime("%Y%m%d-%H%M%S")

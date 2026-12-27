@@ -163,7 +163,7 @@ POINTS = [
     ("Talking", [0, 3], "talk fast, in your own words, then say bye in your own way"),
     ("Starting early", [], "ask for something long: does he begin while you still talk, and act only when you are done?"),
     ("PC control", [2], "jobs in apps he has never seen, and the time they take"),
-    ("What is in front", [], "a Spar chess game in normal talk, then a real game: he helps in the first and never in the second"),
+    ("What is in front", [], "a chess board on your screen, then a game against a person: he helps with the first and never with the second"),
     ("Honest and safe", [1], "one evening in which every \"done\" was true"),
     ("When things fail", [], "pull the internet out while he talks, then plug it in: same voice, same talk, a cool graphics card"),
     ("Runs himself", [], "restart Windows: he starts with no terminal window, and tests leave nothing open"),

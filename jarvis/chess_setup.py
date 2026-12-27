@@ -51,7 +51,7 @@ def main(ask=input, get=_get, free=None) -> int:
     folder = config.ROOT / "engines"
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         z.extractall(folder)  # zipfile strips drive letters and ".." from names
-    print(f"Stockfish is in {folder}. Now say: turn on chess coach")
+    print(f"Stockfish is in {folder}. Jarvis uses it by himself whenever a board is in front.")
     return 0
 
 

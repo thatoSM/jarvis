@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import appwindow, identity, features, codewatch, gamemode, quiet, runtime, status, look
+from . import appwindow, identity, features, codewatch, quiet, runtime, status, look
 from .winproc import NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -339,11 +339,8 @@ def run_tray(supervisor, pystray=None, image_factory=make_icon_image, opener=ope
 
     def build_menu():
         app_item = [pystray.MenuItem(identity.show("Open Jarvis"), lambda icon_, item=None: appwindow.launch())] if features.on("app") else []  # off: the menu is as before
-        game_item = [pystray.MenuItem("Game mode", lambda icon_, item=None: gamemode.set_on(not gamemode.active()),
-                                      checked=lambda item: gamemode.active())] if features.on("rules") else []
         icon.menu = pystray.Menu(
             *app_item,
-            *game_item,
             pystray.MenuItem("Do not disturb", lambda icon_, item=None: quiet.set_dnd(not quiet.dnd_on()), checked=lambda item: quiet.dnd_on()),
             pystray.MenuItem("Open log", lambda icon_, item=None: opener()),
             pystray.MenuItem(identity.show("Restart Jarvis"), lambda icon_, item=None: supervisor.restart()),

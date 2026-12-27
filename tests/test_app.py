@@ -41,7 +41,7 @@ class App(unittest.TestCase):
         self.assertIn("never", api.save_rule("water", bad)["problem"])
         self.assertIn("not complete", api.save_rule("water", {"name": "x"})["problem"])
         self.assertEqual(api.rules()["rules"][0]["do"], rule["do"])
-        self.assertIn("gamemode", [s[0] for s in api.settings()["switches"]])
+        self.assertNotIn("gamemode", [s[0] for s in api.settings()["switches"]])
         self.assertEqual(api.delete_rule("water")["rules"], [])
 
     def test_parts_appear_with_use_and_stay(self):

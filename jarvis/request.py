@@ -30,7 +30,7 @@ _FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open",
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
          "system_details", "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "web_look", "web_code", "web_see",
-         "web_research", "web_find", "web_lookup", "chess_coach", "find_file", "internet_speed",
+         "web_research", "web_find", "web_lookup", "stockfish", "find_file", "internet_speed",
          "list_jobs", "research_report", "read_clipboard",
          "learn_correction"}  # it only writes a note for next time: nothing you asked for is done by it
 # Looking is not acting: these stay allowed after a refusal, and do not count as "a tool was called for it"
@@ -44,7 +44,7 @@ _DISMISSAL = re.compile(r"^\W*(?:(?:ok|okay|ight|aight|alright|right|cool|yeah|y
                         r"(?:\W+(?:now|then|jarvis|please|bro|man))*\W*$", re.I)
 _YOUR_CHOICE = ("user_no", "no_yes", "bad_name")  # these refusals are not safety rules: you may correct what led to them
 _refused = deque(maxlen=8)  # the newest requests that ended in a refusal
-NOT_A_FAILURE = ("own_window", "off", "game_mode", "stopped", "cancelled", "user_no")
+NOT_A_FAILURE = ("own_window", "off", "game", "stopped", "cancelled", "user_no")
 
 
 def refused_for_safety(words: str) -> bool:
@@ -192,7 +192,11 @@ class Request:
 
     def record(self, name, args, result) -> None:
         result = res.of(result)
+        if claims.is_save(name, args, result):
+            result.save_step = True
         self.results.append((name, result))
+        from . import testcleanup  # late: it is only needed here
+        testcleanup.note(name, args, result.status)
         pagetext.seen(name, result)
         self.end(result)
         self.admitted = False

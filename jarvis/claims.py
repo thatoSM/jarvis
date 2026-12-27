@@ -1,13 +1,15 @@
-"""He may only say "saved", "noted", "updated", "removed" or "sent" when a tool that does that ran and worked.
+"""He may only say done, typed, saved, opened, closed (and the like) when the tool for that exact action worked THIS turn.
 The model's words are checked here against the tool record, never against what it says it did."""
 import re
 
 from . import config
 
-_KINDS = {"save": r"saved|noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
+_KINDS = {"save": r"saved", "note": r"noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
 _PC = {"pc_click", "pc_press", "pc_type", "pc_type_window", "pc_use", "pc_tabs"}
-_DOERS = {"save": _PC | {"remember_fact", "add_note", "learn_correction"}, "remove": _PC | {"forget_fact", "delete_note", "clear_chat_history"}, "send": _PC}
+_MEMORY = {"remember_fact", "add_note", "learn_correction"}
+# "saved" needs a real save: a memory or note tool, or a step that saved (a click that only closed a window is not one)
+_DOERS = {"save": _MEMORY | {"save_step"}, "note": _PC | _MEMORY, "remove": _PC | {"forget_fact", "delete_note", "clear_chat_history"}, "send": _PC}
 _ALL = "|".join(_KINDS.values())
 _WHO = re.escape(config.USER_NAME) + "|" if config.USER_NAME else ""  # "Noted Sam"
 _CLAIM = re.compile(
@@ -16,16 +18,20 @@ _CLAIM = re.compile(
     rf"|^\W*(?:(?:ok|okay|done|sure|alright|got it)\W+)*(?P<c>saved|noted|updated|removed|deleted|sent)\b(?=\W*(?:$|,|{_WHO}that|it\b))",  # "Noted."
     re.I)
 _NOT = re.compile(r"\b(?:not|never|nothing|no)\b|n't\b|\b(?:should|shall|would|will|can|could|may) I\b|\bif\b", re.I)
-_ASKS_WRITE = re.compile(r"\b(save|note|remember|update|remove|delete|forget|erase|send)\b", re.I)
+_ASKS_WRITE = re.compile(r"\b(save|note|remember|update|remove|delete|forget|erase|send|type|write|open|close)\b", re.I)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
             "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "find_file", "list_jobs", "research_report", "learn_correction"}  # request.LOOKS (which imports this)
-_ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did) (?:you|we)\b", re.I)
+_BUT_FAILED = re.compile(r"\bbut\b.*(?:\bcould not\b|\bcouldn't\b|\bdid not\b|\bdidn't\b|\bfailed\b)", re.I)
+_ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did|why did) (?:you|we)\b", re.I)
+_PAST = re.compile(r"\b(?:earlier|before|already)\b", re.I)
+_SAVE_KEYS = re.compile(r"\b(?:press|keys?)\b.*ctrl\s*\+\s*s\b|^ctrl\s*\+\s*s$", re.I)
+_SAVE_BUTTON = re.compile(r"^\W*(?:(?:double|right)?click )?&?save(?: (?:changes|file|settings|now|all))?(?:\s*\(.*\))?\W*$", re.I)
 UNSURE = "I tried, but I can't confirm it worked."
-LINES = {"act": UNSURE, "save": UNSURE, "remove": UNSURE, "send": UNSURE,
+LINES = {"act": UNSURE, "save": UNSURE, "note": UNSURE, "remove": UNSURE, "send": UNSURE,
          "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
 
 
@@ -57,19 +63,54 @@ def _later(sentence: str, ran: set) -> bool:
 
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
 # what each thing he says he did can have been done with
-_HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_steps", "system_action"},
-        "open": {"open_app", "open_file", "open_website", "windows_search", "pc_tabs", "pc_press", "pc_steps", "pc_click"},
-        "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps"}, "click": {"pc_click", "pc_use", "pc_steps"},
-        "press": {"pc_press", "pc_click", "pc_steps"}}
+_HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "pc_steps", "system_action"},
+        "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
+        "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps", "web_type"}, "click": {"pc_click", "pc_use", "pc_steps", "web_click"},
+        "press": {"pc_press", "pc_click", "pc_steps", "web_press"}}
 
 
-def _backed(said: str, acts: list, ran: set) -> bool:
-    """The record shows that what he says he did was done: now, or earlier in this conversation."""
-    said = said.lower()
-    if said.strip(" .!").endswith("done"):  # "Done." is about the job in hand: its newest action must have worked
-        return acts[-1] == "ok" if acts else bool(ran - _LOOKING)
-    how = next((tools for verb, tools in _HOW.items() if verb in said), None)
-    return bool(ran & how if how else ran - _LOOKING)
+def is_save(name: str, args: dict, result) -> bool:
+    """True when this working tool call really saved something: ctrl+s that showed, or a Save button."""
+    if getattr(result, "status", "") != "ok":
+        return False
+    if result.checked == "the unsaved mark is gone":
+        return True
+    args = args or {}
+    if name == "pc_press":
+        return bool(_SAVE_KEYS.search(str(args.get("keys", ""))))
+    if name == "pc_use":
+        return not args.get("text") and bool(_SAVE_BUTTON.match(str(args.get("control", ""))))
+    if name == "pc_steps":
+        return any(_SAVE_KEYS.search(s) or ("click" in s.lower() and _SAVE_BUTTON.match(s)) for s in map(str, args.get("steps") or ()))
+    return False
+
+
+def clicked_save(result, label: str):
+    """Mark a click that worked on a button called Save."""
+    if _SAVE_BUTTON.match(label or "") and getattr(result, "status", "") == "ok":
+        result.save_step = True
+    return result
+
+
+def _acts(req) -> list:
+    """(tool, status) of everything that was tried this turn, a save step also under its own name."""
+    out = []
+    for name, r in (req.results if req is not None else ()):
+        if name in _LOOKING - _MEMORY:  # a memory tool looks like a read to the rest, but it does save a note
+            continue
+        out.append((name, r.status))
+        if getattr(r, "save_step", False) or getattr(r, "checked", "") == "the unsaved mark is gone":
+            out.append(("save_step", "ok"))
+    return out
+
+
+def _backed(tools, acts: list, past: bool, asked: bool = False, partly: bool = False) -> bool:
+    """The newest try with one of `tools` this turn worked. With no try this turn, only talk about the past may rest on
+    what worked earlier in this conversation. `asked`: you asked what he did (it may be from an earlier conversation)."""
+    tried = [status for name, status in acts if tools is None or name in tools]
+    if tried:
+        return "ok" in tried if partly else tried[-1] == "ok"  # "I clicked, but the next step failed"
+    return past and (asked or bool(done & tools if tools is not None else done))
 
 
 def _kind(verb):
@@ -79,12 +120,10 @@ def _kind(verb):
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
-    here = {name for name, r in (req.results if req is not None else ()) if r.status == "ok"}
-    done.update(here - _LOOKING)
-    acts = [r.status for n, r in (req.results if req is not None else ()) if n not in _LOOKING]
-    # WHY: "I removed the duplicate tab", said a turn later, is true and must not be answered with "nothing was run". But when this
-    # job was tried, only its own record counts: a click that worked earlier does not make this one done
-    ran = here if acts else here | done
+    acts = _acts(req)
+    for name, status in acts:
+        done.add(name) if status == "ok" else done.discard(name)
+    here = {name for name, status in acts if status == "ok"}
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
     for sentence in _SENTENCES.split((text or "").strip()):
         if _later(sentence, here):
@@ -93,12 +132,28 @@ def unproven(req, text: str, words: str = "") -> str:
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
         if not match:
             match = _DID.search(sentence)
-            kind = "act" if match and not asked_past and not re.search(r"\b(?:earlier|before)\b", sentence, re.I) else ""
+            kind = "act" if match else ""
         if not kind or sentence.rstrip().endswith("?") or _NOT.search(sentence[:match.end()]):
             continue
-        if not (_backed(match[0], acts, ran) if kind == "act" else ran & _DOERS[kind]):
+        past = (asked_past or bool(_PAST.search(sentence))) and not re.search(r"\bagain\b|\bjust now\b", sentence, re.I)
+        if kind != "act":
+            backed = _backed(_DOERS[kind], acts, past)
+        elif match[0].lower().strip(" .!").endswith("done"):  # "Done." is about the job in hand: its newest action worked
+            backed = bool(acts) and acts[-1][1] == "ok"
+        else:
+            backed = _backed(next((tools for verb, tools in _HOW.items() if verb in match[0].lower()), None), acts, past, asked_past, bool(_BUT_FAILED.search(sentence)))
+        if not backed:
             return kind
     return ""
+
+
+def line(req, kind: str) -> str:
+    """What is said instead of an unbacked claim: what failed, when something did."""
+    if kind != "later" and req is not None:
+        for name, result in reversed(req.results):
+            if name not in _LOOKING and result.status in ("failed", "partial", "refused", "unconfirmed"):
+                return result.say
+    return LINES[kind]
 
 
 def honest(req, text: str, words: str = "") -> str:
@@ -112,7 +167,7 @@ def honest(req, text: str, words: str = "") -> str:
             kept.append(sentence)
         elif kind not in told:
             told.add(kind)
-            kept.append(LINES[kind])
+            kept.append(line(req, kind))
     return " ".join(kept)
 
 

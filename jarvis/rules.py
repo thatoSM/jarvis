@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 
-from . import myrules, config, fastpc, fileguard, gamemode, gpumanager, sight
+from . import myrules, config, fastpc, fileguard, games, gpumanager, sight
 from . import result as res
 
 LIMIT, EXPIRY = 100, 24 * 3600  # repeats and seconds, unless the rule says less
@@ -197,8 +197,6 @@ def anticheat_running() -> bool:
 
 def input_blocked(rule, title, program, game=None, cheat=None) -> str:
     """Checked again immediately before every input."""
-    if gamemode.why():
-        return "game mode is on"
     if (gpumanager.game_running() if game is None else game):
         return "a game is running"
     if rule["app"] not in program.lower() and rule["app"] not in title.lower():
@@ -272,8 +270,6 @@ def holds(condition: dict, colour=None, text=None) -> bool:
     """A step's "only if": the front window, a pixel's colour, or words in an area. False when it cannot be read."""
     if "front" in condition:
         return condition["front"].lower() in front()[0].lower()
-    if gamemode.why():
-        return False
     if "colour" in condition:
         found = (colour or pixel)(*condition["colour"]["at"])
         return found is not None and all(abs(a - b) <= 40 for a, b in zip(found, condition["colour"]["is"]))
@@ -300,7 +296,7 @@ def fire(rule, happened: float, alert, send_input=send, where=front, **check) ->
             done.append("condition not met")
             break
         if action["do"] == "setting":
-            why = refusal(action, rule["app"]) or gamemode.why()
+            why = refusal(action, rule["app"])
             if why:
                 alert(f"{rule['name']}: I did not change it, {why}.")
                 done.append(f"blocked: {why}")
@@ -368,8 +364,8 @@ def api_value(url, field):
 
 
 def area_text(area):
-    """The words in one piece of the screen (Windows' own OCR, about a second). None in game mode or on private windows."""
-    if sys.platform != "win32" or gamemode.why() or sight.is_sensitive(sight.foreground_title()):
+    """The words in one piece of the screen (Windows' own OCR, about a second). None on private windows."""
+    if sys.platform != "win32" or sight.is_sensitive(sight.foreground_title()):
         return None
     import io
     from PIL import ImageGrab
@@ -393,8 +389,6 @@ def seen(trigger: dict, memory: dict, now: float, where=front, colour=pixel, val
     if kind == "window":
         state = trigger["title"].lower() in where()[0].lower()
     elif kind == "colour":
-        if gamemode.why() is not None:
-            return False  # no screen pictures in game mode
         state = colour(*trigger["at"])
     elif kind == "text":
         found = (text or area_text)(trigger["area"])
@@ -503,13 +497,13 @@ def _loop(alert):
         for rule in rules:
             if rule["trigger"]["on"] not in ("hotkey", "manual", "text"):
                 _check(rule, memory, todo)
-        was_game = gamemode.tick(was_game)
+        was_game = games.tick(was_game)
         fast = any(r["trigger"]["on"] == "colour" for r in rules)
         _state["stop"].wait(0.02 if fast else 0.2 if rules else 1.0)
     if _state["hotkeys"]:
         _state["hotkeys"].stop()
     _state["hotkeys"] = None
-    gamemode.tick(was_game)  # rules switched off: give the graphics card back
+    games.tick(was_game)  # rules switched off: give the graphics card back
     todo.put(None)
     _state["thread"] = None
 
@@ -632,17 +626,6 @@ def _stop_watching(m):
     return _say(res.ok, f"Saved as {name}. Say run {name}, or set {name} to control alt j.", "saved the rule")
 
 
-def _game(value):
-    gamemode.set_on(value)
-    if value:
-        line = "Game mode on: no clicks, typing or screen pictures."
-    elif gamemode.active():  # never "PC control is back" while it is not
-        line = "A game is still running, so clicks, typing and screen pictures stay off until you close it."
-    else:
-        line = "Game mode off. PC control is back."
-    return _say(res.ok, line, "set the switch")
-
-
 def _list():
     rules = live_rules()
     if not rules:
@@ -665,7 +648,6 @@ COMMANDS = [
     (r"stop all (?:the |my )?rules", lambda m: _say(res.ok, f"Stopped all rules ({stop_all()}).", "the file is empty")),
     (r"(?:list|show|what are) (?:my )?rules", lambda m: _list()),
     (r"how fast are (?:my )?rules", lambda m: _say(res.ok, timings(), "measured since start")),
-    (r"game mode (on|off)|turn (on|off) game mode", lambda m: _game((m.group(1) or m.group(2)) == "on")),
 ]
 
 

@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.parse
 
-from . import appdata, config, gamemode, gpumanager
+from . import appdata, config, games, gpumanager
 
 _RECORD = struct.Struct("<dff")  # when, you, him
 _reader = None
@@ -144,7 +144,7 @@ def news() -> list:
 def paused() -> bool:
     """A game is running: the app stops drawing and leaves the graphics card to it."""
     try:
-        return bool(gamemode.active() or gpumanager.game_running())
+        return bool(games.running())
     except Exception:
         return False
 

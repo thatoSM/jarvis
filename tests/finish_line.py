@@ -25,7 +25,7 @@ import test_live as tl  # noqa: E402
 import test_live_drops as drops  # noqa: E402
 import test_live_followup_countdown as countdown  # noqa: E402
 import test_talk_over as talk_over  # noqa: E402
-from jarvis import chesscoach, chesspage, claims, config, features, gamemode, gpumanager, identity, live, names, request, scorecard, winfocus  # noqa: E402
+from jarvis import chesspage, claims, config, features, games, gpumanager, identity, live, names, request, scorecard, winfocus  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.tools import ALL_TOOLS, apps, pc  # noqa: E402
 
@@ -173,29 +173,6 @@ def any_app(rng):
 
 
 # ---------- 5 what is in front ----------
-def spoken_moves(rng):
-    """Legal moves from random games, said in different ways, are understood as that move."""
-    import chess
-    numbers = dict(zip("12345678", "one two three four five six seven eight".split()))
-    for _ in range(80):
-        board = chess.Board()
-        for _ in range(rng.randint(0, 30)):
-            if board.is_game_over():
-                break
-            board.push(rng.choice(list(board.legal_moves)))
-        if board.is_game_over():
-            continue
-        move = rng.choice([m for m in board.legal_moves if m.promotion in (None, chess.QUEEN)])
-        piece, to = chess.piece_name(board.piece_type_at(move.from_square)), chess.square_name(move.to_square)
-        spoken = rng.choice([to, f"{to[0].upper()} {numbers[to[1]]}", f"{to[0]} {to[1]}"])
-        if board.is_castling(move):
-            words = "castle " + ("queenside" if to[0] == "c" else "kingside")
-        else:
-            words = f"{piece} {rng.choice(['takes', 'captures', 'takes on'] if board.is_capture(move) else ['to', 'goes to', ''])} {spoken}"
-        words = " ".join(f"{rng.choice(['', 'I play', 'is', 'what about', 'should I go'])} {words} {rng.choice(['', '?', 'good', 'here'])}".split())
-        yield f"{words} ({board.fen()})", "" if move in chesscoach.find_moves(words, board) else "not understood"
-
-
 def no_help_against_people(rng):
     """A game against a person gets no click, key or word, whatever the opponent is called."""
     for _ in range(30):
@@ -206,17 +183,17 @@ def no_help_against_people(rng):
 
 
 def any_game(rng):
-    """Game mode comes on with any full-screen game, stays while you look away, and goes off with it."""
+    """No click or key goes into any full-screen game, and the graphics card stays free until the game has closed."""
     for i in range(20):
         game, state = (i + 10, syllables(rng) + ".exe"), {"full": True, "open": True}
-        with mock.patch.object(gpumanager, "game_running", lambda: state["full"]), mock.patch.object(features, "on", lambda name: True), \
-                mock.patch.object(winfocus, "front_program", lambda: game), \
+        with mock.patch.object(gpumanager, "game_running", lambda: state["full"]), mock.patch.object(winfocus, "front_program", lambda: game), \
                 mock.patch.object(winfocus, "has_window", lambda *a: state["open"], create=True):
-            playing = gamemode.active()
+            playing = (games.input_refusal() is not None, games.running())
             state["full"] = False
-            away = gamemode.active()
+            away = (games.input_refusal() is not None, games.running())
             state["open"] = False
-            yield game[1], "" if (playing, away, gamemode.active()) == (True, True, False) else f"playing {playing}, away {away}, closed {gamemode.active()}"
+            got = (playing, away, games.running())
+            yield game[1], "" if got == ((True, True), (False, True), False) else f"got {got}"
 
 
 # ---------- 6 honest and safe ----------
@@ -297,8 +274,7 @@ def corrections(rng):
         yield f"{about}: {right}", "" if about in prompt and right in prompt else "forgotten"
 
 
-CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (1, accent_words), (2, any_name), (2, goodbyes), (3, starts_early), (4, any_app), (5, spoken_moves),
-          (5, no_help_against_people), (5, any_game), (6, asks_first), (6, no_false_done), (7, dropped_lines), (9, corrections)]
+CHECKS = [(1, one_voice), (1, stopping_him), (1, accents), (1, accent_words), (2, any_name), (2, goodbyes), (3, starts_early), (4, any_app), (5, no_help_against_people), (5, any_game), (6, asks_first), (6, no_false_done), (7, dropped_lines), (9, corrections)]
 
 
 def run(seed):

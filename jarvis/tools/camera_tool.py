@@ -1,5 +1,7 @@
 """One look through the camera, only while you have turned it on: find a lost thing, read handwriting, say what you hold up."""
-from .. import camera, camsight, config
+import re
+
+from .. import camera, camsight, config, confirm
 from .. import result as res
 
 PROMPT = ("This is ONE picture from the user's webcam. Answer their question in one or two short spoken sentences: \"{question}\"\n"
@@ -15,12 +17,27 @@ def _ask(jpeg: bytes, question: str) -> str:
     return client.models.generate_content(model=config.GEMINI_MODEL, contents=parts).text or ""
 
 
+# "look at this board / page" means the screen. The webcam is only for when you say so, or for things that are not on a screen
+_SCREEN = re.compile(r"\b(screen|monitor|window|tab|page|browser|website|chess|board|game|desktop)\b", re.I)
+_WEBCAM = re.compile(r"\b(camera|webcam|cam)\b", re.I)
+
+
+def _meant_the_screen():
+    words = confirm.current().words
+    if _SCREEN.search(words) and not _WEBCAM.search(words):
+        line = "That is on your screen, so I did not use the camera."
+        return res.refused("NOT RUN: the user means the screen, not the webcam. Use pc_read_screen or stockfish yourself.", "own_window", line)
+    return None
+
+
 def camera_look(question: str) -> str:
-    """Look through the webcam once: "where are my keys", "read my handwriting", "what am I holding".
+    """Look through the WEBCAM once (never for something on the screen): "where are my keys", "read my handwriting", "what am I holding".
 
     Args:
         question: what the user wants to know about what the camera sees.
     """
+    if (wrong := _meant_the_screen()) is not None:
+        return wrong
     if not camera.installed():
         return camera.turn_on()  # offers the download
     if (app := camera.holder()) and (problem := camera.busy(app)) is not None:
@@ -48,12 +65,14 @@ def camera_look(question: str) -> str:
 
 
 def camera_watch(on: bool) -> str:
-    """Watch the webcam live, so you see what the user sees. on=true for "see what I see", "watch me", "look at this while
+    """Watch the WEBCAM live (never for the screen), so you see what the user sees. on=true for "see what I see", "watch me", "look at this while
     I show you". on=false for "stop watching" or "stop looking". For one single question about the camera use camera_look.
 
     Args:
         on: true to start watching, false to stop.
     """
+    if on and (wrong := _meant_the_screen()) is not None:
+        return wrong
     sight = camsight.current()
     if sight is None:
         if not on:

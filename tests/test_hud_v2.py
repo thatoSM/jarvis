@@ -56,7 +56,7 @@ class Panels(unittest.TestCase):
         api.set_switch("calm", True)
         self.assertTrue(api.hud()["calm"])
         self.assertIn(["calm", "Calm motion", True], api.settings()["switches"])
-        with mock.patch.object(hudpanels.gamemode, "active", lambda: True):
+        with mock.patch.object(hudpanels.games, "running", lambda: True):
             self.assertTrue(api.hud()["paused"])
 
     def test_the_page_carries_its_own_fonts_and_research_is_deletable(self):

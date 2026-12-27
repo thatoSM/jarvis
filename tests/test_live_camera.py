@@ -16,7 +16,7 @@ os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "camsight.db")
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
-from jarvis import camera, camsight, config, features, gamemode, live, rules, stopflag  # noqa: E402
+from jarvis import camera, camsight, config, features, live, rules, stopflag  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.tools import camera_tool  # noqa: E402
 from tests.test_live import FakeSession, content, msg, make, said  # noqa: E402
@@ -38,8 +38,7 @@ STILL, HAND = jpeg(), jpeg((100, 100, 320, 420))
 class Base(unittest.TestCase):
     def setUp(self):
         for patch in (mock.patch.object(camera, "FRAME_NAME", "jarvis-test-" + uuid.uuid4().hex[:12]),
-                      mock.patch.object(camera, "installed", lambda: True),
-                      mock.patch.object(gamemode, "active", lambda: False)):
+                      mock.patch.object(camera, "installed", lambda: True)):
             patch.start()
             self.addCleanup(patch.stop)
         self.clean()
@@ -92,15 +91,12 @@ class Watching(Base):
         self.run_for(20, (STILL, HAND))  # something moving all the time
         self.assertLessEqual(len(self.sent), 20.5 + 2)
 
-    def test_pauses_in_a_game_and_on_password_and_bank_pages_but_not_on_chess(self):
+    def test_pauses_on_password_and_bank_pages_but_not_on_chess(self):
         self.sight.turn_on()
         for title in ("FNB Online Banking - Chrome", "Sign in - Google Accounts"):
             self.title = title
             self.assertEqual(self.sight.tick(), "paused")
             self.assertTrue(camera.live_state()["paused"])
-        with mock.patch.object(gamemode, "active", lambda: True):
-            self.title = "Notepad"
-            self.assertEqual(self.sight.tick(), "paused")
         self.assertEqual(self.sent, [])
         self.title = "Play Chess Online - Chess.com"
         self.assertEqual(self.sight.tick(), "sent")

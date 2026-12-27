@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from . import config, identity, gpumanager, followup, guard, packs, words
+from . import config, identity, games, followup, guard, packs, words
 from .config import WHISPER_BEAM, WHISPER_DEVICE, WHISPER_MODEL
 
 
@@ -39,7 +39,7 @@ class Transcriber:
         from faster_whisper import WhisperModel
 
         self._WhisperModel = WhisperModel
-        Transcriber.current = self  # so game mode can take the graphics card back
+        Transcriber.current = self  # so games.tick can take the graphics card back
         self._freed = False
         use_gpu, why = self._gpu_allowed()
         if use_gpu:
@@ -102,14 +102,14 @@ class Transcriber:
         return True, ""
 
     def free_gpu(self):
-        """Game mode: hear on the CPU and let go of the video memory."""
+        """A game is running: hear on the CPU and let go of the video memory."""
         if self._gpu_model is None:
             return
         if self._cpu_model is None:
             self._cpu_model = self._WhisperModel(self._cpu_name(), device="cpu", compute_type="int8")
         self.model, self.beam, self.device, self.model_name = self._cpu_model, config.WHISPER_CPU_BEAM, "CPU", self._cpu_name()
         self._gpu_model, self._freed = None, True  # a sentence being heard right now keeps its own reference until it ends
-        self._report("CPU fallback", f"{self.model_name} on the CPU because: game mode is on")
+        self._report("CPU fallback", f"{self.model_name} on the CPU because: a full-screen game is running")
 
     def take_gpu(self):
         if not self._freed or not self._gpu_allowed()[0]:
@@ -121,7 +121,7 @@ class Transcriber:
             return
         self._gpu_model = self.model = model
         self.beam, self.device, self.model_name, self._freed = None, "GPU", WHISPER_MODEL, False
-        self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU (game mode is off)")
+        self._report("GPU loaded", f"{WHISPER_MODEL} back on the GPU (the game has closed)")
 
     def _choose_model(self):
         """The model for this transcribe call. While on the GPU, re-check the temperature now and then and drop to the
@@ -137,7 +137,7 @@ class Transcriber:
             info = gpu.read()
             if info is not None:
                 limit = config.GPU_WARN_C - (self.COOL_MARGIN_C if self.device == "CPU" else 0)
-                gaming = gpumanager.game_running()
+                gaming = games.running()
                 hot = info.temp_c >= limit or gaming  # a game gets the whole card
                 why = "a full-screen game is running" if gaming else f"the GPU is at {info.temp_c} C"
                 if hot and self.device == "GPU":

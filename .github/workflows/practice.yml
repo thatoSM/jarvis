@@ -7,7 +7,7 @@ on:
       - ".github/workflows/practice.yml"
       - "jarvis/rules.py"
       - "jarvis/uia.py"
-      - "jarvis/gamemode.py"
+      - "jarvis/games.py"
       - "tests/practice/**"
       - "tests/windows_rules_practice.py"
   workflow_dispatch:

@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import chesspage, chesstalk, config, confirm, figures, gamemode, look, request, sight
+from . import config, confirm, figures, look, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -256,8 +256,6 @@ def scale_box(box, screen, img_size):
 
 def _grab_helper():
     """The fast Screenshot tool of the PC helper (no element list). None when the helper cannot do it."""
-    if gamemode.active():
-        return None
     try:
         from . import pcmcp
         client = pcmcp._client  # only a helper that is ALREADY running: starting it takes seconds, and a screenshot needs no helper
@@ -270,8 +268,6 @@ def _grab_helper():
 
 
 def _grab_local():
-    if gamemode.active():
-        raise ScreenReadError("I did not look: game mode is on.")
     from PIL import ImageGrab
     try:
         import ctypes
@@ -510,23 +506,11 @@ def _model_stream(images, prompt):
         yield chunk.text or ""
 
 
-def chess_refusal(title: str) -> str:
-    """No move advice from a picture, whatever the page: only Stockfish judges moves, where chesspage.py allows it."""
-    return chesspage.picture_refusal(title)
-
-
 def stream_answer(question: str, on_sentence, grab=None, ask=_model_stream, title=None):
     """Speak the answer sentence by sentence as it arrives. None = nothing was said, so use the normal path."""
     from .cancel import GaveUp, Stopped
     from .streaming import Interrupted, SentenceStreamer
-    if game := gamemode.why():
-        refusal = f"Nothing was looked at: {game}."
-        on_sentence(refusal)
-        return refusal
     front = (title or sight.foreground_title)()
-    if chess := chess_refusal(front):
-        on_sentence(chess)
-        return chess
     why = sight.picture_block(front)
     if why:
         refusal = f"I did not look: {why}."
@@ -598,16 +582,12 @@ def from_text(question: str, text=None, ask=_ask_text):
     except Exception as err:
         print(f"(reading the window's text failed: {type(err).__name__})")
         return None
-    return None if not answer or "NOT_ENOUGH" in answer or chesstalk.model_claims(answer) else answer
+    return None if not answer or "NOT_ENOUGH" in answer else answer
 
 
 def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
     """The whole job. grab() -> raw screenshot bytes (injectable), title() -> front window title."""
-    if game := gamemode.why():
-        return res.refused(f"Nothing was looked at: {game}.", "game_mode", f"Nothing was looked at: {game}.")
     front = (title or sight.foreground_title)()
-    if chess := chess_refusal(front):
-        return res.refused(chess, "sensitive", chess)
     why = sight.picture_block(front)
     if why:
         return res.refused(f"I did not look: {why}. Open something else, or tell me what it says.", "sensitive")
@@ -646,8 +626,6 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         look.now.reading -= 1
         if alone:
             end_timing()
-    if data and chesstalk.model_claims(f"{data.get('answer', '')} {data.get('check', '')}"):
-        return res.refused(chesspage.CHESS_PICTURE, "sensitive", chesspage.CHESS_PICTURE)  # a board in a picture or another app
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
     told = describe(data, size, cropped)
     must_match(question, data, told)

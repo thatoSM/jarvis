@@ -14,7 +14,7 @@ import chess
 
 from test_pc_control import SCREEN, PcBase  # first: it sets the test database and PC_CONTROL
 
-from jarvis import (checkpoint, chesscoach, chesspage, config, confirm, control, features, gamemode, gpumanager, myrules,
+from jarvis import (checkpoint, chesspage, config, confirm, control, features, gpumanager, myrules,
                     reader, request, sight, windowcmd, winfocus)
 from jarvis import result as res
 from jarvis.tools import apps, pc
@@ -116,20 +116,7 @@ class YourSentences(Base):
             self.assertIsNone(control.try_local("turn night light on", "Turn night light on."))
         self.assertEqual(len(opened), 1)
 
-    def test_turn_on_chess_code(self):
-        reply = features.try_local("turn on chess code", "Hey, Jarvis. Turn on Chess Code.")
-        self.assertIn("chess coach", str(reply))
-
-
 class YourChessSentences(Base):
-    def test_knight_written_as_ng3_and_n_b3(self):
-        board = chess.Board()
-        for san in ("e4", "e5"):
-            board.push_san(san)
-        self.assertEqual(chesscoach.find_moves("Ng3.", board), [])  # never the g pawn
-        self.assertEqual(chesscoach.find_moves("N B3.", board), [])  # never the b pawn
-        self.assertEqual([board.san(m) for m in chesscoach.find_moves("knight to C3.", board)], ["Nc3"])
-
     def test_d5is_and_knighton_c6(self):
         self.assertTrue(reader.same("Great: pawn to d5 is the only good move. It attacks the knight on c6.",
                                     "Great: pawn to d5is the only good move. It attacks the knighton c6."))
@@ -151,15 +138,11 @@ class TwoLists(Base):
         self.assertEqual(pc.pc_type("hunter two", 30, 30).reason, "password")
         self.assertEqual((self.sent(), self.confirm.asked), ([], []))
 
-    def test_online_games_are_never_and_game_mode_ends_with_the_game(self):
-        self.addCleanup(gamemode.set_on, False)
+    def test_online_games_are_never_typed_into(self):
         self.assertTrue(myrules.never_input("League of Legends (TM) Client"))
         self.assertFalse(myrules.never_input("League of Legends"))  # the launcher
         with mock.patch.object(gpumanager, "game_running", lambda: True):
             self.assertTrue(myrules.never_input("Notepad"))
-            self.assertTrue(gamemode.active())
-        with mock.patch.object(gpumanager, "game_running", lambda: False):
-            self.assertFalse(gamemode.active(), "PC control comes back by itself")
 
     def test_the_file_can_be_edited_but_never_stays(self):
         path = Path(self.log).with_name("my-rules.txt")

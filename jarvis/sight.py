@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import chesspage, config, fileguard, gamemode, identity, tkhost
+from . import config, fileguard, identity, tkhost
 
 # A window title or page with one of these words pauses sight. Whole words only. SIGHT_BLOCK_WORDS in .env adds more.
 BLOCK_WORDS = (
@@ -43,8 +43,6 @@ def is_sensitive(title, elements=()):
     (x, y, kind, name, extra, window). A password field on screen counts only when it is in the window that is in front."""
     if fileguard.secret_title(title):
         return "a secret file (.env, key or password) is in front"
-    if chesspage.chess_title(title):
-        return "a chess page is in front"  # no pictures of a board go to a model
     word = _has_word(title, block_words())
     if word:
         return f"'{word}' page in front"
@@ -90,8 +88,6 @@ def to_jpeg(image):
 
 
 def grab_screen():
-    if gamemode.active():
-        raise RuntimeError("no screen pictures in game mode")
     from PIL import ImageGrab
     return to_jpeg(ImageGrab.grab())
 
@@ -208,7 +204,7 @@ class Sight:
             self._show(None)
             self._last_sig = None  # the next task starts with a fresh picture
             return "idle"
-        why = "game mode" if gamemode.active() else picture_block(self.title(), self.elements())
+        why = picture_block(self.title(), self.elements())
         if why:
             self.skipped_private += 1
             self.paused_reason = why
@@ -229,7 +225,7 @@ class Sight:
     def offer_screenshot(self, data):
         """pc_look got a screenshot with the element list: send it at once (not tied to the 1 per second clock).
         Returns True when sent."""
-        if not self.active() or gamemode.active() or picture_block(self.title(), self.elements()):
+        if not self.active() or picture_block(self.title(), self.elements()):
             return False
         try:
             jpeg, sig = image_bytes_to_jpeg(data)
