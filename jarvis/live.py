@@ -407,6 +407,7 @@ class _Convo:
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
         self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
+        self.cut_audio, self.recovering = None, None  # your sound since you talked over him, and the task that looks after it
         self.last_user_text_at = None
         self.first_audio_at = None
         self.exchanges = 0
@@ -590,6 +591,18 @@ def plain_goodbye(words):
     return bool(_PLAIN_BYE.match(words or ""))
 
 
+_STOPPING = re.compile(r"^\W*(?:(?:stop|that'?s enough|that is enough|enough|hang on|wait|ok|okay|no|hey|jarvis)\W*)+$", re.I)
+
+
+def after_the_stop(words):
+    """The request in what you said over him, without the words that only stopped him; "" when there is none."""
+    clauses = [c for c in re.split(r"(?<=[.!?,;])\s+", (words or "").strip()) if c]
+    while clauses and (stopflag.is_stop_phrase(clauses[0]) or _STOPPING.match(clauses[0])):
+        clauses.pop(0)
+    rest = " ".join(clauses)
+    return rest if len(rest.split()) >= 3 else ""
+
+
 class LiveSession:
     """connect: a function(model, config) -> async context manager, normally client.aio.live.connect (tests pass a fake)."""
 
@@ -713,6 +726,7 @@ class LiveSession:
         say("[live] you talked over him: he stops")
         look.now.counts["stops"] += 1
         now = self.clock()
+        self._keep_words(convo, say)
         self._keep_cut(convo, now)
         for task in self._lines:
             task.cancel()
@@ -725,6 +739,47 @@ class LiveSession:
         self._last_audio_end = 0.0
         if self.captions is not None:
             self.captions.clear()
+
+    def _keep_words(self, convo, say):
+        """WHY: Google ignores what is said while it is still "speaking" (NO_INTERRUPTION), so a question said over him could be
+        lost. Keep that sound until Google has written it down."""
+        if convo.recovering is not None and not convo.recovering.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        convo.cut_audio = list(self._sent)[-16:]  # about 2 s: the stop was noticed after you had begun
+        convo.recovering = loop.create_task(self._recover_words(convo, len(convo.user_text), say))
+
+    async def _recover_words(self, convo, mark, say):
+        began = self.clock()
+        try:
+            while not (self.clock() - convo.last_voice_at >= 1.5 and (convo.turn_done or self.clock() - began >= 6.0)):
+                if convo.done or self.clock() - began > 20.0:
+                    return
+                await asyncio.sleep(0.2)
+            await asyncio.sleep(1.5)  # Google's own writing of it may still be on its way
+
+            def arrived():
+                return bool(after_the_stop(convo.user_text[mark:])) or convo.done or convo.reconnect or convo.tools_active
+
+            if arrived():
+                return
+            heard = await asyncio.to_thread(self._hear, b"".join(convo.cut_audio))
+            words = after_the_stop(heard)
+            if not words or arrived():
+                return
+            say(f"[live] Google did not take what you said over him, so it is sent again as this PC heard it: {words!r}")
+            stopflag.clear()
+            convo.drop_audio, convo.turn_done = False, False
+            convo.user_text = f"{convo.user_text} {words}".strip()
+            convo.last_user_text_at = self.clock()
+            await convo.session.send_realtime_input(text=words)
+        except Exception as err:
+            say(f"(live: could not send again what you said over him: {describe(err)})")
+        finally:
+            convo.cut_audio = None
 
     def _cut_by_voice(self, convo, player, say):
         """Headphones: your voice while he talks stops him here, without waiting for Google to write your words down."""
@@ -1725,6 +1780,8 @@ class LiveSession:
         if not stopflag.is_stopped() or at <= convo.handled_stop:
             return
         convo.handled_stop = at
+        if player.busy():
+            self._keep_words(convo, say)
         self._keep_cut(convo, at)
         player.clear()
         convo.drop_audio = True
@@ -1771,6 +1828,8 @@ class LiveSession:
             chunk = await outq.get()
             if isinstance(chunk, bytes):
                 self._sent.append(chunk)
+                if convo.cut_audio is not None and len(convo.cut_audio) < 100:
+                    convo.cut_audio.append(chunk)
             if convo.reconnect:
                 continue  # kept in _sent: the new line gets it
             try:
