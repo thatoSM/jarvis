@@ -122,7 +122,10 @@ def window(part, present=True):
 def front(part):
     def check(_ctx):
         ok = _wait(lambda: part.lower() in _env().foreground_title().lower(), 15.0)
-        return bool(ok), f"front window: {_env().foreground_title()!r}"
+        title = _env().foreground_title()
+        if not ok and "error" in title.lower():  # why the site refused is on the page itself
+            print(f"[realuse] the error page says: {' '.join(_env().inside_text(title).split())[:600]!r}")
+        return bool(ok), f"front window: {title!r}"
     return check
 
 
