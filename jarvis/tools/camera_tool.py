@@ -1,5 +1,6 @@
 """One look through the camera, only while you have turned it on: find a lost thing, read handwriting, say what you hold up."""
 import re
+import time
 
 from .. import camera, camsight, config, confirm
 from .. import result as res
@@ -12,7 +13,8 @@ PROMPT = ("This is ONE picture from the user's webcam. Answer their question in 
 def _ask(jpeg: bytes, question: str) -> str:
     from google import genai
     from google.genai import types
-    client = genai.Client(api_key=config.GEMINI_API_KEY)
+    # WHY a limit: two looks on 27 Dec hung until the 25 s tool limit. 10 s is the shortest Google accepts.
+    client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=10_000))
     parts = [types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"), PROMPT.format(question=question.replace('"', "'")[:300])]
     return client.models.generate_content(model=config.GEMINI_MODEL, contents=parts).text or ""
 
@@ -28,6 +30,21 @@ def _meant_the_screen():
         line = "That is on your screen, so I did not use the camera."
         return res.refused("NOT RUN: the user means the screen, not the webcam. Use pc_read_screen or stockfish yourself.", "own_window", line)
     return None
+
+
+def _from_the_live_view(wait: float = 3.0):
+    """In a Live conversation he already sees the webcam: no photo and no second request. None = not live."""
+    sight = camsight.current()
+    if sight is None:
+        return None
+    sight.asked()  # a fresh picture goes now
+    until = time.monotonic() + wait
+    while not sight.can_see():
+        if not sight.watching or time.monotonic() > until:
+            return None
+        time.sleep(0.05)
+    return res.ok(f"You are watching the webcam live: answer the question now from the newest picture. {camsight.NOTE}",
+                  "the live camera view", say="I am watching live. Ask me again.")
 
 
 def camera_look(question: str) -> str:
@@ -52,6 +69,8 @@ def camera_look(question: str) -> str:
     if live and live["paused"]:
         line = f"I am not looking right now: {live['paused']}."
         return res.refused(line, "camera_paused", say=line)
+    if (answer := _from_the_live_view()) is not None:
+        return answer
     try:
         jpeg = camera.picture(max_age=1.5)  # never describe an old picture
         if not jpeg:

@@ -1109,3 +1109,12 @@ A correction never changes a safety rule: he still asks before send, pay and del
 4. Leave the mouse, keyboard and mic alone for 5 minutes: the core dims. Move the mouse: it perks up and shows "Welcome back."
 5. Put `HUD_TOWN=` and your town in `.env`: after sunset the cyan turns a little bluer.
 6. Ask the same question with the app open and closed, then `.\run.ps1 -Mode latency`: within 50 ms of each other.
+
+## Talk-over, waits, goodbyes, yes/no, camera (27 Dec noon)
+Headphones on, `HEADSET=1`, `SPEAKER_VERIFY=0`, then `.\run.ps1`.
+
+1. Ask "tell me about Mars". While he talks say "stop, open Notepad". He should go quiet within half a second.
+2. Say "bye". The line should close, and the log must not show "deadline 6s is too short".
+3. Say "close Notepad" with unsaved text. Answer "nah, leave it, I'm still busy with it". It must stay open.
+4. Say "turn on the camera", then "what's on the camera?". He should answer in a few seconds with no "did not finish in 25 seconds".
+5. Ask "What time is it?". He should answer sooner than before. If he starts while you are still talking, set `LIVE_DONE_GRACE=0.8` in `.env`.

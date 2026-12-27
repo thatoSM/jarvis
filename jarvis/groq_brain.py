@@ -72,6 +72,11 @@ class GroqBrain:
                             {"role": "user", "content": conversation.ending_input(words, history)}], tools=False)
         return conversation.yes_or_no(reply.get("content"))
 
+    def answers_yes(self, question: str, words: str):
+        reply = self._call([{"role": "system", "content": confirm.ANSWER_QUESTION},
+                            {"role": "user", "content": confirm.answer_input(question, words)}], tools=False)
+        return conversation.yes_or_no(reply.get("content"))
+
     def _call(self, messages, tools=True):
         wait = self._quiet_until - self.clock()
         if wait > 0:

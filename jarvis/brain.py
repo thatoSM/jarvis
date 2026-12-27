@@ -124,10 +124,18 @@ class GeminiBrain:
 
     def is_ending(self, words: str, history=()):
         """Is the user ending the conversation? Asked of the light model, outside the chat. True, False or None."""
-        client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=6000))
+        return self._one_word(conversation.ENDING_QUESTION, conversation.ending_input(words, history))
+
+    def answers_yes(self, question: str, words: str):
+        """Does this reply to a yes/no question mean yes? True, False or None (neither)."""
+        return self._one_word(confirm.ANSWER_QUESTION, confirm.answer_input(question, words))
+
+    def _one_word(self, system: str, contents: str):
+        # WHY 10 s: Google refuses any shorter deadline with a 400, so a 6 s one never got an answer
+        client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=10_000))
         reply = client.models.generate_content(
-            model=config.GEMINI_FALLBACK_MODEL or config.GEMINI_MODEL, contents=conversation.ending_input(words, history),
-            config=types.GenerateContentConfig(system_instruction=conversation.ENDING_QUESTION, temperature=0,
+            model=config.GEMINI_FALLBACK_MODEL or config.GEMINI_MODEL, contents=contents,
+            config=types.GenerateContentConfig(system_instruction=system, temperature=0,
                                                thinking_config=types.ThinkingConfig(thinking_level="minimal")))
         return conversation.yes_or_no(reply.text)
 
@@ -370,13 +378,19 @@ class Brain:
 
     def is_ending(self, words: str, history=(), first=None):
         """The yes/no question, put to the brain that is answering now (the others when it cannot). None: nobody could say."""
+        return self._first_answer(lambda backend: backend.is_ending(words, history), first, "whether you are done")
+
+    def answers_yes(self, question: str, words: str):
+        return self._first_answer(lambda backend: backend.answers_yes(question, words), None, "whether that was a yes")
+
+    def _first_answer(self, ask, first, what):
         first = first or self.active
         order = sorted((b for b in self.backends if not self._is_down(b.name)), key=lambda b: b.name != first)
         for backend in order:
             try:
-                answer = backend.is_ending(words, history)
+                answer = ask(backend)
             except Exception as err:
-                print(f"({backend.name} could not say whether you are done: {type(err).__name__}: {str(err)[:100]})")
+                print(f"({backend.name} could not say {what}: {type(err).__name__}: {str(err)[:100]})")
                 continue
             if answer is not None:
                 return answer
