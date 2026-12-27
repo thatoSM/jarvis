@@ -254,40 +254,6 @@ class AGoodbyeNeedsNoModelToAsk(unittest.TestCase):
             self.assertFalse(plain_goodbye(words), words)
 
 
-class AQuestionSaidOverHimIsNotLost(unittest.TestCase):
-    def test_the_stop_words_are_left_out(self):
-        from jarvis.live import after_the_stop
-        self.assertEqual(after_the_stop("Stop, that's enough. What is seven times six?"), "What is seven times six?")
-        self.assertEqual(after_the_stop("Stop, that's enough."), "")
-
-    def test_it_is_sent_when_google_wrote_nothing_and_not_when_it_did(self):
-        import asyncio
-        from jarvis.live import LiveSession, _Convo
-
-        class Clock:
-            now = 0.0
-
-            def __call__(self):
-                self.now += 1.0
-                return self.now
-
-        sent = []
-
-        class Line:
-            async def send_realtime_input(self, **kw):
-                sent.append(kw)
-
-        for google, expected in (("", [{"text": "What is seven times six?"}]), (" What is seven times six?", [])):
-            del sent[:]
-            clock = Clock()
-            live = LiveSession(clock=clock)
-            live.transcribe = lambda audio: "Stop. What is seven times six?"
-            convo = _Convo(clock)
-            convo.session, convo.user_text, convo.turn_done, convo.cut_audio = Line(), "Tell me a story." + google, True, [b"\x00\x00"]
-            asyncio.run(live._recover_words(convo, len("Tell me a story."), lambda line: None))
-            self.assertEqual(sent, expected, google)
-
-
 class StillOpenIsNotClaimedClosed(unittest.TestCase):
     def test_only_that_sentence_is_excused(self):
         from jarvis.humantest.realuse import claim_in
@@ -303,3 +269,16 @@ class TheSaveBoxIsTypedIntoDirectly(unittest.TestCase):
         from jarvis.tools import pc
         with mock.patch.object(sight, "foreground_title", lambda: "Save As"), mock.patch.object(pc, "pc_type_window", lambda w, t: (w, t)):
             self.assertEqual(pc.pc_use("File name", "real use note"), ("Save As", "real use note"))
+
+
+class AVideoCannotStopHim(unittest.TestCase):
+    def test_talking_over_is_off_unless_asked_for(self):
+        from jarvis import config
+        self.assertFalse(config.TALK_OVER)
+
+    def test_closing_words_count_when_he_chose_end(self):
+        from jarvis.live import closing_words
+        for words in ("Turn off.", "Turn off", "Nice one. Shut down now.", "That will be all."):
+            self.assertTrue(closing_words(words), words)
+        for words in ("Turn off the camera.", "Turn it off and on again.", "Shut down the laptop at ten.", ""):
+            self.assertFalse(closing_words(words), words)

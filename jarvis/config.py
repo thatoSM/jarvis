@@ -198,6 +198,7 @@ TRACE_FILE = DATA_DIR / "traces.jsonl"
 GEMINI_FAIL_LOG = Path(os.getenv("JARVIS_GEMINI_FAIL_LOG", str(DATA_DIR / "gemini-failures.csv")))  # one line per Gemini failure
 WHISPER_STATUS_FILE = Path(os.getenv("JARVIS_WHISPER_STATUS", str(DATA_DIR / "whisper-status.txt")))  # what Whisper really loaded last start (written by stt.py, read by doctor)
 # ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
+TALK_OVER = _flag("TALK_OVER", False)  # 1 = with headphones, any voice talks over him (a video in the room too)
 SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
 SPEAKER_MODEL = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34.onnx"  # 26 MB, downloaded by setup.ps1 / enrol
 SPEAKER_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx"

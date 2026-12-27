@@ -1113,7 +1113,8 @@ A correction never changes a safety rule: he still asks before send, pay and del
 ## Talk-over, waits, goodbyes, yes/no, camera (27 Dec noon)
 Headphones on, `HEADSET=1`, `SPEAKER_VERIFY=0`, then `.\run.ps1`.
 
-1. Ask "tell me about Mars". While he talks say "stop, open Notepad". He should go quiet within half a second.
+1. Play a video. Ask "tell me about Mars". While he talks, the video must not stop him. Say "hey Jarvis" (or press Esc twice): he stops.
+   Talking over him without "hey Jarvis" is opt-in: `TALK_OVER=1` in `.env`, with headphones. Then any voice can stop him, a video too.
 2. Say "bye". The line should close, and the log must not show "deadline 6s is too short".
 3. Say "close Notepad" with unsaved text. Answer "nah, leave it, I'm still busy with it". It must stay open.
 4. Say "turn on the camera", then "what's on the camera?". He should answer in a few seconds with no "did not finish in 25 seconds".
