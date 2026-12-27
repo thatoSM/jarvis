@@ -1,6 +1,7 @@
 """Found by the real-use test on GitHub: one close asked for twice closed four tabs, and "saved" was said over an open Save window."""
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
