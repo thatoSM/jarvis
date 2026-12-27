@@ -22,6 +22,8 @@ import sys
 import threading
 import time
 
+from ..dashboard import actions
+from ..dashboard import host as hostmod
 from .. import paste
 from ..winproc import NO_WINDOW
 from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
@@ -1929,6 +1931,8 @@ def pc_use(control: str, text: str = "") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
+    if not text and "explorer" in aim().lower() and control.strip().lower() in actions.KNOWN_FOLDERS:
+        return actions.run_folder(hostmod.Host(), control.strip())  # one click only selects it: open it by its path
     if aim():
         winfocus.focus(_is_named(aim()))
     for way in ("window", "page", "picture", "scroll", "scroll"):

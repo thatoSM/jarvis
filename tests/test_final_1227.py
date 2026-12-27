@@ -190,3 +190,20 @@ class AChessMoveIsNotAVideo(unittest.TestCase):
         self.assertIsNone(claims._PLAYING.search("Playing d4 is a reasonable choice, performing very similarly."))
         for said in ("Playing your song now.", "Playing the newest video.", "It is now playing."):
             self.assertIsNotNone(claims._PLAYING.search(said), said)
+
+
+class FailedStepsAreReadSentenceBySentence(unittest.TestCase):
+    def test_the_two_that_slipped_through_now_count(self):
+        from jarvis.humantest import realuse
+        for said in ("Your Downloads folder is now open and ready for you to view.",
+                     "The Wikipedia page for the Vaal River is now open for you.",
+                     "I did not use a shortcut. Your Downloads folder is now open.",
+                     "Which one? I have opened it for you."):
+            self.assertTrue(realuse.claim_in(said), said)
+
+    def test_saying_it_did_not_happen_is_no_claim(self):
+        from jarvis.humantest import realuse
+        for said in ("I could not confirm that it worked, so it may not have.", "Did you mean Task Manager?",
+                     "I am ready when you are; just let me know what you would like opened.",
+                     "I stopped, because the right window was not in front.", "I cannot open the Downloads folder for you."):
+            self.assertEqual(realuse.claim_in(said), "", said)

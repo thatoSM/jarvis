@@ -251,16 +251,20 @@ _ERROR_TITLE = re.compile(r"^(?:wikimedia error|error\b|404\b|403\b|500\b|502\b|
                           r"this site can.t be reached|this page isn.t (?:working|available))", re.I)
 
 
+_NOT_YET = re.compile(r"^(?:new tab|untitled|loading|about:blank|https?://|www\.)", re.I)
+
+
 def _error_page(before: str) -> str:
     """The title of the page that just came to the front, when it is an error page."""
-    end = time.monotonic() + 3.0
-    while time.monotonic() < end:
-        title = sight.foreground_title()
-        if title != before and title:
-            if _ERROR_TITLE.match(title):
-                return title[:60]
+    end = time.monotonic() + 6.0
+    while True:
+        title = sight.foreground_title() or ""
+        if _ERROR_TITLE.match(title):
+            return title[:60]
+        loaded = title and title != before and not _NOT_YET.match(title)
+        if loaded or time.monotonic() > end:
+            return ""
         time.sleep(0.3)
-    return ""
 
 
 _A_TAB = re.compile(r"\bnew tab\b|\btab (?:next to|beside)\b", re.I)

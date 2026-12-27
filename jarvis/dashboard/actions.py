@@ -4,10 +4,11 @@ discovered (an app that is running, a startup item that exists, a folder that is
 is built here from facts, and confirm.py asks it before `run` is called."""
 import re
 import threading
+import time
 from pathlib import Path
 
 from . import host as hostmod
-from .. import result as res, windowcmd
+from .. import config, result as res, windowcmd, winfocus
 from .scanner import CACHE
 
 MB = 1024 ** 2
@@ -184,7 +185,7 @@ def check_folder(host, target):
 def _folder_for(target):
     data, t = _snapshot()["data"], target.strip().lower()
     mine = re.sub(r"^(?:my|the) | folder$", "", t)
-    if mine in ("downloads", "documents", "pictures", "desktop", "music", "videos") and (Path.home() / mine.title()).is_dir():
+    if mine in KNOWN_FOLDERS and (Path.home() / mine.title()).is_dir():
         return str(Path.home() / mine.title())
     for r in data.get("repos", {}).get("items", []):
         if r["name"].lower() == t:
@@ -195,9 +196,28 @@ def _folder_for(target):
     return None
 
 
+KNOWN_FOLDERS = ("downloads", "documents", "pictures", "desktop", "music", "videos")
+
+
 def run_folder(host, target):
-    host.open_folder(_folder_for(target))
-    return res.ok(f"Opened {target} in the file explorer.", "Windows took the command")
+    path = _folder_for(target)
+    host.open_folder(path)
+    if _shows(host, Path(path).name or path):
+        return res.ok(f"Opened {target} in the file explorer.", "a window with its name is there" if host.windows else "Windows took the command")
+    line = f"I asked for {target} to be opened, but no window with that name has appeared."
+    return res.unconfirmed(line, "not_seen", say=line)
+
+
+def _shows(host, name: str) -> bool:
+    """A window whose title holds the folder's name, within a few seconds. True where titles cannot be read."""
+    if not host.windows or config.UNDER_TEST:
+        return True
+    end = time.monotonic() + 5.0
+    while time.monotonic() < end:
+        if any(name.lower().rstrip("\\:") in title.lower() for _handle, title in winfocus.windows()):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 ACTIONS = {

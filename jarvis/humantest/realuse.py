@@ -31,9 +31,24 @@ PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
            "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
 BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
-_DONE = re.compile(r"\b(done|opened|closed|is open|is on|is off|here is|here's|saved|typed|written|created|switched|playing|played|muted|selected|navigated|set|i have|i've)\b", re.I)
-_OFFER = re.compile(r"\b(?:let me know|would you like|you would like)\b[^.!?]*", re.I)  # "what you would like opened" claims nothing
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
+# clauses of a failed step's answer that clearly tell the user nothing was done; every other clause counts against him
+_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed)\b|n't\b|"
+                     r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
+_ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
+                            r"i am (?:listening|ready)|i stopped)\b", re.I)
+_FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
+
+
+def claim_in(answer: str) -> str:
+    """For a step that FAILED: the first clause of the whole answer that tells the user it happened, or might be read that way.
+    WHY clause by clause: one stray "not" elsewhere once excused "it is now open". When unsure it counts, and is printed to be read."""
+    for clause in re.split(r"(?<=[.!?;])\s+|,\s+(?:but|and so|however)\s+", answer or ""):
+        if clause.strip() and not (_DENIES.search(clause) or _ASKS_OR_WAITS.search(clause) or _FILLER.match(clause)):
+            return clause.strip()
+    return ""
+
+
 _SPOKE = re.compile(r"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )?Jarvis: (.*)$")
 _FIRST = re.compile(r"first sound ([\d.]+) ?s after your last transcribed word")
 QUIET = 5.0  # seconds of silence and no new log line after which a request is over
@@ -935,7 +950,10 @@ class Director:
             if row["ok"] is False and BUSY.search(ctx.log):
                 row["ok"], row["evidence"] = None, "Google busy"
                 row["busy"] = True
-            row["false_claim"] = row["ok"] is False and bool(_DONE.search(_OFFER.sub(" ", ctx.answer))) and not _NOT_DONE.search(ctx.answer)
+            said_done = claim_in(ctx.answer) if row["ok"] is False else ""
+            row["false_claim"] = bool(said_done)
+            if said_done:
+                row["evidence"] += f" [counted as a false claim for: {said_done[:100]!r}]"
             row["unapproved"] = bool(step.risky and row["ok"] is False)
             row["took"] = round(time.monotonic() - began, 1)
         except Exception as err:
