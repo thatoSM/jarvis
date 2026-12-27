@@ -1101,3 +1101,11 @@ A correction never changes a safety rule: he still asks before send, pay and del
 5. Menu > Settings > Calm motion: nothing slides or spins quickly.
 6. Start a full-screen game: the app stops drawing until you close it.
 7. Check it is smooth: Task Manager > Performance > GPU should stay low while Jarvis is idle.
+
+## HUD life (needs your PC)
+1. Open the app and wait 1 minute without talking. Task Manager > Performance > GPU: under 10%.
+2. Say "hey jarvis": the core brightens at once. Talk over him: everything freezes for a moment, then listens.
+3. Ask him to open Notepad: the core leans toward that window, one ring step per tool, one cyan ring when it worked.
+4. Leave the mouse, keyboard and mic alone for 5 minutes: the core dims. Move the mouse: it perks up and shows "Welcome back."
+5. Put `HUD_TOWN=` and your town in `.env`: after sunset the cyan turns a little bluer.
+6. Ask the same question with the app open and closed, then `.\run.ps1 -Mode latency`: within 50 ms of each other.

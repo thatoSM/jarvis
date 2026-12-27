@@ -25,7 +25,7 @@ def page() -> str:
     """The whole app as one piece of text: nothing is fetched, so it works offline and needs no port."""
     read = lambda name: (PAGE / name).read_text(encoding="utf-8")  # noqa: E731
     css = read("hud.css").replace("/*FONTS*/", _fonts(), 1)
-    html = identity.show(read("index.html").replace("/*HUDCSS*/", css, 1).replace("/*HUD*/", read("core.js") + read("hud.js"), 1))
+    html = identity.show(read("index.html").replace("/*HUDCSS*/", css, 1).replace("/*HUD*/", read("motion.js") + read("core.js") + read("hud.js"), 1))
     earth = "data:image/jpeg;base64," + base64.b64encode((PAGE / "earth.jpg").read_bytes()).decode()
     return html.replace("/*EARTH*/", earth, 1).replace("/*THREE*/", read("three.min.js"), 1)
 
@@ -189,11 +189,14 @@ class Api:
         cam["watching"] = camera.live_state()
         if cam["on"] and (jpeg := camera.picture()):
             cam["picture"] = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
-        return {**feed, **hudpanels.extras(), "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
+        return {**feed, **hudpanels.extras(), **hudpanels.surroundings(feed), "name": identity.name(), "camera": {**cam, "installing": self._installing}, "earth": bool(appdata.state()["earth"])}
 
     def levels(self):
-        """How loud you and he are right now, for the reactor."""
-        return hudpanels.levels()
+        """What he is doing, how loud you and he are, and what just happened: read 25 times a second."""
+        found = hudpanels.levels()
+        if self._job["state"] in ("working", "asking"):  # typed here: this window knows its own state best
+            found["state"] = "waiting" if self._job["state"] == "asking" else "acting" if found.get("state") == "acting" else "thinking"
+        return found
 
     def screen(self):
         """A small picture of your screen, only while he is acting. It goes from this PC to this window and is not kept."""

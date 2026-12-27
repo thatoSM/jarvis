@@ -1,19 +1,22 @@
 r"""What the app's panels and reactor need besides the words and steps in hud.py: research progress, timers, quiet time,
 news hits, whether to stand still for a game, and how loud you and he are.
 
-The loudness goes through a tiny memory-mapped file (data\hud-levels.bin): the voice program writes two numbers into
-memory 30 times a second from its own thread, with no disk call in the voice's way, and the app reads them."""
+His state, the loudness and what just happened go through a tiny memory-mapped file (data\hud-levels.bin): the voice
+program writes it into memory 30 times a second from its own thread, with no disk call in the voice's way, and the app reads it."""
 import json
 import mmap
 import os
 import struct
+import sys
 import threading
 import time
 import urllib.parse
 
-from . import appdata, config, games, gpumanager
+from . import appdata, config, daylight, games, gpumanager
 
-_RECORD = struct.Struct("<dff")  # when, you, him
+_STATES = ("idle", "listening", "thinking", "speaking", "reconnecting", "waiting", "problem", "acting")
+_COUNTS = ("steps", "ok", "fail", "stops")  # tool steps started, confirmed successes, failures, interruptions
+_RECORD = struct.Struct("<dffB4I")  # when, you, him, state, counts
 _reader = None
 _publisher = None
 
@@ -31,8 +34,18 @@ def _open():
         return mmap.mmap(f.fileno(), _RECORD.size)
 
 
-def write_levels(memory, mic, voice):
-    _RECORD.pack_into(memory, 0, time.time(), mic, voice)
+def write_levels(memory, mic, voice, state="idle", counts=(0, 0, 0, 0)):
+    _RECORD.pack_into(memory, 0, time.time(), mic, voice, _STATES.index(state) if state in _STATES else 0, *counts)
+
+
+def current():
+    """(state, counts) of this program, from what the voice side has already noted in memory."""
+    from . import hud, look
+    now = look.now
+    state = "waiting" if now.waiting else now.state
+    if state in ("thinking", "idle", "speaking") and hud.running():
+        state = "acting"
+    return state, tuple(now.counts[name] for name in _COUNTS)
 
 
 def publish_levels():
@@ -42,12 +55,12 @@ def publish_levels():
         return
 
     def run():
-        from . import look, status
+        from . import look
         try:
             memory = _open()
-            while True:
-                write_levels(memory, look.now.mic_level(), look.now.voice_level())
-                time.sleep(1 / 30 if status.busy() else 0.25)
+            while True:  # also when idle: waking him must show within a tenth of a second
+                write_levels(memory, look.now.mic_level(), look.now.voice_level(), *current())
+                time.sleep(1 / 30)
         except Exception as err:
             print(f"(the app's voice meter stopped: {err})")
 
@@ -56,19 +69,70 @@ def publish_levels():
 
 
 def levels(now=None) -> dict:
-    """{"mic": 0-1, "voice": 0-1}; zeros when the voice program is not running."""
+    """{"mic", "voice": 0-1, "state", and the counts}; no state and zeros when the voice program is not running."""
     global _reader
+    from . import look
+    local = look.now.counts  # a question typed in the app runs its tools here
+    none = {"mic": 0.0, "voice": 0.0, "state": "", **{name: local[name] for name in _COUNTS}}
     try:
         if _reader is None:
             if not levels_file().exists():
-                return {"mic": 0.0, "voice": 0.0}
+                return none
             _reader = _open()
-        at, mic, voice = _RECORD.unpack_from(_reader, 0)
-    except (OSError, ValueError):
-        return {"mic": 0.0, "voice": 0.0}
+        at, mic, voice, state, *counts = _RECORD.unpack_from(_reader, 0)
+    except (OSError, ValueError, struct.error):
+        return none
     if (time.time() if now is None else now) - at > 0.6:
-        return {"mic": 0.0, "voice": 0.0}
-    return {"mic": round(mic, 3), "voice": round(voice, 3)}
+        return none
+    return {"mic": round(mic, 3), "voice": round(voice, 3), "state": _STATES[state] if state < len(_STATES) else "idle",
+            **{name: count + local[name] for name, count in zip(_COUNTS, counts)}}
+
+
+# ---------- what the HUD needs to know about the PC around it ----------
+def input_idle():
+    """Seconds since the mouse or keyboard was last used, or None when Windows cannot say (then nothing is assumed)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+    last = LastInput(ctypes.sizeof(LastInput), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        return None
+    return ((ctypes.windll.kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF) / 1000
+
+
+def target_window(own_title=""):
+    """The middle of the window in front, in screen pixels, or None. Never our own window."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    title = ctypes.create_unicode_buffer(200)
+    user32.GetWindowTextW(hwnd, title, 200)
+    box = wintypes.RECT()
+    if title.value == own_title or not user32.GetWindowRect(hwnd, ctypes.byref(box)) or box.right <= box.left:
+        return None
+    return [(box.left + box.right) // 2, (box.top + box.bottom) // 2]
+
+
+_PC_STEPS = ("pc ", "open ", "windows search")  # tools that act on a window you can see
+
+
+def surroundings(feed) -> dict:
+    """Where he is acting, how long you have been away, and whether it is day where you live. Missing = None."""
+    from . import identity
+    acting = feed.get("state") == "acting" and any(
+        s.get("state") == "running" and str(s.get("text", "")).startswith(_PC_STEPS) for s in feed.get("steps", []))
+    try:
+        return {"target": target_window(identity.name()) if acting else None, "input_idle": input_idle(), "day": daylight.day()}
+    except Exception:
+        return {"target": None, "input_idle": None, "day": None}
 
 
 # ---------- research ----------

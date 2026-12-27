@@ -222,6 +222,21 @@ class Sight:
         self.sent += 1
         return "sent"
 
+    def look_now(self):
+        """You asked about your screen: send what is on it this moment, so he never answers from an old picture."""
+        if picture_block(self.title(), self.elements()):
+            return False
+        try:
+            jpeg, sig = self.grab()
+        except Exception as err:
+            self.say(f"(sight: {type(err).__name__})")
+            return False
+        with self._lock:
+            self._last_sig = sig
+        self.send(jpeg)
+        self.sent += 1
+        return True
+
     def offer_screenshot(self, data):
         """pc_look got a screenshot with the element list: send it at once (not tied to the 1 per second clock).
         Returns True when sent."""

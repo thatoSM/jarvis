@@ -230,7 +230,7 @@ class OnTheLiveLine(Base):
         convo = live._Convo(lambda: 0.0)
         s, _ = make(FakeSession([]))
         usual = s._window(convo)
-        convo.camera = pytypes.SimpleNamespace(watching=True)
+        convo.camera = pytypes.SimpleNamespace(watching=True, by_itself=False)
         self.assertEqual(s._window(convo), max(usual, config.CAMERA_SIGHT_SILENCE))
 
 
