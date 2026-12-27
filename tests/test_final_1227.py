@@ -243,3 +243,12 @@ class AnOpenWindowIsNotAMissingApp(unittest.TestCase):
                 mock.patch.object(apps, "_by_search", lambda name: self.fail("searched Windows")):
             done = apps._open_app("Canvas Studio", "canvas studio")
         self.assertIn("already open", str(done))
+
+
+class AGoodbyeNeedsNoModelToAsk(unittest.TestCase):
+    def test_only_a_sentence_that_is_nothing_but_goodbye(self):
+        from jarvis.live import plain_goodbye
+        for words in ("That will be all, thank you.", "Okay, that's all for now.", "Goodbye Jarvis", "Bye bye."):
+            self.assertTrue(plain_goodbye(words), words)
+        for words in ("That's all wrong, try again.", "Is that all the tabs?", "Say goodbye to Sam in the note.", "Thank you."):
+            self.assertFalse(plain_goodbye(words), words)

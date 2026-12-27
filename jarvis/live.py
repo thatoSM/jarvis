@@ -580,6 +580,16 @@ def is_end_phrase(text):
     return any(p in " ".join(low.split()) for p in END_PHRASES)
 
 
+_PLAIN_BYE = re.compile(
+    r"^\W*(?:(?:ok|okay|alright|right)\W+)?(?:that(?:'s| is|'ll be| will be) all|good ?bye|bye(?: bye)?)"
+    r"(?:\W+(?:thank you|thanks|for now|jarvis))*\W*$", re.I)
+
+
+def plain_goodbye(words):
+    """A whole sentence that is nothing but a goodbye. WHY: with no free model left to ask, "That will be all" left the line open."""
+    return bool(_PLAIN_BYE.match(words or ""))
+
+
 class LiveSession:
     """connect: a function(model, config) -> async context manager, normally client.aio.live.connect (tests pass a fake)."""
 
@@ -2678,9 +2688,11 @@ class LiveSession:
                 ending = await asyncio.to_thread(self.judge, words, history)
             except Exception as err:
                 say(f"(live: could not ask whether you are done: {describe(err)})")
-                return
+                ending = None
             finally:
                 convo.judging = False
+            if ending is None and plain_goodbye(words):
+                ending = True
             if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
                 return  # you have said something since
             if ending and convo.job_said[1] == words:
