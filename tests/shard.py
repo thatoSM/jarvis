@@ -14,8 +14,9 @@ SECONDS = {"test_realtest_run1": 70, "test_selftest": 64, "test_browser": 37, "t
            "test_pc_verify": 15, "test_final_job": 15, "test_pc_safety_suite": 14, "test_pcbench": 12, "test_permission_and_refusal": 12,
            "test_live_interrupt": 11, "test_followup_overlap": 11, "test_pc_quick_check": 11, "test_replay_1224b": 10, "test_live_sight": 10}
 OTHERS = 3
-# one test file, with the same reset before every test as the whole set in one go
-CHILD = ("import sys; sys.path.insert(0, sys.argv[1]); import reset_state, unittest; "
+# one test file, with the same reset before every test as the whole set in one go.
+# WHY argv[0]: jarvis/config.py reads it to know it is under test, and then never touches the real desktop
+CHILD = ("import sys; sys.argv[0] = 'python -m unittest'; sys.path.insert(0, sys.argv[1]); import reset_state, unittest; "
          "unittest.main(module=None, argv=['unittest', 'discover', sys.argv[1], '-p', sys.argv[2], '-v'])")
 
 
