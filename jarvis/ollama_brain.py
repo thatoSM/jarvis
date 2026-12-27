@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, conversation, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, confirm, conversation, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -86,8 +86,13 @@ class OllamaBrain:
 
     def is_ending(self, words: str, history=()):
         """One short question to the model, with no tools: is the user ending the conversation? True, False or None."""
-        body = self._request_body([{"role": "system", "content": conversation.ENDING_QUESTION},
-                                   {"role": "user", "content": conversation.ending_input(words, history)}])
+        return self._one_word(conversation.ENDING_QUESTION, conversation.ending_input(words, history))
+
+    def answers_yes(self, question: str, words: str):
+        return self._one_word(confirm.ANSWER_QUESTION, confirm.answer_input(question, words))
+
+    def _one_word(self, system: str, contents: str):
+        body = self._request_body([{"role": "system", "content": system}, {"role": "user", "content": contents}])
         del body["tools"]
         body["stream"] = False
         body["options"] = {**body["options"], "temperature": 0, "num_predict": 8}

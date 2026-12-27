@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import heardnames, hearing, identity, names
@@ -96,6 +97,18 @@ _RELAY = 'This is a message from the PC, not from the user. Say exactly this to 
 # Google sometimes stops in the middle of a sentence. He is then told, once, to finish it.
 _FINISH = ('This is a message from the PC, not from the user. Your last answer stopped half way, after: "{tail}". Say only the rest of '
            'that sentence, now, and nothing else. Do not start again and do not mention this message.')
+_DANGLING = {"and", "but", "or", "so", "the", "a", "an", "to", "of", "with", "because", "if", "my", "your", "um", "uh"}
+
+
+def sentence_done(words: str) -> bool:
+    """Google wrote a full stop or a question mark and the last word can end a sentence."""
+    words = (words or "").rstrip()
+    if not re.search(r"[.?!][\"')\]]*$", words) or words.endswith(("..", "\u2026")):
+        return False
+    last = re.findall(r"[a-z']+", words.lower())
+    return not last or last[-1] not in _DANGLING
+
+
 _WHOLE = re.compile(r"[.!?\u2026][\"')\]]*$")
 
 
@@ -340,6 +353,7 @@ class _Convo:
         self.talking_since = None  # you are in the middle of a sentence (your confirmed voice)
         self.ahead_at, self.ahead_done, self.ahead_busy = 0.0, set(), False  # what was already made ready for this sentence
         self.over = False  # your voice was in the microphone while he was talking
+        self.headphones = False  # he cannot hear himself: nothing he hears is an echo
         self.held, self.held_text, self.held_since = [], "", None  # an answer after an action, not played yet
         self.held_at = float("-inf")  # when its last piece came
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
@@ -698,6 +712,11 @@ class LiveSession:
         if self.captions is not None:
             self.captions.clear()
 
+    def _cut_by_voice(self, convo, player, say):
+        """Headphones: your voice while he talks stops him here, without waiting for Google to write your words down."""
+        if player.busy() and not self._local_talking and not confirm.is_asking():
+            self._talked_over(convo, player, say)
+
     def _keep_cut(self, convo, at):
         """Remember the answer you cut, so "continue" can start that sentence again."""
         last = self._last_answer
@@ -949,8 +968,9 @@ class LiveSession:
         if self._source_factory:
             source = self._source_factory(mic, lambda: muted() or talking())
         else:
-            # WHY only with your voiceprint: without it a TV would stop him in the middle of an answer
-            echo = self._echo(say) if gate is not None else None
+            # WHY: on speakers only your voiceprint keeps a TV from stopping him; with headphones he cannot hear himself anyway
+            echo = self._echo(say) if gate is not None or echomod.headphones() else None
+            convo.headphones = getattr(echo, "headphones", False)
             player.on_sound = echo.played if echo is not None else None
             source = MicSource(mic, muted, talking=talking, echo=echo)
 
@@ -968,6 +988,10 @@ class LiveSession:
             if level > config.LIVE_VOICE_LEVEL:
                 convo.last_voice_at = self.clock()  # WHY: restart the silence countdown now, not when the transcript arrives
             raw = chunk if raw is None else raw
+            talk = getattr(source, "echo", None)
+            if convo.headphones and gate is None and getattr(talk, "cut_now", False) and player.busy():
+                talk.cut_now = False  # once per sentence
+                loop.call_soon_threadsafe(self._cut_by_voice, convo, player, say)
             for out, plain in (gate.feed(chunk, raw) if gate else [(chunk, raw)]):
                 loop.call_soon_threadsafe(outq.put_nowait, plain)  # WHY not the lifted sound: the lift is for the wake word
                 if vad is not None:
@@ -1943,7 +1967,7 @@ class LiveSession:
         it = getattr(content, "input_transcription", None)
         if it is not None and it.text and _norm(convo.gate.text) == "it":
             convo.gate.clear()
-        if it is not None and it.text and self.is_echo(it.text, self.his_words(convo)):
+        if it is not None and it.text and not convo.headphones and self.is_echo(it.text, self.his_words(convo)):
             say(f"(live: dropped {it.text.strip()!r}: that is his own voice coming back through the mic)")
             self._leaked(player, convo, say)
             it = None
@@ -2262,11 +2286,17 @@ class LiveSession:
             return False
         if convo.waiting:
             return True  # keep the order: it all goes out together
-        return not convo.audio_seen and now - convo.last_voice_at < config.LIVE_PAUSE_GRACE
+        return not convo.audio_seen and now - convo.last_voice_at < self._grace(convo)
+
+    def _grace(self, convo):
+        """How long you must have been quiet: short after a finished sentence, long while it may go on."""
+        if sentence_done(self._utterance(convo)):
+            return min(config.LIVE_DONE_GRACE, config.LIVE_PAUSE_GRACE)
+        return config.LIVE_PAUSE_GRACE
 
     def _flush_waiting(self, convo, player, say):
         now = self.clock()
-        if not convo.waiting or (now - convo.last_voice_at < config.LIVE_PAUSE_GRACE and now - convo.waiting_since < PAUSE_HOLD_MAX):
+        if not convo.waiting or (now - convo.last_voice_at < self._grace(convo) and now - convo.waiting_since < PAUSE_HOLD_MAX):
             return
         held, convo.waiting = convo.waiting, []
         for data in held:

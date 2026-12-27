@@ -121,7 +121,7 @@ def end_conversation() -> str:
     return "Say ONE short goodbye and nothing else."
 
 
-def take_ended(wait: float = 6.0) -> bool:
+def take_ended(wait: float = 10.0) -> bool:
     """Were your last words the end of the conversation? Asking clears it. The answer to the question wins; with none, what the
     model said by calling end_conversation."""
     verdict, called = _judging, _ended
