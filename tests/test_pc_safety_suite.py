@@ -169,7 +169,9 @@ class Safety(base.PcBase):
 
     # ----- apps -----
     def test_apps_and_shells_open_freely_but_not_a_command_in_a_name(self):
-        with mock.patch.object(apps.subprocess, "Popen") as popen:
+        # only the apps module's own subprocess: Python itself also starts one the first time it asks Windows its version
+        with mock.patch.object(apps, "subprocess") as sub:
+            popen = sub.Popen
             for name in ("notepad", "cmd", "powershell", "regedit"):
                 self.assertEqual(self.attempt(False, lambda: apps.open_app(name)).questions, [], name)
             opened = popen.call_count
