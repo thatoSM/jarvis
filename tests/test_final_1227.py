@@ -231,3 +231,15 @@ class CloseMeansEveryWindowOfIt(unittest.TestCase):
             done = windowcmd._close_every("notepad", windowcmd.find("notepad"))
         self.assertEqual(open_now, [])
         self.assertIn("2", str(done))
+
+
+class AnOpenWindowIsNotAMissingApp(unittest.TestCase):
+    def test_it_is_brought_forward_and_nothing_is_searched_for(self):
+        from unittest import mock
+        from jarvis import names, winfocus
+        from jarvis.tools import apps
+        with mock.patch.object(apps, "_can_verify", True), mock.patch.object(names, "installed", lambda: [f"App {i}" for i in range(200)]), \
+                mock.patch.object(winfocus, "focus", lambda match, wait=0.3: match("Canvas Studio")), \
+                mock.patch.object(apps, "_by_search", lambda name: self.fail("searched Windows")):
+            done = apps._open_app("Canvas Studio", "canvas studio")
+        self.assertIn("already open", str(done))

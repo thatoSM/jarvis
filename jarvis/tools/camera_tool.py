@@ -57,7 +57,8 @@ def _from_the_live_view(wait: float = 3.0, just_on: bool = True):
         while sight.watching and sight.sent < count + 2 and time.monotonic() < until:
             time.sleep(0.05)
     return res.ok(f"You are watching the webcam live: answer the question now from the newest picture, "
-                  f"which is the camera and never an earlier picture of the screen. {camsight.NOTE}",
+                  f"which is the camera and never an earlier picture of the screen. "
+                  f"Your first words name what you see; never only say that you are looking or watching. {camsight.NOTE}",
                   "the live camera view", say="I am watching live. Ask me again.")
 
 

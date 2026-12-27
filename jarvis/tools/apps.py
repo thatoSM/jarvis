@@ -155,6 +155,10 @@ def _open_app(app_name, key):
             question = names.ask(found, open_app)
             return res.asked(f"Nothing was opened. Ask the user exactly this: {question}", say=question)
         if verdict == "unknown" and len(listed) >= names.FULL_LIST and not shutil.which(key):
+            # WHY: a program that is open but not in the Start Menu (run from a folder) is not "not installed"
+            named = _window_of(key)
+            if _can_verify and winfocus.focus(lambda title: not winfocus.is_browser(title) and named(title)):
+                return res.ok(f"{app_name} is already open: I brought it to the front. Now do the rest of what was asked.", "its window is in front")
             return _by_search(app_name) or res.failed(f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again.",
                                                      "not_found", "the installed apps", say=f"There is no app called {app_name} on this PC.")
         key = found.lower() if verdict == "act" else key
