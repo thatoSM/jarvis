@@ -299,7 +299,12 @@ def clock_now(ctx):
     near = [now - datetime.timedelta(minutes=m) for m in range(0, 3)]
     wanted = {f"{t.hour % 12 or 12}:{t.minute:02d}" for t in near} | {f"{t.hour}:{t.minute:02d}" for t in near}
     heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", ctx.answer)  # the captions write a spoken "2:56" as "2 56"
-    return any(w in heard for w in wanted), f"he said {ctx.answer[:90]!r}; the clock said {now:%H:%M}"
+    spoken = " ".join(_words(ctx.answer))  # "twenty-six past three" is a correct answer too
+    for t in near:
+        hour, after = t.hour % 12 or 12, t.minute > 30
+        past = f"{60 - t.minute} to {hour % 12 + 1}" if after else f"{t.minute} past {hour}"
+        wanted |= {past} if t.minute else set()
+    return any(w in heard or re.search(rf"(?<!\d){w}(?!\d)", spoken) for w in wanted), f"he said {ctx.answer[:90]!r}; the clock said {now:%H:%M}"
 
 
 def stored(table, column, needle):

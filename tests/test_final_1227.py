@@ -139,3 +139,19 @@ class NumbersSpokenAndWritten(unittest.TestCase):
         from jarvis.humantest import realuse
         self.assertTrue(realuse.heard_these("You: What's 840 / 7?", "What's eight hundred and forty split seven ways?"))
         self.assertFalse(realuse.heard_these("You: Open Paint.", "What's eight hundred and forty split seven ways?"))
+
+
+class TimeSaidInWords(unittest.TestCase):
+    def test_past_and_to_are_read_as_the_time(self):
+        import datetime
+        from types import SimpleNamespace
+        from unittest import mock
+        from jarvis.humantest import realuse
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 27, 15, 26)
+
+        with mock.patch("datetime.datetime", Clock):
+            self.assertTrue(realuse.clock_now(SimpleNamespace(answer="It is twenty-six past three."))[0])
+            self.assertFalse(realuse.clock_now(SimpleNamespace(answer="It is twenty past three."))[0])

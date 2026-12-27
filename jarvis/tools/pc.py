@@ -294,6 +294,8 @@ def _right_window(name: str, args: dict, el=None):
                          say="I stopped, because the right window was not in front.")
     if wanted.lower() in ("screen", "desktop") and el is not None and (not element or element.strip().lower() == front.strip().lower()):
         return None  # "on the screen" about something in the front window means that window
+    if wanted.lower() in ("current", "current window", "this window", "active window", "front window"):
+        return None if not element or element.strip().lower() == front.strip().lower() else refused
     if wanted.lower() in _SHELL_WINDOWS:
         keys = str(args.get("shortcut", "")).lower()
         fits = element.lower() in _SHELL_WINDOWS if el is not None else \
@@ -1088,10 +1090,8 @@ def pc_press(keys: str) -> str:
         wanted = _is_named(aim())
         if not wanted(sight.foreground_title()) and winfocus.focus(wanted):
             return res.ok(f"{aim()} is in front now.", "its window is in front")  # alt+tab after bringing it forward would leave it again
-    if _norm_keys(keys) == "ctrl+n" and "notepad" in (aim() + front_window()).lower():
-        handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
-        if _ctrl_n_would_replace(handle, title):
-            return _new_notepad_tab() or res.ok("Opened a new empty Notepad window; the other one is untouched.", "an empty Notepad is in front")
+    if (spared := _spare_the_document(keys)) is not None:
+        return spared
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
@@ -1343,6 +1343,16 @@ def _new_notepad_tab():
 def _ctrl_n_would_replace(handle, title: str) -> bool:
     """A Notepad with no tabs, holding a document: ctrl+n there throws that document away."""
     return bool(handle) and not title.startswith("Untitled") and uia.tabs(handle) == []
+
+
+def _spare_the_document(keys: str):
+    """ctrl+n in a Notepad without tabs: a second window instead, so the document stays. None for any other key press."""
+    if _norm_keys(keys) != "ctrl+n" or "notepad" not in (aim() + front_window()).lower():
+        return None
+    handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
+    if not _ctrl_n_would_replace(handle, title):
+        return None
+    return _new_notepad_tab() or res.ok("Opened a new empty Notepad window; the other one is untouched.", "an empty Notepad is in front")
 
 
 def _front_window_refusal(window: str, text: str):
@@ -1793,6 +1803,8 @@ def _step_press(keys):
         return no
     if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
         return no
+    if (spared := _spare_the_document(keys)) is not None:
+        return spared
     return _press_and_prove(keys)
 
 
