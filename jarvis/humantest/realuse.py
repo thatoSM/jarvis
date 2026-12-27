@@ -988,8 +988,9 @@ class Director:
                 not_tested(row, ctx.log, *sentences)
             if unproved:
                 row["untested"], row["evidence"] = True, "NOT TESTED, he never heard these words"
-            if row["ok"] is False and busy(ctx.log):
-                row["ok"], row["evidence"] = None, "Google busy"
+            if row["ok"] is False and busy(ctx.log) and not (claim_in(ctx.answer) and not step.tv):
+                # WHY not when he claims it happened: a busy side service must never hide a false "done"
+                row["ok"], row["evidence"] = None, f"Google busy ({row['evidence']})"
                 row["busy"] = True
             # a step judged on how fast he goes quiet: the story he was telling claims nothing
             said_done = claim_in(ctx.answer) if row["ok"] is False and step.check is not long_text_stopped and not step.tv else ""
