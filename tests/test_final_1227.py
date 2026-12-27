@@ -4,8 +4,8 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 import test_live_race as race
-from jarvis import claims, myrules, request, result as res, sight
-from jarvis.tools import pc
+from jarvis import claims, confirm, intent, myrules, request, result as res, sight
+from jarvis.tools import apps, pc
 
 
 class SameCloseTwice(race.Race):
@@ -43,6 +43,13 @@ class OnceOnly(unittest.TestCase):
         for name, args in (("pc_press", {"keys": "tab"}), ("pc_tabs", {"action": "switch"}), ("get_time", {})):
             self.assertIsNone(request.once_key(name, args), name)
 
+    def test_the_same_words_are_not_typed_twice(self):
+        req = request.Request("write green apple on a new line")
+        args = {"window": "Untitled - Notepad", "text": "\ngreen apple"}
+        req.record("pc_type_window", args, res.ok("Typed it.", "read back"))
+        self.assertIsNotNone(req.gave_up("pc_type_window", dict(reversed(args.items()))))
+        self.assertIsNone(req.gave_up("pc_type_window", {"window": "Untitled - Notepad", "text": "blue mango"}))
+
     def test_a_different_target_still_runs(self):
         req = request.Request("delete both notes")
         req.record("delete_note", {"title": "a"}, res.ok("Deleted.", "gone"))
@@ -56,6 +63,20 @@ class OnlyDocumentsAreAskedAbout(unittest.TestCase):
             for title in ("Calculator", "Spotify Premium", "Settings"):
                 self.assertEqual(myrules.unsaved_window(1, title), "", title)
             self.assertTrue(myrules.unsaved_window(1, "Untitled - Notepad"))
+
+
+class AListOfVideosIsNotTheVideo(unittest.TestCase):
+    def opened(self, url, words):
+        with mock.patch.object(apps, "_start_browser", lambda u: True), mock.patch.object(apps, "_can_verify", False, create=True), \
+                mock.patch.object(confirm, "current", lambda: request.Request(words)), mock.patch.object(intent, "heard", lambda: ""), \
+                mock.patch.object(apps.actionlog, "record", lambda *a, **k: None):
+            return apps.open_website(url)
+
+    def test_asked_to_play_a_channel_page_is_not_done(self):
+        self.assertNotEqual(self.opened("https://www.youtube.com/@Sidemen/videos", "play their newest video").status, res.OK)
+
+    def test_only_opening_it_is_done(self):
+        self.assertEqual(self.opened("https://www.youtube.com/@Sidemen", "open their channel").status, res.OK)
 
 
 class SaveWindowLeftOpen(unittest.TestCase):
@@ -78,3 +99,27 @@ class SaveWindowLeftOpen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmallThingsTheRealRunFound(unittest.TestCase):
+    def test_opening_a_folder_is_never_asked_about(self):
+        from jarvis.tools import system
+        self.assertFalse(system._needs_question("open_folder", "Downloads"))
+
+    def test_a_sum_is_worked_out_when_the_calculator_cannot_be_read(self):
+        from jarvis.tools import pc
+        self.assertEqual(pc._work_out("840/7="), "120")
+        self.assertIsNone(pc._work_out("2**99="))
+        self.assertIsNone(pc._work_out("__import__="))
+
+    def test_paint_has_no_document_tabs_to_ask_about(self):
+        from unittest import mock
+        from jarvis import myrules, uia
+        with mock.patch.object(uia, "tabs", return_value=["Home", "View"]):
+            self.assertEqual(myrules.unsaved_window(1, "Untitled - Paint"), "")
+
+    def test_the_judge_reads_the_captions_way_of_writing(self):
+        from types import SimpleNamespace
+        from jarvis.humantest import realuse
+        said = "The domain is negative seven to negative three, and the range is negative fifteen to zero."
+        self.assertTrue(realuse.right_maths(SimpleNamespace(answer=said))[0])

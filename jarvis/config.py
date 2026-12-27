@@ -283,6 +283,7 @@ PC_PROMPT = (
     "Click and type without asking. Never type a password or make a payment: tell the user to do that. "
     "Do only what was asked: if the user said type, do not press Enter. Do not clear or replace a document the user already has open "
     "unless they asked: open a NEW empty tab or document first (ctrl+n in Notepad) and type there. "
+    "'Carry on' or 'go on' means: continue what you were last telling them, with more about it. "
     "Never read, type into or show .env, key, token or password files: tell the user to do that themselves. "
     "The tools themselves ask the user yes/no before anything is deleted, sent, posted, bought, installed, run as a command, or closed with "
     "unsaved work, so just call them; never ask first yourself and never refuse anything else. "

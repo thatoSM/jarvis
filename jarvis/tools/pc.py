@@ -292,6 +292,8 @@ def _right_window(name: str, args: dict, el=None):
     front = sight.foreground_title()
     refused = res.failed(f"I did not do it, and nothing was pressed: {wanted!r} is not in front.", "wrong_window",
                          say="I stopped, because the right window was not in front.")
+    if wanted.lower() in ("screen", "desktop") and el is not None and (not element or element.strip().lower() == front.strip().lower()):
+        return None  # "on the screen" about something in the front window means that window
     if wanted.lower() in _SHELL_WINDOWS:
         keys = str(args.get("shortcut", "")).lower()
         fits = element.lower() in _SHELL_WINDOWS if el is not None else \
@@ -1082,6 +1084,10 @@ def pc_press(keys: str) -> str:
     """
     if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
         return no
+    if _norm_keys(keys) == "ctrl+n" and "notepad" in (aim() + front_window()).lower():
+        handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
+        if _ctrl_n_would_replace(handle, title):
+            return _new_notepad_tab() or res.ok("Opened a new empty Notepad window; the other one is untouched.", "an empty Notepad is in front")
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
@@ -1292,13 +1298,25 @@ def calculator_keys(text: str):
     return keys if keys.endswith("=") else keys + "="
 
 
+def _work_out(keys: str):
+    """The sum itself, for when the Calculator cannot be read. Plain + - * / only; None for anything else."""
+    text = keys.rstrip("=")
+    if not re.fullmatch(r"[0-9.+\-*/()]{1,40}", text) or "**" in text:
+        return None
+    try:
+        value = float(eval(text, {"__builtins__": {}}))  # safe: only digits and + - * / ( ) reach here
+    except (SyntaxError, ZeroDivisionError, ValueError, TypeError, OverflowError):
+        return None
+    return f"{round(value, 6):g}"
+
+
 _NEW_TAB = re.compile(r"\s*(?:a )?new notepad(?: tab)?\s*", re.I)
 
 
 def _new_notepad_tab():
     """Ctrl+N in Notepad, then check that an empty tab is really in front. None, or why nothing was typed."""
     handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
-    if handle and not title.startswith("Untitled") and uia.tabs(handle) == []:
+    if _ctrl_n_would_replace(handle, title):
         subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)  # no tabs here: ctrl+n would replace the document, so a new window
     else:
         before, _aim.name = aim(), "Notepad"
@@ -1315,6 +1333,11 @@ def _new_notepad_tab():
         time.sleep(0.1)
     _note_tab()
     return None
+
+
+def _ctrl_n_would_replace(handle, title: str) -> bool:
+    """A Notepad with no tabs, holding a document: ctrl+n there throws that document away."""
+    return bool(handle) and not title.startswith("Untitled") and uia.tabs(handle) == []
 
 
 def _front_window_refusal(window: str, text: str):
@@ -1384,6 +1407,9 @@ def pc_type_window(window: str, text: str) -> str:
         winsearch.type_text(keys)
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
+        if shown is None and (value := _work_out(keys)) is not None:
+            return res.unconfirmed(f"I typed {keys} but could not read the Calculator's display. Worked out here, the answer is {value}: tell the user that number.",
+                                   "not_read_back", say=f"The answer is {value}, though I could not read the Calculator's screen.")
         if shown is None:
             return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result. If this was only a sum, work it out yourself and answer it.", "not_read_back")
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")

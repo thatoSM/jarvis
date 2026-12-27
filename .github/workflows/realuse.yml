@@ -97,6 +97,12 @@ jobs:
           Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-setup"
           powershell -ExecutionPolicy Bypass -File .\setup.ps1
           Remove-Item .env
+      - name: Stockfish, as on his PC
+        if: matrix.group == 'sight' || matrix.group == 'older'
+        shell: powershell
+        run: |
+          "yes" | .\venv\Scripts\python.exe -m jarvis.chess_setup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Edge as the browser, without welcome screens
         shell: powershell
         run: |

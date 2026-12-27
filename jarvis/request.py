@@ -94,6 +94,7 @@ def safe_result(name, args, result) -> str:
 _ONCE_NAME = re.compile(r"close|delete|remove|send|forget|erase|clear_", re.I)
 _ONCE_WORDS = re.compile(r"\b(close|delete|remove|send|post)\b", re.I)
 _ONCE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q", "delete", "shift+delete", "ctrl+enter"}
+_TYPED_ONCE = 4  # words this long are not typed twice for one request; a single key may be
 _ONCE_ACTIONS = ("close_program", "stop_program", "clean_temp_files")
 
 
@@ -110,7 +111,8 @@ def once_key(name, args):
     risky = (_ONCE_NAME.search(name) or (name == "pc_tabs" and action.startswith("close"))
              or (name == "system_action" and action in _ONCE_ACTIONS)
              or (name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in _ONCE_KEYS)
-             or (name in ("pc_use", "pc_steps") and _ONCE_WORDS.search(named)))
+             or (name in ("pc_use", "pc_steps") and _ONCE_WORDS.search(named))
+             or (name in ("pc_type", "pc_type_window") and len(str(args.get("text", ""))) >= _TYPED_ONCE))
     return _key(name, args) if risky else None
 
 

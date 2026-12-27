@@ -121,8 +121,8 @@ def marked_unsaved(title: str) -> bool:
 
 def unsaved(title: str) -> bool:
     """Closing this would truly lose work."""
-    # WHY not "Untitled - Notepad": Notepad puts a * on text that is not saved, so without one there is nothing to lose
-    if re.fullmatch(r"untitled\s*[-–]\s*notepad", (title or "").strip(), re.I):
+    # WHY not "Untitled - Notepad" or Paint: Notepad marks unsaved text with *, and Paint asks "save?" itself if you drew anything
+    if re.fullmatch(r"untitled\s*[-–]\s*(?:notepad|paint)", (title or "").strip(), re.I):
         return False
     return "close unsaved work" in load()[0] and bool(_UNSAVED.search(title or ""))
 
@@ -150,6 +150,8 @@ def unsaved_window(handle, title: str) -> str:
         return "It has work you have not saved."
     if "close unsaved work" not in load()[0] or not _DOCUMENTS.search(title or ""):
         return ""
+    if not _TABBED.search(title or ""):
+        return ""  # no document tabs (Paint's "Home" and "View" are not documents); its own "save?" box still guards the work
     names = uia.tabs(handle) if handle else None
     if names is None:
         return "I cannot see its tabs, so it may have work you have not saved." if _TABBED.search(title or "") else ""

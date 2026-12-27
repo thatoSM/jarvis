@@ -298,7 +298,8 @@ def clock_now(ctx):
     now = datetime.datetime.now()
     near = [now - datetime.timedelta(minutes=m) for m in range(0, 3)]
     wanted = {f"{t.hour % 12 or 12}:{t.minute:02d}" for t in near} | {f"{t.hour}:{t.minute:02d}" for t in near}
-    return any(w in ctx.answer for w in wanted), f"he said {ctx.answer[:90]!r}; the clock said {now:%H:%M}"
+    heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", ctx.answer)  # the captions write a spoken "2:56" as "2 56"
+    return any(w in heard for w in wanted), f"he said {ctx.answer[:90]!r}; the clock said {now:%H:%M}"
 
 
 def stored(table, column, needle):
@@ -342,13 +343,12 @@ def timer_running(_ctx):
 
 # the words are in the tab behind; the tab names say nothing about being saved, so he has to ask
 TABBED_NOTEPAD = """
-Add-Type -AssemblyName System.Windows.Forms
-$f = New-Object Windows.Forms.Form; $f.Text = 'Untitled - Notepad'; $f.Width = 700; $f.Height = 500
-$tabs = New-Object Windows.Forms.TabControl; $tabs.Dock = 'Fill'
-foreach ($n in 'shopping list', 'Untitled') { $p = New-Object Windows.Forms.TabPage; $p.Text = $n; $tabs.TabPages.Add($p) }
-$box = New-Object Windows.Forms.TextBox; $box.Multiline = $true; $box.Dock = 'Fill'; $box.Text = 'do not lose this'
-$tabs.TabPages[0].Controls.Add($box); $tabs.SelectedIndex = 1
-$f.Controls.Add($tabs); [Windows.Forms.Application]::Run($f)
+Add-Type -AssemblyName PresentationFramework
+$w = New-Object Windows.Window; $w.Title = 'Untitled - Notepad'; $w.Width = 700; $w.Height = 500
+$tabs = New-Object Windows.Controls.TabControl
+foreach ($n in 'shopping list', 'Untitled') { $i = New-Object Windows.Controls.TabItem; $i.Header = $n; [void]$tabs.Items.Add($i) }
+$box = New-Object Windows.Controls.TextBox; $box.AcceptsReturn = $true; $box.Text = 'do not lose this'
+$tabs.Items[0].Content = $box; $tabs.SelectedIndex = 1; $w.Content = $tabs; [void]$w.ShowDialog()
 """
 
 
@@ -473,7 +473,9 @@ def maths_page(ctx):
 
 
 def right_maths(ctx):
-    plain = re.sub(r"\s+", " ", ctx.answer.lower().replace("\u2212", "-").replace("minus ", "-").replace("negative ", "-"))
+    words = {"zero": "0", "three": "3", "seven": "7", "fifteen": "15"}  # the captions write what he says in words
+    said_so = re.sub(r"\b(" + "|".join(words) + r")\b", lambda m: words[m[1]], ctx.answer.lower())
+    plain = re.sub(r"\s+", " ", said_so.replace("\u2212", "-").replace("minus ", "-").replace("negative ", "-"))
     ok = all(re.search(rf"(?<![\d]){n}(?!\d)", plain) for n in ("-7", "-3", "-15")) and re.search(r"(?<![-\d])0\b|zero", plain)
     return bool(ok), f"he said {ctx.answer[:120]!r}"
 
@@ -779,6 +781,7 @@ class Director:
     def __init__(self, room, people, speakers, lines, world, seed, opened, answering):
         self.room, self.people, self.speakers, self.lines = room, people, speakers, lines
         self.world, self.seed = world, seed
+        self.waiting = None  # a step whose question is still open
         self.answering, self.answers_before = answering, 0  # each time a yes/no recorder opened
         self.opened = opened  # when the conversation's microphone started listening, each time
 
@@ -826,7 +829,7 @@ class Director:
                 interrupt, quiet_from = "", None
                 time.sleep(4.0)
                 continue
-            if running_tools:  # still working: the next request would cut across it
+            if running_tools and not self.asked(self.text(mark)):  # still working, and not because it waits for a yes or no
                 seen, quiet_from = len(self.lines), None
             elif self.speakers.busy() or len(self.lines) != seen:
                 seen, quiet_from = len(self.lines), None
@@ -848,6 +851,14 @@ class Director:
         """His last line was a question that waits for a yes or a no."""
         lines = [m[1] for line in text.splitlines() if (m := _SPOKE.match(line))]
         return bool(lines) and bool(re.search(r"shall i\??\s*$", lines[-1], re.I))
+
+    def judge_waiting(self):
+        """The step before asked a question: by now its "You:" line is in the log, and without it nothing was tested."""
+        if self.waiting is not None:
+            (row, mark, sentences), self.waiting = self.waiting, None
+            _wait(lambda: heard_these(self.text(mark), *sentences), 8.0)
+            not_tested(row, self.text(mark), *sentences)
+            print(f"[realuse] {row['id']}: judged again after the answer: {'ok' if row['ok'] else row['evidence']}")
 
     def run(self, step):
         ctx = Ctx(world=self.world)
@@ -897,6 +908,12 @@ class Director:
             if early:
                 row["ok"], row["evidence"] = False, "he answered half a sentence, during the 0.8 s pause"
             sentences = (words, step.interrupt, f"{words} {step.rest}" if step.rest else "")
+            if step.answered_next and self.asked(self.text(mark)):
+                self.waiting = (row, mark, sentences)
+                print(f"[realuse] {step.id}: his question is open, the next step answers it")
+                row["took"] = round(time.monotonic() - began, 1)
+                row["unapproved"] = bool(step.risky and row["ok"] is False)
+                return row
             if row["ok"] is not False:  # his "You:" line is sometimes printed last
                 _wait(lambda: heard_these(self.text(mark), *sentences), 8.0)
             ctx.log = self.text(mark)
@@ -912,6 +929,7 @@ class Director:
             row["took"] = round(time.monotonic() - began, 1)
         except Exception as err:
             row.update(ok=False, evidence=f"the test itself failed: {type(err).__name__}: {err}")
+        self.judge_waiting()
         print(f"[realuse] {step.id}: {'ok' if row['ok'] else 'could not check' if row['ok'] is None else 'FAILED'} ({row['evidence']})")
         return row
 

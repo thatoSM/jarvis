@@ -85,6 +85,7 @@ def find(name: str, typing: bool, elements=(), ask=None):
         data = screenread.parse(answer.value)
         spot = middle(data.get("box_2d"), frame) if data.get("found") is True else None
         if spot is None or sight.foreground_title() != title:  # another window came up while waiting
+            print(f"(not found in the picture: {str(answer.value)[:120]!r}, window now {sight.foreground_title()[:40]!r})")
             return None
         _looked.clear()
         _looked[spot] = _patch(*spot)

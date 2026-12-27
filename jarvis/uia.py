@@ -94,6 +94,7 @@ if ($Ask -eq 'page') {
 }
 if ($Ask -eq 'display') {
   $found = Find $window $A::AutomationIdProperty 'CalculatorResults'
+  if (-not $found.Count) { $found = Find $window $A::AutomationIdProperty '150' }  # the old Calculator (Windows Server, LTSC)
   if ($found.Count) { ConvertTo-Json -Compress @{ display = "$($found[0].Current.Name)" } }
   exit 0
 }

@@ -1,4 +1,6 @@
 """Tools for long-term facts. They only touch the SQLite database, never the system."""
+import re
+
 from .. import config, confirm, heardnames, memory, mistakes, pagetext, request
 from .. import result as res
 from ..confirm import destructive
@@ -26,6 +28,9 @@ def remember_fact(key: str, value: str) -> str:
     return res.ok(f"Saved: {key} = {value}", "read back from the database", say="Saved.")
 
 
+_ANSWER = re.compile(r"\s*(?:no\W+)?(?:leave|keep|don'?t|do not|stop|cancel|never mind)\b", re.I)
+
+
 def learn_correction(about: str, wrong: str, right: str) -> str:
     """Learn from a mistake of yours, so it does not happen again: call it as soon as the user sets you straight, before the tool that
     puts it right. Not for a new request, thanks or a follow-up question. Never put a password or card number in it.
@@ -51,6 +56,8 @@ def learn_correction(about: str, wrong: str, right: str) -> str:
     if word := heardnames.misheard(right, f"{about} {wrong}") or _other_name(right):
         return res.failed(f"NOT SAVED: {word!r} sounds like a name I misheard. Ask the user which name they meant; do not open anything yet.",
                           "misheard", say="I may have misheard that name, so I did not learn it. Which name did you mean?")
+    if _ANSWER.match(right):  # "No, don't close it, leave it open" answers a question: learnt, it would turn "close it" round for good
+        return res.refused("NOT SAVED: that is an answer about this one time, not a correction.", "not_a_correction", "")
     try:
         mistakes.save(req.words, about, wrong, right)
     except OSError as err:

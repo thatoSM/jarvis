@@ -49,11 +49,16 @@ def _question(action: str, target: str = ""):
 
 def _needs_question(action: str, target: str = "") -> bool:
     """Closing a program asks only when work could be lost; its own "save?" box stays as well."""
+    if action.strip().lower() == "open_folder":
+        return False  # looking in a folder changes nothing
     if action.strip().lower() != "close_program":
         return True
     titles = dict(winfocus.windows())
     handles = actions._windows(HOST, actions._named(target))
-    return any(not titles.get(h) or myrules.unsaved_window(h, titles[h]) for h in handles)
+    seen = [h for h in handles if titles.get(h)]
+    if handles and not seen:
+        return True  # nothing about it can be read
+    return any(myrules.unsaved_window(h, titles[h]) for h in seen)
 
 
 @destructive(_question, precheck=_precheck, ask_if=_needs_question)

@@ -615,6 +615,7 @@ class LiveSession:
         self.judge = None  # main.py sets it: (your words, the last turns) -> are you ending the conversation? True, False or None
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
+        self.tail = None  # a listener on the shared microphone, open since the wake word (voiceloop sets it)
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
         self._sent = deque(maxlen=240)  # the microphone audio of the exchange in hand, about 30 s, as meant for Google
         self.unanswered = []  # after a drop: the audio of the words nobody answered, for the PC to answer
@@ -1052,6 +1053,9 @@ class LiveSession:
             cam_obj.screen_busy = pc_active
             if camera.status()["on"]:  # in its own thread: turning on can take a moment
                 threading.Thread(target=cam_obj.start_by_itself, daemon=True, name="camera-from-the-start").start()
+        for frame in self._said_meanwhile():  # what you said while the line was opening
+            for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
+                outq.put_nowait(out)
         convo.source = source
         source.start(to_gemini)
         status.publish("listening")
@@ -1732,6 +1736,18 @@ class LiveSession:
         if stopflag.is_stopped() and stopflag.is_new_instruction(convo.user_text[convo.text_at_stop:]):
             stopflag.clear()
             convo.drop_audio = False
+
+    def _said_meanwhile(self) -> list:
+        """The microphone since "hey Jarvis", in 128 ms pieces (at most the last 8 s), and stops keeping it."""
+        tail, self.tail = self.tail, None
+        if tail is None:
+            return []
+        frames = [tail.pending] if len(tail.pending) else []
+        while not tail.q.empty():
+            frames.append(tail.q.get_nowait())
+        tail.__exit__(None, None, None)
+        frames = frames[-250:]
+        return [np.concatenate(frames[i:i + 4]) for i in range(0, len(frames), 4)]
 
     def _pcm(self, frame):
         arr = np.asarray(frame)
@@ -2930,7 +2946,7 @@ class LiveSession:
         return task.result()
 
     def _run_tool(self, name, args, req):
-        fn = self.tools.get(name)
+        fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
         if name in NAMED_TOOLS:
@@ -3002,6 +3018,8 @@ class LiveVoiceLoop(VoiceLoop):
     def _record_and_answer(self):
         """Every turn goes to Live when Google is there, also in the middle of a chat this PC had to take over: same voice again."""
         if self.state not in (State.LISTENING, State.FOLLOWUP) or self.live is None or not self.live.available():
+            if self.live is not None:
+                getattr(self.live, "_said_meanwhile", list)()  # not going to Google after all: stop keeping the sound
             return self._answer_here()
         was, prefix = self.state, list(self.prefix or [])
         self.prefix = None
@@ -3010,6 +3028,7 @@ class LiveVoiceLoop(VoiceLoop):
             self.live.converse(self.mic, prefix, say=print)
         except LiveUnavailable as err:
             print(f"(live ears unavailable, using the Whisper path: {err})")
+            getattr(self.live, "_said_meanwhile", list)()
             self._tell_offline()  # main.reply says it after the answer
             self.prefix = list(self.live.unanswered) or prefix or None  # the line may have died after you started talking
             self._enter(was, "live unavailable")
