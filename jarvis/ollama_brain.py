@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
+from . import config, conversation, intent, mistakes, request, ollama_api, offlinescreen, screenread, memory, offline, speechclean, encyclopedia, facts
 from .streaming import SentenceStreamer, pop_sentences  # noqa: F401 (pop_sentences re-exported)
 from .tool_schema import clean_arguments, to_ollama_tool
 from .tools import ALL_TOOLS
@@ -83,6 +83,24 @@ class OllamaBrain:
                 pass  # not running or no such model: the real question will say so, with the fix
         threading.Thread(target=load, daemon=True).start()
         return True
+
+    def is_ending(self, words: str, history=()):
+        """One short question to the model, with no tools: is the user ending the conversation? True, False or None."""
+        body = self._request_body([{"role": "system", "content": conversation.ENDING_QUESTION},
+                                   {"role": "user", "content": conversation.ending_input(words, history)}])
+        del body["tools"]
+        body["stream"] = False
+        body["options"] = {**body["options"], "temperature": 0, "num_predict": 8}
+        with self._post_checked(body) as response:
+            return conversation.yes_or_no(json.load(response).get("message", {}).get("content"))
+
+    def rewarm(self):
+        """The question above threw the chat's prompt out of Ollama's memory: read it in again while he talks, or the next
+        answer starts seconds later."""
+        body = self._request_body([{"role": "system", "content": config.system_prompt(local=True)}, *self.history])
+        body["stream"] = False
+        body["options"] = {**body["options"], "num_predict": 1}
+        self._post(body).close()
 
     def ask(self, text: str, on_sentence=None, timings=None) -> str:
         self._touched = time.monotonic()

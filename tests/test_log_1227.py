@@ -1,10 +1,12 @@
 """Gate: the PC log of 26-27 December. Live wrote "Java" for "Jarvis" while local Whisper heard "Jarvis" on the same sound,
 a sentence with his name in it cancelled the job it asked for, and he said he could not open his own app or camera."""
+import asyncio
 import unittest
+from types import SimpleNamespace as NS
 from unittest import mock
 
 import replay  # fakes first
-from jarvis import appwindow, camera, config, features, heardnames, intent, localcmd, names, wordstop
+from jarvis import appwindow, camera, config, conversation, features, heardnames, intent, live, localcmd, names, wordstop
 from jarvis import result as res
 from jarvis.tools import ALL_TOOLS, apps
 from jarvis.tools.feature_tool import jarvis_feature
@@ -112,6 +114,103 @@ class HeKnowsHisFeatures(unittest.TestCase):
         patch(self, features, "on", lambda name: name == "app")
         self.assertIsNotNone(localcmd.try_plain("Open the camera in the Jarvis app."))
         self.assertEqual(done, ["camera", "app"])
+
+
+LEAVE_IT = "I'll leave it as it is because it's going to automatically turn itself on at 6:00"
+
+
+class Goodbyes(unittest.TestCase):
+    """After each of your sentences the brain is asked one question. The model's own answers are scripted here; how good
+    they are is measured by the Goodbyes workflow with the real offline model."""
+
+    def turn(self, r, words, reply="Okay.", tool=None):
+        r.recv(said=words)
+        r.settle()
+        if tool:
+            r.fake(tool)
+            r.calls(tool)
+        r.recv(text=reply, data=b"\x01\x01" * 100)
+        r.recv(turn_complete=True)
+
+    def rig(self, verdict):
+        self.asked = []
+        r = replay.Replay(self)
+        r.s.judge = lambda words, history: self.asked.append((words, history)) or verdict
+        return r
+
+    def test_yes_ends_it_without_the_model_calling_any_tool(self):
+        r = self.rig(True)
+        self.turn(r, "cool, nothing else from me")
+        self.assertTrue(r.c.ending)
+
+    def test_the_question_gets_the_last_turns(self):
+        r = self.rig(False)
+        self.turn(r, "what is the capital of Lesotho", "Maseru.")
+        self.turn(r, "thanks")
+        self.assertEqual(self.asked[-1], ("thanks", [("user", "what is the capital of Lesotho"), ("model", "Maseru.")]))
+
+    def test_no_beats_the_models_end_call_at_16_18_on_26_december(self):
+        r = self.rig(False)
+        r.recv(said=LEAVE_IT)
+        r.settle()
+        r.calls("conversation_control", action="end")
+        self.assertTrue(r.c.ending)
+        r.recv(text="Okay.", data=b"\x01\x01" * 100)
+        r.recv(turn_complete=True)
+        self.assertFalse(r.c.ending)
+
+    def test_nobody_to_ask_leaves_what_the_model_did(self):
+        r = self.rig(None)
+        r.recv(said="goodbye then")
+        r.settle()
+        r.calls("conversation_control", action="end")
+        r.recv(turn_complete=True)
+        self.assertTrue(r.c.ending)
+
+    def test_a_job_is_never_a_goodbye(self):
+        r = self.rig(True)
+        self.turn(r, "open Notepad", tool="open_app_fake")
+        self.assertEqual(self.asked, [])
+        self.assertFalse(r.c.ending)
+
+    def test_the_typed_path_waits_for_the_answer(self):
+        conversation.begin_reply()
+        conversation.judge(lambda: True)
+        self.assertTrue(conversation.take_ended())
+        conversation.judge(lambda: False)
+        conversation.end_conversation()
+        self.assertFalse(conversation.take_ended())
+        self.assertEqual((conversation.yes_or_no("Yes."), conversation.yes_or_no("no"), conversation.yes_or_no("maybe")), (True, False, None))
+
+
+class AfterAReconnectAt0752(unittest.TestCase):
+    """27 December 07:52: the line was replaced while you were silent, and he said "I'm still here" until the time limit."""
+
+    def test_what_the_new_line_says_to_silence_is_not_played(self):
+        r = replay.Replay(self)
+
+        async def opened(*_a, **_k):
+            return NS(__aexit__=gone), r.c.session
+
+        async def gone(*_a):
+            pass
+        patch(self, r.s, "_open", opened)
+        patch(self, live, "live_config", lambda *a, **k: None)
+        r.c.cm, r.c.handle, r.c.lost = NS(__aexit__=gone), "token", "go_away"
+        r.s.transcribe = lambda audio: ""  # a noise: no words in it
+        r.c.spoke_at = r.t
+        r.s._sent.append(bytes(3200))
+        asyncio.run(r.s._reconnect(r.c, NS(), r.lines.append))
+        self.assertEqual(r.c.again, [], "a noise is not sent again")
+        self.assertTrue(r.c.mute)
+        r.recv(text="I'm still here.", data=b"\x07\x07" * 100)
+        r.recv(turn_complete=True)
+        self.assertEqual(r.p.queue, [])
+        r.recv(said="what time is it")
+        r.settle()
+        r.recv(text="Nine.", data=b"\x08\x08" * 100)
+        r.recv(turn_complete=True)
+        self.assertTrue(r.p.queue, "your own words are answered again")
 
 
 if __name__ == "__main__":
