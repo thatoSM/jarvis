@@ -132,3 +132,10 @@ class ALinksLongTextIsNotAButton(unittest.TestCase):
         self.assertIsNone(myrules.asks_for(link))
         self.assertIsNotNone(myrules.asks_for("Post"))
         self.assertIsNotNone(myrules.asks_for("Delete all of your messages from every folder in this mailbox, permanently and for everyone"))
+
+
+class NumbersSpokenAndWritten(unittest.TestCase):
+    def test_a_sum_the_captions_wrote_in_figures_was_heard(self):
+        from jarvis.humantest import realuse
+        self.assertTrue(realuse.heard_these("You: What's 840 / 7?", "What's eight hundred and forty split seven ways?"))
+        self.assertFalse(realuse.heard_these("You: Open Paint.", "What's eight hundred and forty split seven ways?"))

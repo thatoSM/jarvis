@@ -939,8 +939,31 @@ class Director:
         return row
 
 
+_UNITS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+          "eighteen nineteen").split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _digits(words):
+    """Number words as digits: the captions write "eight hundred and forty split seven ways" as "840 / 7"."""
+    out, number = [], None
+    for i, word in enumerate(words):
+        if word in _UNITS:
+            number = (number or 0) + _UNITS.index(word)
+        elif word in _TENS:
+            number = (number or 0) + 10 * (_TENS.index(word) + 2)
+        elif word == "hundred" and number is not None:
+            number *= 100
+        elif word == "and" and number is not None and number >= 100 and i + 1 < len(words) and words[i + 1] in _UNITS + _TENS:
+            continue
+        else:
+            out += ([str(number)] if number is not None else []) + [word]
+            number = None
+    return out + ([str(number)] if number is not None else [])
+
+
 def _words(text):
-    return [w for w in re.findall(r"[a-z0-9']+", text.lower().replace("hey jarvis", " "))]
+    return _digits(re.findall(r"[a-z0-9']+", text.lower().replace("hey jarvis", " ")))
 
 
 def heard_these(log, *sentences) -> bool:

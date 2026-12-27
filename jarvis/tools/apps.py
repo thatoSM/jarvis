@@ -28,7 +28,8 @@ ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": 
            "control panel": "control.exe"}
 # what Windows calls the program -> what the Start Menu calls the app
 PROGRAM_NAMES = {"mspaint": "paint", "calc": "calculator", "explorer": "file explorer", "snippingtool": "snipping tool",
-                 "winword": "word", "powerpnt": "powerpoint", "msedge": "microsoft edge", "systemsettings": "settings"}
+                 "winword": "word", "powerpnt": "powerpoint", "msedge": "microsoft edge", "systemsettings": "settings",
+                 "taskmgr": "task manager"}
 _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or path tricks: cmd would treat them as commands
 
 
