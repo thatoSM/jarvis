@@ -60,11 +60,9 @@ class WakeListener:
         """Back to a clean "waiting for hey jarvis" state: forget old audio in the wake model and the voice detector.
         Called on EVERY way into idle (after a reply, a closed follow-up window, a heard-nothing)."""
         self.wake.reset()  # forget old audio so the last reply can't trigger it again
-        self.vad.reset()
-        if self.gain:
-            self.gain.reset()
+        self.vad.reset()  # NOT the boost: your mic is as quiet as it was a second ago
 
-    def _boost(self, block, speech=True):
+    def _boost(self, block, speech=None):
         if self.gain:
             return self.gain.apply(block, learn=speech)
         if self.fixed_gain and self.fixed_gain != 1.0:
@@ -196,6 +194,8 @@ class WakeListener:
         give_up = NO_SPEECH_TIMEOUT if no_speech_timeout is None else no_speech_timeout
         # WHY: at this mic's level (about 0.005) a quiet "yes" scores 0.3 on the voice detector and counts as silence
         lift = AutoGain(block_seconds=step) if boost else None
+        if lift is not None and getattr(self, "gain", None) is not None:
+            lift.level = self.gain.level  # start from what the wake listener already knows about your voice
         with self._listen("float32") as stream:
             while elapsed < MAX_SECONDS:
                 block, _ = stream.read(VAD_BLOCK)
