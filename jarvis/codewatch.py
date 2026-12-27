@@ -1,4 +1,4 @@
-"""Tells you when the code on disk is newer than the Jarvis that is running (after a `git pull` or an update), and restarts him on request.
+"""Restarts Jarvis by himself, when idle, once the code on disk is newer than what is running (a `git pull` or an update).
 
 WHY: after a pull, the running Jarvis still has the OLD code in memory, so a fix looks like it did nothing.
 How: the newest modified time of every .py file (and requirements.txt) is remembered at start-up. If it grows later, the code changed."""
@@ -71,14 +71,33 @@ def restart_soon(seconds=3.0, **kw):
     return timer
 
 
-NOTICE = ("My code on disk is newer than the version I am running. Say restart yourself, and I will start again with the new code.")
+NOTICE = "My code on disk is newer than the version I am running, so I am restarting now to use it."
+BROKEN = "My code on disk is newer, but {file} does not load, so I am staying on the version that works."
+PACKAGES = "My code on disk is newer and it needs new packages. Run setup.ps1, then choose Restart in the tray."
 
 
-def watch(announce, idle=lambda: status.read(max_age=None) in (None, "idle"), sleep=time.sleep, clock=time.monotonic, root=None, stop=lambda: False):
-    """Loop (run it on a daemon thread): once the code is stale and Jarvis has been idle for IDLE_SECONDS, call announce(NOTICE) ONCE
-    per change. `announce` speaks and prints it. Never raises: a missing notice must not stop Jarvis."""
+def blocker(root=None):
+    """Why restarting now would be a mistake, or "" when the new code is safe to start."""
+    root = root or config.ROOT
+    try:
+        if _started is not None and (root / "requirements.txt").stat().st_mtime > _started + 1.0:
+            return PACKAGES
+    except OSError:
+        pass
+    for path in sorted((root / "jarvis").rglob("*.py")):
+        try:
+            compile(path.read_bytes(), str(path), "exec")  # a half-written file would only crash the new Jarvis
+        except (OSError, SyntaxError, ValueError):
+            return BROKEN.format(file=path.name)
+    return ""
+
+
+def watch(announce, idle=lambda: status.read(max_age=None) in (None, "idle"), sleep=time.sleep, clock=time.monotonic, root=None, stop=lambda: False,
+          restart=restart_now):
+    """Loop (run it on a daemon thread): once the code is stale, has stopped changing and Jarvis has been idle for IDLE_SECONDS,
+    say so and restart. When the new code cannot start, say why ONCE per change. Never raises."""
     told_for = 0.0
-    idle_since = None
+    seen, idle_since = None, None
     while not stop():
         sleep(CHECK_SECONDS)
         try:
@@ -87,13 +106,20 @@ def watch(announce, idle=lambda: status.read(max_age=None) in (None, "idle"), sl
             current = snapshot(root)
             if current == told_for:
                 continue
-            if not idle():
-                idle_since = None
+            if current != seen or not idle():  # still being written (a pull or an update), or he is talking
+                seen, idle_since = current, None
                 continue
             idle_since = idle_since if idle_since is not None else clock()
-            if clock() - idle_since >= IDLE_SECONDS:
-                told_for = current
-                announce(NOTICE)
+            if clock() - idle_since < IDLE_SECONDS:
+                continue
+            why = blocker(root)
+            told_for = current
+            print(f"[code] {why or NOTICE}")
+            announce(why or NOTICE)
+            if not why and idle():  # you may have started talking while he said it: then he tries again
+                restart()
+            elif not why:
+                told_for = 0.0
         except Exception as err:
             print(f"(code check skipped: {err})")
 

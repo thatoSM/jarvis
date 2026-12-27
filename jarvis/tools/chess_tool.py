@@ -36,8 +36,7 @@ def _from_page(title, handle):
 
 def _picture():
     from .. import screenread
-    raw = screenread._grab_helper() or screenread._grab_local()
-    return screenread.prepare(raw)[0]
+    return screenread.prepare(screenread._grab())[0]
 
 
 def _from_picture(side: str, grab, ask):
