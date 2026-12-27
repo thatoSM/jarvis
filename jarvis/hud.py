@@ -12,6 +12,7 @@ KEEP_STEPS = 6
 STALE = 180  # a step still "running" after this long is one whose program stopped
 _data = {"heard": "", "answer": "", "steps": []}
 _lock = threading.Lock()
+_file_lock = threading.Lock()
 _wake = threading.Event()
 _writer = None
 _answered = False
@@ -41,10 +42,11 @@ def flush():
     with _lock:
         text = json.dumps(_data, ensure_ascii=False)
     try:
-        path().parent.mkdir(parents=True, exist_ok=True)
-        tmp = path().with_name(f"hud.{os.getpid()}.tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path())
+        with _file_lock:  # WHY: two writers sharing one temporary file left the screen with nothing on it
+            path().parent.mkdir(parents=True, exist_ok=True)
+            tmp = path().with_name(f"hud.{os.getpid()}.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path())
     except OSError:
         pass  # a screen that cannot be updated must never stop him
 

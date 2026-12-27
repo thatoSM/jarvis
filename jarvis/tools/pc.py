@@ -1163,6 +1163,9 @@ def _close_proof(keys, sent, handle, title: str, tabs_before):
             return res.unconfirmed(f"I sent the close key, but {name} is still open. Do not say it is closed.", "still_open",
                                    say=f"{name} is still open.")
         time.sleep(0.05)
+    if k == "alt+f4" and aim() and not _is_named(aim())(title) and any(_is_named(aim())(t) for _h, t in winfocus.windows()):
+        line = f"That closed the {name} window only: {aim().lstrip('*')[:60]} is still open. Do not say it is closed."
+        return res.unconfirmed(line, "still_open", say=f"I closed {name}, but the program is still open.")
     others = _windows_like(title) if k == "alt+f4" else 0
     if others:
         more = f"Closed {name}. {others} more window{'s are' if others > 1 else ' is'} still open in the same program."
@@ -1821,7 +1824,10 @@ def _step_press(keys):
 
 
 def _bring(window: str):
-    if window.lower() in _SHELL_WINDOWS or winfocus.focus(_is_named(window)):
+    match = _is_named(window)
+    # its own dialog in front ("Save As") counts as that window: Windows will not bring the owner forward past it
+    if (window.lower() in _SHELL_WINDOWS or match(sight.foreground_title()) or match(fastpc.owner_title(winfocus.front()))
+            or winfocus.focus(match)):
         return res.ok(f"{window} is in front.", "the window is in front")
     return res.failed(f"There is no window called {window!r} that I could bring to the front.", "no_window", say=f"I could not find {window}.")
 
