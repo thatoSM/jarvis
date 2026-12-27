@@ -97,8 +97,6 @@ class SaveWindowLeftOpen(unittest.TestCase):
         self.assertEqual(self.left("Save As", "Cancel").status, res.OK)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SmallThingsTheRealRunFound(unittest.TestCase):
@@ -339,3 +337,16 @@ class NotepadClosesSilentlyOnlyWhenTheDiskHasItsText(unittest.TestCase):
 
     def test_other_programs_are_not_read(self):
         self.assertEqual(self.reason("Calculator", "8"), "")
+
+
+class AYesWithADontInItIsNeverCalledANo(unittest.TestCase):
+    def test_no_model_to_judge(self):
+        from jarvis import confirm
+        with mock.patch.object(confirm, "_judge", None):
+            self.assertIsNone(confirm.meaning("Delete note 1?", "Yeah, go ahead and delete it, I don't need that note any more."))
+            self.assertIs(confirm.meaning("Delete note 1?", "No, leave it as it is, I don't want you to delete it."), False)
+            self.assertIs(confirm.meaning("Delete note 1?", "Yes, don't."), False)
+
+
+if __name__ == "__main__":
+    unittest.main()

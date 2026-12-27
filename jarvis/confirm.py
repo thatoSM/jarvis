@@ -145,6 +145,9 @@ def meaning(question: str, text: str):
             verdict = None
         if verdict is not None:
             return verdict
+    # WHY: with no model to ask, "yeah, go ahead, I don't need it" is not a "no": ask again rather than say you refused
+    if len(words) > MAX_ANSWER_WORDS and words[0] in YES and says_no(text):
+        return None
     return True if is_yes(text) else False if says_no(text) else None
 
 
