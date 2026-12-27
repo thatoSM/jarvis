@@ -5,9 +5,8 @@ name: Scorecard
 # WHY the job stays green on a FAIL verdict: some failures are Google's or Windows' and cannot be replayed here; the verdict that
 # counts is .\run.ps1 -Mode scorecard on the real PC. tests/test_scorecard.py goes red when this code does worse than that evening.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths: [".github/workflows/scorecard.yml", "jarvis/**", "tests/accents.py", "tests/finish_line.py", "tests/scorecard_replay.py", "tests/scorecard_1225/**", "requirements*.txt"]
   workflow_dispatch:
 
 jobs:
