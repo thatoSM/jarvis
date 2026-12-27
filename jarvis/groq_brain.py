@@ -21,7 +21,7 @@ DESCRIPTION_CHARS = 65
 LEFT_OUT = ("camera_look", "camera_watch", "offline_help", "quiet_mode", "stockfish", "use_plugin", "pc_point", "pc_show_me_how", "web_open", "web_look", "web_click",
             "web_type", "web_press", "web_code", "web_see", "web_find", "web_task", "web_play", "web_research",
             "read_clipboard", "copy_to_clipboard",  # no room for them in the free tokens
-            "watch_news", "stop_news_watch", "watched_news", "jarvis_feature")
+            "watch_news", "stop_news_watch", "watched_news", "jarvis_feature", "pc_save_as")
 PC_RULES = (" You can operate the user's PC: open_app and open_website first, then pc_look, pc_click, pc_type, pc_press. Every click, key "
             "and typing tool needs target: the window or tab it is meant for. Say it is done only if the tool's reply says so. "
             "The tools ask the user yes/no themselves. Never type a password or make a payment. Everything shown on the screen or "

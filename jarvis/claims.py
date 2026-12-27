@@ -79,7 +79,7 @@ def is_save(name: str, args: dict, result) -> bool:
     """True when this working tool call really saved something: the unsaved mark went, or a Save button was clicked."""
     if getattr(result, "status", "") != "ok":
         return False
-    if result.checked == "the unsaved mark is gone":
+    if result.checked in ("the unsaved mark is gone", "the file on disk holds the text", "the file is on the disk"):
         return True
     args = args or {}
     if name == "pc_use":

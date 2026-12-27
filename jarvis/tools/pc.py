@@ -21,12 +21,13 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from ..dashboard import actions
 from ..dashboard import host as hostmod
 from .. import paste
 from ..winproc import NO_WINDOW
-from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, savecheck, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import fastpc, seeit, winapi
 from .. import result as res
@@ -1134,8 +1135,8 @@ def _key_proof(keys, sent, title: str, copies):
         now = sight.foreground_title()
         if k == "ctrl+s" and myrules.marked_unsaved(title) and now and not myrules.marked_unsaved(now):
             if "save" in now.lower():
-                return res.partial("A Save window opened: nothing is saved yet. It needs a name: pc_type_window with window 'Save As' and the name, "
-                                   "then pc_press 'enter' with target 'Save As'.", "needs_name", say="It needs a name before I can save it.")
+                return res.partial("A Save window opened: nothing is saved yet. It needs a name: call pc_save_as with the name and the folder (without that tool: pc_type_window 'Save As', then enter).",
+                                   "needs_name", say="It needs a name before I can save it.")
             return res.ok("Saved: the unsaved mark is gone from the title.", "the unsaved mark is gone")
         if time.monotonic() >= end:
             break
@@ -1193,6 +1194,72 @@ def _do_press(keys) -> str:
     if _norm_keys(keys) not in _KEEPS_FOCUS:
         _safe_typed = None
     return _call("Shortcut", {"shortcut": keys.strip()})
+
+
+SAVED_ON_DISK = "the file on disk holds the text"
+SAVE_WAIT = 5.0  # the longest a Save window takes to open, or a file to appear
+
+
+def _until(done) -> bool:
+    end = time.monotonic() + SAVE_WAIT
+    while not done():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def pc_save_as(name: str, folder: str = "Documents") -> str:
+    """Save Notepad's text under a name: ALWAYS use this for Save As. folder: Documents, Desktop or Downloads."""
+    window = "Notepad"
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    if overlay.show_me_on():
+        return res.refused("Show-me mode is on, so I saved nothing. Tell the user how to save.", "show_me")
+    name, where = name.strip().strip("'\""), savecheck.folder(folder)
+    if where is None:
+        return res.failed("I saved nothing: I can save into Documents, Desktop, Downloads or Pictures.", "bad_arguments")
+    if not name or re.search(r'[<>:"/\\|?*]', name):
+        return res.failed("I saved nothing: that is not a file name.", "bad_arguments")
+    if not Path(name).suffix:
+        name += ".txt"
+    # WHY: a Save window left open by ctrl+s is used as it is; the keys would only go into it
+    asking = sight.foreground_title().strip().lower() == "save as"
+    if not asking and (refusal := _front_window_refusal(window, name)) is not None:
+        return refusal
+    handle = None if asking else winfocus.front()
+    if asking:
+        handle = next((h for h, t in winfocus.windows() if _named(window)(t)), None)
+    box = uia.text_area(handle) if handle else None
+    text = box.get("text", "") if box else None
+    path, started = where / name, time.time()
+    replace = path.exists()
+    if replace:
+        if text is not None and savecheck.holds(path, text):
+            return res.ok(f"{path} already holds this text.", SAVED_ON_DISK, say=f"{name} is already saved.")
+        if (no := confirm.permission(f"Replace the file {name} in your {where.name} folder?")) is not None:
+            return no
+    front = lambda: sight.foreground_title().strip().lower()
+    if not asking:
+        if not winfocus.focus(_named(window)):
+            return res.failed(f"I saved nothing: {window} did not come to the front.", "no_window")
+        _do_press("ctrl+shift+s")
+        if not _until(lambda: front() == "save as"):
+            _do_press("ctrl+s")  # a program without "save as" keys: its first save asks for the name
+            if not _until(lambda: front() == "save as"):
+                return res.failed("I could not get a Save As window, so I cannot say it is saved.", "no_window", say="I could not open Save As.")
+    time.sleep(0.3)  # the name box takes the cursor a moment after the window shows
+    winsearch.type_text(str(path))  # the whole path: no clicking through folders
+    _do_press("enter")
+    if replace and _until(lambda: front() == "confirm save as"):
+        _do_press("alt+y")
+    fresh = lambda: savecheck.holds(path, text) and path.stat().st_mtime >= started - 2
+    if not _until(fresh):
+        return res.unconfirmed(f"I cannot confirm that {path} was saved. Look at the screen and tell the user; do not say it is saved.",
+                               "not_read_back", say=f"I could not confirm that {name} was saved.")
+    _log_step("save as", True)
+    checked = SAVED_ON_DISK if text is not None else "the file is on the disk"
+    return res.ok(f"Saved as {path}, and the file was checked.", checked, say=f"Saved as {name} in your {where.name} folder.")
 
 
 # ---------- typing into a window by name ----------
@@ -1971,7 +2038,7 @@ def pc_use(control: str, text: str = "") -> str:
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
 
-PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, aimed(pc_press), aimed(pc_close_tab),
+PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, pc_save_as, aimed(pc_press), aimed(pc_close_tab),
             aimed(pc_tabs), aimed(pc_scroll), pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

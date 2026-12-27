@@ -1,4 +1,5 @@
 """Found by the real-use test on GitHub: one close asked for twice closed four tabs, and "saved" was said over an open Save window."""
+import tempfile
 import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
@@ -346,6 +347,43 @@ class AYesWithADontInItIsNeverCalledANo(unittest.TestCase):
             self.assertIsNone(confirm.meaning("Delete note 1?", "Yeah, go ahead and delete it, I don't need that note any more."))
             self.assertIs(confirm.meaning("Delete note 1?", "No, leave it as it is, I don't want you to delete it."), False)
             self.assertIs(confirm.meaning("Delete note 1?", "Yes, don't."), False)
+
+class SaveAsIsOneCallAndCheckedOnDisk(unittest.TestCase):
+    def run_save(self, writes: bool, there=None):
+        from jarvis import savecheck, uia, winfocus, winsearch
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        where = Path(folder.name)
+        if there is not None:
+            (where / "note.txt").write_text(there)
+        front, typed, asked = ["*Untitled - Notepad"], [], []
+
+        def press(keys):
+            if keys == "ctrl+shift+s":
+                front[0] = "Save As"
+            elif keys == "enter" and writes:
+                Path(typed[-1]).write_text("blue mango")
+                front[0] = "note - Notepad"
+        with mock.patch.object(savecheck, "folder", lambda _n: where), mock.patch.object(pc, "_front_window_refusal", lambda w, t: None), \
+                mock.patch.object(sight, "foreground_title", lambda: front[0]), mock.patch.object(winfocus, "front", lambda: 1), \
+                mock.patch.object(winfocus, "focus", lambda *a: True), mock.patch.object(uia, "text_area", lambda _h: {"text": "blue mango"}), \
+                mock.patch.object(pc, "_do_press", press), mock.patch.object(winsearch, "type_text", typed.append), \
+                mock.patch.object(confirm, "permission", lambda q: asked.append(q) or res.refused("no", "user_no")), \
+                mock.patch.object(pc, "SAVE_WAIT", 0.2), mock.patch.object(pc, "_log_step", lambda *a: None):
+            return res.of(pc.pc_save_as("note", "Documents")), asked, where
+
+    def test_saved_only_when_the_disk_holds_it(self):
+        done, _, where = self.run_save(writes=True)
+        self.assertEqual(done.status, res.OK)
+        self.assertEqual((where / "note.txt").read_text(), "blue mango")
+        self.assertTrue(claims.is_save("pc_save_as", {}, done))
+        self.assertNotEqual(self.run_save(writes=False)[0].status, res.OK)
+
+    def test_another_file_is_not_replaced_without_a_yes(self):
+        done, asked, where = self.run_save(writes=True, there="older words")
+        self.assertEqual(len(asked), 1)
+        self.assertNotEqual(done.status, res.OK)
+        self.assertEqual((where / "note.txt").read_text(), "older words")
 
 
 if __name__ == "__main__":

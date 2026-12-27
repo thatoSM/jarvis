@@ -20,6 +20,38 @@ def folders():
     return [root / sub for root in roots for sub in ("Documents", "Desktop", "Downloads", "Pictures", "")]
 
 
+# what Windows calls each folder in the registry
+_SHELL = {"documents": "Personal", "desktop": "Desktop", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}", "pictures": "My Pictures"}
+
+
+def folder(name: str):
+    """Where "Documents", "Desktop", "Downloads" or "Pictures" really is on this PC (OneDrive can move them). None for another name."""
+    key = (name or "documents").strip().lower().removeprefix("my ").removesuffix(" folder")
+    if key not in _SHELL:
+        return None
+    if sys.platform == "win32" and not config.UNDER_TEST:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as shell:
+                return Path(os.path.expandvars(winreg.QueryValueEx(shell, _SHELL[key])[0]))
+        except OSError:
+            pass
+    return Path(os.environ.get("USERPROFILE") or Path.home()) / key.capitalize()
+
+
+def holds(path: Path, text) -> bool:
+    """That file exists and holds this text (None = the window could not be read: being there is all that can be checked)."""
+    try:
+        if not path.is_file():
+            return False
+        if text is None:
+            return True
+        held, want = _same(_read(path)), _same(text)
+        return held == want or (len(text) >= _READ_LIMIT and held.startswith(want))
+    except OSError:
+        return False
+
+
 def _same(text: str) -> str:
     return "".join(text.replace("\ufeff", "").split())
 
