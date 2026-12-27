@@ -17,13 +17,6 @@ on:
       - "jarvis/fastpc.py"
       - "jarvis/paste.py"
       - "jarvis/winsearch.py"
-  push:
-    branches: [main]
-    paths:
-      - "jarvis/pcbench/**"
-      - "jarvis/tools/pc.py"
-      - "jarvis/fastpc.py"
-      - "jarvis/paste.py"
   workflow_dispatch:
     inputs:
       runs:

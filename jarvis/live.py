@@ -438,6 +438,8 @@ class _Convo:
         self.end_asked = None  # turn in which the model asked to end before your words for it had arrived
         self.answering_here = False  # this PC is writing the answer Google has not given yet
         self.why_closed = ""
+        self.judging = False  # "is the user ending the conversation?" is being asked
+        self.mute = False  # a new connection and you have said nothing: what he says on it is not played
         self.job = None  # the web_task running now (one at a time)
         self.waiting = []  # sound held because you may only have paused
         self.waiting_since = 0.0
@@ -591,6 +593,7 @@ class LiveSession:
         self.camera_factory = None  # main.py sets it: (send, notify) -> camsight.CamSight
         self.sight_factory = None  # main.py sets it: send -> Sight (the real screen grabber). None = no sight (tests, SIGHT=0)
         self.captions = None  # main.py sets it: the subtitle bar (jarvis/captions.py Captions). None = no subtitles
+        self.judge = None  # main.py sets it: (your words, the last turns) -> are you ending the conversation? True, False or None
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
@@ -1265,6 +1268,9 @@ class LiveSession:
     def _countdown(self, convo, player, now):
         """The follow-up countdown starts when the voice has REALLY stopped (not at turn_complete, which comes while a long answer
         is still playing) and restarts whenever you are heard speaking."""
+        if convo.judging:  # the line must not close before the question is answered
+            convo.deadline = None
+            return
         if convo.ending:  # after the goodbye: a short wait, then back to the wake word
             # WHY: the closing time starts only when everything you are owed has been said and has finished playing
             if (player.busy() or now - self._last_audio_end < config.SPEAK_COOLDOWN or (not convo.turn_done and now - convo.ending_at < 10)
@@ -1813,8 +1819,16 @@ class LiveSession:
                 say(f"(live: {'resume' if handle else 'fresh session'} failed: {last})")
                 geminilog.record("live", last)
                 continue
+            if await self._only_noise(convo):
+                say("(live: the sound kept from the old line holds no words: nothing is sent again)")
+                convo.spoke_at = float("-inf")
+                self._sent.clear()
             again = self._again(convo)
             self._carry_on(convo, say, fresh=handle is None)
+            # WHY: with nothing owed to you, a new line says "I'm still here" to the silence, and that kept it open until
+            # the time limit (07:52 on 27 December)
+            convo.mute = not (again or convo.user_text.strip() or convo.tools_active or convo.truth or convo.relay
+                              or self._owes_answer(convo))
             if again:
                 convo.again, convo.window_from = again, self.clock()
                 self._sent.extend(piece for piece in again if isinstance(piece, bytes))  # until they are answered
@@ -1823,6 +1837,15 @@ class LiveSession:
         raise RuntimeError(f"could not reconnect: {last}")
 
     # --- nothing you said is lost with the line ---
+    async def _only_noise(self, convo):
+        """No words from Google, only a sound the voice detector took for speech: this PC listens before it is sent again."""
+        if self.transcribe is None or convo.user_text.strip() or convo.spoke_at < convo.turn_from or convo.phrase_ok:
+            return False
+        try:
+            return await asyncio.to_thread(self._hear, b"".join(list(self._sent))) == ""
+        except Exception:
+            return False  # could not listen: send it, as before
+
     def _owed(self, convo):
         """You said something in this exchange that has no answer yet, and nothing was done for it (that is never done twice)."""
         return bool((convo.user_text.strip() or convo.spoke_at >= convo.turn_from) and not convo.generated
@@ -1913,6 +1936,7 @@ class LiveSession:
             self._leaked(player, convo, say)
             it = None
         if it is not None and it.text:
+            convo.mute = False
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
@@ -1977,6 +2001,8 @@ class LiveSession:
         turn = getattr(content, "model_turn", None)
         audio = [p.inline_data.data for p in (turn.parts or []) if p.inline_data and p.inline_data.data] if turn is not None else []
         text = ot.text if ot is not None and ot.text else ""
+        if convo.mute and (text or audio) and convo.relay is None and not convo.tools_active:
+            text, audio = "", []  # said to nobody, on a new connection
         if text or audio:
             text, audio = convo.gate.feed(text, audio, self.clock())
             if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled or convo.claimed):
@@ -2049,6 +2075,7 @@ class LiveSession:
                 if convo.local_answer:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
+            self._ask_ending(convo, say)
             self._finish_turn(convo, say)
             convo.audio_seen = False
             if (req is not None and req.handed_back and not req.final and not req.stopped and not convo.tools_active and not convo.outbox
@@ -2543,6 +2570,41 @@ class LiveSession:
         return req
 
     # --- the conversation itself ---
+    def _ask_ending(self, convo, say):
+        """After each of your sentences: are you ending the conversation? The answer decides, not whether the Live model
+        happened to call a tool. When nobody can be asked, what the model did stands."""
+        words = convo.user_text.strip()
+        req = convo.request
+        if (self.judge is None or not words or convo.local_handled or convo.claimed or (req is not None and req.acted())
+                or stopflag.is_stop_phrase(words)):
+            return
+        turn = convo.turn_no
+        history = [pair for you, him in list(self._history)[-2:] for pair in (("user", you), ("model", him))]
+        convo.judging = True
+
+        async def run():
+            try:
+                ending = await asyncio.to_thread(self.judge, words, history)
+            except Exception as err:
+                say(f"(live: could not ask whether you are done: {describe(err)})")
+                return
+            finally:
+                convo.judging = False
+            if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
+                return  # you have said something since
+            if ending and not convo.ending and not convo.window:
+                say(f"[live] ending, because you said: {words[:120]!r}")
+                convo.ending, convo.ending_at, convo.control_turn = True, self.clock(), turn
+                conversation.log(words, "end")
+            elif not ending and convo.ending and convo.control_turn == turn:
+                say(f"[live] not a goodbye, the conversation stays open: {words[:120]!r}")
+                convo.ending = False
+                convo.deadline, convo.quiet_since = None, None
+                conversation.log(words, "keep talking")
+        task = asyncio.get_running_loop().create_task(run())
+        convo.checks.add(task)
+        task.add_done_callback(convo.checks.discard)
+
     def _may_end(self, convo):
         turn, said = convo.job_said
         return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
