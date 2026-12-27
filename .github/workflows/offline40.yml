@@ -8,27 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
-  needed:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.seen.outputs.cache-hit != 'true' }}
-      key: ${{ steps.key.outputs.key }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: key
-        run: echo "key=passed-offline40-${{ hashFiles('.github/workflows/offline40.yml', 'jarvis/offline40.py', 'jarvis/ollama_brain.py', 'jarvis/facts.py', 'jarvis/localextra.py') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: seen
-        with:
-          path: .passed
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-
   offline:
-    needs: needed
-    # if the question "is it needed?" itself fails, the check runs
-    if: ${{ !cancelled() && (needs.needed.result != 'success' || needs.needed.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -72,14 +52,3 @@ jobs:
             kill %1
             exit $code
           '
-
-  record:
-    needs: [needed, offline]
-    if: ${{ !cancelled() && needs.offline.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo passed > .passed
-      - uses: actions/cache/save@v4
-        with:
-          path: .passed
-          key: ${{ needs.needed.outputs.key }}

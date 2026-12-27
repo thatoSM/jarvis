@@ -471,7 +471,6 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     # looked up at call time (not captured) so tests can swap reply()
     if live:
         from .live import LiveVoiceLoop
-        live.judge = brain.is_ending
         live.local_handler = localcmd.try_plain  # whole-sentence commands run on the PC, Gemini's own answer for them is dropped
         live.local_matcher = localcmd.plain
         if "--offline" not in sys.argv:

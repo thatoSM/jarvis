@@ -1,47 +1,14 @@
 name: Goodbyes
 
-# 30 ways of ending a conversation and 31 lookalikes, judged by the real offline model. "Goodbyes / offline" is required to merge. The Gemini half needs a key, so it
+# 30 ways of ending a conversation and 30 lookalikes, judged by the real offline model. The Gemini half needs a key, so it
 # runs on the PC: .\run.ps1 -Mode realcheck
 on:
   pull_request:
+    paths: [".github/workflows/goodbyes.yml", "jarvis/conversation.py", "jarvis/ollama_brain.py"]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
-
 jobs:
-  # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
-  needed:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.changed.outputs.run == 'true' && steps.seen.outputs.cache-hit != 'true' }}
-      key: ${{ steps.key.outputs.key }}
-    steps:
-      - id: changed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
-        run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api --paginate "$FILES_URL" --jq '.[].filename')
-          if echo "$files" | grep -qxE '\.github/workflows/goodbyes\.yml|jarvis/conversation\.py|jarvis/ollama_brain\.py|jarvis/ollama_api\.py|jarvis/humantest/realcheck\.py'; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v4
-      - id: key
-        run: echo "key=passed-goodbyes-${{ hashFiles('.github/workflows/goodbyes.yml', 'jarvis/conversation.py', 'jarvis/ollama_brain.py', 'jarvis/ollama_api.py', 'jarvis/humantest/realcheck.py') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: seen
-        with:
-          path: .passed
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-
   offline:
-    needs: needed
-    # if the question "is it needed?" itself fails, the check runs
-    if: ${{ !cancelled() && (needs.needed.result != 'success' || needs.needed.outputs.run == 'true') }}
-    name: Goodbyes / offline
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -64,14 +31,3 @@ jobs:
           for i in $(seq 30); do curl -s 127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
           ollama pull "$OLLAMA_MODEL"
       - run: python -m jarvis.humantest.realcheck talk --offline
-
-  record:
-    needs: [needed, offline]
-    if: ${{ !cancelled() && needs.offline.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo passed > .passed
-      - uses: actions/cache/save@v4
-        with:
-          path: .passed
-          key: ${{ needs.needed.outputs.key }}

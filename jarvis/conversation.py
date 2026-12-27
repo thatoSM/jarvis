@@ -1,11 +1,9 @@
-"""Ending a conversation is decided by MEANING: after each of your sentences the active brain is asked one yes/no question,
-"is the user ending the conversation?" (judge / ENDING_QUESTION). WHY not only a tool the model may call: the small offline
-model never called it (0 of 30 goodbyes). The Live model's conversation_control still holds, keeps open and shortens.
-No list of goodbye phrases exists.
+"""The Live model runs the conversation by MEANING: it calls conversation_control to end it, hold it, keep it open or shorten
+the answers. The typed brain has end_conversation for the same decision; the small offline model cannot tell reliably, so offline the
+usual listening window simply runs out (a known limit). No list of goodbye phrases exists.
 
 Every decision is written to data\\conversation-decisions.jsonl, on this PC only, so a wrong one can be looked up."""
 import json
-import queue
 import re
 import threading
 import time
@@ -57,57 +55,13 @@ def may_end(words: str, job_words: str | None) -> bool:
     return bool(words) and not (job_words and words.startswith(job_words))
 
 
-# WHY a question of its own, without the chat prompt or the tools: asked inside the chat, the small offline model recognised
-# 1 of 30 goodbyes. WHY examples: with them it recognised 28 of 30 (26 December).
-ENDING_QUESTION = (
-    "You are shown the last turns of a talk between a person and a voice assistant. Answer one question about the person's LAST "
-    "sentence: is the user ending the conversation? Reply with one word, yes or no. yes = they say goodbye, are leaving, let the "
-    "assistant go or rest, or need nothing more. no = they ask for, tell or correct something, explain what they will do with a "
-    'thing, or keep talking. Examples: "bye" = yes. "thanks, I have what I came for" = yes. "time for me to sleep" = yes. '
-    '"what is sleep" = no. "thanks, next question" = no. "stop the music" = no. '
-    '"I\'ll keep the volume like that, it resets tonight anyway" = no.')
-
-
-def ending_input(words: str, history=()) -> str:
-    """The turns the question is asked about. `history`: (role, text) pairs, oldest first."""
-    lines = [f"{'Person' if role == 'user' else 'Assistant'}: {text.strip()[:200]}" for role, text in list(history)[-4:] if text.strip()]
-    return "\n".join([*lines, f'Person\'s LAST sentence: "{words.strip()[:300]}"', "Is the user ending the conversation?"])
-
-
-def yes_or_no(reply: str):
-    """True, False, or None when the reply is neither."""
-    found = re.search(r"\b(yes|no)\b", (reply or "").lower())
-    return None if found is None else found[1] == "yes"
-
-
 _ended = False
-_judging = None  # the answer to the question, on its way
 
 
 def begin_reply() -> None:
     """A new reply starts: what was decided about the one before does not count any more."""
-    global _ended, _judging
-    _ended, _judging = False, None
-
-
-def judge(ask, after=None) -> None:
-    """Runs `ask` (True, False or None) beside the speech, so the decision costs no waiting. `after` runs once it is known."""
-    global _judging
-    verdict = queue.Queue(1)
-    _judging = verdict
-
-    def work():
-        try:
-            verdict.put(ask())
-        except Exception as err:
-            print(f"(could not ask whether you are done: {type(err).__name__}: {str(err)[:100]})")
-            verdict.put(None)
-        if after:
-            try:
-                after()
-            except Exception:
-                pass
-    threading.Thread(target=work, daemon=True, name="ending-question").start()
+    global _ended
+    _ended = False
 
 
 def end_conversation() -> str:
@@ -121,18 +75,11 @@ def end_conversation() -> str:
     return "Say ONE short goodbye and nothing else."
 
 
-def take_ended(wait: float = 6.0) -> bool:
-    """Were your last words the end of the conversation? Asking clears it. The answer to the question wins; with none, what the
-    model said by calling end_conversation."""
-    verdict, called = _judging, _ended
+def take_ended() -> bool:
+    """Did the model decide that your last words ended the conversation? Asking clears it."""
+    ended = _ended
     begin_reply()
-    if verdict is None:
-        return called
-    try:
-        answer = verdict.get(timeout=wait)
-    except queue.Empty:
-        return called
-    return called if answer is None else answer
+    return ended
 
 
 def log(words: str, action: str, seconds: float = 0.0) -> None:

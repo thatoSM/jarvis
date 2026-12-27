@@ -40,7 +40,7 @@ Measured on test machines on 26 December 2026, **not on a real PC**.
 
 ## Install
 
-Run `JarvisSetup.exe` and follow the questions. Get it from GitHub > Actions > **Installer** > **Run workflow** > that green run >
+Run `JarvisSetup.exe` and follow the questions. Get it from GitHub > Actions > **Installer** > the newest green run >
 **JarvisSetup**. It is not code-signed, so Windows may say "Windows protected your PC": click **More info**, then
 **Run anyway**. Details and the one-line install are under [Quick start](#quick-start-any-windows-10-or-11-pc).
 
@@ -127,7 +127,7 @@ One bar at the bottom, above the taskbar: an orb that shows what he is doing by 
 **With the setup file:** run `JarvisSetup.exe`. It installs what is missing, asks whether he should also answer without
 internet (and with which free local model), makes Start menu shortcuts and then asks you a few questions. The file is not
 code-signed, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. To get the file:
-GitHub > Actions > Installer > **Run workflow**, then that green run > **JarvisSetup** (or build it yourself: `.\installer\build.ps1`,
+GitHub > Actions > Installer > the newest green run > **JarvisSetup** (or build it yourself: `.\installer\build.ps1`,
 needs the free Inno Setup 6). Uninstalling keeps your key, voice and data.
 
 **Or with one line:**

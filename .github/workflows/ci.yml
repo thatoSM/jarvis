@@ -38,7 +38,6 @@ jobs:
   # A short video of the app's HUD with made-up data, to watch before trying it: the "hud-video" file on the run's page.
   hud-video:
     name: HUD video
-    if: github.event_name != 'push'  # a merge gets the tests only
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

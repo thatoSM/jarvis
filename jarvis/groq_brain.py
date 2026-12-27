@@ -67,18 +67,11 @@ class GroqBrain:
         prompt = config.system_prompt(local=True, asked=asked).replace(config.LOCAL_PC_PROMPT, "")
         return prompt + (PC_RULES if config.PC_CONTROL else "")
 
-    def is_ending(self, words: str, history=()):
-        reply = self._call([{"role": "system", "content": conversation.ENDING_QUESTION},
-                            {"role": "user", "content": conversation.ending_input(words, history)}], tools=False)
-        return conversation.yes_or_no(reply.get("content"))
-
-    def _call(self, messages, tools=True):
+    def _call(self, messages):
         wait = self._quiet_until - self.clock()
         if wait > 0:
             raise GroqError(f"rate limit, {wait:.0f} s left", 429)
         body = {"model": self.model, "messages": messages, "tools": self.schemas, "temperature": 0.3, "max_completion_tokens": 1024}
-        if not tools:
-            del body["tools"]
         if self.model.startswith("openai/gpt-oss"):
             body["reasoning_effort"] = "low"  # quicker to answer, and fewer of the free tokens
         req = urllib.request.Request(config.GROQ_URL, json.dumps(body).encode(), {

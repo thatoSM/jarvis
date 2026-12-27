@@ -7,6 +7,9 @@ name: Windows setup
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+    paths: [".github/workflows/windows.yml", "setup.ps1", "run.ps1", "requirements*.txt", "install-autostart.ps1", "uninstall-autostart.ps1"]
   workflow_dispatch:
 
 permissions:
@@ -21,19 +24,8 @@ jobs:
   needed:
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.check.outputs.run == 'true' && steps.seen.outputs.cache-hit != 'true' }}
-      key: ${{ steps.key.outputs.key }}
+      run: ${{ steps.check.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
-      - id: key
-        run: echo "key=passed-windows-${{ hashFiles('.github/workflows/windows.yml', 'setup.ps1', 'run.ps1', 'install-autostart.ps1', 'uninstall-autostart.ps1', 'requirements*.txt', 'jarvis/**', 'tests/windows_*', 'tests/latency_smoke.py', 'tests/test_doctor.py', 'tests/test_dashboard.py') }}" >> "$GITHUB_OUTPUT"
-      # WHY: a check that already passed on exactly these files is not run again
-      - uses: actions/cache/restore@v4
-        id: seen
-        with:
-          path: .passed
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -204,14 +196,3 @@ jobs:
           powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
           if ($LASTEXITCODE -ne 0) { throw "uninstall-autostart.ps1 failed" }
           if (Get-ScheduledTask -TaskName "Jarvis autostart" -ErrorAction SilentlyContinue) { throw "task is still there after uninstall" }
-
-  record:
-    needs: [needed, setup]
-    if: ${{ !cancelled() && needs.setup.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo passed > .passed
-      - uses: actions/cache/save@v4
-        with:
-          path: .passed
-          key: ${{ needs.needed.outputs.key }}
