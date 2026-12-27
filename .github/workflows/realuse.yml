@@ -91,6 +91,8 @@ jobs:
           key: realuse-models-${{ hashFiles('setup.ps1') }}
       - name: Run setup.ps1
         shell: powershell
+        env:
+          JARVIS_SKIP_MODEL_CHECK: "1"  # setup sees a fake key; the real one is only given to the talking step
         run: |
           Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-setup"
           powershell -ExecutionPolicy Bypass -File .\setup.ps1
