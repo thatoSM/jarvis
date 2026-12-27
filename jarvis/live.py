@@ -2881,6 +2881,10 @@ class LiveSession:
             print(f"(live: only a lookup: web_lookup instead of {fc.name})")
             return SimpleNamespace(name="web_lookup", args={"site": found[0], "search": found[1], "question": req.words}, id=fc.id)
         by_hand = ("pc_steps", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_use", "pc_look")  # not for a website job: they go by mouse position
+        if any(name == "web_task" and res.of(result).reason == "no_model" for name, result in req.results) and fc.name.startswith("web_"):
+            return fc  # the agent has no model to think with: the job goes on by element name in the same window
+        if fc.name == "pc_steps":
+            print(f"(live: pc_steps as asked, for {req.words!r})")
         if fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
             if any(name == "web_task" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
