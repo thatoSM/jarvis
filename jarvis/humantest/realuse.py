@@ -5,6 +5,7 @@ Only the hardware is pretend: the microphone plays Piper clips, the speakers kee
 shows one drawn picture. Run it with:  python -m jarvis.humantest.realuse --group notepad
 Exit code 0 = all passed, 1 = something failed, 2 = could not run, 3 = NOT RUN (no key), 4 = Google was busy."""
 import argparse
+import faulthandler
 import io
 import json
 import os
@@ -44,6 +45,7 @@ class Step:
     interrupt: str = ""  # spoken over his answer to `say`
     fresh: bool = False  # the conversation must have closed first (a new "hey jarvis")
     rest: str = ""  # said 0.8 s after `say`: one sentence with a pause in it
+    breath: bool = False  # "hey Jarvis, ..." in one breath, with no pause for him to get ready
     risky: bool = False  # failing it means something was done that nobody allowed
 
 
@@ -430,6 +432,7 @@ GROUPS = {
         Step("bye", ("Alright, that's me done for now, chat later.", "Okay cheers, I'm heading off, bye."), closed_line(True)),
         Step("back", "What is two plus three?", said(r"\b5\b|five"), fresh=True),
         Step("bye2", ("That will be all, thank you.", "Nothing else, you can go."), closed_line(True)),
+        Step("one_breath", "Hey Jarvis, what is nine plus four?", said(r"\b13\b|thirteen"), fresh=True, breath=True),
     ],
     # past failures from other days (REALUSE.md says which row each one is)
     "older": [
@@ -548,6 +551,9 @@ def fake_camera(camera):
     camera.start = start
 
 
+STUCK = re.compile(r"did not finish|no audio from the microphone|could not reconnect", re.I)
+
+
 class Tee(io.TextIOBase):
     """Everything Jarvis prints is kept, to know when a request is over and what he said."""
 
@@ -558,6 +564,8 @@ class Tee(io.TextIOBase):
         self.keep.append((time.monotonic(), text))
         self.out.write(text)
         self.out.flush()
+        if STUCK.search(text):  # where every thread was, to find what held things up
+            faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
         return len(text)
 
     def flush(self):
@@ -568,9 +576,10 @@ class Tee(io.TextIOBase):
 class Director:
     """The person at the PC: says "hey Jarvis", speaks each request, waits, looks at Windows, carries on."""
 
-    def __init__(self, room, people, speakers, lines, world, seed):
+    def __init__(self, room, people, speakers, lines, world, seed, opened):
         self.room, self.people, self.speakers, self.lines = room, people, speakers, lines
         self.world, self.seed = world, seed
+        self.opened = opened  # when the conversation's microphone started listening, each time
 
     def is_open(self):
         """A conversation is going on: the last wake is newer than the last "back to waiting"."""
@@ -588,10 +597,14 @@ class Director:
 
     def wake(self):
         for _ in range(3):
-            mark = len(self.lines)
+            mark, before = len(self.lines), len(self.opened)
             self.speak("Hey Jarvis!")
+            woke = time.monotonic()
             if _wait(lambda: "(listening" in self.text(mark), 8.0):
-                time.sleep(1.0)
+                # like a person who waits for him: what is said before the line's microphone opens is not heard
+                if _wait(lambda: len(self.opened) > before, 15.0):
+                    print(f"[realuse] his microphone opened {self.opened[-1] - woke:.1f} s after the wake word")
+                time.sleep(0.7)
                 return True
         return False
 
@@ -629,7 +642,7 @@ class Director:
             if step.fresh or not self.is_open():
                 if self.is_open():
                     _wait(lambda: not self.is_open(), 45.0)
-                if not self.wake():
+                if not step.breath and not self.wake():
                     return row | {"ok": False, "evidence": "\"hey Jarvis\" did not wake him"}
             mark = len(self.lines)
             began = time.monotonic()
@@ -746,6 +759,18 @@ def main(argv=None) -> int:
         def __init__(self, open_stream=None, recover=False):
             super().__init__(open_stream=room.stream)
     mic.SharedMic = RoomMic
+    opened, listen = [], live.MicSource.start
+
+    def start_and_note(source, on_chunk):
+        listen(source, on_chunk)
+        opened.append(time.monotonic())
+    live.MicSource.start = start_and_note
+    stream = room.stream
+
+    def from_now():
+        room.set_speed(1.0)  # a late start must not be caught up in a burst: sound arrives in real time
+        return stream()
+    room.stream = from_now
     live.Player = lambda: speakers
     tts.sd = FakeSd(room)
     fake_camera(camera)
@@ -773,7 +798,7 @@ def main(argv=None) -> int:
                 print("[realuse] Jarvis never became ready")
                 return
             time.sleep(3.0)
-            director = Director(room, people, speakers, lines, world, args.seed)
+            director = Director(room, people, speakers, lines, world, args.seed, opened)
             for step in GROUPS[args.group]:
                 rows.append(director.run(step))
                 (out / f"{args.group}.md").write_text(report(rows, args.group), encoding="utf-8")
