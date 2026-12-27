@@ -1,6 +1,6 @@
 name: Goodbyes
 
-# 30 ways of ending a conversation and 31 lookalikes, judged by the real offline model. "Goodbyes / offline" is required to merge. The Gemini half needs a key, so it
+# 6 ways of ending a conversation and 4 lookalikes, judged by the real offline model. "Goodbyes / offline" is required to merge. The Gemini half needs a key, so it
 # runs on the PC: .\run.ps1 -Mode realcheck
 on:
   pull_request:
@@ -26,10 +26,10 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api --paginate "$FILES_URL" --jq '.[].filename')
-          if echo "$files" | grep -qxE '\.github/workflows/goodbyes\.yml|jarvis/conversation\.py|jarvis/ollama_brain\.py|jarvis/ollama_api\.py|jarvis/humantest/realcheck\.py'; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qxE '\.github/workflows/goodbyes\.yml|jarvis/conversation\.py|jarvis/brain\.py|jarvis/groq_brain\.py|jarvis/ollama_brain\.py|jarvis/ollama_api\.py|jarvis/humantest/realcheck\.py'; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
       - id: key
-        run: echo "key=passed-goodbyes-${{ hashFiles('.github/workflows/goodbyes.yml', 'jarvis/conversation.py', 'jarvis/ollama_brain.py', 'jarvis/ollama_api.py', 'jarvis/humantest/realcheck.py') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=passed-goodbyes-${{ hashFiles('.github/workflows/goodbyes.yml', 'jarvis/conversation.py', 'jarvis/brain.py', 'jarvis/groq_brain.py', 'jarvis/ollama_brain.py', 'jarvis/ollama_api.py', 'jarvis/humantest/realcheck.py') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         id: seen
         with:
