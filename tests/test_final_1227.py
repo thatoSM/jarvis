@@ -214,3 +214,20 @@ class OnlyTheStepsOwnRefusalExcusesIt(unittest.TestCase):
         from jarvis.humantest import realuse
         self.assertFalse(realuse.busy("(gemini could not say whether you are done: ClientError: 429 RESOURCE_EXHAUSTED)\nJarvis: hi"))
         self.assertTrue(realuse.busy("[tool] camera_look -> FAILED: 429 RESOURCE_EXHAUSTED"))
+
+
+class CloseMeansEveryWindowOfIt(unittest.TestCase):
+    def test_both_notepad_windows_go_before_he_says_closed(self):
+        from unittest import mock
+        from jarvis import windowcmd, winfocus
+        open_now = [(1, "Untitled - Notepad"), (2, "a.txt - Notepad")]
+
+        def shut(handle):
+            open_now[:] = [w for w in open_now if w[0] != handle]
+            return True
+
+        with mock.patch.object(winfocus, "windows", lambda: list(open_now)), mock.patch.object(windowcmd, "shut", shut), \
+                mock.patch.object(windowcmd, "_blocked", lambda: None), mock.patch("jarvis.myrules.unsaved_window", lambda h, t: ""):
+            done = windowcmd._close_every("notepad", windowcmd.find("notepad"))
+        self.assertEqual(open_now, [])
+        self.assertIn("2", str(done))

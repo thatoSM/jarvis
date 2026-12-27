@@ -127,6 +127,23 @@ def _close(window):
                 "still open", "the window")
 
 
+def _close_every(name, window):
+    """"close Notepad" means all of it: each window in turn (asking where work could be lost). WHY: one closed, "Closed Notepad", one left."""
+    shut_count, seen = 0, set()
+    while window is not None and window[0] not in seen and len(seen) < 10:
+        seen.add(window[0])
+        done = _close(window)
+        if getattr(done, "status", None) != res.OK:  # a refusal comes back as plain words
+            return done
+        shut_count, window = shut_count + 1, find(name)
+        if window is not None and window[0] in seen:  # shut() saw it go; Windows may still list it for a moment
+            window = None
+    short = done.say.removeprefix("Closed ").rstrip(".")
+    if window is not None:
+        return _say(res.unconfirmed, f"I closed a {short} window, but another is still open.", "still open", "the window")
+    return done if shut_count == 1 else _say(res.ok, f"Closed all {shut_count} {short} windows.", "the windows are gone")
+
+
 def _alt_tab():
     from . import myrules, localextra
     if why := _blocked() or myrules.never_input(sight.foreground_title()):
@@ -154,5 +171,5 @@ def job(t: str):
         return lambda: _close(None)
     if m := re.fullmatch(rf"close {_THIS}(.+?)(?: window)?", t):
         window = find(m.group(1))
-        return (lambda: _close(window)) if window else None
+        return (lambda: _close_every(m.group(1), window)) if window else None
     return None
