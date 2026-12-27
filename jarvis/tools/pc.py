@@ -1412,7 +1412,7 @@ def pc_type_window(window: str, text: str) -> str:
     if _NEW_TAB.fullmatch(window):
         if (wrong := _new_notepad_tab()) is not None:
             return wrong
-        if not text.strip():
+        if not text.strip() or _norm_keys(text) in ("ctrl+n", "ctrl+t"):  # "ctrl+n" as text is the key meant, not six letters
             return res.ok("A new empty Notepad is in front.", "an empty Notepad is in front")  # a space typed "to make the tab" left it marked unsaved
         window = "Notepad"
     title = sight.foreground_title()
