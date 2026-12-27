@@ -316,9 +316,8 @@ LOCAL_PC_PROMPT = (" Start apps and the browser with open_app. You cannot look a
                    f"{PC_NEEDS_INTERNET} Never claim you saw or did it, and never write a tool name in your reply.")
 
 
-CHESS_PROMPT = (" Chess: you cannot judge a move yourself, so never praise, suggest or predict one. Whenever the user says anything about a "
-                "chess game on the screen, in any words, call chess_coach and answer from what it says. If it says NOT JUDGED, say that or "
-                "ask which move they mean.")
+CHESS_PROMPT = (" Choose the right tool yourself and never ask the user how. A chess position: call stockfish, never judge a move yourself, no help "
+                "in a game against a real person. 'Look' and 'watch' mean the screen unless they say camera.")
 
 
 # last in the instructions: a small model puts the thing right and forgets to learn from it when this stands further up

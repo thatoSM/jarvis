@@ -32,9 +32,6 @@ NO_BOARD = "I can't see the board."
 _SPAR_TITLE = re.compile(r"Repertoire drill; SPAR; ply=(\d+); last=([^;\s]+); state=(play|over); fen=([^;]+); base=([^;]+); moves=([^;\s]+); END(?!\w)")
 
 
-CHESS_PICTURE = "I do not judge chess from a picture of the screen. Ask me about the move, and I check it with Stockfish."
-
-
 # a page about chess is not a board: a video or a search result is never one
 _ABOUT = re.compile(r"(?:-\s*(?:youtube|google search|search|twitch|tiktok)|\bat duckduckgo)$", re.I)
 _BOARD_TITLE = re.compile(r"chess\.com|lichess|stockfish|repertoire drill|\bchess (?:spar|drill)\b|\bspar\b.*\bchess\b", re.I)
@@ -46,22 +43,9 @@ def chess_title(title: str) -> bool:
     return not _ABOUT.search(name) and bool(_BOARD_TITLE.search(name))
 
 
-def picture_refusal(title: str) -> str:
-    """Why nothing may be read off the screen for this window: "" when it is not a chess window."""
-    if not chess_title(title):
-        return ""
-    return why_blocked(title, "") if kind(title) == "blocked" else CHESS_PICTURE
-
-
 def without_board(title: str) -> str:
     """The Spar tab title with the board taken out: for anything that goes to a model."""
     return re.sub(r"Repertoire drill; SPAR;.*?(?:END|$)", "Opening repertoire drill", title or "")
-
-
-def without_moves(text: str) -> str:
-    """A screen list with the move notation and positions blanked: a model never gets a board to advise on."""
-    text = _FEN.sub("[chess position]", text or "")
-    return re.sub(rf"(?<![\w,.]){_SAN}(?![\w,])", "[move]", text)
 
 
 class Unclear(Exception):
@@ -115,6 +99,13 @@ def input_refusal(*titles) -> str:
         if title and kind(title) == "blocked" and not _NO_GAME.match(page_title(title)):
             return PERSON_PAGE
     return ""
+
+
+def engine_refusal(title: str, text: str = "") -> str:
+    """Why no engine help may be given about this window: "" when it may. Only a game that may be against a person is refused."""
+    if not input_refusal(title):
+        return ""
+    return why_blocked(title, text)
 
 
 def why_blocked(title: str, text: str) -> str:

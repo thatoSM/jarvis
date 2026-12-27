@@ -2,6 +2,7 @@
 
 A window is ours only when it did not exist before the run and is one the test opens (Notepad, Calculator, Paint, a folder, or the
 browser window the test made for itself). Windows are asked to close (WM_CLOSE), never killed. Anything unclear stays open and is listed."""
+import re
 import sys
 import time
 
@@ -18,6 +19,23 @@ def kind(title, cls):
     if title.endswith("- Paint"):
         return "paint"
     return "calculator" if title == "Calculator" else None
+
+
+asked_for = set()  # names of the apps, files and sites this run had Jarvis open: their new windows are the test's too
+_OPENERS = ("open_app", "open_website", "open_file", "windows_search", "pc_steps")
+
+
+def note(tool: str, args: dict, status: str):
+    """Remember what a tool call opened."""
+    if tool not in _OPENERS or status != "ok":
+        return
+    values = [str(v) for v in (args or {}).values() if isinstance(v, str)]
+    if tool == "pc_steps":
+        values = [m[1] for s in (args or {}).get("steps") or () if (m := re.match(r"(?:open|website) (.+)", str(s).strip(), re.I))]
+    for value in values:
+        name = re.sub(r"^(?:https?://)?(?:www\.)?|\.(?:com|org|net|co\.za)\b.*$", "", value.strip().lower())
+        if len(name) >= 3:
+            asked_for.add(name)
 
 
 def _close(hwnd):
@@ -46,7 +64,7 @@ class Snapshot:
             what = kind(title, cls)
             if hwnd == browser_window:
                 asked[hwnd] = "the browser window the test made"
-            elif what is None and self._ours(hwnd):
+            elif what is None and (self._ours(hwnd) or any(name in title.lower() for name in asked_for)):
                 asked[hwnd] = title
             elif what is None or (opened is not None and what not in opened):
                 left.append(f"{title} (a new window, but not clearly the test's)")

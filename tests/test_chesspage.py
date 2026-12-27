@@ -1,6 +1,7 @@
-"""Where the coach may help (never against a person or a BOT), what it reads from each kind of page, and the background work.
+"""Where engine help is allowed (never against a person or a BOT), and what is read from each kind of page.
 The pages in tests/chess_pages were written by hand after the sites' layout, not saved from the real sites."""
 import shutil
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,7 +10,9 @@ import chess
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
-from jarvis import chesscoach, chesspage, features
+from jarvis import chesspage, config, sight, stockfish as engine, uia
+from jarvis import result as res
+from jarvis.tools import chess_tool
 
 PAGES = Path(__file__).parent / "chess_pages"
 STOCKFISH = shutil.which("stockfish") or shutil.which("/usr/games/stockfish")
@@ -76,59 +79,27 @@ class Allowed(unittest.TestCase):
             chesspage.read("Play Stockfish level 3 • lichess.org", "Stockfish level 3\n1. e4 e5 2. Nf3 Nc6 3. Bb9 Nf6")
 
 
-class Gate(unittest.TestCase):
-    """Through the coach itself: a refused page never gets Stockfish, and nothing about moves is said."""
+class Tool(unittest.TestCase):
+    """Through the one chess tool: a game against a person never gets Stockfish."""
 
-    def setUp(self):
-        features.set_on("chess", True)
-        self.addCleanup(features.set_on, "chess", False)
-        self.addCleanup(chesscoach._forget)
-        self.shown = saved("lichess_computer_white")
-        title = mock.patch.object(chesscoach.sight, "foreground_title", lambda: self.shown[0])
-        title.start()
-        self.addCleanup(title.stop)
-        for name, fake in (("page", lambda fresh=False: self.shown), ("front", lambda: (1, self.shown[0]))):
-            patch = mock.patch.object(chesscoach, name, fake)
-            patch.start()
-            self.addCleanup(patch.stop)
+    def use(self, name, move=""):
+        title, text = saved(name)
+        with mock.patch.object(sight, "foreground_title", lambda: title), mock.patch.object(uia, "page_text", lambda handle: text), \
+                mock.patch.object(chess_tool, "sys", types.SimpleNamespace(platform="win32")), mock.patch.object(chess_tool.winfocus, "front", lambda: 1):
+            return chess_tool.stockfish(move)
 
     def test_no_engine_against_a_person_or_a_bot(self):
-        with mock.patch.object(chesscoach, "engine", side_effect=AssertionError("Stockfish was started")):
-            for name, want in (("lichess_person", chesspage.PERSON), ("lichess_bot", chesspage.BOT)):
-                self.shown = saved(name)
-                self.assertFalse(chesscoach.step())
-                for words in ("d4", "knight to f3", ""):
-                    self.assertEqual(chesscoach.answer(words).say, want, words)
+        with mock.patch.object(engine, "analyse", side_effect=AssertionError("Stockfish was started")):
+            for name in ("lichess_person", "lichess_bot"):  # a title with a name in it: that page is not even read
+                reply = self.use(name, "d4")
+                self.assertEqual((reply.status, reply.say), (res.REFUSED, chesspage.PERSON))
 
     @unittest.skipUnless(STOCKFISH, "no Stockfish here")
-    def test_ready_in_advance_silent_and_thrown_away(self):
-        with mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH):
-            said = []
-            with mock.patch("builtins.print", lambda *a, **k: said.append(a)):
-                while chesscoach.step():
-                    pass
-            self.assertEqual(said, [])  # nothing shown or said before you ask
-            board = chesspage.read(*self.shown).board
-            self.assertGreaterEqual(len(chesscoach._cache[board.fen()]["moves"]), chesscoach.LIKELY - 3)
-            with mock.patch.object(chesscoach, "analyse", side_effect=AssertionError("searched again")), \
-                    mock.patch.object(chesscoach, "analyse_move", side_effect=AssertionError("searched again")):
-                self.assertEqual(chesscoach.answer("castle king side").status, "ok")
-            old = board.fen()
-            self.shown = saved("lichess_analysis")
-            chesscoach.step()
-            self.assertNotIn(old, chesscoach._cache)
-            self.shown = saved("lichess_person")  # you go to a game against a person: Stockfish ends at once
-            chesscoach.step()
-            self.assertIsNone(chesscoach._engine["it"])
-            self.assertEqual(chesscoach._cache, {})
-
-    @unittest.skipUnless(STOCKFISH, "no Stockfish here")
-    def test_the_move_you_already_played_and_leaving_the_page(self):
-        with mock.patch.object(chesscoach, "engine_path", lambda: STOCKFISH):
-            self.assertIn("bishop to c4 by White", str(chesscoach.answer("bishop c4")))  # the computer has already replied
-            self.shown = ("Inbox - Gmail - Google Chrome", "")
-            chesscoach.step()
-            self.assertIsNone(chesscoach._engine["it"])
+    def test_the_board_on_a_computer_game_is_checked(self):
+        with mock.patch.object(config, "CHESS_ENGINE", STOCKFISH):
+            reply = self.use("lichess_computer_white", "O-O")
+        self.assertEqual(reply.status, res.OK, str(reply))
+        self.assertIn("O-O (king e1 to g1)", reply)
 
 
 if __name__ == "__main__":

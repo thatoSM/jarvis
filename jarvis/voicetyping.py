@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import myrules, config, fastpc, fileguard, gamemode, health, sight, uia
+from . import myrules, config, fastpc, fileguard, games, health, sight, uia
 from . import result as res
 from .winproc import NO_WINDOW
 
@@ -22,8 +22,8 @@ def _say(maker, text, *more):
 
 def refusal():
     """Why nothing may be typed right now, or ""."""
-    if gamemode.why():
-        return "game mode is on"
+    if games.input_refusal():
+        return "a game is running"
     if health.screen_locked():
         return "the screen is locked"
     if health.window_is_elevated():

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import replay
-from jarvis import config, features, gamemode, gpumanager, screenread, sight, turnlog, winfocus
+from jarvis import config, features, games, gpumanager, sight, turnlog, winfocus
 from jarvis import confirm
 from jarvis import result as res
 from jarvis.tools import apps, pc  # noqa: F401  (pc first: it imports tabs)
@@ -38,7 +38,7 @@ class At1110GameClosed(unittest.TestCase):
 
     def play(self):
         self.full_screen, self.open = True, {(41, "game.exe")}
-        self.assertTrue(gamemode.active())
+        self.assertTrue(games.running())
 
     def close(self):
         self.full_screen, self.open = False, set()
@@ -46,55 +46,34 @@ class At1110GameClosed(unittest.TestCase):
     def test_it_ends_by_itself_with_no_question(self):
         self.play()
         self.close()
-        self.assertFalse(gamemode.active())
-        self.assertIsNone(gamemode.why())
-        self.assertFalse(gamemode.tick(True))
+        self.assertFalse(games.running())
+        self.assertIsNone(games.input_refusal())
+        self.assertFalse(games.tick(True))
 
-    def test_switching_away_from_a_game_that_still_runs_keeps_it_on(self):
+    def test_switching_away_keeps_whisper_off_the_card_but_input_works_again(self):
         self.play()
+        self.assertIsNotNone(games.input_refusal())
         self.full_screen = False
-        self.assertIsNotNone(gamemode.why())
+        self.assertTrue(games.running())
+        self.assertIsNone(games.input_refusal())
 
     def test_full_screen_browser_video_is_not_remembered(self):
         patched(self, winfocus, "front_program", lambda: (7, "chrome.exe"))
         self.full_screen = True
-        self.assertTrue(gamemode.active())
+        self.assertTrue(games.running())
         self.full_screen = False
-        self.assertFalse(gamemode.active())
-
-    def test_a_leftover_held_state_is_cleared_at_start(self):
-        (config.DATA_DIR / "gamemode.json").write_text('{"held": true, "asked": true}', encoding="utf-8")
-        gamemode.clear_leftover()
-        self.assertFalse(gamemode.active())
-        self.assertNotIn("held", (config.DATA_DIR / "gamemode.json").read_text(encoding="utf-8"))
-
-    def test_on_by_hand_stays_until_you_turn_it_off(self):
-        gamemode.set_on(True)
-        gamemode.clear_leftover()
-        self.assertTrue(gamemode.active())
-        gamemode.set_on(False)
-        self.assertFalse(gamemode.active())
+        self.assertFalse(games.running())
 
 
 class At1306Pictures(unittest.TestCase):
-    def setUp(self):
-        data_dir(self)
-        features.set_on("rules", True)
-        gamemode.set_on(True)
+    """There is no game mode: a full-screen game never blocks looking at the screen."""
 
-    def test_no_picture_leaves_by_any_path(self):
-        sent, grabbed = [], []
-        watcher = sight.Sight(sent.append, lambda: True, grab=lambda: grabbed.append(1) or (b"jpeg", None), title=lambda: "Game")
-        self.assertEqual(watcher.tick(), "private")
-        self.assertFalse(watcher.offer_screenshot(b"picture"))
-        self.assertRaises(RuntimeError, sight.grab_screen)
-        self.assertRaises(screenread.ScreenReadError, screenread._grab_local)
-        self.assertIsNone(screenread._grab_helper())
-        answer = screenread.read_screen("what is on my screen", grab=lambda: grabbed.append(2), title=lambda: "Notes")
-        self.assertEqual(answer.status, res.REFUSED)
-        screenread.stream_answer("what is on my screen", lambda _s: None, grab=lambda: grabbed.append(3), title=lambda: "Notes")
-        self.assertIsNone(pc._grab_sig())
-        self.assertEqual((sent, grabbed), ([], []))
+    def test_sight_still_works_during_a_game(self):
+        data_dir(self)
+        patched(self, gpumanager, "game_running", lambda: True)
+        sent = []
+        watcher = sight.Sight(sent.append, lambda: True, grab=lambda: (b"jpeg", None), title=lambda: "Game")
+        self.assertEqual(watcher.tick(), "sent")
 
 
 class At1306Tabs(unittest.TestCase):

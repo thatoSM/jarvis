@@ -8,7 +8,7 @@ from unittest import mock
 import conversation  # noqa: F401  (fake SDK and sound library first)
 from PIL import Image
 
-from jarvis import confirm, control, fans, fastpc, fileguard, gamemode, intent, seeit, sight, winapi, winfocus
+from jarvis import confirm, control, fans, fastpc, fileguard, intent, seeit, sight, winapi, winfocus
 from jarvis import result as res
 from jarvis.tools import apps, pc
 from tests.test_window_read import Base, Window
@@ -106,8 +106,6 @@ class ByEye(Base):
     def test_no_picture_leaves_the_pc_when_it_may_not(self):
         ask = mock.Mock()
         with mock.patch.object(sight, "picture_block", lambda title, elements=(): "a password field is on screen"):
-            self.assertIsNone(seeit.find("Go", False, ask=ask))
-        with mock.patch.object(gamemode, "why", lambda: "a game is running"):
             self.assertIsNone(seeit.find("Go", False, ask=ask))
         ask.assert_not_called()
         for title in ("Bank - [InPrivate] - Microsoft Edge", "News - Google Chrome (Incognito)"):

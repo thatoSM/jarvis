@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import camera, config, features, gamemode, sight, stopflag
+from . import camera, features, sight, stopflag
 from . import result as res
 
 PERIOD = 1.0  # a still view: one picture a second, so the newest one is never older than that
@@ -97,11 +97,8 @@ class CamSight:
                 self.say(f"(camera sight: {type(err).__name__}: {str(err)[:80]})")
 
     def _private(self) -> str:
-        if gamemode.active():
-            return "a game is running"
         why = sight.is_sensitive(self.title(), self.elements())
-        # WHY: the screen rules also pause on chess boards, which says nothing about what the webcam sees
-        return "" if not why or why.startswith("a chess") else why
+        return why or ""
 
     def turn_on(self):
         """Says "watching" only when the camera really is on; otherwise what is in the way (busy, not installed)."""

@@ -230,10 +230,9 @@ _PLACE_WORDS = {"the", "that", "this", "it", "its", "my", "your", "page", "tab",
 
 def _beside(url: str, words: str) -> str | None:
     """You asked for it next to a page in Jarvis's own window: open it there. Returns that page's title, or None."""
-    from .. import gamemode
     from ..browser import engine
     asked = _NEXT_TO.search(words or "")
-    if not asked or gamemode.why():
+    if not asked:
         return None
     names = [w for w in re.findall(r"[a-z0-9]{3,}", (asked[1] or "").lower()) if w not in _PLACE_WORDS]
     try:

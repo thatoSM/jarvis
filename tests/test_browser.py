@@ -258,12 +258,6 @@ class Browser(unittest.TestCase):
         self.assertIn("Practice Shop", newest["saw"])
         self.assertIn("open", newest["chose"])
 
-    def test_nothing_in_the_browser_during_game_mode(self):
-        with unittest.mock.patch("jarvis.gamemode.why", return_value="a game is running"):
-            self.assertEqual(tools.web_open(self.url).reason, "game_mode")
-            with engine.hidden():
-                self.assertEqual(tools.web_look().reason, "game_mode")
-
     def test_the_ten_humantest_jobs_pass_with_the_fixed_plan(self):
         rows = browsertest.run("stub", play_seconds=2)
         self.assertEqual([(name, note) for name, passed, _s, note in rows if not passed], [])

@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.parse
 
-from . import appdata, config, daylight, gamemode, gpumanager
+from . import appdata, config, daylight, games, gpumanager
 
 _STATES = ("idle", "listening", "thinking", "speaking", "reconnecting", "waiting", "problem", "acting")
 _COUNTS = ("steps", "ok", "fail", "stops")  # tool steps started, confirmed successes, failures, interruptions
@@ -208,7 +208,7 @@ def news() -> list:
 def paused() -> bool:
     """A game is running: the app stops drawing and leaves the graphics card to it."""
     try:
-        return bool(gamemode.active() or gpumanager.game_running())
+        return bool(games.running())
     except Exception:
         return False
 

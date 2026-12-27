@@ -100,8 +100,6 @@ def start(name: str = "") -> str:
     global _state
     if _state is not None:
         return "I am already watching"
-    if rules_game := _game():
-        return rules_game
     taken = scripts.load()
     name = " ".join((name or "").split()) or next(f"watched task {n}" for n in range(1, len(taken) + 2) if f"watched task {n}" not in taken)
     recording = Recording(name)
@@ -114,11 +112,6 @@ def start(name: str = "") -> str:
     engine.run(begin)
     _state = recording
     return ""
-
-
-def _game():
-    from .. import gamemode
-    return "game mode is on" if gamemode.why() else ""
 
 
 def stop():

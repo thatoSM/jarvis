@@ -183,15 +183,14 @@ class Matching(unittest.TestCase):
     def test_full_matches_only(self):
         for words in ("Open Notepad.", "open youtube", "what time is it", "switch to Chrome", "minimise", "maximise Notepad",
                       "close window", "close Notepad", "new tab", "close tab", "play", "pause the music", "next song",
-                      "type Hello there in Notepad.", "turn on chess coach",
-                      "turn on chess code"):
+                      "type Hello there in Notepad.",):
             self.assertTrue(localcmd.matches(words), words)
         for words in ("open youtube and search cats", "open you", "open youtube and search", "close it", "close the deal",
                       "close youtube", "minimise that", "switch to light mode", "play me a song about cats", "tell me a joke"):
             self.assertFalse(localcmd.matches(words), words)
 
     def test_features_match_only_while_on(self):
-        for name, words in (("control", "volume 30"), ("control", "lock the pc"), ("rules", "game mode on")):
+        for name, words in (("control", "volume 30"), ("control", "lock the pc")):
             features.set_on(name, True)
             self.assertTrue(localcmd.matches(words), words)
 

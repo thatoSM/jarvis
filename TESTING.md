@@ -928,7 +928,7 @@ Close your own Notepad, Calculator and YouTube first, and do not touch the mouse
 
 It opens its own throw-away browser window for the tab and page requests, so your tabs are not used. After each request it closes only the windows that request was meant to open; any other new window is left alone and listed at the end of the report.
 
-## Chess (NOT TESTED on a real PC)
+## Chess (no mode, one tool)
 
 ```powershell
 cd "C:\Users\Ryzen 5 PC\projects\jarvis"
@@ -937,62 +937,8 @@ git pull
 .\run.ps1 -Mode chess-setup
 .\run.ps1
 ```
-1. **Spar.** Open **https://thatosm.github.io/chess-coach/** (not claude.ai) in Chrome or Edge, press Spar and play a few moves.
-   The tab's name must start with "Repertoire drill; SPAR; ply=" and the number must go up with every move.
-2. Talk normally: "I'm thinking of putting my rook on h2", "what about just h2", "was that any good?", "why?", "give me a small hint".
-   Expected: he answers in his own words, and the log shows `[tool] chess_coach` before every judgement.
-3. **Unsure.** Name a move that two pieces can make, then one that nobody can make: he asks which move you mean and judges nothing.
-4. **Lichess computer.** On lichess.org pick "Play with the computer" (Stockfish level 1 to 8). Play as White, then as Black.
-5. **Refusals.** Open any game between two people (for example on lichess.org/tv) and ask for a hint: Jarvis must refuse. Do the same on a BOT's game.
-6. **Leaving.** Switch to another window and ask about a move: he must not judge it.
-7. **Talk over him.** While he explains, say your next move: he stops and judges the new one.
-8. "Turn off chess coach" switches it off, "turn on chess coach" on again.
-
-**The self-test** (`tests\chess_selftest.py`) plays 10 games: positions, moves, speed, the reason and every label against a
-5-second Stockfish search (90% on the same level, 99% within one level). Speed: typical under 1 s, 95 in 100 under 1.5 s. It runs on the Windows check with a look-alike page. Speech itself is not in it.
-
-```powershell
-.\venv\Scripts\python.exe tests\chess_selftest.py --standin
-```
-All ten in one go take about an hour; `--game 1` plays one. Do not touch the mouse or keyboard while it runs.
-
-Where it helps (fixed in code, no setting): your Spar page; Lichess or Chess.com against **their computer**; their analysis boards.
-A person, a BOT account or anything unclear is refused. It only reads the page: it never clicks or moves a piece.
-
-- It works while the game page is the window in front. It no longer brings the browser forward for you.
-- On Chess.com set Settings > Board and Pieces > Piece Notation to **Text**, or Jarvis may say it cannot read the icons.
-- The Lichess and Chess.com page layouts it was built against are my best knowledge, **not saved from the real sites**. If it says
-  "I cannot tell that this is a computer game" on a computer game, send me the browser tab's exact title.
-- On an analysis board, go to the last move of the list (or the board must show its FEN).
-
-**Where Spar's board comes from.** The page writes the board, last move and move count into the tab title, and Jarvis reads
-only that. On the claude.ai copy the title never changes, so he says "I can't see the board." To move your progress across,
-press **Export progress** on claude.ai and **Import progress** on the GitHub Pages copy.
-
-**PC test for the board (25 December).**
-
-```powershell
-cd "C:\Users\Ryzen 5 PC\projects\jarvis"
-git checkout main
-git pull
-.\run.ps1
-```
-1. Play a whole game on the GitHub Pages copy and say every move. Castle, and use "rook f1 to d1" style at least once.
-2. Name a wrong square on purpose ("rook f1 to d1" when only the a rook can go there): he must give no verdict.
-3. Keep talking past the point where he would go to sleep: he must stay until you stop.
-4. After the game, this shows the board used for every verdict and whether he heard you before closing:
-
-```powershell
-Select-String -Path logs\jarvis.log* -Pattern "\[chess\] verdict|\[chess\] no board|closing on silence" | Select-Object -Last 40
-```
-
-**Going back** to the version you marked stable (22 December, it has no chess coach), and returning:
-
-```powershell
-git fetch --tags
-git checkout stable-107
-git checkout main
-```
+1. Put any chess board on the screen and ask "what should I play?". He must answer with a Stockfish move without asking how.
+2. Open a game against a real person and ask for a hint: he must refuse.
 
 ## The Jarvis app (NOT TESTED on a real PC)
 
@@ -1032,17 +978,17 @@ Say "turn on usage and internet". Use the PC for ten minutes, then: "my usage to
 "pc care", "my biggest files", "clean up my downloads" (it must list and ask; say no first), "why is the internet slow", unplug the internet for a minute
 (one "internet is down" balloon), "speed test", "delete my usage".
 
-## Fast rules and game mode (NOT TESTED on a real PC)
+## Fast rules (NOT TESTED on a real PC)
 
 Say "turn on fast rules". Then:
 1. "every 1 minute say drink water" (a balloon each minute), then "stop all rules".
 2. Open Notepad. "when I press control alt j type hello in notepad". Press Ctrl+Alt+J in Notepad (it types), then in Chrome (it must refuse).
 3. "how fast are my rules": send me the two numbers. Target under 10 milliseconds; not measured on a PC yet.
-4. "game mode on", then ask him to click something: he must refuse. "game mode off".
+4. There is no game mode any more: "game mode on" must do nothing special.
 5. "watch me do this in notepad", click in the text, type two words, say "stop watching", then "run steps 1". It must repeat them. Watching in a password box must save nothing.
 6. Put your mouse on some text and say "when the text here says ready say it is ready". Type ready there. It checks about once a second.
 7. Say "show the rules page". Change a box and press Save; try Delete.
-8. Start a full-screen game: PC control and screen pictures go off, voice chat still works, and Whisper moves to the processor. Alt+Tab out: still off. Close the game: within a few seconds it all comes back, with nothing to say.
+8. Start a full-screen game: asking him to click or type in it is refused, asking what is on the screen still works, and Whisper moves to the processor until the game closes.
 
 ## Project check, voice typing, routines (NOT TESTED on a real PC)
 

@@ -1,4 +1,4 @@
-"""Chess words: squares as they are written, and what a model may never say without Stockfish (jarvis/chesscoach.py)."""
+"""Chess words: squares as they are written, and what a model may never say in a game against a person."""
 import re
 
 _SPOKEN = dict(zip("one two three four five six seven eight".split(), "12345678"))

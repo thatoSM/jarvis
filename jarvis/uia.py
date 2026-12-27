@@ -45,7 +45,7 @@ if ($Ask -eq 'focused') {
 }
 if ($Ask -ne 'serve') { $window = $A::FromHandle([IntPtr]$Handle) }
 if ($Ask -eq 'serve') {
-  # stays running for the chess coach: one window handle in per line, that page's text out. Starting PowerShell costs ~1 s.
+  # stays running: one window handle in per line, that page's text out. Starting PowerShell costs ~1 s.
   while (($line = [Console]::In.ReadLine()) -ne $null) {
     if ($line -eq 'focused') {
       $out = @{}

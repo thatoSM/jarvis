@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from .. import config, confirm, features, gamemode, pagetext, sight, stopflag
+from .. import config, confirm, features, pagetext, sight, stopflag
 from .. import result as res
 from ..tool_schema import as_list
 from . import engine, guard, js, why
@@ -25,8 +25,6 @@ def browser_tool(fn):
     def run(*args, **kwargs):
         if not features.on("agent"):
             return res.refused("The browser agent is switched off (say turn on browser agent).", "off")
-        if game := gamemode.why():  # also the hidden windows: no pictures, clicks or typing of any kind in game mode
-            return res.refused(f"Not done: {game}.", "game_mode", "Game mode is on, so I left the browser alone.")
         if (stopped := stopflag.refusal()) is not None:
             return stopped
         try:

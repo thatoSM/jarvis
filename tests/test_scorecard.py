@@ -106,7 +106,7 @@ class MadeUpCases(unittest.TestCase):
 
     def test_nothing_that_works_is_lost(self):
         f = finish_line
-        for check in (f.one_voice, f.any_name, f.any_app, f.spoken_moves, f.no_help_against_people, f.any_game, f.asks_first, f.no_false_done):
+        for check in (f.one_voice, f.any_name, f.any_app, f.no_help_against_people, f.any_game, f.asks_first, f.no_false_done):
             with self.subTest(check.__name__):
                 cases = list(check(random.Random(1)))
                 self.assertGreater(len(cases), 10)

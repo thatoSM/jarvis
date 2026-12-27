@@ -43,7 +43,7 @@ PARTS = {
     "encyclopedia": ("Encyclopedia", "offline", 1.1, "Simple English Wikipedia with no internet", "facts come from the model's memory"),
     "llama": ("Local model llama3.2:3b", "extra", 2.0, "the older, smaller offline model", "qwen3.5:4b answers"),
     "kokoro": ("Kokoro voice", "extra", 0.33, "optional second voice", "Piper speaks instead"),
-    "chess": ("Stockfish", "extra", 0.1, "the chess coach's engine", "run chess-setup to get it back"),
+    "chess": ("Stockfish", "extra", 0.1, "checks chess positions", "run chess-setup to get it back"),
 }
 _OLLAMA_KEYS = {"llama": "llama3.2:3b", "embed": "nomic-embed-text", "qwen": "qwen3.5:4b"}
 

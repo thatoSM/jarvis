@@ -9,7 +9,7 @@
 #   .\run.ps1 -Mode words     the names and words he listens for; -Add "one, two" adds yours
 #   .\run.ps1 -Mode selfcheck  microphone, wake word, Gemini, offline model, disk: the daily check, printed
 #   .\run.ps1 -Mode hearme   read 30 sentences into your mic; data\hearme\REPORT.md says what he hears wrong and why (-Again, -Delete)
-#   .\run.ps1 -Mode chess-setup   download the official Stockfish for the chess coach (asks first)
+#   .\run.ps1 -Mode chess-setup   download the official Stockfish so chess positions can be checked (asks first)
 #   .\run.ps1 -Mode cleanlog  delete speech heard before "hey jarvis" from old logs (asks first)
 #   .\run.ps1 -Mode apps      how many of your installed apps Jarvis finds by name (opens nothing)
 #   .\run.ps1 -Mode realtest  80 spoken requests checked on your PC, under 20 minutes (-Unseen: 30 requests in apps with no special code); report in data\realtest\REPORT.md

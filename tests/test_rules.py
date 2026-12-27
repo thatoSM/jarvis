@@ -7,7 +7,7 @@ from unittest import mock
 
 import test_commands  # noqa: F401  (installs the offline fakes)
 
-from jarvis import checkpoint, config, features, gamemode, localcmd, rules, watch
+from jarvis import checkpoint, config, features, games, gpumanager, localcmd, rules, watch
 from jarvis.tools import pc
 
 NOTEPAD = lambda: ("Untitled - Notepad", "notepad")
@@ -18,8 +18,7 @@ class Rules(unittest.TestCase):
     def setUp(self):
         rules._file().unlink(missing_ok=True)
         features.set_on("rules", True)
-        gamemode.set_on(False)
-        for undo in (lambda: features.set_on("rules", False), lambda: gamemode.set_on(False), lambda: rules._file().unlink(missing_ok=True)):
+        for undo in (lambda: features.set_on("rules", False), lambda: rules._file().unlink(missing_ok=True)):
             self.addCleanup(undo)
 
     def rule(self, app="notepad", actions=TYPE, **more):
@@ -103,23 +102,19 @@ class Rules(unittest.TestCase):
         checkpoint.local(localcmd.try_local("when I press control alt j type hello in notepad"))
         self.assertEqual(rules.load()[1]["trigger"]["keys"], "<ctrl>+<alt>+j")
 
-    def test_game_mode_stops_pc_control_and_ends_with_the_game(self):
-        with mock.patch.object(gamemode.gpumanager, "game_running", lambda: True):
-            self.assertTrue(gamemode.active())
+    def test_no_click_goes_into_a_full_screen_game_and_looking_is_never_blocked(self):
+        with mock.patch.object(gpumanager, "game_running", lambda: True):
             self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
-        self.assertFalse(gamemode.active(), "it ends by itself when the game closes")
-        gamemode.set_on(True)  # "game mode on" by voice stays until you say
-        self.assertEqual(pc._call("Click", {"loc": [1, 1]}).status, "refused")
-        localcmd.try_local("game mode off")
-        self.assertFalse(gamemode.active())
+            self.assertIsNone(pc._guard("Screenshot", {}))
+        self.assertIsNone(games.input_refusal(), "it ends by itself when the game closes")
+        self.assertIsNone(localcmd.try_local("game mode on"), "there is no game mode")
 
-    def test_game_mode_frees_the_graphics_card_and_takes_it_back(self):
+    def test_a_game_takes_the_graphics_card_and_gives_it_back(self):
         card = mock.Mock()
-        gamemode.set_on(True)
-        self.assertTrue(gamemode.tick(False, card))
+        with mock.patch.object(gpumanager, "game_running", lambda: True):
+            self.assertTrue(games.tick(False, card))
         card.free_gpu.assert_called_once()
-        gamemode.set_on(False)
-        self.assertFalse(gamemode.tick(True, card))
+        self.assertFalse(games.tick(True, card))
         time.sleep(0.1)
         card.take_gpu.assert_called_once()
 
@@ -129,14 +124,12 @@ class Rules(unittest.TestCase):
             self.assertEqual(sent, [])
             self.assertIn("password", told[0])
 
-    def test_text_fires_when_it_appears_and_in_game_mode_nothing_is_read(self):
+    def test_text_fires_when_it_appears(self):
         words = iter(["loading", "loading", "Download ready", "Download ready", "loading", None, "ready"])
         memory = {}
         trigger = {"on": "text", "area": [0, 0, 10, 10], "has": "ready"}
         got = [rules.seen(trigger, memory, i, text=lambda area: next(words)) for i in range(7)]
         self.assertEqual(got, [False, False, True, False, False, False, True])
-        gamemode.set_on(True)
-        self.assertIsNone(rules.area_text([0, 0, 10, 10]))
 
     def test_a_condition_stops_the_chain(self):
         rule = self.rule(actions=[{"do": "type", "value": "a"}, {"do": "type", "value": "b", "if": {"front": "nothing like this"}}])

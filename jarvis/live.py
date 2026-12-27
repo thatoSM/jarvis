@@ -23,8 +23,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import camera, camsight, chesspage, config, confirm, figures, gamemode, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
-from . import ack, checkpoint, chesscoach, connectivity, conversation, features, request, screenread, stages, turnlog
+from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
 from . import heardnames, hearing, identity, names
 from . import result as res
@@ -80,7 +80,7 @@ ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need
 SLOW_TOOLS = {"web_lookup", "web_task", "web_research", "web_play", "web_search", "wikipedia_lookup", "search_studystash", "pc_read_screen", "internet_speed", "pc_run_skill"}
 # never "On it." for these, however long they take
 QUICK_TOOLS = {"read_clipboard", "copy_to_clipboard", "open_app", "open_file", "find_file", "open_website", "get_time", "set_timer", "list_timers", "cancel_timer", "system_action",
-               "add_note", "list_notes", "search_notes", "remember_fact", "chess_coach", "camera_watch", "recall_facts", "offline_help", conversation.NAME,
+               "add_note", "list_notes", "search_notes", "remember_fact", "stockfish", "camera_watch", "recall_facts", "offline_help", conversation.NAME,
                "tell_when_appears", "close_when_appears", "stop_watching_windows", "quiet_mode"}
 HOLD_MAX = 1.0  # an answer after an action plays once Google says he has written all of it; this long at most when that never comes
 RELAY_WAIT = 3.0  # seconds Gemini has to start saying a line we hand it, before the local voice says it
@@ -165,7 +165,7 @@ def is_pc_tool(name):
 def _in_front() -> str:
     """The app and page in front when you woke him (the window's title only; never a password or bank page's)."""
     title = sight.foreground_title().strip()
-    if not title or sight.is_sensitive(title) and not chesspage.chess_title(title):
+    if not title or sight.is_sensitive(title):
         return ""
     return f"\nThe window in front when the user woke you: {chesspage.without_board(title)[:120]!r}. 'This', 'here' and 'the page' mean that."
 
@@ -1727,8 +1727,6 @@ class LiveSession:
                     else:
                         await convo.session.send_realtime_input(audio=types.Blob(data=piece, mime_type=f"audio/pcm;rate={SEND_RATE}"))
                 if isinstance(chunk, tuple):  # ("video", jpeg bytes): one picture of the screen
-                    if gamemode.active():
-                        continue  # a picture queued just before the game started
                     await convo.session.send_realtime_input(video=types.Blob(data=chunk[1], mime_type="image/jpeg"))
                 else:
                     await convo.session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={SEND_RATE}"))
@@ -2174,9 +2172,9 @@ class LiveSession:
                     say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing was run)")
                     player.clear()
                     convo.drop_audio = True
-                    self._have_said(convo, claims_check.LINES[unproven])
-                claims = convo.relay is None and chesscoach.unchecked(convo.model_text + text, convo.request)
-                if claims and not chesscoach.unchecked(convo.model_text, convo.request):
+                    self._have_said(convo, claims_check.line(convo.request, unproven))
+                claims = convo.relay is None and checkpoint.person_help(convo.model_text + text)
+                if claims and not checkpoint.person_help(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
                 if claims or pattern.search(convo.model_text + text) or _COORDS.search(convo.model_text + text):  # streaming: cut it off
                     player.clear()
@@ -2423,10 +2421,10 @@ class LiveSession:
         if unproven:
             say(f"(live: not saying {text.strip()[:60]!r}: nothing was run)")
             convo.repeat = True
-            self._have_said(convo, claims_check.LINES[unproven])
+            self._have_said(convo, claims_check.line(convo.request, unproven))
             return
-        if convo.relay is None and chesscoach.unchecked(text, convo.request):
-            say(f"(live: not saying {text.strip()[:60]!r}: Stockfish did not check it)")
+        if convo.relay is None and checkpoint.person_help(text):
+            say(f"(live: not saying {text.strip()[:60]!r}: that game is against a person)")
             convo.repeat = True
             self._have_said(convo, checkpoint.NO_CHESS)
             return

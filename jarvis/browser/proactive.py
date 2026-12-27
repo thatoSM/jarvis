@@ -4,7 +4,7 @@ It only reads the title of the window in front (no picture, no model, nothing le
 password, bank or chess page, at most one every 45 minutes, never twice for the same window."""
 import re
 
-from .. import chesspage, config, gamemode, gpumanager, sight
+from .. import chesspage, config, games, sight
 
 GAP = 45 * 60
 STAYED = 30  # seconds the window must have been in front
@@ -50,4 +50,4 @@ def mute(off: bool) -> None:
 
 
 def gaming() -> bool:
-    return gamemode.active() or gamemode.game_running() or bool(gpumanager.game_running())
+    return games.running()

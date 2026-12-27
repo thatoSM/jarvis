@@ -128,7 +128,7 @@ jobs:
       - name: Your text and secret files - selected text in Notepad and a .env window behind are both seen
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_guard_smoke.py
-      - name: Chess coach - the real Stockfish download, then a real verdict from a page in a real browser
+      - name: Chess - the real Stockfish download, then a board read from a page in a real browser
         shell: cmd
         env:
           GITHUB_TOKEN: ${{ github.token }}

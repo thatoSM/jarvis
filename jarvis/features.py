@@ -1,5 +1,5 @@
 """On/off switches for the features. Every finished one is ON until you turn it off (the phone page is the exception):
-"turn off chess coach", or FEATURE_CHESS=0 in .env. With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
+"turn off jarvis app", or FEATURE_APP=0 in .env. With all of them off this module answers nothing and Jarvis behaves as if the features did not exist."""
 import difflib
 import importlib
 import json
@@ -12,11 +12,10 @@ from . import result as res
 OFF_BY_DEFAULT = ("phone", "camera")
 # name: (what you call it, spoken names, module with try_local(t, original) -> reply or None)
 FEATURES = {
-    "chess": ("Chess coach", r"chess coach(?:ing)?", "jarvis.chesscoach"),
     "app": ("The Jarvis app", r"(?:jarvis )?app", "jarvis.appcommands"),
     "control": ("PC control commands", r"(?:pc|system) controls?", "jarvis.control"),
     "usage": ("Usage and internet", r"usage(?: and internet| tracking)?", "jarvis.usage"),
-    "rules": ("Fast rules and game mode", r"(?:fast )?rules(?: engine)?", "jarvis.rules"),
+    "rules": ("Fast rules", r"(?:fast )?rules(?: engine)?", "jarvis.rules"),
     "projects": ("Project check", r"project check", "jarvis.projects"),
     "typing": ("Voice typing", r"voice typing feature", "jarvis.voicetyping"),
     "routines": ("Routines", r"routines", "jarvis.routines"),
@@ -29,11 +28,10 @@ FEATURES = {
 
 # what each feature does, for the model (and jarvis_feature). Every entry of FEATURES needs one: a test checks it.
 ABOUT = {
-    "chess": "coaches your chess games on screen",
     "app": "your own window on this PC; open_app with Jarvis brings it to the front. It has a Camera button, an Earth button and pages for {pages}",
     "control": "Windows settings and system commands by voice",
     "usage": "counts Gemini and internet use",
-    "rules": "instant commands and game mode",
+    "rules": "instant commands",
     "projects": "checks the user's code projects",
     "typing": "types what the user dictates",
     "routines": "runs several steps from one phrase",
@@ -120,15 +118,15 @@ def _switch_job(t: str):
     return None
 
 
-# what a feature sounds like, for a name that was misheard ("chess code")
-_SOUNDS = {"chess": ("chess coach",), "app": ("jarvis app",), "control": ("pc control", "system control"),
+# what a feature sounds like, for a name that was misheard ("phone pace")
+_SOUNDS = {"app": ("jarvis app",), "control": ("pc control", "system control"),
            "usage": ("usage tracking",), "rules": ("fast rules", "rules engine"), "projects": ("project check",),
            "typing": ("voice typing", "voice typing feature"), "routines": ("routines",), "news": ("news watches",), "phone": ("phone control", "phone page"), "camera": ("camera",)}
 _CLOSE, _MARGIN = 0.72, 0.08
 
 
 def _sounds_like(t: str):
-    """"turn on chess code": when one feature is clearly closest, ask "Turn on the chess coach?" and take a yes."""
+    """"turn on phone pace": when one feature is clearly closest, ask "Turn on the phone page?" and take a yes."""
     m = re.fullmatch(r"(?:turn|switch) (on|off) (?:the )?([a-z ]+)|(?:turn|switch) (?:the )?([a-z ]+?) (on|off)", t)
     if not m:
         return None
@@ -159,7 +157,7 @@ def jobs(t: str, original: str = ""):
         yield job
     for name, (_, _, module) in FEATURES.items():
         if on(name):
-            job_of = getattr(importlib.import_module(module), "job", None)  # the chess coach has none: the model calls it as a tool
+            job_of = getattr(importlib.import_module(module), "job", None)  # some features have none: the model calls them as tools
             if job_of and (job := job_of(t, original)):
                 yield job
 

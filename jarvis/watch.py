@@ -158,8 +158,8 @@ def start(app, listening=_Listening):
     words = rules._words(app)
     if words & set(rules.NEVER) or words & set(rules.ALERT_ONLY):
         return f"I never record {app}"
-    if rules.gamemode.why():
-        return "game mode is on"
+    if rules.games.input_refusal():
+        return "a game is running"
     recorder = Recorder(app)
     recorder.focus()  # start the helper now, not at your first key
     listener = listening(recorder)

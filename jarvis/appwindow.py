@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .browser import why
 from . import result as res
-from . import appdata, camera, checkpoint, config, confirm, features, gamemode, hud, identity, localcmd, memory, news, packs, persona, phone, plugins, privacy, rules, trace
+from . import appdata, camera, checkpoint, config, confirm, features, hud, identity, localcmd, memory, news, packs, persona, phone, plugins, privacy, rules, trace
 from . import hudpanels
 from .winproc import NO_WINDOW
 
@@ -201,7 +201,7 @@ class Api:
     def screen(self):
         """A small picture of your screen, only while he is acting. It goes from this PC to this window and is not kept."""
         from . import sight
-        if gamemode.why() or sight.picture_block(sight.foreground_title()):
+        if sight.picture_block(sight.foreground_title()):
             return ""
         try:
             from PIL import ImageGrab
@@ -259,8 +259,6 @@ class Api:
 
     def settings(self):
         switches = [[n, features.FEATURES[n][0], features.on(n)] for n in SWITCHES]
-        if features.on("rules"):
-            switches.append(["gamemode", "Game mode", gamemode.active()])
         switches.append(["calm", "Calm motion", appdata.state()["calm"]])
         return {"all": appdata.state()["all"], "switches": switches}
 
@@ -287,8 +285,6 @@ class Api:
             appdata.show_all(on)
         elif name == "calm":
             appdata.set_calm(bool(on))
-        elif name == "gamemode":
-            gamemode.set_on(bool(on))
         elif name in features.FEATURES:
             features.set_on(name, bool(on))
         return self.settings()

@@ -7,7 +7,7 @@ import chess
 
 from test_pc_control import SCREEN, PcBase  # first: it sets the test database and PC_CONTROL
 
-from jarvis import checkpoint, chesscoach, confirm, reader, request, rules, sight, voicetyping, winsearch
+from jarvis import checkpoint, confirm, reader, request, rules, sight, voicetyping, winsearch
 from jarvis import result as res
 from jarvis.tools import pc
 
@@ -30,22 +30,6 @@ class Voice(unittest.TestCase):
 
     def test_numbers_never_merge(self):
         self.assertFalse(reader.same("It costs about 1.5 pawns.", "It costs about 15 pawns."))
-
-
-class Knight(unittest.TestCase):
-    def moves(self, said, board=None):
-        board = board or chess.Board()
-        return [board.san(m) for m in chesscoach.find_moves(said, board)]
-
-    def test_lone_n_is_a_knight(self):
-        board = chess.Board()
-        board.push_san("e4"), board.push_san("e5")
-        for said in ("n f3", "N. f3", "nf3", "knight f3"):
-            self.assertEqual(self.moves(said, board), ["Nf3"], said)
-
-    def test_illegal_knight_is_never_the_pawn(self):
-        for said in ("n b3", "nb3", "knight to b3"):
-            self.assertEqual(self.moves(said), [], said)
 
 
 class Front:

@@ -134,7 +134,7 @@ def _jobs(t, original="", strict=False):
 
 def _plain_jobs(t, original):
     """While the live model listens the PC does only what needs no guessing: a stop, a whole-sentence "open X" or "close X",
-    and the exact switches and commands the model has no tool for (chess, game mode, volume ...)."""
+    and the exact switches and commands the model has no tool for (chess, volume ...)."""
     from . import features, quiet, watchme, windowcmd
     if job := quiet.job(t):
         yield job

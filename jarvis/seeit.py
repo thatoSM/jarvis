@@ -2,11 +2,11 @@
 
 One picture of the window in front goes to Gemini, which answers where the control is and what it does. This only finds: the click or
 typing goes through the same tools and the same yes/no as everything else (jarvis/tools/pc.py).
-The picture is never taken in game mode, on a private, bank, sign-in or chess page, or while a secret file can be seen, and never saved."""
+The picture is never taken on a private, bank, sign-in or chess page, or while a secret file can be seen, and never saved."""
 import io
 import sys
 
-from . import config, fastpc, gamemode, screenread, sight
+from . import config, fastpc, screenread, sight
 
 MARK = "[seen]"  # in the element's extra text: found in a picture, not listed by Windows
 LONG_SIDE = 1600  # pixels: enough to read a button, quick to send
@@ -62,7 +62,7 @@ def find(name: str, typing: bool, elements=(), ask=None):
     if ask is None and (sys.platform != "win32" or config.UNDER_TEST or not config.GEMINI_API_KEY or config.FORCE_OFFLINE):
         return None
     title = sight.foreground_title()
-    if why := gamemode.why() or ("no window in front" if not title else sight.picture_block(title, elements)):
+    if why := ("no window in front" if not title else sight.picture_block(title, elements)):
         print(f"(not looking for it in a picture: {why})")
         return None
     frame = fastpc.front_box()

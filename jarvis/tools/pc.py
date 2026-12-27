@@ -22,7 +22,7 @@ import threading
 import time
 
 from .. import paste
-from .. import chesspage, config, confirm, fileguard, figures, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import fastpc, seeit, winapi
 from .. import result as res
@@ -69,8 +69,7 @@ PIC_CELL_DIFF, PIC_CELLS = 20, 2  # a picture "changed" when at least 2 of its 1
 
 def _grab_sig():
     """A 128x72 grey picture of the screen, in memory. None when it cannot be taken (not Windows, no Pillow, PC_PICTURE_VERIFY=0)."""
-    from .. import gamemode
-    if sys.platform != "win32" or not config.PC_PICTURE_VERIFY or gamemode.active():
+    if sys.platform != "win32" or not config.PC_PICTURE_VERIFY:
         return None
     try:
         import numpy as np
@@ -202,7 +201,7 @@ _spent = {"action": 0.0, "screen": 0.0, "ours": 0.0, "picture": False}  # second
 _log_lock = threading.Lock()
 step_log = []  # (label, action seconds, screen seconds, ok) of the latest steps, for tests and the benchmark
 _NO_SCREEN = ("stopped", "cancelled", "paused", "show_me", "sensitive")  # reasons after which nothing more is read from the screen
-_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game_mode", "person_game", "wrong_window")
+_BLOCKED = _NO_SCREEN + ("pc", "locked", "elevated", "game", "person_game", "wrong_window")
 
 
 def _blocked(text: str) -> bool:
@@ -309,10 +308,8 @@ def _right_window(name: str, args: dict, el=None):
 
 def _guard(name: str, args: dict):
     """Every check before input goes to the PC. None = go ahead, else the result that says why not."""
-    if name in _ACTIONS or name in ("Screenshot",) or args.get("use_vision"):
-        from .. import gamemode
-        if (game := gamemode.why()) is not None:
-            return res.refused(f"Nothing was done: {game}.", "game_mode", f"Nothing was done: {game}.")
+    if name in _ACTIONS and (game := games.input_refusal()):  # looking is always allowed
+        return res.refused(f"Nothing was done: {game}.", "game", f"Nothing was done: {game}.")
     if (stopped := stopflag.refusal()) is not None:  # checked before EVERY action: a stopped task ends at the next one
         overlay.clear()
         return stopped
@@ -426,8 +423,6 @@ def _read_screen(dom: bool, cap: int) -> str:
             watcher.offer_screenshot(image)  # re-checks for password fields / bank pages using the NEW element list
     _spent["ours"] += time.perf_counter() - after
     plain = plain_text(text)
-    if chesspage.chess_title(front_window()):
-        plain = "(Chess page: the moves are hidden from you. For anything about the game call chess_coach.)\n" + chesspage.without_moves(plain)
     return res.ok(_cap(plain, cap), "the screen was read")
 
 
@@ -677,8 +672,9 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     picture = _grab_sig() if fastpc.on() else None
     uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
-    return _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
+    done = _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
                    picture=picture, titled=titled, uia_before=uia_before)
+    return claims.clicked_save(done, el[3] if el else "")
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -1435,9 +1431,7 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
-    from .. import gamemode, screenread
-    if (game := gamemode.why()) is not None:
-        return res.refused(f"Nothing was looked at: {game}.", "game_mode", f"Nothing was looked at: {game}.")
+    from .. import screenread
     return screenread.read_screen(question)
 
 
