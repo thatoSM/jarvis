@@ -15,6 +15,7 @@ RATE, FRAME = 16000, 160  # the canceller works in steps of 10 ms
 VOICED = 0.6  # the voice detector's score that counts as speech
 START = 3  # 32 ms pieces of speech in a row before it counts as you
 BEFORE = 4  # 128 ms blocks sent along from before that, so your first word is whole
+CUT_AFTER = 13  # 32 ms pieces in a row (0.4 s) that stop him on this PC with headphones: a cough or a click is shorter
 AFTER = 8  # quiet blocks (about 1 s) sent after it, so Google hears that you have finished
 
 
@@ -23,6 +24,8 @@ class TalkOver:
 
     def __init__(self, vad, canceller=None):
         self.vad, self.apm = vad, canceller or _canceller()
+        self.headphones = False  # his voice cannot reach the microphone
+        self.cut_now = False  # you have been talking long enough over him
         self.leaks = 0  # times his own words came back as yours
         self._far, self._near, self._clean = deque(maxlen=200), np.empty(0, np.int16), np.empty(0, np.int16)
         self._rest = np.empty(0, np.int16)
@@ -56,6 +59,7 @@ class TalkOver:
         Else None: send the block itself. `lift`: how much the PC's own ears lift this microphone."""
         clean = self._cancel(block)
         if not talking:
+            self.cut_now = False
             self._before.clear()
             self._run = self._after = 0
             return None
@@ -64,6 +68,7 @@ class TalkOver:
         for i in range(0, len(loud) - 511, 512):
             self._run = self._run + 1 if float(self.vad.process(loud[i:i + 512])) >= VOICED else 0
             voiced = voiced or self._run >= START
+            self.cut_now = self.cut_now or self._run == CUT_AFTER
         if voiced:
             out, self._after = [*self._before, clean], AFTER
             self._before.clear()
@@ -89,7 +94,10 @@ def headphones() -> bool:
 
 def talk_over(vad):
     """The one a conversation uses: without echo removal when you wear headphones."""
-    return TalkOver(vad, canceller=(lambda far, near: near) if headphones() else None)
+    worn = headphones()
+    talk = TalkOver(vad, canceller=(lambda far, near: near) if worn else None)
+    talk.headphones = worn
+    return talk
 
 
 def _canceller():

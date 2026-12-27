@@ -111,6 +111,43 @@ def unclear(text: str) -> bool:
     return not is_yes(text) and not says_no(text)
 
 
+# a reply made only of these is read here, at once; anything else is put to the model
+_PLAIN = YES | NO | {"do", "it", "go", "ahead", "thanks", "thank", "you", "that", "is", "fine"}
+ANSWER_QUESTION = (
+    "A voice assistant asked a person for permission to do something, and the person replied. Does the reply mean yes? Answer one "
+    "word: yes, no or unclear. yes = they want it done, in any words, slang or language. no = they do not want it done, or want "
+    "something else done instead. unclear = the reply is not about the question, is talk between other people, or you cannot tell. "
+    "When in doubt, answer unclear.")
+_judge = None  # main.py sets it: (question, reply) -> True, False or None
+
+
+def set_judge(fn) -> None:
+    global _judge
+    _judge = fn
+
+
+def answer_input(question: str, words: str) -> str:
+    return f'The assistant asked: "{question[:300]}"\nThe person replied: "{words.strip()[:300]}"\nDoes the reply mean yes?'
+
+
+def meaning(question: str, text: str):
+    """True = yes, False = no, None = neither. Any wording counts: a reply that is more than a plain yes or no is judged by the model."""
+    words = _plain(text)
+    if not words:
+        return None
+    if insists(text):
+        return True
+    if _judge is not None and not (len(words) <= 4 and set(words) <= _PLAIN):
+        try:
+            verdict = _judge(question, text)
+        except Exception as err:
+            print(f"(could not ask what that answer meant: {type(err).__name__}: {str(err)[:100]})")
+            verdict = None
+        if verdict is not None:
+            return verdict
+    return True if is_yes(text) else False if says_no(text) else None
+
+
 def says_no(text: str) -> bool:
     return bool(set(re.findall(r"[a-z']+", (text or "").lower())) & NO)
 

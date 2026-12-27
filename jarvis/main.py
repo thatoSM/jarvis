@@ -258,9 +258,10 @@ def timer_notifier(speaker):
 
 def text_confirmer(question):
     answer = input(f"Jarvis: {question} (yes/no) ")
-    if confirm.unclear(answer):
-        answer = input("Jarvis: Yes or no? ")
-    return confirm.is_yes(answer)
+    verdict = confirm.meaning(question, answer)
+    if verdict is None:
+        verdict = confirm.meaning(question, input("Jarvis: Yes or no? "))
+    return verdict is True
 
 
 SHORT_ANSWER_SECONDS = 0.8  # "yes", "no", "yes please": too short for a voiceprint to be sure either way
@@ -335,7 +336,8 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
             text = stt.transcribe(audio) if said is None else said  # an answer over the question is already written down
             if who is None or (who.ok and text):
-                if attempt == 1 and confirm.unclear(text) and not correction.parse(text):
+                verdict = None if correction.parse(text) else confirm.meaning(question, text)
+                if attempt == 1 and verdict is None and not correction.parse(text):
                     again = "I did not get that. Yes or no?"
                     print(f"Jarvis: {again}")
                     if speaker:
@@ -361,7 +363,9 @@ def voice_confirmer(listen, stt, speaker, barge=None):
         if correction.parse(text):
             confirm.set_correction(text)  # "no, I said X": this question is a no, and X is handled next
             return False
-        return confirm.is_yes(text)
+        if verdict is None and text:
+            confirm.no_answer("I did not understand the answer")
+        return verdict is True
     return ask
 
 
@@ -389,6 +393,7 @@ def text_loop(brain, speaker, dashboard=None):
     announce_dashboard(dashboard, speaker)
     announce_mode(brain, speaker)
     confirm.set_confirmer(text_confirmer)
+    confirm.set_judge(getattr(brain, "answers_yes", None))
     while True:
         try:
             text = identity.heard(input("You: ").strip())
@@ -413,6 +418,7 @@ def voice_loop(brain, speaker, dashboard=None, captions=None):
     print(f"Whisper ready on {stt.device}. Hold F9 to talk, release to send. Ctrl+C to quit.")
     # For yes/no questions you also answer by holding F9
     confirm.set_confirmer(voice_confirmer(record_while_held, stt, speaker))
+    confirm.set_judge(getattr(brain, "answers_yes", None))
     announce_dashboard(dashboard, speaker)
     announce_mode(brain, speaker)
     while True:
@@ -459,13 +465,14 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
-        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. In a Live conversation just talk over him.")
+        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. In a Live conversation just talk over him (needs headphones, or your voice enrolled).")
     if backchannel:
         backchannel.prepare()
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
     confirm.set_confirmer(voice_confirmer(answer_recorder(listener), stt, speaker, barge))
+    confirm.set_judge(getattr(brain, "answers_yes", None))
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
     announce_mode(brain, speaker)
     # looked up at call time (not captured) so tests can swap reply()
