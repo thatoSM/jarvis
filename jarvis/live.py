@@ -2478,7 +2478,7 @@ class LiveSession:
         words = convo.user_text
         return (config.PC_CONTROL and not convo.camera_asked and (convo.request is None or not convo.request.calls)
                 and not convo.tools_active and bool(_THE_SCREEN.search(words)) and screenread.is_screen_question(words)
-                and any(getattr(t, "__name__", "") == "pc_read_screen" for t in self.tool_list))
+                and any(getattr(t, "__name__", "") == "pc_read_screen" for t in self.tool_list or ()))
 
     def _release(self, player, convo, say):
         """Play the held answer, unless it repeats what this request was already told."""
