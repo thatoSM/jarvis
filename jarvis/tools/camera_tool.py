@@ -32,11 +32,17 @@ def _meant_the_screen():
     return None
 
 
+JUST_ON = 30.0  # seconds after the camera came on during which a question is answered from a still photo
+
+
 def _from_the_live_view(wait: float = 3.0):
     """In a Live conversation he already sees the webcam: no photo and no second request. None = not live."""
     sight = camsight.current()
     if sight is None:
         return None
+    if time.monotonic() - getattr(sight, "_since", float("-inf")) < JUST_ON:
+        sight.asked()
+        return None  # WHY a photo: just switched on, he has twice called the stream black or empty. One still cannot be misread
     before, began = getattr(sight, "_last_sent", None), time.monotonic()
     sight.asked()  # a fresh picture goes now
     until, count = began + wait, getattr(sight, "sent", None)
