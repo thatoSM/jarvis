@@ -5,7 +5,7 @@
              remove them. In the file you can only ADD to them."""
 import re
 
-from . import chesspage, config, gpumanager
+from . import chesspage, config, gpumanager, uia
 
 ASK_DEFAULTS = {
     "delete": "delete, remove, erase, discard, uninstall, empty recycle bin, empty bin, move to trash, format, factory reset",
@@ -125,6 +125,35 @@ def unsaved(title: str) -> bool:
     if re.fullmatch(r"untitled\s*[-–]\s*notepad", (title or "").strip(), re.I):
         return False
     return "close unsaved work" in load()[0] and bool(_UNSAVED.search(title or ""))
+
+
+# programs that keep work in tabs: when Windows cannot list their tabs, closing them is asked about
+_TABBED = re.compile(r"notepad|visual studio code|sublime|\bword\b|\bexcel\b|powerpoint|chrome|\bedge\b|firefox|brave", re.I)
+
+
+def _tab_saved(name: str):
+    """True or False when the tab's own name says whether it is saved, None when it does not."""
+    low = (name or "").strip().lower()
+    if marked_unsaved(low) or re.search(r"(?<!un)modified\.?$|\bunsaved\b", low):
+        return False
+    return True if re.search(r"\bunmodified\.?$", low) else None
+
+
+def unsaved_window(handle, title: str) -> str:
+    """Why closing this whole window could lose work: "" when it cannot. Every tab counts, not only the one in front."""
+    if unsaved(title):
+        return "It has work you have not saved."
+    if "close unsaved work" not in load()[0]:
+        return ""
+    names = uia.tabs(handle) if handle else None
+    if names is None:
+        return "I cannot see its tabs, so it may have work you have not saved." if _TABBED.search(title or "") else ""
+    states = [_tab_saved(n) for n in names]
+    if False in states:
+        return "A tab in it has work you have not saved."
+    if len(names) > 1 and None in states:
+        return f"It has {len(names)} tabs and I cannot tell whether they are all saved."
+    return ""
 
 
 def bank_page(title: str) -> bool:

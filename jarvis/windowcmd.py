@@ -118,7 +118,7 @@ def _close(window):
     if window is None:
         return _say(res.failed, "There is no window in front, so I closed nothing.", "no window", "nothing")
     handle, title = window
-    if myrules.unsaved(title) and (refused := confirm.permission(f"Close {title[:60]}? It has work you have not saved.")) is not None:
+    if (why := myrules.unsaved_window(handle, title)) and (refused := confirm.permission(f"Close {title[:60]}? {why}")) is not None:
         return refused
     if shut(handle):
         actionlog.record(f"closed {title[:40]}", cannot="Open it again yourself.")

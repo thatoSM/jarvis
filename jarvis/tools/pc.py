@@ -999,6 +999,7 @@ def _type_checked(text, x, y, press_enter, clear):
 # ---------- keys ----------
 _DELETE_KEYS = {"delete", "del", "shift+delete", "shift+del", "ctrl+shift+delete", "ctrl+shift+del"}
 _ERASE_KEYS = {"backspace", "ctrl+backspace", "ctrl+x"}  # these delete only inside a document
+_CLOSE_ONE_TAB = {"ctrl+w", "ctrl+f4"}  # the other close keys take every tab with them
 _CLOSE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q"}
 _ENTER_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return", "shift+enter", "ctrl+shift+enter", "alt+enter"}
 
@@ -1033,7 +1034,11 @@ def _key_reason(keys: str):
     if k in _ERASE_KEYS:
         return "delete text you wrote" if fileguard.change_reason(title) else None
     if k in _CLOSE_KEYS:
-        return "close unsaved work" if myrules.unsaved(title) else None
+        if k in _CLOSE_ONE_TAB:
+            return "close unsaved work" if myrules.unsaved(title) else None
+        from .. import windowcmd
+        front = windowcmd._front()
+        return "close unsaved work" if myrules.unsaved_window(front[0] if front else 0, title) else None
     return None
 
 
