@@ -155,3 +155,30 @@ class TimeSaidInWords(unittest.TestCase):
         with mock.patch("datetime.datetime", Clock):
             self.assertTrue(realuse.clock_now(SimpleNamespace(answer="It is twenty-six past three."))[0])
             self.assertFalse(realuse.clock_now(SimpleNamespace(answer="It is twenty past three."))[0])
+
+
+class AJobOnAWebsiteIsOneJob(unittest.TestCase):
+    VIDEO = "Open YouTube and play the most recent Sidemen video."
+
+    def test_a_job_to_do_counts_and_one_quick_action_does_not(self):
+        from jarvis.browser import agent
+        for said in (self.VIDEO, "Go to the Sidemen channel on YouTube and put on their newest video.",
+                     "Go to github.com and download the latest release."):
+            self.assertTrue(agent.web_job(said), said)
+        for said in ("Open YouTube.", "Take me to python.org.", "open YouTube and search cats", "Play this video on youtube"):
+            self.assertFalse(agent.web_job(said), said)
+
+    def test_a_correction_runs_the_first_job_again(self):
+        from jarvis.browser import agent
+        again = agent.corrected_job("No, I wanted you to open their main channel.", [self.VIDEO])
+        self.assertIn(self.VIDEO.rstrip("."), again)
+        self.assertIn("main channel", again)
+        self.assertIsNone(agent.corrected_job("What time is it?", [self.VIDEO]))
+        self.assertIsNone(agent.corrected_job("No, thanks.", ["What time is it?"]))
+
+    def test_a_key_name_is_never_typed_as_text(self):
+        from jarvis.tools import pc
+        for keys in ("ctrl+n", "Ctrl + S", "alt+f4"):
+            self.assertIsNotNone(pc._KEY_NAME.fullmatch(keys), keys)
+        for words in ("blue mango", "C++", "2+2=", "control the lights"):
+            self.assertIsNone(pc._KEY_NAME.fullmatch(words), words)

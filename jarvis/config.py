@@ -329,7 +329,9 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
 
 # not for the small offline model: one more line there pushed its first sentence from 1.6 s to 3.3 s
 CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
-                   " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish.")
+                   " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish."
+                   " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
+                   " Never tell the user to click something you can click yourself.")
 
 
 def system_prompt(local: bool = False, asked: str = "") -> str:

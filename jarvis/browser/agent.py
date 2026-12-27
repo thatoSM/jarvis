@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from .. import config, confirm, stopflag
+from .. import config, confirm, stopflag, winfocus
 from .. import result as res
 from . import engine, guard, lookup, scripts, tools, why
 
@@ -103,10 +103,53 @@ _ACT = re.compile(r"\b(go to|search|look up|find|click|compare|open)\b", re.I)
 _ASKS = re.compile(r"\b(tell me|what|when|who|which|how (?:much|many|old|tall|far|long)|find out|read me|compare)\b", re.I)
 
 
+_PLAYS = re.compile(r"\b(play|put on|watch)\b", re.I)
+_DOES = re.compile(r"\b(click|select|choose|fill (?:in|out)|scroll|download|subscribe|add)\b", re.I)
+# the page you already have open is worked where it is, with the pc_ tools
+_YOURS = re.compile(r"\b(this (?:page|tab|video|one)|my tabs?|on (?:the|my) screen|i (?:have|already have) open)\b", re.I)
+_CORRECTS = re.compile(r"^\W*(?:no\b|not that|that'?s not|wrong\b|i (?:wanted|meant|said|asked))", re.I)
+
+
 def web_job(words: str) -> bool:
-    """A job of several steps on a website that ends in an answer: it goes straight to web_task."""
+    """A job of more than one step on a website, ending in an answer or in an action: it goes straight to web_task.
+    One quick action (open a site, search it, switch tab) stays on the fast path."""
     text = words or ""
-    return bool(_SITE.search(text) and _ACT.search(text) and _ASKS.search(text) and guard.read_only_task(text))
+    if not _SITE.search(text) or _YOURS.search(text):
+        return False
+    if _PLAYS.search(text) or (_ACT.search(text) and _DOES.search(text)):
+        return True
+    return bool(_ACT.search(text) and _ASKS.search(text) and guard.read_only_task(text))
+
+
+def corrected_job(words: str, earlier) -> str | None:
+    """"No, I wanted..." after a website job: the first job again with the correction added. None = not that."""
+    if not _CORRECTS.search(words or ""):
+        return None
+    first = next((said for said in reversed(list(earlier)) if said != words and web_job(said)), None)
+    return f"{first.rstrip(' .')}. Correction from the user: {words}" if first else None
+
+
+def _shown(words: str) -> bool:
+    """Bring Jarvis's window to the front; for something to play, start it and say whether it really is playing."""
+    def job(page):
+        page.bring_to_front()
+        playing = True
+        if _PLAYS.search(words):
+            listing = "youtube.com" in page.url and "/watch" not in page.url and "/shorts/" not in page.url
+            playing = not listing and bool(page.evaluate(
+                "async () => { const v = document.querySelector('video'); if (!v) return false;"
+                " try { await v.play() } catch (e) {} await new Promise(r => setTimeout(r, 1500));"
+                " return !v.paused && v.currentTime > 0 }"))
+        return page.title(), playing
+
+    try:
+        title, playing = engine.on_page(job, 15)
+    except Exception as err:
+        print(f"(could not show Jarvis's own window: {str(err).splitlines()[0][:120]})")
+        return False
+    if title.strip():
+        winfocus.focus(lambda t: title.strip()[:40] in t)
+    return playing
 
 
 def is_lookup(words: str) -> bool:
@@ -293,7 +336,8 @@ def web_task(task: str) -> str:
         if value is not None:
             log(words, "none (saved script)", value.status == res.OK, time.monotonic() - began, "script", value.say)
             return value
-    reads = guard.read_only_task(words) and guard.read_only_task(task)
+    watching = bool(_PLAYS.search(words))
+    reads = guard.read_only_task(words) and guard.read_only_task(task) and not watching  # no rehearsal of something to watch
     if reads and config.BROWSER_REHEARSE and not engine.is_hidden():
         if (value := _rehearse(task, began)) is not None:
             return value
@@ -302,6 +346,9 @@ def web_task(task: str) -> str:
     if ok and quick and steps:
         sentence = _with_source(sentence)
     log(words, model, ok, time.monotonic() - began, "model", sentence)
+    if ok and watching and not _shown(words):
+        return res.partial("NOT PLAYING: the video page is not open and playing. Do not say it is playing; say that it is not.",
+                           "not_playing_yet", say="I got to the page, but the video is not playing.")
     if not ok:
         return res.failed(f"The job failed. Tell the user plainly that it failed: {sentence}. Anything from your own knowledge must start with 'From memory'.", "task_failed", "the model's report",
                           f"I could not do that. {sentence}"[:300])

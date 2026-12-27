@@ -2871,13 +2871,16 @@ class LiveSession:
     def _route(self, req, fc):
         """A several-step web job asked for with a single tool goes to web_task, in your own words."""
         steps = ("web_open", "web_click", "web_type", "web_press", "web_look", "open_website")
+        if (again := web_agent.corrected_job(req.words, [you for you, _him in self._history])) is not None:
+            req.words = again  # "No, I wanted...": the first website job again, with what you added
         if (fc.name in (*steps, "web_task", "web_search") and "web_lookup" in self.tools and features.on("agent")
                 and (found := web_lookup.lookup_job(req.words))):  # only reading: one plain lookup, no agent
             if any(name == "web_lookup" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: only a lookup: web_lookup instead of {fc.name})")
             return SimpleNamespace(name="web_lookup", args={"site": found[0], "search": found[1], "question": req.words}, id=fc.id)
-        if fc.name in steps and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
+        by_hand = ("pc_steps", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_use", "pc_look")  # not for a website job: they go by mouse position
+        if fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
             if any(name == "web_task" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: a job of several steps: web_task instead of {fc.name})")

@@ -883,6 +883,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         press_enter: True to press Enter after typing.
         clear: True to wipe the field first.
     """
+    if _KEY_NAME.fullmatch(text):
+        return res.failed(NOT_TEXT, "bad_arguments")
     before = _before_shot()
     field = element_at(x, y)
     # clear=True in a document has already asked its own question
@@ -1345,6 +1347,10 @@ def _ctrl_n_would_replace(handle, title: str) -> bool:
     return bool(handle) and not title.startswith("Untitled") and uia.tabs(handle) == []
 
 
+_KEY_NAME = re.compile(r"\s*(?:(?:ctrl|control|alt|shift|win)\s*\+\s*)+(?:[a-z0-9]|f\d{1,2}|tab|enter|esc|delete|backspace|home|end|left|right|up|down)\s*", re.I)
+NOT_TEXT = "I did not type: that is the name of a key press, not words. Use pc_press for it."
+
+
 def _spare_the_document(keys: str):
     """ctrl+n in a Notepad without tabs: a second window instead, so the document stays. None for any other key press."""
     if _norm_keys(keys) != "ctrl+n" or "notepad" not in (aim() + front_window()).lower():
@@ -1359,6 +1365,8 @@ def _front_window_refusal(window: str, text: str):
     """Bring the window to the front and check it is safe to type there. A refusal text, or None."""
     if not window.strip() or not text:
         return res.failed("Say which window and what to type.", "bad_arguments")
+    if _KEY_NAME.fullmatch(text) and not _NEW_TAB.fullmatch(window):
+        return res.failed(NOT_TEXT, "bad_arguments")
     window = "Notepad" if _NEW_TAB.fullmatch(window) else window
     if window.strip().lower() in ("search", "windows search"):
         return None  # typed by winsearch, which never presses Enter here
