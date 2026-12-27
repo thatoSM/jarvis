@@ -1508,9 +1508,12 @@ def pc_type_window(window: str, text: str) -> str:
         return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
     if title.strip().lower() == "calculator":
         keys = calculator_keys(text)
-        if keys[:1] in ("+", "*", "/"):  # WHY: the sum is cleared first, so "+8=" showed 8 and was told as the answer
-            return res.failed("I typed nothing. Give the whole sum, with the number you mean in front, like '42+8='.", "bad_arguments")
-        winsearch.press("esc")  # clear an old sum, or it would be added to
+        # WHY: "+8=" means "add to what is showing"; clearing first showed 8 and it was told as the answer
+        if keys[:1] in ("+", "*", "/"):
+            if not any(figures.numbers(uia.display(winfocus.front()) or "")):
+                return res.failed("Nothing is showing to add to, so call again with the whole sum, like '42+8='.", "bad_arguments")
+        else:
+            winsearch.press("esc")  # clear an old sum, or it would be added to
         winsearch.type_text(keys)
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
