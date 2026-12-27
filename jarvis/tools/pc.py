@@ -1122,7 +1122,8 @@ def _key_proof(keys, sent, title: str, copies):
         now = sight.foreground_title()
         if k == "ctrl+s" and myrules.marked_unsaved(title) and now and not myrules.marked_unsaved(now):
             if "save" in now.lower():
-                return res.partial("A Save window opened: nothing is saved yet. It needs a name.", "needs_name", say="It needs a name before I can save it.")
+                return res.partial("A Save window opened: nothing is saved yet. It needs a name: pc_type_window with window 'Save As' and the name, "
+                                   "then pc_press 'enter' with target 'Save As'.", "needs_name", say="It needs a name before I can save it.")
             return res.ok("Saved: the unsaved mark is gone from the title.", "the unsaved mark is gone")
         if time.monotonic() >= end:
             break
@@ -1401,6 +1402,8 @@ def pc_type_window(window: str, text: str) -> str:
     if _NEW_TAB.fullmatch(window):
         if (wrong := _new_notepad_tab()) is not None:
             return wrong
+        if not text.strip():
+            return res.ok("A new empty Notepad is in front.", "an empty Notepad is in front")  # a space typed "to make the tab" left it marked unsaved
         window = "Notepad"
     title = sight.foreground_title()
     if not _named(window)(title):
