@@ -44,7 +44,7 @@ _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn'
 _DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed)\b|n't\b|"
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
-                            r"i am (?:listening|ready)|i stopped)\b", re.I)
+                            r"i am (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
 _FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
 
 
