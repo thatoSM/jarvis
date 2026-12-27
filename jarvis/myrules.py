@@ -155,6 +155,9 @@ def unsaved_window(handle, title: str) -> str:
         return "It has work you have not saved."
     if "close unsaved work" not in load()[0] or not _DOCUMENTS.search(title or ""):
         return ""
+    from . import savecheck
+    if why := savecheck.doubt(handle, title):
+        return why
     if not _TABBED.search(title or ""):
         return ""  # no document tabs (Paint's "Home" and "View" are not documents); its own "save?" box still guards the work
     names = uia.tabs(handle) if handle else None

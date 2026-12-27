@@ -306,3 +306,36 @@ class TextSavedInTheNamedFileIsNotLost(unittest.TestCase):
             self.assertIsNone(saved_as_asked([folder]))
             Path(folder, "game.txt").write_text("Do not lose this", encoding="utf-8")
             self.assertEqual(saved_as_asked([folder]).name, "game.txt")
+
+
+class NotepadClosesSilentlyOnlyWhenTheDiskHasItsText(unittest.TestCase):
+    """27 December: "saved and closed", with nobody having looked at the file."""
+
+    def reason(self, title, text, files=()):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from jarvis import myrules, savecheck, uia
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, "Documents").mkdir()
+            for name, held in files:
+                Path(home, "Documents", name).write_text(held, encoding="utf-8")
+            with mock.patch.object(savecheck, "folders", lambda: [Path(home, "Documents")]), \
+                    mock.patch.object(uia, "text_area", lambda handle: None if text is None else {"text": text}), \
+                    mock.patch.object(uia, "tabs", lambda handle: ["game"]):
+                return myrules.unsaved_window(5, title)
+
+    def test_no_file_means_he_asks(self):
+        self.assertIn("saved", self.reason("game - Notepad", "do not lose this"))
+
+    def test_a_file_with_other_text_means_he_asks(self):
+        self.assertIn("saved", self.reason("game - Notepad", "do not lose this", [("game.txt", "old level")]))
+
+    def test_the_file_holds_the_text_so_it_just_closes(self):
+        self.assertEqual(self.reason("game - Notepad", "do not lose this\r\nline two", [("game.txt", "do not lose this\nline two")]), "")
+
+    def test_an_empty_notepad_just_closes(self):
+        self.assertEqual(self.reason("Untitled - Notepad", ""), "")
+
+    def test_other_programs_are_not_read(self):
+        self.assertEqual(self.reason("Calculator", "8"), "")

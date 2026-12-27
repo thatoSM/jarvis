@@ -658,6 +658,11 @@ def _click_risk(x, y, button="left", double=False):
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
     if category := myrules.asks_for(el[3]):
         return f"that is the '{el[3]}' button, which would {category}"
+    if re.fullmatch(r"(?i)\s*(?:close|close tab|exit)(?:\s*\(.*\))?\s*", el[3] or ""):  # the X does what alt+f4 does
+        from .. import windowcmd
+        front = windowcmd._front()
+        if front and myrules.unsaved_window(front[0], front[1]):
+            return f"that is the '{el[3]}' button, which would close unsaved work"
     return None
 
 
@@ -1065,9 +1070,10 @@ def _key_reason(keys: str):
     if k in _ERASE_KEYS:
         return "delete text you wrote" if fileguard.change_reason(title) else None
     if k in _CLOSE_KEYS:
+        from .. import savecheck, windowcmd
         if k in _CLOSE_ONE_TAB:
-            return "close unsaved work" if myrules.unsaved(title) else None
-        from .. import windowcmd
+            front = windowcmd._front()
+            return "close unsaved work" if myrules.unsaved(title) or savecheck.doubt(front[0] if front else 0, title) else None
         front = windowcmd._front()
         return "close unsaved work" if myrules.unsaved_window(front[0] if front else 0, title) else None
     return None
