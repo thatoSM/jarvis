@@ -65,8 +65,10 @@ class NoFalseDone(unittest.TestCase):
     def test_a_real_save_step_may_be_said(self):
         for name, args, result in (("pc_press", {"keys": "ctrl+s"}, res.ok("Saved.", "the unsaved mark is gone")),
                                    ("pc_use", {"control": "Save"}, res.ok("Check: VERIFIED.", "the screen changed")),
-                                   ("pc_steps", {"steps": ["click File", "press ctrl+s"]}, res.ok("All done.", "each step was sent"))):
+                                   ("pc_steps", {"steps": ["click File", "click Save"]}, res.ok("All done.", "each step was sent"))):
             self.assertEqual(claims.unproven(ran("save it", (name, args, result)), "Your work has been saved."), "", name)
+        sent = res.ok("All done.", "each step was sent")  # ctrl+s went out, but nothing showed that it saved
+        self.assertEqual(claims.unproven(ran("save it", ("pc_steps", {"steps": ["press ctrl+s"]}, sent)), "Your work has been saved."), "save")
         for name, args in (("pc_use", {"control": "Don't save"}), ("pc_use", {"control": "Save as"}), ("pc_press", {"keys": "alt+f4"})):
             req = ran("close it", (name, args, res.ok("Check: VERIFIED.", "the screen changed")))
             self.assertEqual(claims.unproven(req, "Your work has been saved."), "save", str(args))

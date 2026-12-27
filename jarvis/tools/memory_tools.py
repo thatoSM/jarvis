@@ -1,5 +1,5 @@
 """Tools for long-term facts. They only touch the SQLite database, never the system."""
-from .. import config, confirm, memory, mistakes, pagetext, request
+from .. import config, confirm, heardnames, memory, mistakes, pagetext, request
 from .. import result as res
 from ..confirm import destructive
 
@@ -47,12 +47,27 @@ def learn_correction(about: str, wrong: str, right: str) -> str:
     if request.refused_for_safety(mistakes.said(about)):
         return res.refused("NOT SAVED: that was a safety rule, and a correction never changes one. Do not do it now either.", "safety_rule",
                            "That is a safety rule, so it stays as it is.")
+    # WHY: "Open Jaws" was learned for good from one bad hearing of "Jarvis"
+    if word := heardnames.misheard(right, f"{about} {wrong}") or _other_name(right):
+        return res.failed(f"NOT SAVED: {word!r} sounds like a name I misheard. Ask the user which name they meant; do not open anything yet.",
+                          "misheard", say="I may have misheard that name, so I did not learn it. Which name did you mean?")
     try:
         mistakes.save(req.words, about, wrong, right)
     except OSError as err:
         return res.failed(f"Not saved: {err}", "not_saved", say="I could not save that correction.")
     return res.ok("Saved for next time. Now put it right, if that is still wanted.", "written to the corrections file",
                   say="Got it. I will remember that.")
+
+
+def _other_name(right: str) -> str:
+    """The lesson's name as this PC did not hear it: its own ears are asked too, when there are any."""
+    try:
+        mine = confirm.second_hearing()
+    except Exception as err:
+        print(f"(second hearing check failed: {err})")
+        return ""
+    fixed = heardnames.correct(right, mine) if mine else right
+    return right if fixed != right else ""
 
 
 def recall_facts(query: str = "") -> str:

@@ -1060,8 +1060,10 @@ def pc_press(keys: str) -> str:
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
     uia_before = fastpc.click_before() if fastpc.on() and check else None
-    title, copies = sight.foreground_title(), winapi.clipboard_count()
-    done = _finish("press " + keys.strip(), _key_proof(keys, _do_press(keys), title, copies), before=before, check=check, picture=picture, uia_before=uia_before)
+    sent = res.of(_press_and_prove(keys))
+    proof = sent.checked if sent.status == res.OK and _norm_keys(keys) in _CLOSE_KEYS else ""
+    check = check and sent.status == res.OK  # a "save your work?" box also changes the screen: that is not a close
+    done = _finish("press " + keys.strip(), sent, before=before, check=check, picture=picture, uia_before=uia_before, confirmed=proof)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()
@@ -1092,6 +1094,46 @@ def _key_proof(keys, sent, title: str, copies):
     if k == "ctrl+s":
         return res.unconfirmed("I pressed save, but nothing shows whether it saved. Do not say it is saved.", "cannot_tell", say="I pressed save, but I can't check that it saved.")
     return res.unconfirmed("Nothing new is on the clipboard: probably nothing was selected.", "no_change", say="Nothing was copied.")
+
+
+def _windows_like(title: str) -> int:
+    """How many other windows of the same program are open, by the name at the end of the title."""
+    program = re.split(r"\s[-\u2013\u2014]\s", title)[-1].strip().lower()
+    return sum(t.lower().endswith(program) for _h, t in winfocus.windows()) if program else 0
+
+
+def _close_proof(keys, sent, handle, title: str, tabs_before):
+    """A closing key is only "closed" once the window or the tab is really gone. `sent` unchanged for other keys, and off Windows."""
+    k = _norm_keys(keys)
+    if handle is None or res.bad(sent) or k not in _CLOSE_KEYS:
+        return sent
+    name = title.lstrip("*")[:60] or "the window"
+    end = time.monotonic() + PROOF_WAIT * 1.5
+    while True:
+        gone = not winfocus.exists(handle)
+        if not gone and k != "alt+f4":  # one tab: fewer tabs, or another title where Windows gives no list
+            tabs_now = uia.tabs(handle) if tabs_before else None
+            gone = len(tabs_now) < len(tabs_before) if tabs_now else sight.foreground_title() not in ("", title)
+        if gone:
+            break
+        if time.monotonic() >= end:
+            return res.unconfirmed(f"I sent the close key, but {name} is still open. Do not say it is closed.", "still_open",
+                                   say=f"{name} is still open.")
+        time.sleep(0.05)
+    others = _windows_like(title) if k == "alt+f4" else 0
+    if others:
+        more = f"Closed {name}. {others} more window{'s are' if others > 1 else ' is'} still open in the same program."
+        return res.ok(more, "the window is gone", say=more)
+    return res.ok(f"Closed {name}.", "the window is gone" if k == "alt+f4" else "the tab is gone", say=f"Closed {name}.")
+
+
+def _press_and_prove(keys):
+    """Send the keys, then look for the proof that fits them: clipboard, unsaved mark, or the window or tab being gone."""
+    title, copies = sight.foreground_title(), winapi.clipboard_count()
+    closing = _norm_keys(keys) in _CLOSE_KEYS
+    handle = winfocus.front() if closing else None
+    tabs_before = uia.tabs(handle) if handle is not None else None
+    return _close_proof(keys, _key_proof(keys, _do_press(keys), title, copies), handle, title, tabs_before)
 
 
 def _do_press(keys) -> str:
@@ -1586,6 +1628,7 @@ pc_steps.give_up_seconds = 120  # a long job, yes/no questions included
 
 def _run_steps(steps, parsed):
     before_batch, done, clicked = _shot, [], None
+    saved, unsure = False, ""  # what a ctrl+s step could prove
 
     def stop(i, why):
         text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
@@ -1612,7 +1655,11 @@ def _run_steps(steps, parsed):
             result = _step_type(found, a["text"]) if kind == "type" else _step_click(found, "right" if kind == "rightclick" else "left", kind == "doubleclick")
             clicked = found if kind == "click" else None
         elif kind == "press":
-            result = _step_press(a["keys"])
+            result = res.of(_step_press(a["keys"]))
+            if _norm_keys(a["keys"]) == "ctrl+s":
+                saved = result.checked == "the unsaved mark is gone"
+                if result.status == res.UNCONFIRMED:  # no proof either way: the job goes on, and says so at the end
+                    unsure, result = "I can't check that it saved.", res.ok(str(result), "sent")
         elif kind == "scroll":
             result = _do_scroll(a["direction"], a["amount"])
         elif kind == "wait":
@@ -1632,8 +1679,16 @@ def _run_steps(steps, parsed):
     changing = [(k, a) for k, a in parsed if k in ("click", "doubleclick", "rightclick", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
     retry = _safe_retry(clicked[0], clicked[1], "left", False, element_at(clicked[0], clicked[1])) if clicked else None
-    return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
-                   before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    report = f"All {len(parsed)} steps done: " + "; ".join(done) + "."
+    if unsure:
+        said = f"I did the steps, but {unsure}"
+        outcome = res.partial(f"{report} But {unsure} Do not say it is saved.", "save_unproved", say=said)
+    else:
+        outcome = res.ok(report, "each step was sent")
+    finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    if saved:
+        res.of(finished).save_step = True
+    return finished
 
 
 # One step of a job: the same checks and the same yes/no as when that tool is called alone. Only the screen read after it is left out.
@@ -1665,7 +1720,9 @@ def _step_press(keys):
         return no
     if _key_needs_question(keys) and (no := confirm.permission(_key_question(keys))) is not None:
         return no
-    return fileguard.replaces(keys) and _keep_selection() or _do_press(keys)
+    if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
+        return no
+    return _press_and_prove(keys)
 
 
 def _bring(window: str):

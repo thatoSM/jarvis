@@ -250,7 +250,12 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
         pc.wait_for_change(pc._pic_now, 0.3)
     if original:
         switch_to(original)
+    left = read_tabs() if closed else []
+    kept = closed - max(0, len(tabs) - len(left)) if left else 0  # close keys sent that took no tab away
+    closed -= max(0, kept)
     report = f"Closed {closed} tab{'' if closed == 1 else 's'}."
+    if kept > 0:
+        report += f" {kept} of them {'is' if kept == 1 else 'are'} still open."
     if meant:
         report += " " + " ".join(meant)
     if missing:
@@ -261,7 +266,7 @@ def close(wanted, front_title: str = "", tabs=None) -> str:
         report += " " + " ".join(unclear)
     if stuck:
         report += " I could not switch to " + ", ".join(stuck) + ", so I left it open."
-    if not missing and not stuck:
+    if not missing and not stuck and kept <= 0:
         return res.ok(report, "each tab was in front when its close key was sent")
     if closed:
         return res.partial(report, "some_tabs_left", "the tab list", say=report)
@@ -282,12 +287,63 @@ def _count(names) -> int:
     return 0
 
 
+_ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
+_POSITION = re.compile(r"^(?:the )?(?:tab (?:number )?)?(?P<which>second[ -](?:to[ -])?last|next[ -]to[ -]last|last|\d{1,2}(?:st|nd|rd|th)?|"
+                       + "|".join(_ORDINALS) + r")(?: (?P<many>\d|two|three|four|five))?(?: (?:tab|one)s?)?$")
+
+
+def positions(name: str, count: int) -> list:
+    """Where in the row (0 = the left end) a name like "first", "3" or "last two tabs" points; [] when it is not a place."""
+    found = _POSITION.match(_plain(name))
+    if not found:
+        return []
+    which, many = found["which"], found["many"]
+    n = int(many) if many and many.isdigit() else _NUMBERS.get(many, 1)
+    if which == "last":
+        return list(range(max(0, count - n), count))
+    if which.endswith("last"):
+        return [count - 2] if count > 1 else []
+    at = _ORDINALS.get(which) or int(re.match(r"\d+", which)[0])
+    if many:  # "first two"
+        return list(range(min(n, count))) if at == 1 else []
+    return [at - 1] if 1 <= at <= count else []
+
+
+def _close_at(tabs, places) -> str:
+    """Close the tabs at these places, from the right so the others do not move, and count them in the tab list after."""
+    titles = [_name(tabs[i]) for i in places]
+    unsaved = [t for t in titles if pc._unsaved_risk(t)]  # closing a saved tab is not on the ASK FIRST list
+    if unsaved and (refused := permission(f"These may have text you have not saved: {', '.join(t[:30] for t in unsaved)}. Close {len(places)} tabs?")) is not None:
+        return refused
+    sent = 0
+    for at in sorted(places, reverse=True):
+        if stopflag.refusal() is not None:
+            break
+        now = read_tabs()
+        title = _name(tabs[at])
+        if at < len(now) and _name(now[at]) == title and _select(at, title) and not pc._blocked(pc._call("Shortcut", {"shortcut": "ctrl+w"})):
+            sent += 1
+            pc.wait_for_change(pc._pic_now, 0.3)
+    return _closed_report(tabs, sent, len(places))
+
+
+def _closed_report(before, sent: int, wanted: int) -> str:
+    """"Closed N tabs" counts what is gone from the tab list, not the close keys that were sent."""
+    left = read_tabs()
+    closed = min(sent, max(0, len(before) - len(left))) if left else sent  # no list at all: the window went with its last tab
+    report = f"Closed {closed} tab{'' if closed == 1 else 's'}."
+    if closed == wanted:
+        return res.ok(report, "the tab list got shorter")
+    report += f" {wanted - closed} of them {'is' if wanted - closed == 1 else 'are'} still open."
+    return (res.partial if closed else res.failed)(report, "some_tabs_left", "the tab list", say=report)
+
+
 def pc_tabs(action: str, names: list[str] = None) -> str:
     """Work with browser tabs by name, also tabs that are not in front. Give EVERY tab name in ONE call.
 
     Args:
         action: 'close' (the named tabs), 'switch' (go to the first named tab), 'close_right' (close every tab to the right of the one in front), 'close_last' (close the last N tabs at the end of the row: names=['3']), 'close_duplicates', or 'reopen' (the last closed tab).
-        names: Words from the tab titles, for example ['Speedtest', 'GitHub'].
+        names: Words from the tab titles, for example ['Speedtest', 'GitHub'], or places in the row: ['first'], ['second'], ['3'], ['last'], ['last two'].
     """
     action, names = (action or "").strip().lower(), [n for n in as_list(names) if n.strip()]
     if (stopped := stopflag.refusal()) is not None:
@@ -301,10 +357,20 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
         return result if pc._blocked(result) else res.ok("Reopened the last closed tab.", "the reopen key was sent")
     if action in ("close", "switch") and not names:
         return res.asked("Tell me which tabs, for example 'Gmail'.")
+    tabs = read_tabs() if action != "close" or any(positions(n, 99) for n in names) else None
     if action == "close":
-        return close(names)
-    tabs = read_tabs()
+        if tabs:
+            places = [positions(n, len(tabs)) for n in names]
+            if all(places):
+                return _close_at(tabs, sorted({i for p in places for i in p}))
+        return close(names, tabs=tabs)
     if action == "switch":
+        # a title that says it wins over a place: a tab really called "First" is still found by name
+        if tabs and (not matches(tabs, names[0]) or names[0].strip().isdigit()) and (at := positions(names[0], len(tabs))):
+            title = _name(tabs[at[0]])
+            if _select(at[0], title):
+                return res.ok(f"Switched to tab {at[0] + 1} of {len(tabs)}: {title}.", "the window title", say=f"Switched to {title[:60]}.")
+            return res.failed(f"I could not switch to tab {at[0] + 1}.", "not_switched", "the window title")
         hit, heard_as = matches(tabs, names[0]), ""
         if not hit:
             title, maybe = closest(tabs, names[0])
@@ -326,7 +392,7 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
             count = _count(names)
             if not count:
                 return res.asked("How many tabs from the end should I close?")
-            extra = [_name(e) for e in tabs[-count:]]
+            return _close_at(tabs, list(range(max(0, len(tabs) - count), len(tabs))))
         else:
             # only the tabs you named. A site's name beside another name ("Beta Squad", "YouTube") does not widen it.
             wanted = [n for n in names if _plain(n) not in ("youtube", "google", "github", "chrome")] or names
@@ -349,8 +415,5 @@ def pc_tabs(action: str, names: list[str] = None) -> str:
             if _select(same[-1], title) and not pc._blocked(pc._call("Shortcut", {"shortcut": "ctrl+w"})):
                 closed += 1
                 pc.wait_for_change(pc._pic_now, 0.3)
-        report = f"Closed {closed} tab{'' if closed == 1 else 's'}."
-        if closed == len(extra):
-            return res.ok(report, "each tab was in front when its close key was sent")
-        return (res.partial if closed else res.failed)(report, "some_tabs_left")
+        return _closed_report(tabs, closed, len(extra))
     return res.failed("Say close, switch, close_right, close_last, close_duplicates or reopen.", "bad_arguments")

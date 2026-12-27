@@ -2,7 +2,7 @@
 The model's words are checked here against the tool record, never against what it says it did."""
 import re
 
-from . import config
+from . import config, winapi
 
 _KINDS = {"save": r"saved", "note": r"noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
@@ -20,6 +20,13 @@ _CLAIM = re.compile(
 _NOT = re.compile(r"\b(?:not|never|nothing|no)\b|n't\b|\b(?:should|shall|would|will|can|could|may) I\b|\bif\b", re.I)
 _ASKS_WRITE = re.compile(r"\b(save|note|remember|update|remove|delete|forget|erase|send|type|write|open|close)\b", re.I)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
+# "Notepad is closed", "both windows have been closed": no "I" in them, and still a claim about the job
+_SHUT = re.compile(r"\b(?:tabs?|windows?|notepads?|browser|app|it|that|chrome|edge|brave|youtube|calculator|file)\b[^.!?]{0,30}?"
+                   r"(?:\b(?:is|are)(?: now| both)? closed\b(?! (?:on|for)\b)|\b(?:has|have) been closed\b)|^\W*closed\b(?=\W*(?:$|the\b|both\b|all\b|it\b))", re.I)
+# "is now playing", "I've selected their most recent video": only sound coming out of the PC backs these
+_PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|that)(?:'s| is)(?: now)? playing\b|^\W*playing\b(?! (?:chess|a game|games)\b)"
+                      r"|\bI(?:'m| am|'ve| have)?(?: now| just| successfully)? (?:played|playing|started playing)\b"
+                      r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|started|clicked|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode)\b", re.I)
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
@@ -28,10 +35,9 @@ _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_note
 _BUT_FAILED = re.compile(r"\bbut\b.*(?:\bcould not\b|\bcouldn't\b|\bdid not\b|\bdidn't\b|\bfailed\b)", re.I)
 _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when did|why did) (?:you|we)\b", re.I)
 _PAST = re.compile(r"\b(?:earlier|before|already)\b", re.I)
-_SAVE_KEYS = re.compile(r"\b(?:press|keys?)\b.*ctrl\s*\+\s*s\b|^ctrl\s*\+\s*s$", re.I)
 _SAVE_BUTTON = re.compile(r"^\W*(?:(?:double|right)?click )?&?save(?: (?:changes|file|settings|now|all))?(?:\s*\(.*\))?\W*$", re.I)
 UNSURE = "I tried, but I can't confirm it worked."
-LINES = {"act": UNSURE, "save": UNSURE, "note": UNSURE, "remove": UNSURE, "send": UNSURE,
+LINES = {"play": "I can't hear anything playing, so I can't say it started.", "shut": UNSURE, "act": UNSURE, "save": UNSURE, "note": UNSURE, "remove": UNSURE, "send": UNSURE,
          "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
 
 
@@ -70,18 +76,16 @@ _HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "p
 
 
 def is_save(name: str, args: dict, result) -> bool:
-    """True when this working tool call really saved something: ctrl+s that showed, or a Save button."""
+    """True when this working tool call really saved something: the unsaved mark went, or a Save button was clicked."""
     if getattr(result, "status", "") != "ok":
         return False
     if result.checked == "the unsaved mark is gone":
         return True
     args = args or {}
-    if name == "pc_press":
-        return bool(_SAVE_KEYS.search(str(args.get("keys", ""))))
     if name == "pc_use":
         return not args.get("text") and bool(_SAVE_BUTTON.match(str(args.get("control", ""))))
-    if name == "pc_steps":
-        return any(_SAVE_KEYS.search(s) or ("click" in s.lower() and _SAVE_BUTTON.match(s)) for s in map(str, args.get("steps") or ()))
+    if name == "pc_steps":  # a ctrl+s step is marked by pc_steps itself, only when it was proved
+        return any("click" in s.lower() and _SAVE_BUTTON.match(s) for s in map(str, args.get("steps") or ()))
     return False
 
 
@@ -128,15 +132,25 @@ def unproven(req, text: str, words: str = "") -> str:
     for sentence in _SENTENCES.split((text or "").strip()):
         if _later(sentence, here):
             return "later"
+        playing = _PLAYING.search(sentence)
+        if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
+            if not winapi.sound_playing():
+                return "play"
+            continue
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
         if not match:
             match = _DID.search(sentence)
             kind = "act" if match else ""
+        if not match:
+            match = _SHUT.search(sentence)
+            kind = "shut" if match else ""
         if not kind or sentence.rstrip().endswith("?") or _NOT.search(sentence[:match.end()]):
             continue
         past = (asked_past or bool(_PAST.search(sentence))) and not re.search(r"\bagain\b|\bjust now\b", sentence, re.I)
-        if kind != "act":
+        if kind == "shut":
+            backed = _backed(_HOW["clos"], acts, past, asked_past)
+        elif kind != "act":
             backed = _backed(_DOERS[kind], acts, past)
         elif match[0].lower().strip(" .!").endswith("done"):  # "Done." is about the job in hand: its newest action worked
             backed = bool(acts) and acts[-1][1] == "ok"
@@ -149,7 +163,7 @@ def unproven(req, text: str, words: str = "") -> str:
 
 def line(req, kind: str) -> str:
     """What is said instead of an unbacked claim: what failed, when something did."""
-    if kind != "later" and req is not None:
+    if kind not in ("later", "play") and req is not None:
         for name, result in reversed(req.results):
             if name not in _LOOKING and result.status in ("failed", "partial", "refused", "unconfirmed"):
                 return result.say

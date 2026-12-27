@@ -4,6 +4,7 @@ The board is read as text where chesspage.py can (your Spar page, Lichess, Chess
 of the screen is read into a position instead. A game against a real person is always refused, and nothing here ever
 clicks, types or moves a piece."""
 import json
+import re
 import sys
 
 from .. import chesspage, sight, stockfish as engine, uia, winfocus
@@ -39,6 +40,63 @@ def _picture():
     return screenread.prepare(screenread._grab())[0]
 
 
+def _placement(text: str) -> str:
+    """The piece placement as FEN. The model often writes an empty square as a dot."""
+    plain = re.sub(r"[1-8]", lambda d: "." * int(d.group()), text.strip().split(" ")[0])
+    return re.sub(r"\.+", lambda dots: str(len(dots.group())), plain)
+
+
+def _turned(board, turn: bool):
+    other = board.copy(stack=False)
+    other.turn, other.ep_square = turn, None
+    return other
+
+
+def _already_there(board, said: str):
+    """(who moved, the board before the move or None) when the move asked about is already on the board, else None."""
+    import chess
+    text = said.strip().strip(".!?+#").replace(" ", "")
+    squares = re.findall(r"[a-h][1-8]", text.lower())
+    if not squares:
+        return None
+    target = chess.parse_square(squares[-1])
+    piece = board.piece_at(target)
+    letter = text[0].upper() if text[0] in "KQRBNkqrn" else ""  # a lower "b" is the b pawn
+    if not piece or (len(squares) == 1 and piece.piece_type != (chess.PIECE_SYMBOLS.index(letter.lower()) if letter else chess.PAWN)):
+        return None
+    befores = {}
+    for origin in chess.SQUARES if "x" not in text.lower() else ():  # what a capture took cannot be known
+        if board.piece_at(origin) or (len(squares) > 1 and chess.square_name(origin) != squares[0]):
+            continue
+        before = _turned(board, piece.color)
+        before.remove_piece_at(target)
+        before.set_piece_at(origin, piece)
+        if before.is_valid() and chess.Move(origin, target) in before.legal_moves:
+            befores[origin] = before
+    home = [o for o in befores if chess.square_rank(o) in ((0, 1) if piece.color else (6, 7))]
+    pick = home if len(home) == 1 else list(befores)
+    return piece.color, befores[pick[0]] if len(pick) == 1 else None  # two ways there: do not guess which
+
+
+def _fit_move(board, said: str, guessed: bool):
+    """(board, the move to grade, note) for a move that does not fit the board as read: it is already played, or it is
+    the other side's turn."""
+    import chess
+    if not said or engine.parse_move(said, board):
+        return board, said, ""
+    if done := _already_there(board, said):
+        colour, before = done
+        if before is not None:
+            return before, said, f"{said} is already on the board, so this judges it from just before it was played."
+        now = _turned(board, not colour)
+        return now, "", f"{said} is already on the board and I cannot grade it from here. This is the position now."
+    other = _turned(board, not board.turn)
+    if other.is_valid() and engine.parse_move(said, other):
+        name = "White" if other.turn == chess.WHITE else "Black"
+        return other, said, f"{said} only fits if it is {name} to move, so I took it that way." if guessed else f"{said} is a move for {name}."
+    raise ValueError(f"{said} does not fit the board I read. A piece may be read wrong, so say it again once the board is still")
+
+
 def _from_picture(side: str, grab, ask):
     """(board, note) read off a screenshot. ValueError when there is no board in it."""
     import chess
@@ -51,7 +109,7 @@ def _from_picture(side: str, grab, ask):
     if guessed:
         turn = "b" if str(found.get("bottom", "")).lower() == "black" else "w"  # most likely: it is your turn
     board = chess.Board(None)
-    board.set_board_fen(str(found.get("placement", "")).split(" ")[0])
+    board.set_board_fen(_placement(str(found.get("placement", ""))))
     board.turn = turn == "w"
     board.set_castling_fen("KQkq")  # only the rights the pieces still allow are kept
     board.castling_rights = board.clean_castling_rights()
@@ -84,6 +142,9 @@ def stockfish(move: str = "", side: str = "") -> str:
                 return res.failed(f"I did not look at the screen: {why}.", "sensitive", say=f"I did not look: {why}.")
             from .. import screenread
             board, note = _from_picture(side, _picture, screenread._model_call)
+            board, move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
+            if fitted:
+                note = f"{note.split(' Nothing showed')[0]} {fitted}"
         if board.is_game_over():
             return res.ok(f"That game is over: {board.result(claim_draw=True)}. {engine.position(board)}", "read the board")
         text, best = engine.facts(board, move)
@@ -92,7 +153,8 @@ def stockfish(move: str = "", side: str = "") -> str:
     except FileNotFoundError as err:
         return res.failed(str(err), "no_engine", say="Stockfish is not downloaded yet.")
     except ValueError as err:
-        return res.failed(f"I could not check it: {err}.", "no_board", say="I could not make out that position or move.")
+        say = f"{err}." if "does not fit" in str(err) else "I could not make out that position or move."
+        return res.failed(f"I could not check it: {err}.", "no_board", say=say)
     except Exception as err:
         return res.failed(f"I could not check the board: {type(err).__name__}: {str(err)[:80]}", "not_read", say="I could not check the board.")
     return res.ok(f"{note} {text} Answer in your own words from these facts only.".strip(), "checked with Stockfish", say=f"Stockfish says {best}.")

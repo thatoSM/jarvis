@@ -34,6 +34,11 @@ def set_second_opinion(fn) -> None:
     _second_opinion = fn
 
 
+def second_hearing():
+    """This PC's own hearing of the words being worked on, or None."""
+    return _second_opinion() if _second_opinion is not None else None
+
+
 def set_correction(text) -> None:
     global _correction
     _correction = text

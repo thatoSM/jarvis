@@ -54,6 +54,29 @@ def set_app_volume(app, percent):
         s.SimpleAudioVolume.SetMasterVolume(percent / 100, None)
 
 
+_PLAYERS = ("chrome", "msedge", "brave", "firefox", "opera", "spotify", "vlc", "music", "video", "media", "wmplayer")
+
+
+def sound_playing(seconds=1.0):
+    """Is a browser or media player making sound right now? True or False, None when this PC cannot say."""
+    if not WINDOWS or config.UNDER_TEST:
+        return None
+    try:
+        from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+        meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in AudioUtilities.GetAllSessions()
+                  if s.Process and any(p in s.Process.name().lower() for p in _PLAYERS)]
+        end = time.monotonic() + seconds
+        while True:  # one look can land in a silent moment of a song or a sentence
+            if any(m.GetPeakValue() > 0.001 for m in meters):
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.05)
+    except Exception as err:
+        print(f"(could not tell whether anything is playing: {err})")
+        return None
+
+
 # ---- screen brightness (DDC/CI, the monitor's own setting) ----
 def _monitor(use):
     import ctypes
