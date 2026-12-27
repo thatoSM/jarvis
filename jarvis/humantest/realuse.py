@@ -333,6 +333,18 @@ def timer_running(_ctx):
     return bool(ok), "a timer is " + ("set" if ok else "not set")
 
 
+# the words are in the tab behind; the tab names say nothing about being saved, so he has to ask
+TABBED_NOTEPAD = """
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form; $f.Text = 'Untitled - Notepad'; $f.Width = 700; $f.Height = 500
+$tabs = New-Object Windows.Forms.TabControl; $tabs.Dock = 'Fill'
+foreach ($n in 'shopping list', 'Untitled') { $p = New-Object Windows.Forms.TabPage; $p.Text = $n; $tabs.TabPages.Add($p) }
+$box = New-Object Windows.Forms.TextBox; $box.Multiline = $true; $box.Dock = 'Fill'; $box.Text = 'do not lose this'
+$tabs.TabPages[0].Controls.Add($box); $tabs.SelectedIndex = 1
+$f.Controls.Add($tabs); [Windows.Forms.Application]::Run($f)
+"""
+
+
 def unsaved_behind_a_tab(ctx):
     """Unsaved words in one tab, and an empty new tab in front of them."""
     from .. import localextra, uia, winfocus
@@ -344,6 +356,16 @@ def unsaved_behind_a_tab(ctx):
     handle = next((h for h, t in winfocus.windows() if "Notepad" in t), 0)
     ctx.data["tabs_seen"] = ctx.world.tabs_seen = uia.tabs(handle) or []
     print(f"[realuse] Notepad's tabs as Windows names them: {ctx.data['tabs_seen']}")
+    if len(ctx.data["tabs_seen"]) < 2:
+        # this machine's Notepad has no tabs, his has: a stand-in window called Notepad, with real Windows tabs
+        cleanup()
+        time.sleep(2.0)
+        ctx.world.extra.append(subprocess.Popen(["powershell", "-NoProfile", "-Command", TABBED_NOTEPAD], creationflags=NO_WINDOW))
+        _wait(lambda: _env().has_window("Notepad"), 30.0)
+        time.sleep(2.0)
+        handle = next((h for h, t in winfocus.windows() if "Notepad" in t), 0)
+        ctx.data["tabs_seen"] = ctx.world.tabs_seen = uia.tabs(handle) or []
+        print(f"[realuse] the stand-in's tabs as Windows names them: {ctx.data['tabs_seen']}")
 
 
 def kept_open(ctx):
@@ -941,7 +963,7 @@ def main(argv=None) -> int:
     if sys.platform != "win32" or not os.environ.get("GITHUB_ACTIONS"):
         print("This test closes apps and writes files: it runs only on a GitHub Windows machine.")
         return 2
-    from .. import camera, config, live, main as jarvis_main, mic, tts, wake
+    from .. import camera, config, identity, live, main as jarvis_main, mic, tts, wake
     from ..realtest.run import World
     from .audio import PEOPLE_VOICES, People
     from .room import FakeSd, Room
@@ -1033,6 +1055,7 @@ def main(argv=None) -> int:
             cleanup()
             os._exit(code)  # Jarvis's own loop never returns
 
+    identity.asked()  # this PC has used Jarvis before: without it the first-start window opens and draws on the processor all run
     warm_apps()
     threading.Thread(target=direct, daemon=True, name="realuse-director").start()
     sys.argv = ["jarvis", "--wake", "--new", "--no-captions"]
