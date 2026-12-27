@@ -5,7 +5,7 @@ Only the hardware is pretend: the microphone plays Piper clips, the speakers kee
 shows one drawn picture. Run it with:  python -m jarvis.humantest.realuse --group notepad
 Exit code 0 = all passed, 1 = something failed, 2 = could not run, 3 = NOT RUN (no key), 4 = Google was busy."""
 import argparse
-import faulthandler
+import asyncio
 import io
 import json
 import os
@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -600,7 +601,68 @@ def fake_camera(camera):
     camera.start = start
 
 
-STUCK = re.compile(r"did not finish|no audio from the microphone|could not reconnect", re.I)
+SLOW_TOOL = (10.0, 20.0)  # where a tool still running after this long is, is printed
+running_tools = {}  # thread -> (tool, when it started)
+
+
+def watch_tools(live):
+    """Which tool is running (the director waits for it), and where a slow one is."""
+    run = live.LiveSession._run_tool
+
+    def timed(session, name, *args, **kwargs):
+        me, began = threading.get_ident(), time.monotonic()
+
+        def where(after):
+            if frame := sys._current_frames().get(me):
+                print(f"[realuse] {name} is still running after {after:.0f} s, here:\n" + "".join(traceback.format_stack(frame)[-8:]))
+        timers = [threading.Timer(after, where, (after,)) for after in SLOW_TOOL]
+        for t in timers:
+            t.daemon = True
+            t.start()
+        running_tools[me] = (name, began)
+        try:
+            return run(session, name, *args, **kwargs)
+        finally:
+            running_tools.pop(me, None)
+            for t in timers:
+                t.cancel()
+            print(f"[realuse] {name} took {time.monotonic() - began:.1f} s")
+    live.LiveSession._run_tool = timed
+
+
+def watch_the_line(live):
+    """The conversation with Google runs on one loop: whatever holds it up drops the connection. Say where it was."""
+    converse, beat, main_thread = live.LiveSession._converse, [None], threading.main_thread().ident
+
+    async def watched(session, *args, **kwargs):
+        async def tick():
+            while True:
+                beat[0] = time.monotonic()
+                await asyncio.sleep(0.2)
+        ticking = asyncio.ensure_future(tick())
+        try:
+            return await converse(session, *args, **kwargs)
+        finally:
+            ticking.cancel()
+            beat[0] = None
+    live.LiveSession._converse = watched
+
+    def watch():
+        import psutil
+        psutil.cpu_percent()
+        reported = None
+        while True:
+            began = time.monotonic()
+            time.sleep(0.5)
+            late, last = time.monotonic() - began - 0.5, beat[0]
+            if late > 1.0:
+                print(f"[realuse] the whole program stood still for {late:.1f} s (processor {psutil.cpu_percent():.0f}% busy)")
+            if last is not None and time.monotonic() - last > 3.0 and reported != last:
+                reported = last
+                frame = sys._current_frames().get(main_thread)
+                print(f"[realuse] the line to Google was held up for over 3 s (processor {psutil.cpu_percent():.0f}% busy), here:\n"
+                      + "".join(traceback.format_stack(frame)[-10:] if frame else []))
+    threading.Thread(target=watch, daemon=True, name="realuse-watch").start()
 
 
 class Tee(io.TextIOBase):
@@ -613,8 +675,6 @@ class Tee(io.TextIOBase):
         self.keep.append((time.monotonic(), text))
         self.out.write(text)
         self.out.flush()
-        if STUCK.search(text):  # where every thread was, to find what held things up
-            faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
         return len(text)
 
     def flush(self):
@@ -675,7 +735,9 @@ class Director:
                 interrupt, quiet_from = "", None
                 time.sleep(4.0)
                 continue
-            if self.speakers.busy() or len(self.lines) != seen:
+            if running_tools:  # still working: the next request would cut across it
+                seen, quiet_from = len(self.lines), None
+            elif self.speakers.busy() or len(self.lines) != seen:
                 seen, quiet_from = len(self.lines), None
             elif quiet_from is None:
                 quiet_from = time.monotonic()
@@ -903,6 +965,8 @@ def main(argv=None) -> int:
     live.Player = lambda: speakers
     tts.sd = FakeSd(room)
     fake_camera(camera)
+    watch_tools(live)
+    watch_the_line(live)
 
     class EdgeWorld(World):
         def _browser_exe(self):  # his browser is Edge
