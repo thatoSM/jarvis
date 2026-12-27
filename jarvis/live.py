@@ -2682,6 +2682,8 @@ class LiveSession:
                 convo.judging = False
             if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
                 return  # you have said something since
+            if ending and convo.job_said[1] == words:
+                return  # it was a job ("you can shut the calculator now"), and he is doing it: not a goodbye
             if ending and not convo.ending and not convo.window:
                 say(f"[live] ending, because you said: {words[:120]!r}")
                 convo.ending, convo.ending_at, convo.control_turn = True, self.clock(), turn

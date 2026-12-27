@@ -1084,6 +1084,10 @@ def pc_press(keys: str) -> str:
     """
     if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
         return no
+    if _norm_keys(keys) == "alt+tab" and aim() and aim().lower() not in _SHELL_WINDOWS:
+        wanted = _is_named(aim())
+        if not wanted(sight.foreground_title()) and winfocus.focus(wanted):
+            return res.ok(f"{aim()} is in front now.", "its window is in front")  # alt+tab after bringing it forward would leave it again
     if _norm_keys(keys) == "ctrl+n" and "notepad" in (aim() + front_window()).lower():
         handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
         if _ctrl_n_would_replace(handle, title):

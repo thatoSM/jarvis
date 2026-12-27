@@ -3,6 +3,7 @@ The model picks an action name and a target; it never supplies a command. A targ
 discovered (an app that is running, a startup item that exists, a folder that is a project...). The yes/no question
 is built here from facts, and confirm.py asks it before `run` is called."""
 import re
+import threading
 from pathlib import Path
 
 from . import host as hostmod
@@ -75,7 +76,7 @@ def run_close(host, target):
     if why := windowcmd._blocked():
         return res.failed(why, "not_now", say=why)
     shut = [windowcmd.shut(handle) for handle in _windows(host, name)]
-    CACHE.get(refresh=True)
+    threading.Thread(target=CACHE.get, kwargs={"refresh": True}, daemon=True).start()  # a full scan took 11 s: nobody waits for it
     name = name.removesuffix(".exe")
     if shut and all(shut):
         return res.ok(f"Closed {name}.", "the window is gone", say=f"Closed {name}.")
