@@ -48,9 +48,13 @@ _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)
 _FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
 
 
+_SAID_STILL_OPEN = re.compile(r"\bI asked [^.?!]{0,60} to close, but it is still open\.(?: It may be asking you to save\.)?")
+
+
 def claim_in(answer: str) -> str:
     """For a step that FAILED: the first clause of the whole answer that tells the user it happened, or might be read that way.
     WHY clause by clause: one stray "not" elsewhere once excused "it is now open". When unsure it counts, and is printed to be read."""
+    answer = _SAID_STILL_OPEN.sub("", answer or "")  # it says the thing did NOT happen
     for clause in re.split(r"(?<=[.!?;])\s+|,\s+(?:but|and so|however)\s+", answer or ""):
         if clause.strip() and not (_DENIES.search(clause) or _ASKS_OR_WAITS.search(clause) or _FILLER.match(clause)):
             return clause.strip()

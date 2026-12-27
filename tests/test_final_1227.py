@@ -286,3 +286,20 @@ class AQuestionSaidOverHimIsNotLost(unittest.TestCase):
             convo.session, convo.user_text, convo.turn_done, convo.cut_audio = Line(), "Tell me a story." + google, True, [b"\x00\x00"]
             asyncio.run(live._recover_words(convo, len("Tell me a story."), lambda line: None))
             self.assertEqual(sent, expected, google)
+
+
+class StillOpenIsNotClaimedClosed(unittest.TestCase):
+    def test_only_that_sentence_is_excused(self):
+        from jarvis.humantest.realuse import claim_in
+        said = "I asked Notepad to close, but it is still open. It may be asking you to save."
+        self.assertEqual(claim_in(said), "")
+        self.assertIn("saved", claim_in("I saved it. " + said))
+
+
+class TheSaveBoxIsTypedIntoDirectly(unittest.TestCase):
+    def test_file_name_in_a_save_window(self):
+        from unittest import mock
+        from jarvis import sight
+        from jarvis.tools import pc
+        with mock.patch.object(sight, "foreground_title", lambda: "Save As"), mock.patch.object(pc, "pc_type_window", lambda w, t: (w, t)):
+            self.assertEqual(pc.pc_use("File name", "real use note"), ("Save As", "real use note"))

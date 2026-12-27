@@ -1945,6 +1945,8 @@ def pc_use(control: str, text: str = "") -> str:
         return actions.run_folder(hostmod.Host(), control.strip())  # one click only selects it: open it by its path
     if aim():
         winfocus.focus(_is_named(aim()))
+    if text and control.strip().lower() in ("file name", "filename") and sight.foreground_title().strip().lower() == "save as":
+        return pc_type_window("Save As", text)  # WHY: that box already has the cursor; hunting for it could not read it back
     for way in ("window", "page", "picture", "scroll", "scroll"):
         if way == "page" and not winfocus.is_browser(sight.foreground_title()):
             continue
