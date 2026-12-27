@@ -13,8 +13,13 @@ class UserNameTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.patch = mock.patch.object(memory, "DB_PATH", Path(self.tmp.name) / "t.db", create=True)
         self.patch.start()
+        self.db = mock.patch.object(memory, "_db", None)  # its own connection: an open one would go on writing somewhere else
+        self.db.start()
 
     def tearDown(self):
+        if memory._db is not None:
+            memory._db.close()  # Windows cannot delete a database that is still open
+        self.db.stop()
         self.patch.stop()
         self.tmp.cleanup()
 

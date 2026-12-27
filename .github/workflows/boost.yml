@@ -22,6 +22,11 @@ concurrency:
 
 jobs:
   compare:
+    name: compare ${{ matrix.voice }}
+    strategy:
+      fail-fast: false
+      matrix:  # a machine per voice: together they took 13 minutes. Each writes its own table.
+        voice: [en_GB-alan-medium, en_US-lessac-medium, en_US-ryan-medium]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -37,9 +42,9 @@ jobs:
           path: |
             ~/.cache/huggingface
             voices
-          key: speech-hearing-3-voices
-      - run: python -m piper.download_voices en_GB-alan-medium en_US-lessac-medium en_US-ryan-medium --download-dir voices
-      - run: python tests/boost_compare.py voices/*.onnx | tee -a "$GITHUB_STEP_SUMMARY"
+          key: speech-hearing-${{ matrix.voice }}
+      - run: python -m piper.download_voices ${{ matrix.voice }} --download-dir voices
+      - run: python tests/boost_compare.py voices/${{ matrix.voice }}.onnx | tee -a "$GITHUB_STEP_SUMMARY"
 
   talkover:
     runs-on: ubuntu-latest
