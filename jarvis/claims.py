@@ -24,7 +24,7 @@ _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _SHUT = re.compile(r"\b(?:tabs?|windows?|notepads?|browser|app|it|that|chrome|edge|brave|youtube|calculator|file)\b[^.!?]{0,30}?"
                    r"(?:\b(?:is|are)(?: now| both)? closed\b(?! (?:on|for)\b)|\b(?:has|have) been closed\b)|^\W*closed\b(?=\W*(?:$|the\b|both\b|all\b|it\b))", re.I)
 # "is now playing", "I've selected their most recent video": only sound coming out of the PC backs these
-_PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|that)(?:'s| is)(?: now)? playing\b|^\W*playing\b(?! (?:chess|a game|games)\b)"
+_PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|that)(?:'s| is)(?: now)? playing\b|^\W*playing\b(?! (?:chess|a game|games)\b| (?:[KQRBN]?[a-h1-8]?x?[a-h][1-8]|O-O|(?:the|your) (?:pawn|knight|bishop|rook|queen|king))\b[^.!?]{0,40}\b(?:is|would|will|looks?|gives?|loses?|keeps?)\b)"
                       r"|\bI(?:'m| am|'ve| have)?(?: now| just| successfully)? (?:played|playing|started playing)\b"
                       r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|started|clicked|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode)\b", re.I)
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it

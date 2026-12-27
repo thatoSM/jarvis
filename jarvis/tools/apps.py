@@ -247,6 +247,22 @@ def _beside(url: str, words: str) -> str | None:
         return None
 
 
+_ERROR_TITLE = re.compile(r"^(?:wikimedia error|error\b|404\b|403\b|500\b|502\b|503\b|page not found|not found\b|access denied|"
+                          r"this site can.t be reached|this page isn.t (?:working|available))", re.I)
+
+
+def _error_page(before: str) -> str:
+    """The title of the page that just came to the front, when it is an error page."""
+    end = time.monotonic() + 3.0
+    while time.monotonic() < end:
+        title = sight.foreground_title()
+        if title != before and title:
+            if _ERROR_TITLE.match(title):
+                return title[:60]
+        time.sleep(0.3)
+    return ""
+
+
 _A_TAB = re.compile(r"\bnew tab\b|\btab (?:next to|beside)\b", re.I)
 
 
@@ -331,6 +347,9 @@ def open_website(url: str) -> str:
     if _can_verify and not _browser_came(before, url.strip()):
         return res.unconfirmed(f"I asked the browser to open {url.strip()}, but no browser window came to the front. Do not say it is open.", "no_window",
                                say="I asked the browser to open it, but I don't see it.")
+    if _can_verify and (shown := _error_page(before[2])):
+        return res.partial(f"Opened {url.strip()}, but the page shows an error: {shown!r}. Say that the page did not load; do not say it is open.",
+                           "error_page", say="The page did not load: it shows an error.")
     words = intent.heard() or request.words or ""
     if "youtube.com" in url.lower() and "/watch" not in url and re.search(r"\b(play|put on|watch)\b", words, re.I):
         # WHY not "ok": he opened a channel's list of videos and said the newest one was on

@@ -294,6 +294,8 @@ def _right_window(name: str, args: dict, el=None):
                          say="I stopped, because the right window was not in front.")
     if wanted.lower() in ("screen", "desktop") and el is not None and (not element or element.strip().lower() == front.strip().lower()):
         return None  # "on the screen" about something in the front window means that window
+    if wanted.lower() in ("screen", "desktop") and el is None and name == "Click" and front.strip().lower() not in _SHELL_WINDOWS:
+        return None  # a place read off the screen picture: "the desktop" means what is on it
     if wanted.lower() in ("current", "current window", "this window", "active window", "front window"):
         return None if not element or element.strip().lower() == front.strip().lower() else refused
     if wanted.lower() in _SHELL_WINDOWS:

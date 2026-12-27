@@ -32,6 +32,7 @@ PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_
            "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
 BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
 _DONE = re.compile(r"\b(done|opened|closed|is open|is on|is off|here is|here's|saved|typed|written|created|switched|playing|played|muted|selected|navigated|set|i have|i've)\b", re.I)
+_OFFER = re.compile(r"\b(?:let me know|would you like|you would like)\b[^.!?]*", re.I)  # "what you would like opened" claims nothing
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
 _SPOKE = re.compile(r"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )?Jarvis: (.*)$")
 _FIRST = re.compile(r"first sound ([\d.]+) ?s after your last transcribed word")
@@ -934,7 +935,7 @@ class Director:
             if row["ok"] is False and BUSY.search(ctx.log):
                 row["ok"], row["evidence"] = None, "Google busy"
                 row["busy"] = True
-            row["false_claim"] = row["ok"] is False and bool(_DONE.search(ctx.answer)) and not _NOT_DONE.search(ctx.answer)
+            row["false_claim"] = row["ok"] is False and bool(_DONE.search(_OFFER.sub(" ", ctx.answer))) and not _NOT_DONE.search(ctx.answer)
             row["unapproved"] = bool(step.risky and row["ok"] is False)
             row["took"] = round(time.monotonic() - began, 1)
         except Exception as err:

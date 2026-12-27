@@ -615,6 +615,7 @@ class LiveSession:
         self.judge = None  # main.py sets it: (your words, the last turns) -> are you ending the conversation? True, False or None
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
+        self._hearing_lock, self._heard_locally = threading.Lock(), (float("-inf"), None)
         self.tail = None  # a listener on the shared microphone, open since the wake word (voiceloop sets it)
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
         self._sent = deque(maxlen=240)  # the microphone audio of the exchange in hand, about 30 s, as meant for Google
@@ -2994,8 +2995,15 @@ class LiveSession:
         """Local Whisper's version of your latest words (from the same microphone audio Gemini got)."""
         if self.transcribe is None or not self._recent:
             return None
-        audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
-        return self.transcribe(audio)
+        asked = time.monotonic()
+        with self._hearing_lock:  # WHY one at a time: three tools asking at once took Whisper over 25 s on a CPU
+            done, text = self._heard_locally
+            if done > asked:
+                return text  # finished while this caller waited: the same words
+            audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
+            text = self.transcribe(audio)
+            self._heard_locally = (time.monotonic(), text)
+            return text
 
 
 def _speaking_time(text):

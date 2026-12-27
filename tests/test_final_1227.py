@@ -182,3 +182,11 @@ class AJobOnAWebsiteIsOneJob(unittest.TestCase):
             self.assertIsNotNone(pc._KEY_NAME.fullmatch(keys), keys)
         for words in ("blue mango", "C++", "2+2=", "control the lights"):
             self.assertIsNone(pc._KEY_NAME.fullmatch(words), words)
+
+
+class AChessMoveIsNotAVideo(unittest.TestCase):
+    def test_playing_a_move_is_not_a_claim_that_something_plays(self):
+        from jarvis import claims
+        self.assertIsNone(claims._PLAYING.search("Playing d4 is a reasonable choice, performing very similarly."))
+        for said in ("Playing your song now.", "Playing the newest video.", "It is now playing."):
+            self.assertIsNotNone(claims._PLAYING.search(said), said)

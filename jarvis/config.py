@@ -331,7 +331,9 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
 CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
                    " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish."
                    " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
-                   " Never tell the user to click something you can click yourself.")
+                   " Never tell the user to click something you can click yourself."
+                   " When they name an app to see something in ('show me my memory in Task Manager'), open that app with open_app first."
+                   " To open a folder such as Downloads, call system_action with open_folder.")
 
 
 def system_prompt(local: bool = False, asked: str = "") -> str:
