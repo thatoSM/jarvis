@@ -24,6 +24,11 @@ on:
         description: "Commit to take Jarvis itself from (e.g. main before the reliability fix) while keeping this branch's test harness: gives the honest BEFORE numbers with the same test"
         default: ""
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: humantest-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   humantest:
     runs-on: windows-latest

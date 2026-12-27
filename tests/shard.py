@@ -1,6 +1,6 @@
 """CI only: run one part of the tests, so that several machines can share them.   python tests/shard.py 2 5
 
-Every test file runs in its own Python, so a test can never pass or fail because of which other file ran before it.
+Used on Linux and Windows. Every test file runs in its own Python, so a test can never pass or fail because of which other file ran before it.
 `python -m unittest discover tests` still runs the lot in one go."""
 import re
 import subprocess
@@ -14,6 +14,10 @@ SECONDS = {"test_realtest_run1": 70, "test_selftest": 64, "test_browser": 37, "t
            "test_pc_verify": 15, "test_final_job": 15, "test_pc_safety_suite": 14, "test_pcbench": 12, "test_permission_and_refusal": 12,
            "test_live_interrupt": 11, "test_followup_overlap": 11, "test_pc_quick_check": 11, "test_replay_1224b": 10, "test_live_sight": 10}
 OTHERS = 3
+# one test file, with the same reset before every test as the whole set in one go.
+# WHY argv[0]: jarvis/config.py reads it to know it is under test, and then never touches the real desktop
+CHILD = ("import sys; sys.argv[0] = 'python -m unittest'; sys.path.insert(0, sys.argv[1]); import reset_state, unittest; "
+         "unittest.main(module=None, argv=['unittest', 'discover', sys.argv[1], '-p', sys.argv[2], '-v'])")
 
 
 def split(files, parts):
@@ -31,11 +35,12 @@ def all_files():
 
 
 def main(part: int, parts: int) -> int:
+    sys.stdout.reconfigure(errors="replace")  # a Windows console cannot show every character a test prints
     failed, total = [], 0
     for name in split(all_files(), parts)[part - 1]:
         print(f"===== {name}", flush=True)
         try:
-            done = subprocess.run([sys.executable, "-m", "unittest", "discover", str(TESTS), "-p", name + ".py", "-v"], timeout=600,
+            done = subprocess.run([sys.executable, "-c", CHILD, str(TESTS), name + ".py"], timeout=600,
                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
             output, code = done.stdout + done.stderr, done.returncode
         except subprocess.TimeoutExpired as err:

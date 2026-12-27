@@ -51,7 +51,7 @@ def _note_text(subject: str, text: str) -> str:
 def _embed(texts, deadline):
     if deadline is None:
         return ollama_api.embed(texts)
-    left = deadline - time.monotonic()
+    left = min(BUDGET, deadline - time.monotonic())  # (t + 1.8) - t can come out a hair over 1.8, seen on Windows
     if left <= 0.1:
         raise ollama_api.OllamaUnavailable("the search by meaning took too long")
     return ollama_api.embed(texts, timeout=left)

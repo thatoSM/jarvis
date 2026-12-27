@@ -9,6 +9,11 @@ on:
     paths: [".github/workflows/scorecard.yml", "jarvis/**", "tests/accents.py", "tests/finish_line.py", "tests/scorecard_replay.py", "tests/scorecard_1225/**", "requirements*.txt"]
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   accents:
     runs-on: windows-latest  # WHY: the wake word library and the sound library in the versions the PC has
