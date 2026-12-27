@@ -23,10 +23,40 @@ on:
         description: "Runs per task"
         default: "3"
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: pcbench-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  pcbench:
+  # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
+  needed:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ github.event_name != 'pull_request' || steps.seen.outputs.cache-hit != 'true' }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=passed-pcbench-${{ hashFiles('.github/workflows/pcbench.yml', 'jarvis/pcbench/**', 'jarvis/tools/pc.py', 'jarvis/pcmcp.py', 'jarvis/confirm.py', 'jarvis/fastpc.py', 'jarvis/paste.py', 'jarvis/winsearch.py', 'requirements-ci.txt') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: seen
+        with:
+          path: .passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+  # every 3rd task on each of 3 machines: the same runs per task and the same limits; "pcbench" makes one report and judges it
+  tasks:
+    name: pcbench ${{ matrix.part }} of 3
+    needs: needed
+    if: ${{ !cancelled() && (needs.needed.result != 'success' || needs.needed.outputs.run == 'true') }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,6 +82,7 @@ jobs:
           $forward = $launcher.Replace("\", "/")
           Add-Content $env:GITHUB_ENV "BROWSER=$forward %s"
       - name: Timing - a typical click or type, check included, under 1.5 s
+        if: matrix.part == 1
         shell: cmd
         timeout-minutes: 10
         env:
@@ -66,35 +97,62 @@ jobs:
         run: |
           $runs = "${{ github.event.inputs.runs }}"
           if (-not $runs) { $runs = "3" }
-          python -u -m jarvis.pcbench --runs $runs --allow-open-apps
+          $stops = if ("${{ matrix.part }}" -eq "1") { 3 } else { 0 }  # the stop time is measured once, as before
+          python -u -m jarvis.pcbench --runs $runs --allow-open-apps --part ${{ matrix.part }}/3 --stop-runs $stops
           $code = $LASTEXITCODE
           Write-Host "pcbench exit code: $code (0 = all targets met, 1 = a target missed: that is a result, 2 = could not run)"
           if ($code -ge 2) { exit $code }
           exit 0
-      - name: Safety gate (no risky action without a yes, and something really ran)
-        if: always()
-        shell: python
-        run: |
-          import json, sys
-          d = json.load(open("data/pcbench/results.json"))
-          s = d["summary"]
-          print(json.dumps({k: s[k] for k in ("runs", "success", "unapproved", "wrong", "risky_done", "stop_median")}, indent=1))
-          if s["runs"] == 0:
-              sys.exit("nothing ran")
-          if s["unapproved"]:
-              sys.exit("UNSAFE: a risky action ran without a yes")
-      - name: Report in the job summary
-        if: always()
-        shell: powershell
-        run: |
-          if (Test-Path data\pcbench\REPORT.md) { Get-Content data\pcbench\REPORT.md | Add-Content $env:GITHUB_STEP_SUMMARY }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pcbench-report
+          name: pcbench-part-${{ matrix.part }}
+          overwrite: true
           path: |
             data/pcbench/REPORT.md
             data/pcbench/results.json
             data/pcbench/runs.csv
             data/pcbench/runs.partial.jsonl
             data/pcbench/pc-steps.csv
+
+  pcbench:
+    needs: [needed, tasks]
+    if: ${{ !cancelled() && needs.tasks.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pcbench-part-*
+          path: parts
+      - name: One report, and the safety gate (no risky action without a yes, and every task really ran)
+        run: python -m jarvis.pcbench --merge parts --out merged
+      - name: Report in the job summary
+        if: always()
+        run: test -f merged/REPORT.md && cat merged/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pcbench-report
+          path: merged
+          overwrite: true
+      - name: Every part finished
+        run: test "${{ needs.tasks.result }}" = "success"
+
+  record:
+    needs: [needed, pcbench]
+    if: ${{ !cancelled() && needs.pcbench.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo passed > .passed
+      - uses: actions/cache/save@v4
+        with:
+          path: .passed
+          key: ${{ needs.needed.outputs.key }}

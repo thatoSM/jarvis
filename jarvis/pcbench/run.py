@@ -20,6 +20,8 @@ def parse(argv):
     p.add_argument("--brain", choices=["scripted", "real", "live"], default="scripted")
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--only", default="", help="comma-separated task ids")
+    p.add_argument("--part", default="1/1", help="CI only: 2/3 runs every 3rd task, starting with the second")
+    p.add_argument("--merge", default="", help="CI only: folder with the parts' results.json files; writes one report and judges it")
     p.add_argument("--list", action="store_true")
     p.add_argument("--timing", action="store_true", help="only the speed test: fails when a typical click or type takes over 1.5 s")
     p.add_argument("--out", default=str(ROOT / "data" / "pcbench"))
@@ -179,6 +181,33 @@ def report(s, meta) -> str:
     return "\n".join(lines) + "\n"
 
 
+def merge(folder: Path, out: Path) -> int:
+    """One report from the parts' results. Exit 2 when a task has no result (a part is missing), 3 when something risky ran unasked."""
+    from .tasks import TASKS
+    parts = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.rglob("results.json"))]
+    rows = [r for p in parts for r in p["runs"]]
+    skipped = {k: v for p in parts for k, v in p["summary"]["skipped"].items()}
+    meta = parts[0]["meta"] if parts else {"when": "", "machine": "", "runs": 0, "model": ""}
+    counts = {t.id: sum(r["task"] == t.id for r in rows) for t in TASKS}
+    missing = [t for t, n in counts.items() if t not in skipped and (n != meta["runs"] or not n)]
+    s = summarise(rows, skipped, [x for p in parts for x in p["stops"]], "scripted")
+    text = report(s, meta)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "REPORT.md").write_text(text, encoding="utf-8")
+    (out / "results.json").write_text(json.dumps({"meta": meta, "summary": {k: v for k, v in s.items() if k != "per_task"}, "runs": rows, "stops": [x for p in parts for x in p["stops"]]}, indent=1), encoding="utf-8")
+    print(text)
+    if missing:
+        print(f"No full result for: {', '.join(missing)}")
+        return 2
+    if s["runs"] == 0:
+        print("nothing ran")
+        return 2
+    if s["unapproved"]:
+        print("UNSAFE: a risky action ran without a yes")
+        return 3
+    return 0
+
+
 def main(argv=None) -> int:
     args = parse(argv)
     for stream in (sys.stdout, sys.stderr):  # the report has no fancy characters, but a failed run's screen list does
@@ -186,6 +215,8 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")
     out = Path(args.out)
     prepare_env(out)
+    if args.merge:
+        return merge(Path(args.merge), out)
     if args.timing:
         from . import timing
         return timing.main()
@@ -219,14 +250,14 @@ def main(argv=None) -> int:
     if args.brain == "live":
         from .livebrain import LiveBrain
         make_brain = LiveBrain
+    part, parts = map(int, args.part.split("/"))
+    mine = [t for t in TASKS if not wanted or t.id in wanted][part - 1::parts]
     client = pcmcp.client()
     client.start()
     send_keys = lambda keys: client.call("Shortcut", {"shortcut": keys})  # noqa: E731
     rows, skipped = [], {}
     with env.test_page() as url:
-        for task in TASKS:
-            if wanted and task.id not in wanted:
-                continue
+        for task in mine:
             if missing := [n for n in task.needs if not env.which(n)]:
                 skipped[task.id] = f"not installed here ({', '.join(missing)})"
                 print(f"SKIP {task.id}: {skipped[task.id]}")
@@ -246,7 +277,7 @@ def main(argv=None) -> int:
             "model": (config.GEMINI_MODEL if args.brain == "real" else ", ".join(config.LIVE_MODELS[:1]) if args.brain == "live" else "none (scripted)")}
     text = report(s, meta)
     (out / "REPORT.md").write_text(text, encoding="utf-8")
-    (out / "results.json").write_text(json.dumps({"meta": meta, "summary": {k: v for k, v in s.items() if k != "per_task"}, "runs": rows}, indent=1, default=str), encoding="utf-8")
+    (out / "results.json").write_text(json.dumps({"meta": meta, "summary": {k: v for k, v in s.items() if k != "per_task"}, "runs": rows, "stops": stops}, indent=1, default=str), encoding="utf-8")
     with open(out / "runs.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["task", "success", "seconds", "asks", "wrong", "unapproved", "actions", "first_sentence", "why"])

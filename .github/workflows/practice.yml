@@ -12,6 +12,11 @@ on:
       - "tests/windows_rules_practice.py"
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: practice-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   practice:
     runs-on: windows-latest

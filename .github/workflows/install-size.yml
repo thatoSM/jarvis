@@ -13,6 +13,11 @@ on:
       - "tests/install_size.py"
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: install-size-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest

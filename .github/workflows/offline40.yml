@@ -7,6 +7,11 @@ on:
     paths: [".github/workflows/offline40.yml", "jarvis/offline40.py", "jarvis/ollama_brain.py", "jarvis/facts.py", "jarvis/localextra.py"]
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: offline40-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
   needed:

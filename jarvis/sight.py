@@ -62,7 +62,7 @@ def picture_block(title, elements=()):
 
 def foreground_title():
     """The title of the window in front (Windows only; '' elsewhere or on any error)."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or config.UNDER_TEST:  # a test never depends on whatever window the machine really has in front
         return ""
     try:
         import ctypes

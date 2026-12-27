@@ -2,7 +2,8 @@ name: Windows setup
 
 # Runs the real setup.ps1 on a Windows machine (same Windows PowerShell 5.1 as your PC, but no GPU, mic or speakers)
 # and then checks the real libraries: CUDA DLLs, Piper, Whisper, wake word, silero-vad.
-# WHEN: it takes over 20 minutes, so not on every push. A draft pull request runs it only when setup, requirements or run files
+# Three separate jobs side by side: setup, the offline tests (4 parts) and the realtest's browser checks.
+# WHEN: they are slow and Windows runners are few, so not on every push. A draft pull request runs it only when setup, requirements or run files
 # change. Marking the pull request "ready for review" (do that just before merging) runs it for any change to Jarvis.
 on:
   pull_request:
@@ -21,18 +22,38 @@ jobs:
   needed:
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.check.outputs.run == 'true' && steps.seen.outputs.cache-hit != 'true' }}
-      key: ${{ steps.key.outputs.key }}
+      setup: ${{ steps.check.outputs.setup == 'true' && steps.seen_setup.outputs.cache-hit != 'true' }}
+      tests: ${{ steps.check.outputs.tests == 'true' && steps.seen_tests.outputs.cache-hit != 'true' }}
+      checks: ${{ steps.check.outputs.checks == 'true' && steps.seen_checks.outputs.cache-hit != 'true' }}
+      key_setup: ${{ steps.key.outputs.setup }}
+      key_tests: ${{ steps.key.outputs.tests }}
+      key_checks: ${{ steps.key.outputs.checks }}
     steps:
       - uses: actions/checkout@v4
+      # one key per check, from the files that check reads: a change to tests/test_*.py alone does not run setup again
       - id: key
-        run: echo "key=passed-windows-${{ hashFiles('.github/workflows/windows.yml', 'setup.ps1', 'run.ps1', 'install-autostart.ps1', 'uninstall-autostart.ps1', 'requirements*.txt', 'jarvis/**', 'tests/windows_*', 'tests/latency_smoke.py', 'tests/test_doctor.py', 'tests/test_dashboard.py') }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "setup=passed-winsetup-${{ hashFiles('.github/workflows/windows.yml', 'setup.ps1', 'run.ps1', 'install-autostart.ps1', 'uninstall-autostart.ps1', 'requirements*.txt', 'jarvis/**', 'tests/windows_*', '!tests/windows_checks_smoke.py', 'tests/latency_smoke.py') }}" >> "$GITHUB_OUTPUT"
+          echo "checks=passed-winchecks-${{ hashFiles('.github/workflows/windows.yml', 'requirements*.txt', 'jarvis/**', 'tests/windows_checks_smoke.py') }}" >> "$GITHUB_OUTPUT"
+          echo "tests=passed-wintests-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"  # tests read files all over the repository
       # WHY: a check that already passed on exactly these files is not run again
       - uses: actions/cache/restore@v4
-        id: seen
+        id: seen_setup
         with:
           path: .passed
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ steps.key.outputs.setup }}
+          lookup-only: true
+      - uses: actions/cache/restore@v4
+        id: seen_tests
+        with:
+          path: .passed
+          key: ${{ steps.key.outputs.tests }}
+          lookup-only: true
+      - uses: actions/cache/restore@v4
+        id: seen_checks
+        with:
+          path: .passed
+          key: ${{ steps.key.outputs.checks }}
           lookup-only: true
       - id: check
         env:
@@ -41,15 +62,24 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
         run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" != "pull_request" ]; then printf 'setup=true\ntests=true\nchecks=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api --paginate "$FILES_URL" --jq '.[].filename')
-          want='^(setup\.ps1|run\.ps1|requirements[^/]*\.txt|(un)?install-autostart\.ps1|\.github/workflows/windows\.yml)$'
-          if [ "$DRAFT" = "false" ]; then want="$want|^jarvis/|^tests/(windows_|latency_smoke|test_doctor|test_dashboard)"; fi
-          if echo "$files" | grep -qE "$want"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+          base='^(setup\.ps1|run\.ps1|requirements[^/]*\.txt|(un)?install-autostart\.ps1|\.github/workflows/windows\.yml)$'
+          setup="$base"; tests="$base"; checks="$base"
+          if [ "$DRAFT" = "false" ]; then
+            setup="$base|^jarvis/|^tests/(windows_|latency_smoke)"
+            tests="$base|^jarvis/|^tests/"
+            checks="$base|^jarvis/|^tests/windows_checks_smoke"
+          fi
+          for name in setup tests checks; do
+            mine="$files"
+            if [ "$name" = "setup" ]; then mine=$(echo "$files" | grep -vx 'tests/windows_checks_smoke.py'); fi
+            if echo "$mine" | grep -qE "${!name}"; then echo "$name=true" >> "$GITHUB_OUTPUT"; else echo "$name=false" >> "$GITHUB_OUTPUT"; fi
+          done
 
   setup:
     needs: needed
-    if: needs.needed.outputs.run == 'true'
+    if: needs.needed.outputs.setup == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -61,6 +91,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip  # only the downloads are kept: setup.ps1 still builds its venv from nothing
+          cache-dependency-path: requirements*.txt
       # setup.ps1 would open Notepad and stop if the key were missing
       - name: Create a fake .env
         shell: powershell
@@ -119,9 +151,6 @@ jobs:
       - name: The realtest page in a new Chrome profile - nothing covers it
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_page_smoke.py
-      - name: Every realtest check passes and fails when it should, in Chrome and in Edge
-        shell: cmd
-        run: .\venv\Scripts\python.exe tests\windows_checks_smoke.py
       - name: The window that is read - a page titled "Jarvis ..." in front of a smaller window
         shell: cmd
         run: .\venv\Scripts\python.exe tests\windows_window_smoke.py
@@ -142,9 +171,25 @@ jobs:
       - name: Measure the speech-to-first-sound parts
         shell: cmd
         run: .\venv\Scripts\python.exe tests\latency_smoke.py
-      - name: Offline tests through run.ps1
-        shell: cmd
-        run: powershell -ExecutionPolicy Bypass -File .\run.ps1 -Mode tests
+      # The full set runs in the "tests" jobs below. Here: only that run.ps1 -Mode tests starts, and says pass and fail correctly.
+      - name: run.ps1 -Mode tests reports a pass and a failure
+        shell: powershell
+        run: |
+          $try = Join-Path $env:RUNNER_TEMP "runps1"
+          New-Item -ItemType Directory -Force "$try\tests" | Out-Null
+          Copy-Item .\run.ps1 $try
+          New-Item -ItemType Junction -Path "$try\venv" -Target "$PWD\venv" | Out-Null
+          $run = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$try\run.ps1`" -Mode tests > `"$try\out.txt`" 2>&1"
+          foreach ($case in @{ ok = "True"; code = 0; says = "(?m)^OK" }, @{ ok = "False"; code = 1; says = "FAILED \(failures=1\)" }) {
+            Set-Content "$try\tests\test_probe.py" -Encoding ascii -Value "import unittest`n`n`nclass Probe(unittest.TestCase):`n    def test_probe(self):`n        self.assertTrue($($case.ok))"
+            cmd /c $run
+            $code = $LASTEXITCODE
+            $out = Get-Content "$try\out.txt" -Raw
+            Write-Host $out
+            if ($code -ne $case.code) { throw "expected exit code $($case.code), got $code" }
+            if ($out -notmatch "Ran 1 test" -or $out -notmatch $case.says) { throw "the result was not reported" }
+          }
+          exit 0
       - name: Doctor passes (GPU and audio only warn)
         shell: cmd
         run: .\venv\Scripts\python.exe -m jarvis.doctor
@@ -205,13 +250,72 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "uninstall-autostart.ps1 failed" }
           if (Get-ScheduledTask -TaskName "Jarvis autostart" -ErrorAction SilentlyContinue) { throw "task is still there after uninstall" }
 
+  # The whole offline set on Windows, in 4 parts side by side, with only the light packages (as on Linux)
+  tests:
+    name: tests on Windows ${{ matrix.part }} of 4
+    needs: needed
+    if: needs.needed.outputs.tests == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt
+      - name: Create a fake .env
+        shell: powershell
+        run: Set-Content -Path .env -Value "GEMINI_API_KEY=fake-key-for-ci"
+      - run: python tests/shard.py ${{ matrix.part }} 4
+        env:
+          WHISPER_DEVICE: "cpu"
+          WHISPER_MODEL: "small.en"
+          JARVIS_SKIP_MODEL_CHECK: "1"
+
+  checks:
+    name: realtest checks, Chrome and Edge
+    needs: needed
+    if: needs.needed.outputs.checks == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt  # the same packages setup.ps1 installs
+      - name: Every realtest check passes and fails when it should, in Chrome and in Edge
+        shell: cmd
+        env:
+          GEMINI_API_KEY: "fake-key-for-ci"
+        run: python tests\windows_checks_smoke.py
+
   record:
-    needs: [needed, setup]
-    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    needs: [needed, setup, tests, checks]
+    if: ${{ !cancelled() && (needs.setup.result == 'success' || needs.tests.result == 'success' || needs.checks.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - run: echo passed > .passed
       - uses: actions/cache/save@v4
+        if: needs.setup.result == 'success'
         with:
           path: .passed
-          key: ${{ needs.needed.outputs.key }}
+          key: ${{ needs.needed.outputs.key_setup }}
+      - uses: actions/cache/save@v4
+        if: needs.tests.result == 'success'
+        with:
+          path: .passed
+          key: ${{ needs.needed.outputs.key_tests }}
+      - uses: actions/cache/save@v4
+        if: needs.checks.result == 'success'
+        with:
+          path: .passed
+          key: ${{ needs.needed.outputs.key_checks }}

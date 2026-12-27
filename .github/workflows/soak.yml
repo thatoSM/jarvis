@@ -10,6 +10,11 @@ on:
       - "jarvis/main.py"
   workflow_dispatch:
 
+# a run of a commit that was replaced is cancelled
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # WHY: a long check that already passed on exactly these files is not run again. A skipped job counts as passed.
   needed:
@@ -34,10 +39,6 @@ jobs:
     if: ${{ !cancelled() && (needs.needed.result != 'success' || needs.needed.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,7 +47,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-ci.txt
       - run: pip install -r requirements-ci.txt
-      - run: python -m jarvis.soak --hours 1
+      # 8 separate runs of 1 simulated hour, one after another: under a minute each, so one machine instead of 8
+      - run: for part in 1 2 3 4 5 6 7 8; do echo "== part $part"; python -m jarvis.soak --hours 1 || failed=1; done; test -z "$failed"
 
   record:
     needs: [needed, soak]
