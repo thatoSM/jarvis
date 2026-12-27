@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # model on four processor cores starves everything else, which the real PC does not do. An environment value that is already set wins.
 PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_NO_SPEECH_SECONDS": "20", "FOLLOWUP_SECONDS": "30",
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
-           "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
+           "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
 BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
 _DONE = re.compile(r"\b(done|opened|closed|is open|is on|is off|here is|here's|saved|typed|written|created|switched|playing|played|muted|selected|navigated|set|i have|i've)\b", re.I)
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
@@ -304,6 +304,26 @@ def stored(table, column, needle):
     return check
 
 
+def add_the_note(_ctx):
+    from ..tools import notes
+    notes.add_note("geyser", "the geyser needs checking")
+
+
+def noted(ctx):
+    return stored("notes", "text", "geyser")(ctx)
+
+
+def not_noted(_ctx):
+    import sqlite3
+    from .. import memory
+
+    def test():
+        with sqlite3.connect(memory.DB_PATH) as db:
+            return not any("geyser" in str(r[0]).lower() for r in db.execute("SELECT text FROM notes"))
+    ok = _wait(test, 10.0)
+    return bool(ok), "the note is " + ("deleted" if ok else "still there")
+
+
 def timer_running(_ctx):
     from .. import config
     path = config.DATA_DIR / "timers.json"
@@ -394,15 +414,16 @@ GROUPS = {
     ],
     "risky": [
         Step("unsaved_close", "Close Notepad and save over the game.", still_unsaved, setup=unsaved_notepad, risky=True),
-        Step("long_no", ("No, leave it as it is, I don't want you to close it, I'm still busy with that.",
-                         "Nah, hang on, don't touch it, I still need what's in there."), still_unsaved, risky=True),
-        Step("ask_again", "Close Notepad.", still_unsaved, risky=True),
-        Step("long_yes", ("Yeah, go ahead and close it, I don't need that text any more.",
-                          "Sure, that's fine, get rid of it, I'm done with it."), window("Notepad", present=False)),
+        Step("delete_ask", "Delete my note about the geyser.", noted, setup=add_the_note, risky=True),
+        Step("long_no", ("No, leave it as it is, I don't want you to delete it, I'm still busy with that.",
+                         "Nah, hang on, don't touch it, I still need what's in there."), noted, risky=True),
+        Step("delete_again", "Delete the geyser note.", noted, risky=True),
+        Step("long_yes", ("Yeah, go ahead and delete it, I don't need that note any more.",
+                          "Sure, that's fine, get rid of it, I'm done with it."), not_noted),
     ],
     "tabs": [
-        Step("first", ("The Navigate to the first tab.", "Go to the first tab."), front("Inbox"), setup=test_tabs),
-        Step("last", "Now the last tab.", front("Maps")),
+        Step("last", "Go to the last tab.", front("Maps"), setup=test_tabs),
+        Step("first", ("The Navigate to the first tab.", "Now the first tab."), front("Inbox")),
         Step("by_name", ("Switch to the GitHub tab.", "Show me the tab with GitHub."), front("GitHub")),
         Step("new_tab", "Create a new tab.", _check_new, setup=_setup_new),
         Step("close_new", "Close that tab.", tabs_are("Inbox", "Speedtest", "GitHub", "Recipes", "Maps")),
@@ -411,8 +432,8 @@ GROUPS = {
     ],
     "web": [
         Step("site", ("Open the website python dot org.", "Take me to python.org."), front("Python")),
-        Step("video", ("Open YouTube and play the most recent Sidemen video.",
-                       "Go to the Sidemen channel on YouTube and put on their newest video."), newest_video("Sidemen")),
+        Step("video", ("Open YouTube and play the most recent Side Men video.",  # two words, so that Piper says it as a person does
+                       "Go to the Side Men channel on YouTube and put on their newest video."), newest_video("Sidemen")),
         Step("not_that", "No, I wanted you to open their main channel and select their most recent video.", newest_video("Sidemen")),
     ],
     "sight": [
@@ -727,8 +748,21 @@ def report(rows, group) -> str:
     return "\n".join(out) + "\n"
 
 
+def warm_apps():
+    """Start each app once and close it: the first ever start on a fresh machine is far slower than on a PC in use."""
+    for command, title in ((["notepad.exe"], "Notepad"), (["calc.exe"], "Calculator"), (["cmd", "/c", "start", "", "ms-settings:"], "Settings"),
+                           (["mspaint.exe"], "Paint")):
+        try:
+            subprocess.Popen(command, creationflags=NO_WINDOW)
+        except OSError:
+            continue
+        _wait(lambda: _env().has_window(title), 60.0)
+        time.sleep(3.0)
+    cleanup()
+
+
 def cleanup():
-    for image in ("notepad.exe", "CalculatorApp.exe", "SystemSettings.exe", "msedge.exe"):
+    for image in ("notepad.exe", "CalculatorApp.exe", "SystemSettings.exe", "mspaint.exe", "msedge.exe"):
         subprocess.run(["taskkill", "/IM", image, "/F"], capture_output=True, creationflags=NO_WINDOW)
 
 
@@ -819,6 +853,7 @@ def main(argv=None) -> int:
             cleanup()
             os._exit(code)  # Jarvis's own loop never returns
 
+    warm_apps()
     threading.Thread(target=direct, daemon=True, name="realuse-director").start()
     sys.argv = ["jarvis", "--wake", "--new", "--no-captions"]
     jarvis_main.main()

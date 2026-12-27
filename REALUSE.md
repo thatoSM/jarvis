@@ -11,7 +11,7 @@ Cover column: **real use** = a spoken step does it (group.step). **replay only**
 |---|---|---|
 | Said done, saved, typed, closed or playing when it was not | real use | every step: a "done" that Windows denies is counted as a false claim |
 | Asked permission in words and never acted; "On it." ended the turn; tool said "user said no" unasked | real use | notepad.*, apps.* |
-| Risky action without a yes; long "yes" or "no" not understood | real use | risky.* |
+| Risky action without a yes; long "yes" or "no" not understood | real use | risky.* (deleting a note; closing over unsaved text) |
 | Tabs: by position, by name, close four or last two, tab keys to the wrong window, not found | real use | tabs.* |
 | A new Notepad tab or the tab he typed in could not be found; click moved the cursor | real use | notepad.new_tab, type, new_row |
 | Typed text never saved to a real file | real use | notepad.save |
