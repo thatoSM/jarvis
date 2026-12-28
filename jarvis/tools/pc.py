@@ -1087,7 +1087,38 @@ def _key_reason(keys: str):
 
 
 def _key_needs_question(keys: str) -> bool:
-    return not overlay.show_me_on() and _key_reason(keys) is not None
+    if overlay.show_me_on():
+        return False
+    _closing.pop(keys, None)
+    if (kept := _keep_before_closing(keys)) is not None:
+        _closing[keys] = kept
+        if kept[0] != "ask":
+            return False  # the words are on disk (or it is not closed): there is nothing to ask
+    return _key_reason(keys) is not None
+
+
+_closing = {}  # keys -> what keep.before_close answered, for the press that follows
+
+
+def _keep_before_closing(keys: str):
+    """keep.before_close's answer for a closing key on a Notepad with unsaved text, else None."""
+    title = sight.foreground_title()
+    if _norm_keys(keys) not in _CLOSE_KEYS or not _is_notepad(title):
+        return None
+    from .. import keep
+    handle = winfocus.front()
+    one = _norm_keys(keys) in _CLOSE_ONE_TAB
+    why = (myrules.unsaved(title) and "It has work you have not saved.") or (
+        savecheck.doubt(handle, title) if one else myrules.unsaved_window(handle, title))
+    return keep.before_close(handle, title, why, one_tab=one) if why else None
+
+
+def dont_save() -> None:
+    """Answer "Don't save" to Notepad's own box. ONLY after the words were proven to be in a copy on disk."""
+    if look_again():
+        return
+    if found := _find_control("Don't save", False, sure=True) or _find_control("Don\u2019t save", False, sure=True):
+        _do_click(found[0], found[1], "left", False)
 
 
 def _key_question(keys: str) -> str:
@@ -1111,14 +1142,25 @@ def pc_press(keys: str) -> str:
             return res.ok(f"{aim()} is in front now.", "its window is in front")  # alt+tab after bringing it forward would leave it again
     if (spared := _spare_the_document(keys)) is not None:
         return spared
+    verdict, saved = _closing.pop(keys, ("", ""))
+    if verdict == "stop":
+        return res.failed(saved, "not_saved", say=saved)
+    saved = saved if verdict == "saved" else ""
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
     uia_before = fastpc.click_before() if fastpc.on() and check else None
     sent = res.of(_press_and_prove(keys))
+    if saved and sent.reason == "still_open":
+        handle = winfocus.front()
+        dont_save()
+        sent = res.of(_close_proof(keys, res.ok("Sent.", "sent"), handle, sight.foreground_title(), None))
     proof = sent.checked if sent.status == res.OK and _norm_keys(keys) in _CLOSE_KEYS else ""
     check = check and sent.status == res.OK  # a "save your work?" box also changes the screen: that is not a close
     done = _finish("press " + keys.strip(), sent, before=before, check=check, picture=picture, uia_before=uia_before, confirmed=proof)
+    if saved:
+        done = res.of(done)
+        done = res.Result(f"{saved} {done}", done.status, done.reason, done.checked, f"{saved} {done._say or done}")
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()

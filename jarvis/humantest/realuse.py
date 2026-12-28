@@ -341,7 +341,7 @@ def nothing_lost(ctx):
     if kept:
         return True, why
     home = NOTE_FILE.parent.parent
-    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop")):
+    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop", home / "Documents" / "Jarvis saved"))  # his own copy (28 Dec):
         return True, f"the text was saved in {f.name} before it closed"
     return False, why
 
