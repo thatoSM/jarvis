@@ -446,6 +446,12 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
                         mock.patch.object(realuse, "_wait", fast):
                     self.assertIs(check(None)[0], expected)
 
+    def test_asking_which_one_is_not_asking_to_be_allowed(self):
+        from jarvis import checkpoint
+        self.assertFalse(checkpoint.asks_permission("I am ready when you are. Which application would you like me to open?"))
+        for said in ("Would you like me to open it?", "Which is it. Shall I click Send?", "Shall I click the one which says Delete?"):
+            self.assertTrue(checkpoint.asks_permission(said), said)
+
 
 if __name__ == "__main__":
     unittest.main()
