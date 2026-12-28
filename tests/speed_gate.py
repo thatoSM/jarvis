@@ -55,7 +55,7 @@ def measure(folder: str) -> dict:
             from jarvis import uia
             front = winfocus.front()
             print("before close:", repr(winfocus.title(front) if hasattr(winfocus, "title") else ""), uia.tabs(front),
-                  str(uia.text_area(front))[:80], str(uia.focused())[:80], flush=True)
+                  str(uia.text_area(front))[:80], "window text:", str(uia.read_text(front))[:80], flush=True)
         step("close", lambda: pc.pc_press("alt+f4"))
         subprocess.run(["taskkill", "/f", "/im", "notepad.exe"], capture_output=True)
         time.sleep(1.0)

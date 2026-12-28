@@ -97,7 +97,7 @@ def doubt(handle, title: str) -> str:
     """Why closing this window could lose text: "" when it is not Notepad, is empty, or the disk holds its text."""
     if not _NOTEPAD.search(title or ""):
         return ""
-    box = uia.text_area(handle) if handle else None
+    box = uia.read_text(handle) if handle else None
     if box is None:  # off Windows and in tests nothing can be read, and nothing is claimed
         return WHY if sys.platform == "win32" and not config.UNDER_TEST else ""
     text = box.get("text", "")

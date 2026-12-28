@@ -69,7 +69,7 @@ def before_close(handle, title: str, why: str, one_tab: bool = False):
                 return stop("I could not look at one of its tabs.")
             if fileguard.secret_title(tab):
                 return "ask", why
-            box = uia.text_area(handle)
+            box = uia.read_text(handle)
             if box is None:
                 return stop("I could not read its text, so I cannot save it first.")
             text = box.get("text", "")

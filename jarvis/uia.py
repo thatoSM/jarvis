@@ -221,6 +221,45 @@ def text_area(handle):
     return _ask("textarea", handle, timeout=6)
 
 
+def read_text(handle):
+    """The window's text for checking before a close: text_area, and when that cannot say, the text box's own window."""
+    box = text_area(handle)
+    if box is None and handle and (text := _edit_text(handle)) is not None:
+        box = {"name": "", "text": text}
+    return box
+
+
+def _edit_text(handle):
+    """The text of the one visible Edit/RichEdit inside the window, or None. In-process, no UI Automation."""
+    if sys.platform != "win32" or config.UNDER_TEST:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(child, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, name, 64)
+        if name.value.lower() in ("edit", "richeditd2dpt", "richedit50w") and user32.IsWindowVisible(child):
+            found.append(child)
+        return True
+
+    user32.EnumChildWindows(wintypes.HWND(handle), each, 0)
+    if len(found) != 1:
+        return None
+    send = user32.SendMessageTimeoutW  # WHY the timeout: a hung program must not hang Jarvis
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+    size = ctypes.c_size_t()
+    if not send(found[0], 0x000E, 0, None, 2, 1000, ctypes.byref(size)):  # WM_GETTEXTLENGTH
+        return None
+    text = ctypes.create_unicode_buffer(size.value + 1)
+    if not send(found[0], 0x000D, size.value + 1, text, 2, 1000, ctypes.byref(size)):  # WM_GETTEXT
+        return None
+    return text.value
+
+
 def focused():
     """{"password": bool or None when Windows cannot say, "name": str, "text": str} of the box with the cursor, or None."""
     return _ask("focused", timeout=6)
