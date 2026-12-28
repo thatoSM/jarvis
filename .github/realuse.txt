@@ -1,2 +1,2 @@
-set=sight,apps,web,older,notepad
+set=web
 ref=
