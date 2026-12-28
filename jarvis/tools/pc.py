@@ -1234,7 +1234,7 @@ def _press_and_prove(keys):
     title, copies = sight.foreground_title(), winapi.clipboard_count()
     closing = _norm_keys(keys) in _CLOSE_KEYS
     handle = winfocus.front() if closing else None
-    tabs_before = uia.tabs(handle) if handle is not None else None
+    tabs_before = uia.tabs(handle) if handle is not None and _norm_keys(keys) != "alt+f4" else None  # alt+f4 is proved by the window alone
     return _close_proof(keys, _key_proof(keys, _do_press(keys), title, copies), handle, title, tabs_before)
 
 
