@@ -267,7 +267,7 @@ def text_confirmer(question):
 SHORT_ANSWER_SECONDS = 0.8  # "yes", "no", "yes please": too short for a voiceprint to be sure either way
 
 
-_EARLY_ANSWER = {"yes", "yeah", "yep"} | confirm.NO  # not "ok" or "sure": Whisper invents those from echo and noise
+_EARLY_ANSWER = {"yes", "yeah", "yep", "ja", "ee", "eya"} | confirm.NO  # not "ok" or "sure": Whisper invents those from echo and noise
 
 
 def early_answer(text, question) -> bool:
@@ -285,7 +285,36 @@ def answer_recorder(listener):
     return functools.partial(listener.record_request, no_speech_timeout=ANSWER_SECONDS, boost=True)
 
 
-def voice_confirmer(listen, stt, speaker, barge=None):
+def answer_tape(listener, barge=None):
+    """For voice_confirmer: speak the question and record the answer on ONE stream (jarvis/answer.py)."""
+    def tape(speaker, line):
+        import numpy as np
+
+        from . import answer, echo
+        from .gain import AutoGain
+        lift = AutoGain(block_seconds=answer.STEP)  # WHY: a quiet "yes" scores 0.3 on the voice detector unlifted
+        if getattr(listener, "gain", None) is not None:
+            lift.level = listener.gain.level
+
+        def lifted(frame):
+            return lift.apply(np.clip(frame * 32768.0, -32768, 32767).astype(np.int16)).astype(np.float32) / 32768.0
+        if barge is not None:
+            barge.hands_off = True  # one reader decides what your voice over the question means
+        try:
+            with listener._listen("float32") as stream:
+                frames, over = answer.record(stream, speaker, listener.vad, lambda: speaker.speak(line), echo.headphones(),
+                                             ANSWER_SECONDS, lifted)
+        finally:
+            if barge is not None:
+                barge.hands_off = False
+        if not frames:
+            return np.zeros(0, dtype=np.float32), over
+        print(f"[answer] {len(frames) * answer.STEP:.1f} s recorded" + (", you spoke over the question" if over else ""))
+        return np.concatenate([lifted(f) for f in frames]), over
+    return tape
+
+
+def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
     """Ask out loud, then listen for the answer with the same method as normal requests.
     If you start answering while he is still asking, the barge-in watcher cuts the question off and hands over what you
     said so far (`barge.take_answer_prefix()`), and recording simply continues from there."""
@@ -307,7 +336,9 @@ def voice_confirmer(listen, stt, speaker, barge=None):
         # WHY "Shall I?" and not "yes or no": the words he says can then never be mistaken for your answer
         prompt = f"{question} Shall I?"
         print(f"Jarvis: {prompt}")
-        prefix = read_out(prompt) if speaker else []
+        use_tape = tape is not None and speaker is not None
+        hear = stt.transcribe_answer if use_tape else stt.transcribe
+        prefix = read_out(prompt) if speaker and not use_tape else []
         early = None
         if len(prefix):
             audio = listen(prefix)
@@ -321,29 +352,46 @@ def voice_confirmer(listen, stt, speaker, barge=None):
             print("Jarvis: I cannot check that it is your voice (the speaker lock did not load), so that is a no.")
             confirm.no_answer("I could not check that the answer was you")
             return False  # you have enrolled: an unchecked voice never approves a delete or a send
+        line, text, verdict = prompt, "", None
+
+        def once_more(words):
+            nonlocal line
+            print(f"Jarvis: {words}")
+            line = words
+            if speaker and not use_tape:
+                speaker.speak(words)
+                speaker.wait()
+                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
+
         for attempt in (1, 2):
             status.publish("listening")  # tray goes green: your yes/no is wanted now
-            (audio, said), early = (early or (listen(), None)), None
+            if use_tape:
+                from . import echo
+                audio, over = tape(speaker, line)
+                said = None
+                # WHY: on loudspeakers his own words may be in what was recorded over him; only a plain yes or no counts there
+                if over and len(audio) and not echo.headphones() and not early_answer(hear(audio), line):
+                    audio = audio[:0]
+            else:
+                (audio, said), early = (early or (listen(), None)), None
             status.publish("thinking")
             if not len(audio):
                 print("You: (heard nothing)")
+                if attempt == 1:
+                    once_more("I did not hear you. Yes or no?")
+                    continue
                 confirm.no_answer("I heard no answer")
-                return False  # silence counts as no
+                return False  # no yes: nothing changes, and it is not recorded as your "no"
             who = verifier.check(audio, "confirm") if verifier is not None else None
             if who is not None and not who.ok and who.voiced >= SHORT_ANSWER_SECONDS:
                 print("You: (not your voice, counts as no)")
                 confirm.no_answer("the answer was not in your voice")
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
-            text = stt.transcribe(audio) if said is None else said  # an answer over the question is already written down
+            text = hear(audio) if said is None else said  # an answer over the question is already written down
             if who is None or (who.ok and text):
                 verdict = None if correction.parse(text) else confirm.meaning(question, text)
                 if attempt == 1 and verdict is None and not correction.parse(text):
-                    again = "I did not get that. Yes or no?"
-                    print(f"Jarvis: {again}")
-                    if speaker:
-                        speaker.speak(again)
-                        speaker.wait()
-                        time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
+                    once_more("I did not get that. Yes or no?")
                     continue
                 break
             if confirm.says_no(text):
@@ -353,12 +401,7 @@ def voice_confirmer(listen, stt, speaker, barge=None):
                 confirm.no_answer("I could not check that the answer was you")
                 return False
             # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
-            again = 'I could not check that. Say "yes, go ahead please", or "no".'
-            print(f"Jarvis: {again}")
-            if speaker:
-                speaker.speak(again)
-                speaker.wait()
-                time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
+            once_more('I could not check that. Say "yes, go ahead please", or "no".')
         print(f"You: {text or '(heard nothing)'}")
         if correction.parse(text):
             confirm.set_correction(text)  # "no, I said X": this question is a no, and X is handled next
@@ -471,7 +514,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
     # For yes/no questions there is no wake word: just answer after Jarvis finishes asking
     # (and no backchannel there: only the main request below gets one)
-    confirm.set_confirmer(voice_confirmer(answer_recorder(listener), stt, speaker, barge))
+    confirm.set_confirmer(voice_confirmer(answer_recorder(listener), stt, speaker, barge, answer_tape(listener, barge)))
     confirm.set_judge(getattr(brain, "answers_yes", None))
     announce_dashboard(dashboard, speaker)  # before the loop starts listening
     announce_mode(brain, speaker)

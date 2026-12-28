@@ -2,7 +2,7 @@
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
 from .. import intent
 from .. import result as res
-from .. import myrules, winfocus
+from .. import myrules, savecheck, winfocus
 from ..confirm import destructive
 from ..dashboard import CACHE, actions, checks, host as hostmod
 
@@ -44,7 +44,14 @@ def _precheck(action: str, target: str = ""):
 
 
 def _question(action: str, target: str = ""):
-    return actions.ACTIONS[action.strip().lower()]["ask"](HOST, target)
+    question = actions.ACTIONS[action.strip().lower()]["ask"](HOST, target)
+    if action.strip().lower() == "close_program" and (why := _unsaved.get(target)):
+        kept = "its text is not saved" if why == savecheck.WHY else why[0].lower() + why[1:].rstrip(".")
+        question = f"{question.rstrip('?')}, although {kept}?"
+    return question
+
+
+_unsaved = {}  # target -> why closing it could lose work, as just looked up
 
 
 def _needs_question(action: str, target: str = "") -> bool:
@@ -53,12 +60,17 @@ def _needs_question(action: str, target: str = "") -> bool:
         return False  # looking in a folder changes nothing
     if action.strip().lower() != "close_program":
         return True
+    _unsaved.pop(target, None)
     titles = dict(winfocus.windows())
     handles = actions._windows(HOST, actions._named(target))
     seen = [h for h in handles if titles.get(h)]
     if handles and not seen:
         return True  # nothing about it can be read
-    return any(myrules.unsaved_window(h, titles[h]) for h in seen)
+    for handle in seen:
+        if why := myrules.unsaved_window(handle, titles[handle]):
+            _unsaved[target] = why
+            return True
+    return False
 
 
 @destructive(_question, precheck=_precheck, ask_if=_needs_question)

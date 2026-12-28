@@ -18,7 +18,7 @@ def jarvis_feature(feature: str, on: bool) -> str:
     label, spoken, _module = features.FEATURES[name]
     if on and name in features.OFF_BY_DEFAULT:
         # WHY: camera and phone are private. A web page the model reads must not be able to switch them on.
-        words = f"{intent.heard() or ''} | {confirm.current().words or ''}"  # both are his voice: one ear may mishear "camera"
+        words = f"{intent.heard() or ''} | {confirm.current().own_words()}"  # both are his voice: one ear may mishear "camera"
         if name == "phone" or not re.search(rf"\b(?:{spoken})\b", words or "", re.I):
             line = f"Say \"turn on the {name}\" and I will."
             return res.refused(f"NOT DONE: only the user's own words turn on {label}. {line}", "person_only", say=line)

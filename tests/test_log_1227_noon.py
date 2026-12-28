@@ -40,8 +40,13 @@ class TalkingOverHim(unittest.TestCase):
             s.converse(None, say=lambda *_: None)
         return seen["echo"]
 
-    def test_headphones_and_no_voiceprint_shut_the_mic_while_he_talks(self):
-        self.assertIsNone(self.microphone("1"))  # a video in the room stopped him 14 times on 27 December
+    def test_headphones_and_no_voiceprint_let_only_your_own_voice_through(self):
+        # WHY changed: Thato asked for talking over him again (28 December); a video stopped him 14 times when ANY voice counted
+        self.assertTrue(self.microphone("1").own_only)
+
+    def test_talk_over_0_shuts_the_mic_while_he_talks(self):
+        with mock.patch.object(config, "TALK_OVER_OFF", True):
+            self.assertIsNone(self.microphone("1"))
 
     def test_talk_over_asked_for_keeps_the_mic_open(self):
         with mock.patch.object(config, "TALK_OVER", True):

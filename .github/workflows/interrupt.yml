@@ -1,0 +1,40 @@
+name: Interrupt and first yes
+
+# Recorded speech (two Piper voices) through the real voice detector and Whisper: talking over him, a video, and the first "yes".
+# No Gemini and no key. tests/audio_interrupt.py says what passes.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/interrupt.yml"
+      - "tests/audio_interrupt.py"
+      - "jarvis/answer.py"
+      - "jarvis/echo.py"
+      - "jarvis/bargein.py"
+      - "jarvis/stt.py"
+      - "jarvis/confirm.py"
+      - "jarvis/gain.py"
+  workflow_dispatch:
+
+concurrency:
+  group: interrupt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interrupt:
+    name: interrupt and first yes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WHISPER_DEVICE: cpu
+      WHISPER_CPU_MODEL: small.en
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y libportaudio2
+      - run: pip install -r requirements-ci.txt faster-whisper piper-tts silero-vad-lite
+      - run: python -m piper.download_voices en_GB-alan-medium en_US-ryan-medium --download-dir voices
+      - run: python tests/audio_interrupt.py

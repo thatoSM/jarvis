@@ -1016,6 +1016,7 @@ def _type_checked(text, x, y, press_enter, clear):
             time.sleep(DOUBLE_CLICK)
             return None
     before = box["text"]
+    picture = _grab_sig() if fastpc.on() else None
     if clear:
         if (no := _send(x, y, keys="ctrl+a")) is not None:
             return no
@@ -1024,6 +1025,8 @@ def _type_checked(text, x, y, press_enter, clear):
     if stopping is not None:
         return stopping
     if not shown:
+        if fastpc.slow() and not press_enter:
+            return _not_shown(picture, f"Typed at ({x},{y}), but the box does not show exactly those words.")
         said = f"Typed at ({x},{y}), but the box does not show exactly those words."
         if press_enter:
             return res.partial(said + " I did NOT press Enter.", "not_read_back", say="I typed it, but did not press Enter, because the box does not match.")
@@ -1310,15 +1313,26 @@ def _type_in_notepad(text: str) -> str:
             request.unconfirmed.discard(words)
             return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
         return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
+    picture = _grab_sig()
     winsearch.type_text(text.replace("\r\n", "\n"))
-    for _ in range(3):
+    for _ in range(1 if fastpc.slow() else 3):
         time.sleep(0.4)
         area = uia.text_area(handle)
         if area and words in _squash(area.get("text", "")):
             return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
-    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
-                           "not_read_back", say="I could not confirm the text in Notepad.")
+    return _not_shown(picture, "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                      "I could not confirm the text in Notepad.")
+
+
+SEEN_NOT_READ = "I typed it and the window changed, but Windows was too slow for me to read the words back."
+
+
+def _not_shown(picture, line: str, say: str = ""):
+    """The words were not read back. When that is because Windows was too slow, the picture says whether anything arrived."""
+    if fastpc.slow() and picture is not None and wait_for_change(picture, QUICK_WAIT):
+        return res.unconfirmed(SEEN_NOT_READ + " Do not type it again.", "seen_not_read", say=SEEN_NOT_READ)
+    return res.unconfirmed(line, "not_read_back", say=say) if say else res.unconfirmed(line, "not_read_back")
 
 
 def _type_in_editor(text: str, box: dict):
@@ -1330,14 +1344,15 @@ def _type_in_editor(text: str, box: dict):
             request.unconfirmed.discard(words)
             return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
         return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
+    picture = _grab_sig()
     stopping, shown = _enter_words(None, None, text.replace("\r\n", "\n"), box["text"])
     if stopping is not None:
         return stopping
     if shown:
         return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
-    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
-                           "not_read_back", say="I could not confirm the text in Notepad.")
+    return _not_shown(picture, "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                      "I could not confirm the text in Notepad.")
 
 
 def _replace_question():
@@ -1762,9 +1777,12 @@ def _parse_step(line) -> tuple:
         return kind, {"keys": rest.strip()}
     if kind in ("click", "doubleclick", "rightclick") and rest.strip():
         return kind, {"name": rest.strip().strip("'\"")}
-    if kind == "type":
+    if kind.rstrip(":") == "type":
         name, colon, text = rest.partition(":")
-        if not colon or not name.strip() or not text.strip():
+        if not colon or kind.endswith(":"):
+            name, text = "", rest  # "type hello": the window's one text box
+        kind = "type"
+        if not text.strip():
             raise ValueError("'type' needs the box's name, a colon and the text")
         return kind, {"name": name.strip(), "text": text.removeprefix(" ")}
     if kind == "scroll":
@@ -1827,7 +1845,7 @@ def _run_steps(steps, parsed):
     for i, (kind, a) in enumerate(parsed, 1):
         clicked = None
         if kind in ("type", "click", "doubleclick", "rightclick"):
-            found = _wait_control(a["name"], kind == "type")
+            found = _only_box() if not a["name"] else _wait_control(a["name"], kind == "type")
             if found is None:
                 found = res.failed(f"I found no control called {a['name']!r} in {aim() or 'the window in front'}.", "not_found",
                                    say=f"I could not find {a['name']}.")
@@ -1855,6 +1873,8 @@ def _run_steps(steps, parsed):
         else:
             result = _step_other(kind, a)
         result = res.of(result)
+        if result.reason == "seen_not_read":
+            unsure, result = "Windows was too slow for me to read the typed words back.", res.ok(str(result), "sent")
         _log_step(f"batch {kind}", not res.bad(result))
         if result.reason == "not_playing_yet" and i < len(parsed):
             done.append(f"{i} {steps[i - 1].strip()[:40]}")  # the list of videos is open: the next steps click one
@@ -1868,7 +1888,7 @@ def _run_steps(steps, parsed):
     report = f"All {len(parsed)} steps done: " + "; ".join(done) + "."
     if unsure:
         said = f"I did the steps, but {unsure}"
-        outcome = res.partial(f"{report} But {unsure} Do not say it is saved.", "save_unproved", say=said)
+        outcome = res.partial(f"{report} But {unsure} Do not say it is saved or checked.", "save_unproved", say=said)
     else:
         outcome = res.ok(report, "each step was sent")
     finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
@@ -1989,6 +2009,18 @@ def _by_eye(name: str, typing: bool):
     if found is not None:
         _elements.append(found)
     return found
+
+
+def _only_box():
+    """The target window's text box, when it has exactly one: the element, or why not."""
+    if err := look_again():
+        return res.failed(err, "no_screen")
+    window = aim() or sight.foreground_title()
+    boxes = [e for e in _elements if e[2] in ("edit", "document", "combo box") and window and _named(window)(e[5])]
+    if len(boxes) == 1:
+        return boxes[0]
+    return res.failed(f"There are {len(boxes)} text boxes in {window or 'the window in front'}, so name one: 'type NAME: text'.", "bad_arguments",
+                      say="I could not tell which box to type in.")
 
 
 def _find_control(wanted: str, typing: bool, sure: bool = False):

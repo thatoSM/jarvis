@@ -142,6 +142,7 @@ class MicBarge:
         self._words = None
         self.watch_thinking = True  # wake mode only: the wake word also works while the model is thinking, not only while he speaks
         self.captured = []
+        self.hands_off = False  # True while jarvis/answer.py records your yes or no itself
         self.last_trigger = None  # what made it fire: the numbers behind the decision (goes to data/interruptions.jsonl)
         self.answer_prefix = []  # your answer to a yes/no question, when you gave it over his voice
         self._answered = False
@@ -222,7 +223,7 @@ class MicBarge:
                 asking = confirm.is_asking()
                 if not asking:
                     self._answered = False
-                if asking and (self._answered or not speaker.is_speaking()):
+                if asking and (self.hands_off or self._answered or not speaker.is_speaking()):
                     self.detector.reset()
                     self._stop.wait(0.02)  # no stream open here: the confirmer is using the mic
                     continue
@@ -244,7 +245,7 @@ class MicBarge:
         with self._open_stream() as stream:
             while not self._stop.is_set() and not self.interrupted:
                 asking = confirm.is_asking()
-                if asking and (self._answered or not speaker.is_speaking()):
+                if asking and (self.hands_off or self._answered or not speaker.is_speaking()):
                     return None  # close the stream: the confirmer reads the mic now
                 block, _ = stream.read(BLOCK)
                 frame = block.flatten()

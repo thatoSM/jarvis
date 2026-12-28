@@ -116,9 +116,24 @@ def once_key(name, args):
     return _key(name, args) if risky else None
 
 
+_GO_AGAIN = re.compile(r"^\W*(?:(?:yes|yeah|yep|okay|ok|please|now|jarvis|hey)\W+)*(?:try (?:it |that )?again|again|retry|one more time|"
+                       r"do (?:it|that)|go ahead|yes|yeah|yep|please do)(?:\W+(?:please|then|now|jarvis))*\W*$", re.I)
+AGAIN_SECONDS = 120.0
+
+
+def only_go_ahead(words: str) -> bool:
+    """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
+    return bool(_GO_AGAIN.match(words or ""))
+
+
 class Request:
+    def own_words(self) -> str:
+        """Everything you yourself said that this request stands for."""
+        return f"{self.before} {self.words}".strip()
+
     def __init__(self, words: str = ""):
         self.words = (words or "").strip()
+        self.before = ""  # your own words from a moment ago, when these only say "try again", "yes" or "do it"
         self.turn_open = False  # the non-Live paths: open while one spoken request is being answered
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False

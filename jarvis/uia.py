@@ -218,9 +218,9 @@ class PageReader:
 
 def text_area(handle):
     """Put the cursor in the window's text area. {"name": str, "text": str} of it, or None."""
-    return _ask("textarea", handle)
+    return _ask("textarea", handle, timeout=6)
 
 
 def focused():
     """{"password": bool or None when Windows cannot say, "name": str, "text": str} of the box with the cursor, or None."""
-    return _ask("focused")
+    return _ask("focused", timeout=6)

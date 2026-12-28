@@ -107,8 +107,34 @@ def field(x=None, y=None):
     """The box with the cursor, or with x, y the box at that point (nothing is clicked):
     {"kind", "name", "password", "text", "rect"}. text is None when it cannot be read or is read-only.
     None when Windows cannot say. In-process, so it takes milliseconds."""
-    if not _ready():
+    if not _ready() or slow():
         return None
+    return _within(FIELD_LIMIT, _read_field, x, y)
+
+
+FIELD_LIMIT = 1.5  # the longest one look at a box may take (on the PC one took 12 s)
+SLOW_FOR = 60.0  # after that it is not asked again for this long
+_slow_until = float("-inf")
+
+
+def slow() -> bool:
+    return time.monotonic() < _slow_until
+
+
+def _within(limit, read, *args):
+    """read(*args), or None when it has not answered within `limit` seconds. The call is left to finish on its own."""
+    global _slow_until
+    got = []
+    thread = threading.Thread(target=lambda: got.append(read(*args)), daemon=True)
+    thread.start()
+    thread.join(limit)
+    if thread.is_alive():
+        _slow_until = time.monotonic() + SLOW_FOR
+        print(f"(UI Automation did not answer in {limit:g} s: using the screen picture for {SLOW_FOR:g} s)")
+    return got[0] if got else None
+
+
+def _read_field(x, y):
     try:
         import comtypes
         from ctypes.wintypes import POINT

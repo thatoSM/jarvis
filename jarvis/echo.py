@@ -17,6 +17,11 @@ START = 3  # 32 ms pieces of speech in a row before it counts as you
 BEFORE = 4  # 128 ms blocks sent along from before that, so your first word is whole
 CUT_AFTER = 13  # 32 ms pieces in a row (0.4 s) that stop him on this PC with headphones: a cough or a click is shorter
 AFTER = 8  # quiet blocks (about 1 s) sent after it, so Google hears that you have finished
+# your own voice only: a video in the room also "has a voice in it", but reaches a headset microphone far weaker than your mouth does
+OWN_SHARE = 0.4  # a piece counts as you from this share of how loud you have been in this conversation
+OWN_FLOOR = 0.004
+OWN_WINDOW, OWN_NEEDED = 14, 10  # 10 of the last 14 pieces (0.45 s): speech has tiny dips
+OWN_LEARN = 10  # pieces of your speech heard before anything can be compared with it
 
 
 class TalkOver:
@@ -25,6 +30,9 @@ class TalkOver:
     def __init__(self, vad, canceller=None):
         self.vad, self.apm = vad, canceller or _canceller()
         self.headphones = False  # his voice cannot reach the microphone
+        self.own_only = False  # only a voice as loud as yours may stop him or be sent while he talks
+        self._mine = deque(maxlen=200)  # unboosted loudness of the speech heard while he was quiet
+        self._recent_own = deque(maxlen=OWN_WINDOW)
         self.cut_now = False  # you have been talking long enough over him
         self.leaks = 0  # times his own words came back as yours
         self._far, self._near, self._clean = deque(maxlen=200), np.empty(0, np.int16), np.empty(0, np.int16)
@@ -58,6 +66,8 @@ class TalkOver:
         """One microphone block (int16). While he talks: the blocks to send now, his voice taken out ([] = you said nothing).
         Else None: send the block itself. `lift`: how much the PC's own ears lift this microphone."""
         clean = self._cancel(block)
+        if self.own_only:
+            return self._feed_own(clean, talking, lift)
         if not talking:
             self.cut_now = False
             self._before.clear()
@@ -77,6 +87,46 @@ class TalkOver:
             self._after -= 1
             return [clean]
         self._before.append(clean)
+        return []
+
+
+    def own_level(self) -> float:
+        """How loud your own speech has been (unboosted), or 0 when too little of it has been heard. The loud end of what was
+        heard: a video playing while you are silent must not drag it down."""
+        if len(self._mine) < OWN_LEARN:
+            return 0.0
+        return float(np.percentile(list(self._mine), 80))
+
+    def _feed_own(self, clean, talking, lift):
+        level = self.own_level()
+        need = max(OWN_FLOOR, OWN_SHARE * level)
+        voiced, mine = False, clean.copy()
+        for i in range(0, len(clean) - 511, 512):
+            piece = clean[i:i + 512].astype(np.float32) / 32768.0
+            speech = float(self.vad.process(np.clip(piece * lift, -1, 1))) >= VOICED
+            loud = float(np.sqrt(np.mean(piece ** 2)))
+            if not talking:
+                if speech:
+                    self._mine.append(loud)
+                continue
+            yours = bool(level) and speech and loud >= need
+            self._recent_own.append(yours)
+            voiced = voiced or sum(self._recent_own) >= START
+            self.cut_now = self.cut_now or (yours and sum(self._recent_own) == OWN_NEEDED)
+        if not talking:
+            self.cut_now = False
+            self._before.clear()
+            self._recent_own.clear()
+            self._after = 0
+            return None
+        if voiced:
+            out, self._after = [*self._before, mine], AFTER
+            self._before.clear()
+            return out
+        if self._after:
+            self._after -= 1
+            return [mine]
+        self._before.append(mine)
         return []
 
 

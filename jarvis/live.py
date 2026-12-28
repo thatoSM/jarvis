@@ -704,6 +704,7 @@ class LiveSession:
         self._local_busy = 0  # > 0 while the local voice (or the soft tick) is playing: the mic is shut
         self._said = []  # (time, normalised text) of what the local voice said; his own words must never come back as "You:"
         self._player = None
+        self._asked = ("", float("-inf"))  # your last request that said what it wanted, and when
         self._job = None  # the newest job, also after its conversation has closed
 
     # --- his own voice: local speech and echo ---
@@ -888,6 +889,9 @@ class LiveSession:
         near = now - self._last_audio_end < config.SPEAK_COOLDOWN + 1.5
         if len(words) == 1 and not near:
             return False  # a lone "yes" long after he spoke is you
+        quiet = not (self._player is not None and self._player.busy()) and not self._local_talking and now - self._last_audio_end > 1.0
+        if quiet and any(re.search(rf"\bsay(?: the words)? {re.escape(text)}\b", p) for p in pool if p):
+            return False  # "Say turn on the camera": now you are saying it
         return any(f" {text} " in f" {p} " for p in pool if p)
 
     # --- is it worth trying? ---
@@ -1029,9 +1033,12 @@ class LiveSession:
         if self._source_factory:
             source = self._source_factory(mic, lambda: muted() or talking())
         else:
-            # WHY: without your voiceprint any voice could stop him (a video did, 14 times on 27 December), so the mic is
-            # shut while he talks unless you ask for it with TALK_OVER=1 and wear headphones
-            echo = self._echo(say) if gate is not None or (config.TALK_OVER and echomod.headphones()) else None
+            # WHY: without your voiceprint any voice could stop him (a video did, 14 times on 27 December). With headphones only
+            # a voice as loud as yours counts; TALK_OVER=1 lets any voice, TALK_OVER=0 keeps the mic shut while he talks
+            headset = not config.TALK_OVER_OFF and echomod.headphones()
+            echo = self._echo(say) if gate is not None or headset else None
+            if echo is not None and gate is None:
+                echo.own_only = not config.TALK_OVER
             convo.headphones = getattr(echo, "headphones", False)
             player.on_sound = echo.played if echo is not None else None
             source = MicSource(mic, muted, talking=talking, echo=echo)
@@ -2663,6 +2670,13 @@ class LiveSession:
         convo.promise_due = None
         asked, convo.asked_himself = convo.asked_himself, False
         owed = convo.owed
+        if owed and owed[0] == _LOOK_THROUGH:  # WHY not ask him to: on the PC he did not, and you were told to ask again
+            convo.owed, convo.nudged, convo.drop_audio, convo.answering_here = None, False, False, True
+            say(f"(live: {owed[2]}: looking now)")
+            task = asyncio.get_running_loop().create_task(self._look_for_him(convo, say))
+            convo.checks.add(task)
+            task.add_done_callback(convo.checks.discard)
+            return
         if not convo.nudged and not (asked and convo.prompted):
             convo.nudged = True
             convo.prompted = convo.prompted or asked
@@ -2696,6 +2710,20 @@ class LiveSession:
             return
         say(f"(live: no answer from Google, having the result said: {line})")
         self._have_said(convo, line)
+
+    async def _look_for_him(self, convo, say):
+        """He answered about the camera without looking: look now and have him say what is there."""
+        turn = convo.turn_no
+        req = convo.request if convo.request is not None else self._request_for_call(convo)
+        try:
+            result = res.of(await asyncio.to_thread(self._run_tool, "camera_look", {"question": convo.user_text.strip()}, req))
+        finally:
+            convo.answering_here = False
+        req.calls.append(("camera_look", {}, str(result), False))
+        req.results.append(("camera_look", result))
+        convo.camera_asked = False
+        if not req.stopped and convo.turn_no == turn:  # you have not moved on
+            self._have_said(convo, str(result) if result.status == res.OK else result._say or NOT_SEEN)
 
     async def _answer_here(self, convo, say):
         """Google read a page's text and said nothing: it is not asked again. Ollama answers from the same text, or the best
@@ -2767,6 +2795,11 @@ class LiveSession:
             req.model = self.model or ""
             req.strict = True
             confirm.new_request_reset()
+            if request.only_go_ahead(req.words):
+                words, at = self._asked
+                req.before = words if self.clock() - at < request.AGAIN_SECONDS else ""
+            else:
+                self._asked = (req.words, self.clock())
             convo.acting, convo.acked, convo.ack_bytes, convo.releasing, convo.repeat = set(), False, 0, False, False
             convo.answered = False
             convo.job_started = convo.last_user_text_at or self.clock()
