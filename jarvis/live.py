@@ -130,9 +130,32 @@ _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
           "Call the tool now for what the user asked. Do not say anything first.")
 # "I am navigating to their latest video." and the turn ends there: a next step announced and never taken
+_TRY = ("This is a message from the PC, not from the user. The job is not done, and you stopped or left a step to the user. Do it "
+        "yourself now, another way: use a different tool from the one that failed (web_open, web_find, web_click, open_website, pc_steps, "
+        "pc_use, windows_search). Never ask the user to do a step you can do. A risky action still asks yes or no through its own tool. "
+        "Check the result, then say in one short sentence how it went and what you tried. Do not say anything before calling the tool.")
+NOT_DONE_EITHER = "I could not finish that, sorry."
+_HANDED_BACK = re.compile(r"\b(?:please (?:select|click|choose|pick|play|press|search|open)|you(?:'ll| will) (?:need|have) to|"
+                          r"(?:you (?:can|could)(?: now)?|for you to) (?:select|click|choose|pick|play|press|search))\b", re.I)
+_CANNOT = re.compile(r"\b(?:cannot|can't|could not|couldn't|unable|failed|not able|unavailable|not available)\b", re.I)
+_ONLY_YOURS = re.compile(r"password|sign(?:ing)? in|log(?:ging)? in|verification|captcha|\bpay", re.I)  # steps that are yours alone
+_HOW_TO = re.compile(r"\bhow\b|\bshow me\b|\bteach\b", re.I)
+
+
+def _broke(req) -> bool:
+    """A tool failed and no action has worked since. A time-out is not counted: it may have happened, and is not done twice."""
+    for name, result in reversed(req.results):
+        result = res.of(result)
+        if name not in request.LOOKS and result.status == res.OK:
+            return False
+        if result.status in (res.FAILED, res.PARTIAL) and result.reason not in request.NOT_A_FAILURE:
+            return True
+    return False
+
+
 _STILL_DOING = re.compile(r"\bI(?:'m| am| will|'ll)(?: now)? (?:going to |about to )?(?:navigat|go(?:ing)?\b|head|look|search|click|select|find)"
-                          r"[^.?!]*[.!]?\s*$|\b(?:so (?:that )?you can|for you to|please) (?:select|click|choose|pick|play|press)\b[^.?!]*[.!]?\s*$", re.I)  # or left to you
-_FINISH_IT = ("This is a message from the PC, not from the user. You announced a next step, or left it to the user, and called no more tools, "
+                          r"[^.?!]*[.!]?\s*$", re.I)
+_FINISH_IT = ("This is a message from the PC, not from the user. You announced a next step and called no more tools, "
               "so that step has not happened. Call the tool for it now. If it is already done, call nothing. Do not say anything first.")
 NOT_FINISHED = "I stopped before finishing that. Please ask me again."
 _READ_IT = ("This is a message from the PC, not from the user. You answered about the screen without looking at it, so nothing you said was "
@@ -2533,6 +2556,10 @@ class LiveSession:
             convo.repeat = True
             return
         if convo.request is not None and convo.request.false_claim(text):
+            if not convo.nudged and (owed := self._try_another(convo, convo.request.problem())):
+                say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
+                convo.owed, convo.promise_due = (owed[0], convo.request.problem(), owed[2]), self.clock()
+                return
             say(f"(live: not saying {text.strip()[:60]!r}: that is not what happened)")
             convo.repeat = True
             self._have_said(convo, convo.request.problem())
@@ -2598,9 +2625,26 @@ class LiveSession:
             return
         convo.silent_due = self.clock() + self.no_answer_seconds
 
+    def _try_another(self, convo, said):
+        """(prompt, honest line, why) when the job is left undone and another way may be tried, else None. Never after a refusal
+        or your "no", never a password or payment step, at most TRY_WAYS times and only within TRY_SECONDS."""
+        req = convo.request
+        if (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
+                or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
+                or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
+                or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words)):
+            return None
+        if (_HANDED_BACK.search(said) and not _HOW_TO.search(req.words)) or (_broke(req) and _CANNOT.search(said)):
+            req.tries += 1
+            return _TRY, NOT_DONE_EITHER, "the job is not done: trying another way"
+        return None
+
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
         req = convo.request
+        if not convo.nudged and convo.user_text.strip() and (owed := self._try_another(convo, convo.model_text)):
+            convo.owed, convo.promise_due = owed, self.clock() + TOOL_WAIT
+            return
         if (not convo.nudged and convo.user_text.strip() and _STILL_DOING.search(convo.model_text) and not convo.tools_active
                 and not (req is not None and (req.stopped or req.over))):  # over: refused for safety, or by you
             convo.owed = (_FINISH_IT, NOT_FINISHED, "he said he was still doing it and stopped")
@@ -2966,7 +3010,9 @@ class LiveSession:
         if fc.name == "pc_steps":
             print(f"(live: pc_steps as asked, for {req.words!r})")
         if fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
-            if any(name == "web_task" for name, _result in req.results):
+            if ran := [result for name, result in req.results if name == "web_task"]:
+                if res.bad(ran[-1]):  # it did not do the job: the other way must not be swallowed as "already done"
+                    return fc
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: a job of several steps: web_task instead of {fc.name})")
             return SimpleNamespace(name="web_task", args={"task": req.words}, id=fc.id)

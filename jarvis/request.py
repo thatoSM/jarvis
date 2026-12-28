@@ -130,6 +130,7 @@ class Request:
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
+        self.tries = 0  # other ways he has been sent to try by himself
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.web_steps = []  # browser steps that worked, by control name (jarvis/browser/scripts.py)
         self.model = ""  # which model is working on it
@@ -248,6 +249,8 @@ class Request:
             if name.startswith("pc_"):
                 # WHY: a job done another way (alt+f4 after "I will not close it") must never be denied
                 self.problems = {f: line for f, line in self.problems.items() if f in _NOT_BY_HAND}
+        if result.status == res.OK and name in ("web_click", "pc_click", "pc_use", "pc_steps"):
+            self.problems.pop("web_task", None)  # the job went on another way: "the web agent cannot run" is old news
         if result.status == res.OK:
             if name in ("pc_click", "pc_use", "pc_steps", "pc_press", "pc_type") and result.checked in CLICK_CHANGED:
                 self.clicked = True

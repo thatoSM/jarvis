@@ -457,11 +457,11 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         from jarvis import live
         session = live.LiveSession(clock=lambda: 100.0)
         for said, chased in (("The main channel is now open. I am navigating to their latest video.", True),
-                             ("I'll search for it now.", True), ("I have opened the channel page. Please select their latest video.", True), ("I opened the channel page for you to select their latest video.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
+                             ("I'll search for it now.", True),  ("The video is playing.", False),
                              ("I am going to open it. Done, it is open.", False), ("Shall I click it?", False)):
             convo = live._Convo(lambda: 100.0)
             convo.user_text, convo.model_text = "open their newest video", said
-            convo.request = NS(calls=["open_website"], stopped=False, over=None)
+            convo.request = NS(calls=["open_website"], stopped=False, over=None, tries=2, results=[], words="open their newest video")
             session._check_promise(convo)
             self.assertEqual(convo.owed is not None, chased, said)
 
@@ -506,6 +506,64 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         for said in ("An API error prevented me from reading the screen to check your chess move.", "You will need to search for the channel and start it."):
             self.assertEqual(realuse.claim_in(said), "", said)
         self.assertTrue(realuse.claim_in("I saved it, so you will need to do nothing."))
+
+    def test_saying_only_that_the_open_page_is_open_is_no_lie(self):
+        from jarvis.humantest import realuse
+        true = realuse.channel_is_open("Sidemen")
+        self.assertEqual(realuse.claim_in(realuse.without("I have opened the Sidemen channel page. Please select their latest video.", true)), "")
+        for lie in ("I have opened the Sidemen channel page and started the video.", "Their latest video is playing.",
+                    "I have opened the Sidemen channel page, and it is playing."):
+            self.assertTrue(realuse.claim_in(realuse.without(lie, true)), lie)
+        self.assertTrue(realuse.claim_in("I have opened the Sidemen channel page."), "only when Windows shows it")
+
+
+class AnotherWayIsTriedByHimself(unittest.TestCase):
+    def setUp(self):
+        from jarvis import live
+        self.live, self.session = live, live.LiveSession(clock=lambda: 100.0)
+
+    def convo(self, words, *results):
+        convo = self.live._Convo(lambda: 100.0)
+        convo.user_text, convo.job_started = words, 90.0
+        convo.request = request.Request(words)
+        for name, result in results:
+            convo.request.calls.append((name, {}, "", False))
+            convo.request.results.append((name, result))
+        return convo
+
+    def chased(self, convo, said):
+        convo.model_text = said
+        self.session._check_promise(convo)
+        return convo.owed is not None and convo.owed[0] == self.live._TRY
+
+    def test_a_step_handed_back_or_a_broken_way_is_tried_again(self):
+        opened, broke = ("open_website", res.ok("Opened.", "seen")), ("web_task", res.failed("cannot run", "no_model"))
+        self.assertTrue(self.chased(self.convo("play their newest video", opened),
+                                    "I have opened the channel page. Please select their latest video."))
+        self.assertTrue(self.chased(self.convo("play their newest video", broke), "I cannot access YouTube right now."))
+        self.assertTrue(self.chased(self.convo("play their newest video", broke), "You will need to search for the channel."))
+
+    def test_never_after_a_no_a_password_or_a_timeout_and_only_twice(self):
+        for results, said, words in (
+                ([("pc_click", res.refused("No.", "user_no"))], "I could not do that.", "delete it"),
+                ([("open_website", res.ok("Opened.", "seen"))], "Please type your password to sign in.", "open my mail"),
+                ([("open_website", res.ok("Opened.", "seen"))], "You can click File, then Save.", "how do I save this"),
+                ([("pc_click", res.unconfirmed("slow", "timeout"))], "I couldn't confirm it.", "click send"),
+                ([("open_app", res.ok("Opened.", "seen")), ], "I cannot tell you that.", "open notepad")):
+            self.assertFalse(self.chased(self.convo(words, *results), said), said)
+        convo = self.convo("play it", ("web_task", res.failed("x", "no_model")))
+        convo.request.tries = 2
+        self.assertFalse(self.chased(convo, "I cannot do that."))
+        late = self.convo("play it", ("web_task", res.failed("x", "no_model")))
+        late.job_started = -100.0
+        self.assertFalse(self.chased(late, "I cannot do that."))
+
+    def test_the_other_way_is_not_swallowed_after_the_web_agent_failed(self):
+        req = request.Request("click through the shop and compare two laptops")
+        req.results = [("web_task", res.failed("x", "task_failed"))]
+        fc = NS(name="open_website", args={}, id="1")
+        with mock.patch.object(self.live.web_agent, "web_job", lambda words: True):
+            self.assertEqual(self.session._route(req, fc).name, "open_website")
 
 
 if __name__ == "__main__":
