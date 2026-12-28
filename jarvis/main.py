@@ -765,8 +765,6 @@ def main():
     if config.PC_CONTROL:
         from . import pcmcp
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
-        from . import fastpc
-        fastpc.warm_up()
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     timers.restore()  # the ones from before a restart

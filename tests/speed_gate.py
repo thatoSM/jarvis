@@ -21,7 +21,7 @@ def measure(folder: str) -> dict:
     from jarvis.tools import apps, pc
     config.OVERLAY, config.PC_CONTROL = False, True
     confirm.set_confirmer(lambda question: True)
-    fastpc.warm_up()  # as Jarvis does when it starts
+    getattr(fastpc, "warm_up", lambda: None)()  # whatever that version did when it started
     time.sleep(5)  # the first words come later than this
     times, failed = {}, []
 
