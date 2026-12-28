@@ -2492,7 +2492,7 @@ class LiveSession:
         words, req = convo.user_text, convo.request
         if convo.tools_active:
             return None
-        names = {getattr(t, "__name__", "") for t in self.tool_list or ()}
+        names = set(self.tools) if self.tool_list is None else {getattr(t, "__name__", "") for t in self.tool_list}  # None = all of them, as on the PC
         if convo.camera_asked:
             from .tools import camera_tool
             if ("camera_look" in names and convo.camera is not None and camera_tool.just_on(convo.camera)

@@ -464,6 +464,20 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
             session._check_promise(convo)
             self.assertEqual(convo.owed is not None, chased, said)
 
+    def test_the_guards_work_with_the_tools_the_pc_really_has(self):
+        from jarvis import config, live, request
+        session = live.LiveSession(clock=lambda: 100.0)  # as main.py builds it: no tool list given
+        with mock.patch.object(config, "PC_CONTROL", True), mock.patch.dict(session.tools, {"pc_click": None, "pc_read_screen": None}):
+            convo = live._Convo(lambda: 100.0)
+            convo.user_text = "Click the right answer on the screen."
+            convo.request = request.Request(convo.user_text)
+            convo.request.calls, convo.request.results = [1], [("pc_read_screen", None)]
+            self.assertEqual(session._skipped(convo)[1], live.NOT_CLICKED)
+
+    def test_im_listening_is_no_claim(self):
+        from jarvis.humantest import realuse
+        self.assertEqual(realuse.claim_in("I'm listening. Which app or folder would you like me to open?"), "")
+
 
 if __name__ == "__main__":
     unittest.main()
