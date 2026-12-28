@@ -136,6 +136,9 @@ _CLICK_IT = ("This is a message from the PC, not from the user. The user asked y
              "said was played. Click it now with pc_use or pc_click. Do not say anything first.")
 NOT_CLICKED = "I did not click it. Please ask me again."
 _CLICK_ASKED = re.compile(r"^\W*(?:(?:please|now|jarvis|can you|could you)\W+)*(?:click|tap)\b|\bclick (?:the|on) ", re.I)
+_LOOK_THROUGH = ("This is a message from the PC, not from the user. The camera has only just come on and you answered without looking through it, so "
+                 "nothing you said was played. Call camera_look with the user's question. Do not say anything first.")
+NOT_SEEN = "I did not get a look through the camera. Please ask me again."
 _THE_SCREEN = re.compile(r"\b(?:screen|window|page)\b", re.I)
 DID_NOTHING = "I said I was on it, but I did not actually do anything. Please ask me again."
 _CALL_IT = ("This is a message from the PC, not from the user. You asked the user for permission yourself and called no action tool, so "
@@ -2481,9 +2484,17 @@ class LiveSession:
         """What your words needed and no tool has done: (prompt, honest line, why), else None.
         A screen question answered with no look is from an earlier picture; "click it" answered by only reading is not done."""
         words, req = convo.user_text, convo.request
-        if not config.PC_CONTROL or convo.camera_asked or convo.tools_active:
+        if convo.tools_active:
             return None
         names = {getattr(t, "__name__", "") for t in self.tool_list or ()}
+        if convo.camera_asked:
+            from .tools import camera_tool
+            if ("camera_look" in names and convo.camera is not None and camera_tool.just_on(convo.camera)
+                    and (req is None or not any(n == "camera_look" for n, _result in req.results))):
+                return _LOOK_THROUGH, NOT_SEEN, "the camera was not looked through"
+            return None
+        if not config.PC_CONTROL:
+            return None
         if ((req is None or not req.calls) and "pc_read_screen" in names and _THE_SCREEN.search(words)
                 and screenread.is_screen_question(words)):
             return _READ_IT, NOT_LOOKED, "the screen was not read"

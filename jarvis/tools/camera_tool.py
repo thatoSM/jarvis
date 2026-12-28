@@ -58,17 +58,17 @@ JUST_ON = 30.0  # seconds after the camera came on during which a question is an
 STARTING = "The camera has only just come on and I have no clear picture yet. Ask me again in a moment."
 
 
-def _just_on(sight) -> bool:
+def just_on(sight) -> bool:
     # WHY "not watching": asked while it is still coming on, "since" is not set yet, and that looked like long ago
     return not getattr(sight, "watching", True) or time.monotonic() - getattr(sight, "_since", float("-inf")) < JUST_ON
 
 
-def _from_the_live_view(wait: float = 3.0, just_on: bool = True):
+def _from_the_live_view(wait: float = 3.0, photo_first: bool = True):
     """In a Live conversation he already sees the webcam: no photo and no second request. None = not live."""
     sight = camsight.current()
     if sight is None:
         return None
-    if just_on and _just_on(sight):
+    if photo_first and just_on(sight):
         sight.asked()
         return None  # WHY a photo: just switched on, he has twice called the stream black or empty. One still cannot be misread
     before, began = getattr(sight, "_last_sent", None), time.monotonic()
@@ -116,7 +116,7 @@ def camera_look(question: str) -> str:
         return answer
     sight = camsight.current()
     watching = sight is not None
-    fresh = watching and _just_on(sight)
+    fresh = watching and just_on(sight)
     try:
         jpeg = _first_picture()
         answer = _ask_either(jpeg, question).strip()
@@ -125,7 +125,7 @@ def camera_look(question: str) -> str:
         if fresh:  # WHY not the live view: its first pictures may not have reached him, and he then says "black screen"
             return res.failed(STARTING, "camera_starting", say=STARTING)
         # WHY: no free photo readings left (429) must not blind him while the live view still shows the camera
-        if watching and (answer := _from_the_live_view(just_on=False)) is not None:
+        if watching and (answer := _from_the_live_view(photo_first=False)) is not None:
             return answer
         return res.failed(f"I could not look: {str(err)[:80]}", "error", say="I could not look just now. That needs the internet.")
     if not answer:

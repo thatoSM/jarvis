@@ -1,5 +1,6 @@
 """Found by the real-use test on GitHub: one close asked for twice closed four tabs, and "saved" was said over an open Save window."""
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -403,9 +404,9 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
     def test_the_camera_just_coming_on_is_never_read_from_the_live_view(self):
         from jarvis import camsight
         from jarvis.tools import camera_tool
-        self.assertTrue(camera_tool._just_on(NS(watching=False, _since=0.0)))
+        self.assertTrue(camera_tool.just_on(NS(watching=False, _since=0.0)))
         live = NS(watching=True, _since=0.0)
-        self.assertFalse(camera_tool._just_on(live))
+        self.assertFalse(camera_tool.just_on(live))
 
     def test_carry_on_about_a_rainbow_is_a_right_answer(self):
         from jarvis.humantest import realuse
@@ -413,6 +414,20 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         said = "As I was saying, this dual refraction and reflection creates the primary bow."
         self.assertTrue(step.check(NS(answer=said))[0])
         self.assertFalse(step.check(NS(answer="I have closed it."))[0])
+
+    def test_a_camera_just_turned_on_is_looked_through_before_anything_is_said(self):
+        from jarvis import live
+
+        def camera_look(question: str) -> str:
+            """Look."""
+            return question
+        session = live.LiveSession(clock=lambda: 100.0)
+        session.tool_list = [camera_look]
+        convo = live._Convo(lambda: 100.0)
+        convo.camera_asked, convo.camera = True, NS(watching=True, _since=time.monotonic())
+        self.assertEqual(session._skipped(convo)[1], live.NOT_SEEN)
+        convo.camera._since = 0.0  # on for a long while: the live view is trusted
+        self.assertIsNone(session._skipped(convo))
 
 
 if __name__ == "__main__":
