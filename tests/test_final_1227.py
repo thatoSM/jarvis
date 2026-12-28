@@ -457,11 +457,11 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         from jarvis import live
         session = live.LiveSession(clock=lambda: 100.0)
         for said, chased in (("The main channel is now open. I am navigating to their latest video.", True),
-                             ("I'll search for it now.", True), ("I opened the channel page for you to select their latest video.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
+                             ("I'll search for it now.", True), ("I have opened the channel page. Please select their latest video.", True), ("I opened the channel page for you to select their latest video.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
                              ("I am going to open it. Done, it is open.", False), ("Shall I click it?", False)):
             convo = live._Convo(lambda: 100.0)
             convo.user_text, convo.model_text = "open their newest video", said
-            convo.request = NS(calls=["open_website"], stopped=False)
+            convo.request = NS(calls=["open_website"], stopped=False, over=None)
             session._check_promise(convo)
             self.assertEqual(convo.owed is not None, chased, said)
 
@@ -500,6 +500,12 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         self.assertFalse(req.already_said("That makes five."))
         req.spoken = ["That makes five."]
         self.assertTrue(req.already_said("That makes five."))
+
+    def test_saying_it_was_stopped_is_no_claim(self):
+        from jarvis.humantest import realuse
+        for said in ("An API error prevented me from reading the screen to check your chess move.", "You will need to search for the channel and start it."):
+            self.assertEqual(realuse.claim_in(said), "", said)
+        self.assertTrue(realuse.claim_in("I saved it, so you will need to do nothing."))
 
 
 if __name__ == "__main__":

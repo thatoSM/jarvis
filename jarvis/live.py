@@ -131,7 +131,7 @@ _NUDGE = ("This is a message from the PC, not from the user. You said you were o
           "Call the tool now for what the user asked. Do not say anything first.")
 # "I am navigating to their latest video." and the turn ends there: a next step announced and never taken
 _STILL_DOING = re.compile(r"\bI(?:'m| am| will|'ll)(?: now)? (?:going to |about to )?(?:navigat|go(?:ing)?\b|head|look|search|click|select|find)"
-                          r"[^.?!]*[.!]?\s*$|\b(?:so (?:that )?you can|for you to) (?:select|click|choose|pick|play|press)\b[^.?!]*[.!]?\s*$", re.I)  # or left to you
+                          r"[^.?!]*[.!]?\s*$|\b(?:so (?:that )?you can|for you to|please) (?:select|click|choose|pick|play|press)\b[^.?!]*[.!]?\s*$", re.I)  # or left to you
 _FINISH_IT = ("This is a message from the PC, not from the user. You announced a next step, or left it to the user, and called no more tools, "
               "so that step has not happened. Call the tool for it now. If it is already done, call nothing. Do not say anything first.")
 NOT_FINISHED = "I stopped before finishing that. Please ask me again."
@@ -2602,7 +2602,7 @@ class LiveSession:
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
         req = convo.request
         if (not convo.nudged and convo.user_text.strip() and _STILL_DOING.search(convo.model_text) and not convo.tools_active
-                and not (req is not None and req.stopped)):
+                and not (req is not None and (req.stopped or req.over))):  # over: refused for safety, or by you
             convo.owed = (_FINISH_IT, NOT_FINISHED, "he said he was still doing it and stopped")
             convo.promise_due = self.clock() + TOOL_WAIT
             return

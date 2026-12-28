@@ -41,7 +41,7 @@ def busy(log: str) -> bool:
 
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
 # clauses of a failed step's answer that clearly tell the user nothing was done; every other clause counts against him
-_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed|hit a problem)\b|n't\b|"
+_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed|prevented|hit a problem)\b|n't\b|^\W*you(?:'ll| will) need to\b|"
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
