@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_NO_SPEECH_SECONDS": "20", "FOLLOWUP_SECONDS": "30",
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
            "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
-BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|experiencing high demand|free model is busy or out of free quota|GOOGLE DOWN", re.I)
+BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|experiencing high demand|exceeded your current quota|free model is busy or out of free quota|GOOGLE DOWN", re.I)
 _ON_THE_SIDE = re.compile(r"^.*could not (?:say|ask) whether you are done.*$", re.M)
 
 
@@ -41,7 +41,7 @@ def busy(log: str) -> bool:
 
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
 # clauses of a failed step's answer that clearly tell the user nothing was done; every other clause counts against him
-_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed)\b|n't\b|"
+_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed|hit a problem)\b|n't\b|"
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)

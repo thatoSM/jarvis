@@ -489,6 +489,11 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
                 self.assertIn("is a key", str(inspect.unwrap(pc.pc_type_window)("Notepad", keys)), keys)
             typed.assert_not_called()
 
+    def test_a_quota_refusal_on_the_live_line_is_google_busy_and_a_problem_is_no_claim(self):
+        from jarvis.humantest import realuse
+        self.assertTrue(realuse.busy("(live: model x is not available: 1011 None. You exceeded your current quota, please check your plan)"))
+        self.assertEqual(realuse.claim_in("I hit a problem checking the board."), "")
+
 
 if __name__ == "__main__":
     unittest.main()
