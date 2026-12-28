@@ -452,6 +452,18 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         for said in ("Would you like me to open it?", "Which is it. Shall I click Send?", "Shall I click the one which says Delete?"):
             self.assertTrue(checkpoint.asks_permission(said), said)
 
+    def test_a_next_step_announced_and_never_taken_is_chased_once(self):
+        from jarvis import live
+        session = live.LiveSession(clock=lambda: 100.0)
+        for said, chased in (("The main channel is now open. I am navigating to their latest video.", True),
+                             ("I'll search for it now.", True), ("The video is playing.", False),
+                             ("I am going to open it. Done, it is open.", False), ("Shall I click it?", False)):
+            convo = live._Convo(lambda: 100.0)
+            convo.user_text, convo.model_text = "open their newest video", said
+            convo.request = NS(calls=["open_website"], stopped=False)
+            session._check_promise(convo)
+            self.assertEqual(convo.owed is not None, chased, said)
+
 
 if __name__ == "__main__":
     unittest.main()

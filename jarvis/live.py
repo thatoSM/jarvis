@@ -129,6 +129,12 @@ TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
           "Call the tool now for what the user asked. Do not say anything first.")
+# "I am navigating to their latest video." and the turn ends there: a next step announced and never taken
+_STILL_DOING = re.compile(r"\bI(?:'m| am| will|'ll)(?: now)? (?:going to |about to )?(?:navigat|go(?:ing)?\b|head|look|search|click|select|find)"
+                          r"[^.?!]*[.!]?\s*$", re.I)
+_FINISH_IT = ("This is a message from the PC, not from the user. You said you were still doing something and then called no more tools, "
+              "so that step has not happened. Call the tool for it now. If it is already done, call nothing. Do not say anything first.")
+NOT_FINISHED = "I stopped before finishing that. Please ask me again."
 _READ_IT = ("This is a message from the PC, not from the user. You answered about the screen without looking at it, so nothing you said was "
             "played. What is there now is new: call pc_read_screen with the user's question. Do not say anything first.")
 NOT_LOOKED = "I did not get a look at your screen. Please ask me again."
@@ -2595,6 +2601,11 @@ class LiveSession:
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
         req = convo.request
+        if (not convo.nudged and convo.user_text.strip() and _STILL_DOING.search(convo.model_text) and not convo.tools_active
+                and not (req is not None and req.stopped)):
+            convo.owed = (_FINISH_IT, NOT_FINISHED, "he said he was still doing it and stopped")
+            convo.promise_due = self.clock() + TOOL_WAIT
+            return
         if req is not None and (req.calls or req.stopped) or convo.tools_active:
             return
         if convo.nudged:
