@@ -1041,6 +1041,9 @@ _CLOSE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+sh
 _ENTER_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return", "shift+enter", "ctrl+shift+enter", "alt+enter"}
 
 
+_KEY_AS_TEXT = re.compile(r"\^[a-z]|\{[a-z0-9]{1,10}\}|(?:ctrl|control|alt|win)\s*\+\s*[a-z0-9]{1,6}", re.I)
+
+
 def _norm_keys(keys: str) -> str:
     return re.sub(r"\s+", "", keys.lower().replace("windows", "win").replace("control", "ctrl").replace("escape", "esc"))
 
@@ -1497,10 +1500,16 @@ def pc_type_window(window: str, text: str) -> str:
         return res.refused("Show-me mode is on, so I typed nothing. Tell the user what to type.", "show_me")
     if window.strip().lower() in ("search", "windows search"):
         return winsearch.type_only(text)
+    # "^n", "{ENTER}", "ctrl+s": the name of a key is never typed as letters (it was saved in the user's note as ^n)
+    if _KEY_AS_TEXT.fullmatch(text.strip()):
+        if _NEW_TAB.fullmatch(window) and _norm_keys(text.strip().replace("^", "ctrl+")) in ("ctrl+n", "ctrl+t"):
+            text = ""  # the new tab is the whole job
+        else:
+            return res.failed("That is a key, not words, so I typed nothing: press it with pc_press.", "bad_arguments")
     if _NEW_TAB.fullmatch(window):
         if (wrong := _new_notepad_tab()) is not None:
             return wrong
-        if not text.strip() or _norm_keys(text) in ("ctrl+n", "ctrl+t"):  # "ctrl+n" as text is the key meant, not six letters
+        if not text.strip():
             return res.ok("A new empty Notepad is in front.", "an empty Notepad is in front")  # a space typed "to make the tab" left it marked unsaved
         window = "Notepad"
     title = sight.foreground_title()

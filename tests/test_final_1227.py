@@ -482,6 +482,12 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         from jarvis.humantest import realuse
         self.assertTrue(realuse.busy("[tool] web_task -> FAILED: The web agent cannot run: every free model is busy or out of free quota right now."))
 
+    def test_the_name_of_a_key_is_never_typed_as_words(self):
+        for keys in ("^n", "ctrl+s", "{ENTER}"):
+            with mock.patch.object(pc.stopflag, "refusal", lambda: None), mock.patch.object(pc.winsearch, "type_text") as typed:
+                self.assertIn("is a key", str(pc.pc_type_window("Notepad", keys)), keys)
+            typed.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
