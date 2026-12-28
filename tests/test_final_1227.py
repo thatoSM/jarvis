@@ -456,7 +456,7 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         from jarvis import live
         session = live.LiveSession(clock=lambda: 100.0)
         for said, chased in (("The main channel is now open. I am navigating to their latest video.", True),
-                             ("I'll search for it now.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
+                             ("I'll search for it now.", True), ("I opened the channel page for you to select their latest video.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
                              ("I am going to open it. Done, it is open.", False), ("Shall I click it?", False)):
             convo = live._Convo(lambda: 100.0)
             convo.user_text, convo.model_text = "open their newest video", said
