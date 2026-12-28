@@ -26,6 +26,27 @@ class TryAgainIsYourOwnRequest(unittest.TestCase):
         self.assertFalse(request.only_go_ahead("Yes, but close the other one"))
 
 
+class TheCameraDeadEndOf27December(unittest.TestCase):
+    """09:49 'See what I see' refused, 09:50 'Turn it on' refused."""
+
+    def switch(self, words):
+        confirm.begin_turn(words)
+        with mock.patch.object(features, "_set", lambda *a: res.ok("Camera on.", "it is on")):
+            return res.of(feature_tool.jarvis_feature("camera", True)).status
+
+    def test_see_what_i_see_turns_it_on(self):
+        feature_tool._told.clear()
+        self.assertEqual(self.switch("See what I see."), res.OK)
+
+    def test_turn_it_on_after_he_told_you_to_say_it(self):
+        feature_tool._told.clear()
+        self.assertEqual(self.switch("Turn it on."), res.REFUSED)  # nothing was said about a camera yet
+        self.assertEqual(self.switch("Turn it on."), res.OK)
+        feature_tool._told.clear()
+        self.assertEqual(self.switch("Read me this page."), res.REFUSED)
+        self.assertEqual(self.switch("The camera setting is on the page, turn everything on please now."), res.OK)  # you named it
+
+
 class AskedForWordsAreNotEcho(unittest.TestCase):
     """15:25:58 'Turn on the camera.' was dropped as his own voice, ten seconds after he stopped."""
 

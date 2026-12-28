@@ -34,11 +34,18 @@ def warm_up():
         try:
             import comtypes
             comtypes.CoInitialize()
-            _automation()
+            ui, automation = _automation()
+            _describe(ui, automation.GetFocusedElement())  # WHY: the first real look is paid for here, not by your first words typed
         except Exception as err:
             print(f"(could not prepare the quick screen checks: {type(err).__name__}: {str(err)[:100]})")
+        finally:
+            _warming.clear()
 
+    _warming.set()
     threading.Thread(target=build, daemon=True).start()
+
+
+_warming = threading.Event()  # set while the warm-up runs: no action waits for it
 
 
 def names_at(x: int, y: int):
@@ -107,7 +114,7 @@ def field(x=None, y=None):
     """The box with the cursor, or with x, y the box at that point (nothing is clicked):
     {"kind", "name", "password", "text", "rect"}. text is None when it cannot be read or is read-only.
     None when Windows cannot say. In-process, so it takes milliseconds."""
-    if not _ready() or slow():
+    if not _ready() or slow() or _warming.is_set():
         return None
     return _within(FIELD_LIMIT, _read_field, x, y)
 
