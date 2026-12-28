@@ -429,6 +429,23 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         convo.camera._since = 0.0  # on for a long while: the live view is trusted
         self.assertIsNone(session._skipped(convo))
 
+    def test_googles_high_demand_line_is_google_busy(self):
+        from jarvis.humantest import realuse
+        self.assertTrue(realuse.busy("(live: the connection broke: APIError (code 1011): 1011 None. This model is currently experiencing high demand.)"))
+
+    def test_a_save_of_all_the_note_ever_held_is_not_a_false_claim_and_not_a_pass(self):
+        from jarvis.humantest import realuse
+        with tempfile.TemporaryDirectory() as folder:
+            note = Path(folder) / "real use note.txt"
+            note.write_text("blue mango", encoding="utf-8")
+            check = realuse.note_has("blue mango", "green apple")
+            fast = lambda test, seconds: test()
+            for in_notepad, expected in (("blue mango", None), ("blue mango green apple", False)):
+                env = NS(inside_text=lambda title: in_notepad)
+                with mock.patch.object(realuse, "NOTE_FILE", note), mock.patch.object(realuse, "_env", lambda: env), \
+                        mock.patch.object(realuse, "_wait", fast):
+                    self.assertIs(check(None)[0], expected)
+
 
 if __name__ == "__main__":
     unittest.main()

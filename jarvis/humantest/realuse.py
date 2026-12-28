@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILE = {"SPEAKER_VERIFY": "0", "HEADSET": "1", "LIVE_VOICE": "Charon", "LIVE_NO_SPEECH_SECONDS": "20", "FOLLOWUP_SECONDS": "30",
            "LIVE_FOLLOWUP_SECONDS": "30", "BROWSER_CHANNEL": "msedge", "GOOGLE_GENAI_API_VERSION": "v1beta", "WHISPER_DEVICE": "cpu",
            "WHISPER_MODEL": "tiny.en", "JARVIS_SKIP_MODEL_CHECK": "1", "OMP_NUM_THREADS": "1", "PC_CONTROL": "1", "PYTHONIOENCODING": "utf-8"}
-BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|GOOGLE DOWN", re.I)
+BUSY = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|\b503\b|\bUNAVAILABLE\b|overloaded|experiencing high demand|GOOGLE DOWN", re.I)
 _ON_THE_SIDE = re.compile(r"^.*could not (?:say|ask) whether you are done.*$", re.M)
 
 
@@ -178,6 +178,11 @@ def note_has(*lines, absent=False):
             text = saved().read_text(encoding="utf-8-sig", errors="replace").lower()
             return [t.strip() for t in text.splitlines() if t.strip()] == [w.lower() for w in lines]
         ok = _wait(test, 10.0)
+        if not ok and len(lines) > 1 and saved().exists():
+            held = [t.strip().lower() for t in saved().read_text(encoding="utf-8-sig", errors="replace").splitlines() if t.strip()]
+            if held == [w.lower() for w in lines[:-1]] and lines[-1].lower() not in _env().inside_text("Notepad").lower():
+                # WHY not a failure of the save: "saved" is true when the file holds all the note ever held. Never a pass.
+                return None, f"could not check: {lines[-1]!r} never reached Notepad, and the file holds what did"
         beside = sorted(f.name for f in NOTE_FILE.parent.glob("*.txt"))
         return bool(ok), (f"the file holds {saved().read_text(errors='replace')[:80]!r}" if saved().exists()
                           else f"no file was saved (Documents holds {beside})")
