@@ -198,6 +198,7 @@ TRACE_FILE = DATA_DIR / "traces.jsonl"
 GEMINI_FAIL_LOG = Path(os.getenv("JARVIS_GEMINI_FAIL_LOG", str(DATA_DIR / "gemini-failures.csv")))  # one line per Gemini failure
 WHISPER_STATUS_FILE = Path(os.getenv("JARVIS_WHISPER_STATUS", str(DATA_DIR / "whisper-status.txt")))  # what Whisper really loaded last start (written by stt.py, read by doctor)
 # ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
+TALK_OVER = _flag("TALK_OVER", False)  # 1 = with headphones, any voice talks over him (a video in the room too)
 SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
 SPEAKER_MODEL = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34.onnx"  # 26 MB, downloaded by setup.ps1 / enrol
 SPEAKER_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx"
@@ -327,6 +328,16 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
                 "Doing it right without that call means the same mistake next time.")
 
 
+# not for the small offline model: one more line there pushed its first sentence from 1.6 s to 3.3 s
+CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
+                   " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish."
+                   " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
+                   " Never tell the user to click something you can click yourself."
+                   " When they name an app to see something in ('show me my memory in Task Manager'), open that app with open_app first."
+                   " To open a folder such as Downloads, call system_action with open_folder."
+                   " When an app they name is not installed, say so: do not open a website in its place unless they ask.")
+
+
 def system_prompt(local: bool = False, asked: str = "") -> str:
     return identity.show(_system_prompt(local, asked))
 
@@ -336,7 +347,7 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, mistakes, offline, watchme, words  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
-    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
+    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT + CARRY_ON_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     if not local:  # the small local model has no room for it, and no jarvis_feature tool
         from . import features
         base += features.prompt()

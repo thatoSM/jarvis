@@ -465,7 +465,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
     print(f"Whisper ready on {stt.device}. Say 'hey jarvis'. Ctrl+C to quit.")
     speakerid.current()  # loads your voiceprint now (and says if the speaker lock is on), so the first request is not slow
     if barge:
-        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. In a Live conversation just talk over him (needs headphones, or your voice enrolled).")
+        print("Barge-in on: say \"hey jarvis\" (or \"stop\") over him, or press Esc twice, to stop him. Talking over him needs your voice enrolled, or TALK_OVER=1 with headphones.")
     if backchannel:
         backchannel.prepare()
         print("Backchannels on: a quiet 'mm-hm' if you talk for a long time.")
@@ -722,6 +722,8 @@ def main():
     if config.PC_CONTROL:
         from . import pcmcp
         pcmcp.warm_up()  # start the PC helper now, in the background, so the first screen look is not the slow one
+        from . import fastpc
+        fastpc.warm_up()
     from .tools import timers
     timers.set_notifier(timer_notifier(speaker))  # a finished timer is spoken, not just printed
     timers.restore()  # the ones from before a restart

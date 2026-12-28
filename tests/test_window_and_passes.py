@@ -71,7 +71,7 @@ class OnlyANewYouTubeTab(unittest.TestCase):
 
 
 class PromisedAndDidNothing(unittest.TestCase):
-    def run_turns(self, *turns):
+    def run_turns(self, *turns, tool=None):
         session = test_live.FakeSession([list(turns)])
         texts, send = [], session.send_realtime_input
 
@@ -85,7 +85,7 @@ class PromisedAndDidNothing(unittest.TestCase):
         def pc_click() -> str:
             """Click."""
             return res.ok("Clicked.", "the screen changed")
-        s, _ = test_live.make(session, tools=[pc_click])
+        s, _ = test_live.make(session, tools=[tool or pc_click])
         spoken = []
         s._player_factory, s.say_local = test_live.FakePlayer, spoken.append
         with mock.patch.object(config, "FOLLOWUP_SECONDS", 0.2), mock.patch.object(config, "GEMINI_API_KEY", "fake"), \
@@ -118,6 +118,25 @@ class PromisedAndDidNothing(unittest.TestCase):
                                        m(server_content=c(turn_complete=True)))
         self.assertEqual((texts, spoken), ([], []))
 
+
+
+class AScreenAnswerFromMemoryIsNeverPlayed(PromisedAndDidNothing):
+    def ask(self):
+        return (m(server_content=c(input_transcription=test_live.said("solve the question on my screen"))),
+                m(server_content=c(model_turn=test_live.audio(), output_transcription=test_live.said("The answer is Jupiter."))),
+                m(server_content=c(turn_complete=True)))
+
+    def test_prompted_once_then_one_honest_sentence(self):
+        def pc_read_screen() -> str:
+            """Read."""
+            return res.ok("A maths question.", "read")
+        with mock.patch.object(config, "PC_CONTROL", True):
+            texts, spoken = self.run_turns(*self.ask(), tool=pc_read_screen)
+        self.assertEqual([live._READ_IT in t for t in texts].count(True), 1)
+        self.assertEqual(spoken, [live.NOT_LOOKED])
+
+    test_words_instead_of_a_tool_after_the_prompt_are_not_played = None
+    test_a_tool_call_after_on_it_is_not_prompted = None
 
 if __name__ == "__main__":
     unittest.main()

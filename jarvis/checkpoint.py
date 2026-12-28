@@ -28,6 +28,7 @@ _PERMISSION = re.compile(
     r"\b(may|can|could) i (go ahead|proceed|click|press|send|submit|close|open|type|delete)\b|"
     r"\b(is it|would it be) (ok|okay|alright|all right|fine) (if|for me to)\b|\bare you sure\b|"
     r"\b(i need|i'll need|i will need|waiting for) your (permission|confirmation|approval)\b|\bsay yes\b", re.I)
+_ASKS_WHAT = re.compile(r"\b(which|what|where|who|whom|when|how)\b", re.I)
 _ACTION_WORDS = re.compile(r"\b(click|press|tap|hit|send|submit|post|delete|remove|close|open|type|write|enter|buy|pay|order|install|"
                            r"start|run|launch|switch|shut)\b", re.I)
 _CLAIMS = re.compile(r"\b(clicked|pressed|sent|submitted|posted|deleted|removed|closed|opened|typed|written|wrote|bought|paid|"
@@ -76,7 +77,11 @@ def clean(req, text: str, whole: bool = True) -> str:
 
 def asks_permission(text: str) -> bool:
     """True when the answer asks you to allow something, and does not also claim that something was done."""
-    return bool(_PERMISSION.search(text or "") and not _CLAIMS.search(text or ""))
+    text = text or ""
+    # WHY: "Which app would you like me to open?" asks what you want, not to be allowed: prompting him then ran an old request
+    asked = any(not _ASKS_WHAT.search(text[max(text.rfind(mark, 0, m.start()) for mark in ".!?") + 1:m.start()])
+                for m in _PERMISSION.finditer(text))
+    return asked and not _CLAIMS.search(text)
 
 
 def wants_action(words: str) -> bool:

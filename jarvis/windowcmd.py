@@ -12,13 +12,16 @@ from . import result as res
 SW_MAXIMISE, SW_MINIMISE, WM_CLOSE = 3, 6, 0x0010
 ALIASES = {"vs code": "visual studio code", "note pad": "notepad"}
 _THIS = r"(?:(?:this|the|that|my|current) )?"
+_ASK = r"(?:(?:you can|can you|could you) )?"
 _NOT_A_WINDOW = ("", "it", "this", "that", "tab", "all", "everything", "window", "the window", "program manager", "jarvis")
 
 
 def find(name, anywhere=False):
     """(handle, title) of the front-most window of the app called `name`, else None. The app's own name is the last part of
     a title ("Page - Google Chrome"): a web page called "Notepad" is not Notepad, except for switching (anywhere)."""
-    name = ALIASES.get(name.strip(), name.strip())
+    from .tools.apps import PROGRAM_NAMES  # closing knows a program by the same names as opening does
+    name = re.sub(r"\.exe$", "", name.strip(), flags=re.I)
+    name = ALIASES.get(name, PROGRAM_NAMES.get(name.lower(), name))
     if name in _NOT_A_WINDOW:
         return None
     wanted = re.compile(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])")
@@ -118,13 +121,30 @@ def _close(window):
     if window is None:
         return _say(res.failed, "There is no window in front, so I closed nothing.", "no window", "nothing")
     handle, title = window
-    if myrules.unsaved(title) and (refused := confirm.permission(f"Close {title[:60]}? It has work you have not saved.")) is not None:
+    if (why := myrules.unsaved_window(handle, title)) and (refused := confirm.permission(f"Close {title[:60]}? {why}")) is not None:
         return refused
     if shut(handle):
         actionlog.record(f"closed {title[:40]}", cannot="Open it again yourself.")
         return _say(res.ok, f"Closed {_short(title)}.", "the window is gone")
     return _say(res.unconfirmed, f"I asked {_short(title)} to close, but it is still open. It may be asking you to save.",
                 "still open", "the window")
+
+
+def _close_every(name, window):
+    """"close Notepad" means all of it: each window in turn (asking where work could be lost). WHY: one closed, "Closed Notepad", one left."""
+    shut_count, seen = 0, set()
+    while window is not None and window[0] not in seen and len(seen) < 10:
+        seen.add(window[0])
+        done = _close(window)
+        if getattr(done, "status", None) != res.OK:  # a refusal comes back as plain words
+            return done
+        shut_count, window = shut_count + 1, find(name)
+        if window is not None and window[0] in seen:  # shut() saw it go; Windows may still list it for a moment
+            window = None
+    short = done.say.removeprefix("Closed ").rstrip(".")
+    if window is not None:
+        return _say(res.unconfirmed, f"I closed a {short} window, but another is still open.", "still open", "the window")
+    return done if shut_count == 1 else _say(res.ok, f"Closed all {shut_count} {short} windows.", "the windows are gone")
 
 
 def _alt_tab():
@@ -152,7 +172,7 @@ def job(t: str):
         return (lambda: _resize(window, how)) if window else None
     if re.fullmatch(rf"close {_THIS}window", t):
         return lambda: _close(None)
-    if m := re.fullmatch(rf"close {_THIS}(.+?)(?: window)?", t):
+    if m := re.fullmatch(rf"{_ASK}(?:close|shut) (?!down\b){_THIS}(.+?)(?: window)?(?: now| for me)*", t):
         window = find(m.group(1))
-        return (lambda: _close(window)) if window else None
+        return (lambda: _close_every(m.group(1), window)) if window else None
     return None

@@ -2,6 +2,7 @@
 what is under one point (Windows UI Automation), which rectangle the front window is, and whether a window has appeared.
 Off Windows and in tests every question answers None, and the old, slower checks are used."""
 import sys
+import threading
 import time
 
 from . import config, sight, winfocus
@@ -22,6 +23,22 @@ def _automation():
         from comtypes.gen import UIAutomationClient as ui
         _uia = (ui, comtypes.client.CreateObject(ui.CUIAutomation, interface=ui.IUIAutomation))
     return _uia
+
+
+def warm_up():
+    """Build the Windows UI Automation bindings at start, in the background. WHY: built on first use, one "open" took over 25 s on a busy PC."""
+    if sys.platform != "win32" or config.UNDER_TEST or not on():
+        return
+
+    def build():
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+            _automation()
+        except Exception as err:
+            print(f"(could not prepare the quick screen checks: {type(err).__name__}: {str(err)[:100]})")
+
+    threading.Thread(target=build, daemon=True).start()
 
 
 def names_at(x: int, y: int):

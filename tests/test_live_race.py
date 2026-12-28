@@ -214,6 +214,9 @@ class Matching(unittest.TestCase):
                 self.assertFalse(localcmd.matches(words), words)
 
     def test_closing_asks_only_when_there_is_unsaved_writing(self):
+        tabs = mock.patch("jarvis.uia.tabs", return_value=["Untitled. Unmodified."])  # Windows lists its one tab as saved
+        tabs.start()
+        self.addCleanup(tabs.stop)
         with mock.patch.object(confirm, "permission", return_value=None) as ask, mock.patch.object(windowcmd, "shut", return_value=True) as shut:
             self.assertIn("Closed Notepad", str(localcmd.try_local("close Notepad")))  # no * in the title: nothing to lose
         self.assertEqual((ask.call_count, shut.call_count), (0, 1))

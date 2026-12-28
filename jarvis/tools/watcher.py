@@ -26,7 +26,7 @@ def _step(watch, now) -> str:
         return f"{appears} is open. {close} was already closed."
     if why := windowcmd._blocked():
         return f"{appears} is open, but I did not close {close}. {why}"
-    if myrules.unsaved(window[1]):
+    if myrules.unsaved_window(window[0], window[1]):
         return f"{appears} is open, but I did not close {close}: it has unsaved work."
     if windowcmd.shut(window[0]):
         actionlog.record(f"closed {window[1][:40]}", cannot="Open it again yourself.")

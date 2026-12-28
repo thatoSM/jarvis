@@ -17,12 +17,17 @@ import functools
 import inspect
 import json
 import re
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
+from ..dashboard import actions
+from ..dashboard import host as hostmod
 from .. import paste
-from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, sight, stopflag, thinking, uia, verify, winfocus, winsearch
+from ..winproc import NO_WINDOW
+from .. import claims, config, confirm, fileguard, figures, games, health, intent, myrules, overlay, savecheck, sight, stopflag, thinking, uia, verify, winfocus, winsearch
 from .. import request
 from .. import fastpc, seeit, winapi
 from .. import result as res
@@ -290,6 +295,12 @@ def _right_window(name: str, args: dict, el=None):
     front = sight.foreground_title()
     refused = res.failed(f"I did not do it, and nothing was pressed: {wanted!r} is not in front.", "wrong_window",
                          say="I stopped, because the right window was not in front.")
+    if wanted.lower() in ("screen", "desktop") and el is not None and (not element or element.strip().lower() == front.strip().lower()):
+        return None  # "on the screen" about something in the front window means that window
+    if wanted.lower() in ("screen", "desktop") and el is None and name == "Click" and front.strip().lower() not in _SHELL_WINDOWS:
+        return None  # a place read off the screen picture: "the desktop" means what is on it
+    if wanted.lower() in ("current", "current window", "this window", "active window", "front window"):
+        return None if not element or element.strip().lower() == front.strip().lower() else refused
     if wanted.lower() in _SHELL_WINDOWS:
         keys = str(args.get("shortcut", "")).lower()
         fits = element.lower() in _SHELL_WINDOWS if el is not None else \
@@ -648,6 +659,11 @@ def _click_risk(x, y, button="left", double=False):
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
     if category := myrules.asks_for(el[3]):
         return f"that is the '{el[3]}' button, which would {category}"
+    if re.fullmatch(r"(?i)\s*(?:close|close tab|exit)(?:\s*\(.*\))?\s*", el[3] or ""):  # the X does what alt+f4 does
+        from .. import windowcmd
+        front = windowcmd._front()
+        if front and myrules.unsaved_window(front[0], front[1]):
+            return f"that is the '{el[3]}' button, which would close unsaved work"
     return None
 
 
@@ -674,7 +690,26 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     titled = sight.foreground_title()
     done = _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
                    picture=picture, titled=titled, uia_before=uia_before)
-    return claims.clicked_save(done, el[3] if el else "")
+    label = el[3] if el else ""
+    if re.search(r"\b(send|post|delete|remove|close)\b", label, re.I):
+        res.of(done).once = True  # the same click again for this request is not made
+    return claims.clicked_save(_save_left_open(done, label), label)
+
+
+_SAVE_WINDOW = re.compile(r"(?i)^\s*(confirm )?save( as)?\s*$")
+
+
+def _save_left_open(done, label: str):
+    """A Save button clicked with the Save window still in front afterwards saved nothing: never "ok" then."""
+    if not claims.is_save_button(label) or res.of(done).status != res.OK:
+        return done
+    end = time.monotonic() + PROOF_WAIT * 1.5
+    while _SAVE_WINDOW.match(sight.foreground_title() or ""):
+        if time.monotonic() >= end:
+            return res.partial(f"{done} But the Save window is still open: nothing is saved yet. Look at it and finish saving.",
+                               "needs_name", say="The save window is still open, so it is not saved yet.")
+        time.sleep(0.1)
+    return done
 
 
 # Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
@@ -858,6 +893,8 @@ def pc_type(text: str, x: int, y: int, press_enter: bool = False, clear: bool = 
         press_enter: True to press Enter after typing.
         clear: True to wipe the field first.
     """
+    if _KEY_NAME.fullmatch(text):
+        return res.failed(NOT_TEXT, "bad_arguments")
     before = _before_shot()
     field = element_at(x, y)
     # clear=True in a document has already asked its own question
@@ -999,8 +1036,12 @@ def _type_checked(text, x, y, press_enter, clear):
 # ---------- keys ----------
 _DELETE_KEYS = {"delete", "del", "shift+delete", "shift+del", "ctrl+shift+delete", "ctrl+shift+del"}
 _ERASE_KEYS = {"backspace", "ctrl+backspace", "ctrl+x"}  # these delete only inside a document
+_CLOSE_ONE_TAB = {"ctrl+w", "ctrl+f4"}  # the other close keys take every tab with them
 _CLOSE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q", "ctrl+shift+q"}
 _ENTER_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return", "shift+enter", "ctrl+shift+enter", "alt+enter"}
+
+
+_KEY_AS_TEXT = re.compile(r"\^[a-z]|\{[a-z0-9]{1,10}\}|(?:ctrl|control|alt|win)\s*\+\s*[a-z0-9]{1,6}", re.I)
 
 
 def _norm_keys(keys: str) -> str:
@@ -1033,7 +1074,12 @@ def _key_reason(keys: str):
     if k in _ERASE_KEYS:
         return "delete text you wrote" if fileguard.change_reason(title) else None
     if k in _CLOSE_KEYS:
-        return "close unsaved work" if myrules.unsaved(title) else None
+        from .. import savecheck, windowcmd
+        if k in _CLOSE_ONE_TAB:
+            front = windowcmd._front()
+            return "close unsaved work" if myrules.unsaved(title) or savecheck.doubt(front[0] if front else 0, title) else None
+        front = windowcmd._front()
+        return "close unsaved work" if myrules.unsaved_window(front[0] if front else 0, title) else None
     return None
 
 
@@ -1056,12 +1102,20 @@ def pc_press(keys: str) -> str:
     """
     if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
         return no
+    if _norm_keys(keys) == "alt+tab" and aim() and aim().lower() not in _SHELL_WINDOWS:
+        wanted = _is_named(aim())
+        if not wanted(sight.foreground_title()) and winfocus.focus(wanted):
+            return res.ok(f"{aim()} is in front now.", "its window is in front")  # alt+tab after bringing it forward would leave it again
+    if (spared := _spare_the_document(keys)) is not None:
+        return spared
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
     uia_before = fastpc.click_before() if fastpc.on() and check else None
-    title, copies = sight.foreground_title(), winapi.clipboard_count()
-    done = _finish("press " + keys.strip(), _key_proof(keys, _do_press(keys), title, copies), before=before, check=check, picture=picture, uia_before=uia_before)
+    sent = res.of(_press_and_prove(keys))
+    proof = sent.checked if sent.status == res.OK and _norm_keys(keys) in _CLOSE_KEYS else ""
+    check = check and sent.status == res.OK  # a "save your work?" box also changes the screen: that is not a close
+    done = _finish("press " + keys.strip(), sent, before=before, check=check, picture=picture, uia_before=uia_before, confirmed=proof)
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()
@@ -1084,7 +1138,8 @@ def _key_proof(keys, sent, title: str, copies):
         now = sight.foreground_title()
         if k == "ctrl+s" and myrules.marked_unsaved(title) and now and not myrules.marked_unsaved(now):
             if "save" in now.lower():
-                return res.partial("A Save window opened: nothing is saved yet. It needs a name.", "needs_name", say="It needs a name before I can save it.")
+                return res.partial("A Save window opened: nothing is saved yet. It needs a name: call pc_save_as with the name and the folder (without that tool: pc_type_window 'Save As', then enter).",
+                                   "needs_name", say="It needs a name before I can save it.")
             return res.ok("Saved: the unsaved mark is gone from the title.", "the unsaved mark is gone")
         if time.monotonic() >= end:
             break
@@ -1094,11 +1149,120 @@ def _key_proof(keys, sent, title: str, copies):
     return res.unconfirmed("Nothing new is on the clipboard: probably nothing was selected.", "no_change", say="Nothing was copied.")
 
 
+def _windows_like(title: str) -> int:
+    """How many other windows of the same program are open, by the name at the end of the title."""
+    program = re.split(r"\s[-\u2013\u2014]\s", title)[-1].strip().lower()
+    return sum(t.lower().endswith(program) for _h, t in winfocus.windows()) if program else 0
+
+
+def _close_proof(keys, sent, handle, title: str, tabs_before):
+    """A closing key is only "closed" once the window or the tab is really gone. `sent` unchanged for other keys, and off Windows."""
+    k = _norm_keys(keys)
+    if handle is None or res.bad(sent) or k not in _CLOSE_KEYS:
+        return sent
+    name = title.lstrip("*")[:60] or "the window"
+    end = time.monotonic() + PROOF_WAIT * 1.5
+    while True:
+        gone = not winfocus.exists(handle)
+        if not gone and k != "alt+f4":  # one tab: fewer tabs, or another title where Windows gives no list
+            tabs_now = uia.tabs(handle) if tabs_before else None
+            gone = len(tabs_now) < len(tabs_before) if tabs_now else sight.foreground_title() not in ("", title)
+        if gone:
+            break
+        if time.monotonic() >= end:
+            return res.unconfirmed(f"I sent the close key, but {name} is still open. Do not say it is closed.", "still_open",
+                                   say=f"{name} is still open.")
+        time.sleep(0.05)
+    if k == "alt+f4" and aim() and not _is_named(aim())(title) and any(_is_named(aim())(t) for _h, t in winfocus.windows()):
+        line = f"That closed the {name} window only: {aim().lstrip('*')[:60]} is still open. Do not say it is closed."
+        return res.unconfirmed(line, "still_open", say=f"I closed {name}, but the program is still open.")
+    others = _windows_like(title) if k == "alt+f4" else 0
+    if others:
+        more = f"Closed {name}. {others} more window{'s are' if others > 1 else ' is'} still open in the same program."
+        return res.ok(more, "the window is gone", say=more)
+    return res.ok(f"Closed {name}.", "the window is gone" if k == "alt+f4" else "the tab is gone", say=f"Closed {name}.")
+
+
+def _press_and_prove(keys):
+    """Send the keys, then look for the proof that fits them: clipboard, unsaved mark, or the window or tab being gone."""
+    title, copies = sight.foreground_title(), winapi.clipboard_count()
+    closing = _norm_keys(keys) in _CLOSE_KEYS
+    handle = winfocus.front() if closing else None
+    tabs_before = uia.tabs(handle) if handle is not None else None
+    return _close_proof(keys, _key_proof(keys, _do_press(keys), title, copies), handle, title, tabs_before)
+
+
 def _do_press(keys) -> str:
     global _safe_typed
     if _norm_keys(keys) not in _KEEPS_FOCUS:
         _safe_typed = None
     return _call("Shortcut", {"shortcut": keys.strip()})
+
+
+SAVED_ON_DISK = "the file on disk holds the text"
+SAVE_WAIT = 5.0  # the longest a Save window takes to open, or a file to appear
+
+
+def _until(done) -> bool:
+    end = time.monotonic() + SAVE_WAIT
+    while not done():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def pc_save_as(name: str, folder: str = "Documents") -> str:
+    """Save Notepad's text under a name: ALWAYS use this for Save As. folder: Documents, Desktop or Downloads."""
+    window = "Notepad"
+    if (stopped := stopflag.refusal()) is not None:
+        return stopped
+    if overlay.show_me_on():
+        return res.refused("Show-me mode is on, so I saved nothing. Tell the user how to save.", "show_me")
+    name, where = name.strip().strip("'\""), savecheck.folder(folder)
+    if where is None:
+        return res.failed("I saved nothing: I can save into Documents, Desktop, Downloads or Pictures.", "bad_arguments")
+    if not name or re.search(r'[<>:"/\\|?*]', name):
+        return res.failed("I saved nothing: that is not a file name.", "bad_arguments")
+    if not Path(name).suffix:
+        name += ".txt"
+    # WHY: a Save window left open by ctrl+s is used as it is; the keys would only go into it
+    asking = sight.foreground_title().strip().lower() == "save as"
+    if not asking and (refusal := _front_window_refusal(window, name)) is not None:
+        return refusal
+    handle = None if asking else winfocus.front()
+    if asking:
+        handle = next((h for h, t in winfocus.windows() if _named(window)(t)), None)
+    box = uia.text_area(handle) if handle else None
+    text = box.get("text", "") if box else None
+    path, started = where / name, time.time()
+    replace = path.exists()
+    if replace:
+        if text is not None and savecheck.holds(path, text):
+            return res.ok(f"{path} already holds this text.", SAVED_ON_DISK, say=f"{name} is already saved.")
+        if (no := confirm.permission(f"Replace the file {name} in your {where.name} folder?")) is not None:
+            return no
+    front = lambda: sight.foreground_title().strip().lower()
+    if not asking:
+        if not winfocus.focus(_named(window)):
+            return res.failed(f"I saved nothing: {window} did not come to the front.", "no_window")
+        _do_press("ctrl+shift+s")
+        if not _until(lambda: front() == "save as"):
+            _do_press("ctrl+s")  # a program without "save as" keys: its first save asks for the name
+            if not _until(lambda: front() == "save as"):
+                return res.failed("I could not get a Save As window, so I cannot say it is saved.", "no_window", say="I could not open Save As.")
+    time.sleep(0.3)  # the name box takes the cursor a moment after the window shows
+    winsearch.type_text(str(path))  # the whole path: no clicking through folders
+    _do_press("enter")
+    if replace and _until(lambda: front() == "confirm save as"):
+        _do_press("alt+y")
+    fresh = lambda: savecheck.holds(path, text) and path.stat().st_mtime >= started - 2
+    if not _until(fresh):
+        return res.unconfirmed(f"I cannot confirm that {path} was saved. Look at the screen and tell the user; do not say it is saved.",
+                               "not_read_back", say=f"I could not confirm that {name} was saved.")
+    _log_step("save as", True)
+    checked = SAVED_ON_DISK if text is not None else "the file is on the disk"
+    return res.ok(f"Saved as {path}, and the file was checked.", checked, say=f"Saved as {name} in your {where.name} folder.")
 
 
 # ---------- typing into a window by name ----------
@@ -1224,18 +1388,34 @@ def calculator_keys(text: str):
     return keys if keys.endswith("=") else keys + "="
 
 
+def _work_out(keys: str):
+    """The sum itself, for when the Calculator cannot be read. Plain + - * / only; None for anything else."""
+    text = keys.rstrip("=")
+    if not re.fullmatch(r"[0-9.+\-*/()]{1,40}", text) or "**" in text:
+        return None
+    try:
+        value = float(eval(text, {"__builtins__": {}}))  # safe: only digits and + - * / ( ) reach here
+    except (SyntaxError, ZeroDivisionError, ValueError, TypeError, OverflowError):
+        return None
+    return f"{round(value, 6):g}"
+
+
 _NEW_TAB = re.compile(r"\s*(?:a )?new notepad(?: tab)?\s*", re.I)
 
 
 def _new_notepad_tab():
     """Ctrl+N in Notepad, then check that an empty tab is really in front. None, or why nothing was typed."""
-    before, _aim.name = aim(), "Notepad"
-    try:
-        sent = _call("Shortcut", {"shortcut": "ctrl+n"})
-    finally:
-        _aim.name = before
-    if res.bad(sent):
-        return sent
+    handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
+    if _ctrl_n_would_replace(handle, title):
+        subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW)  # no tabs here: ctrl+n would replace the document, so a new window
+    else:
+        before, _aim.name = aim(), "Notepad"
+        try:
+            sent = _call("Shortcut", {"shortcut": "ctrl+n"})
+        finally:
+            _aim.name = before
+        if res.bad(sent):
+            return sent
     end = time.monotonic() + 2.0
     while not sight.foreground_title().lstrip("*").startswith("Untitled"):
         if time.monotonic() > end:
@@ -1245,10 +1425,31 @@ def _new_notepad_tab():
     return None
 
 
+def _ctrl_n_would_replace(handle, title: str) -> bool:
+    """A Notepad with no tabs, holding a document: ctrl+n there throws that document away."""
+    return bool(handle) and not title.startswith("Untitled") and uia.tabs(handle) == []
+
+
+_KEY_NAME = re.compile(r"\s*(?:(?:ctrl|control|alt|shift|win)\s*\+\s*)+(?:[a-z0-9]|f\d{1,2}|tab|enter|esc|delete|backspace|home|end|left|right|up|down)\s*", re.I)
+NOT_TEXT = "I did not type: that is the name of a key press, not words. Use pc_press for it."
+
+
+def _spare_the_document(keys: str):
+    """ctrl+n in a Notepad without tabs: a second window instead, so the document stays. None for any other key press."""
+    if _norm_keys(keys) != "ctrl+n" or "notepad" not in (aim() + front_window()).lower():
+        return None
+    handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
+    if not _ctrl_n_would_replace(handle, title):
+        return None
+    return _new_notepad_tab() or res.ok("Opened a new empty Notepad window; the other one is untouched.", "an empty Notepad is in front")
+
+
 def _front_window_refusal(window: str, text: str):
     """Bring the window to the front and check it is safe to type there. A refusal text, or None."""
     if not window.strip() or not text:
         return res.failed("Say which window and what to type.", "bad_arguments")
+    if _KEY_NAME.fullmatch(text) and not _NEW_TAB.fullmatch(window):
+        return res.failed(NOT_TEXT, "bad_arguments")
     window = "Notepad" if _NEW_TAB.fullmatch(window) else window
     if window.strip().lower() in ("search", "windows search"):
         return None  # typed by winsearch, which never presses Enter here
@@ -1299,21 +1500,37 @@ def pc_type_window(window: str, text: str) -> str:
         return res.refused("Show-me mode is on, so I typed nothing. Tell the user what to type.", "show_me")
     if window.strip().lower() in ("search", "windows search"):
         return winsearch.type_only(text)
+    # "^n", "{ENTER}", "ctrl+s": the name of a key is never typed as letters (it was saved in the user's note as ^n)
+    if _KEY_AS_TEXT.fullmatch(text.strip()):
+        if _NEW_TAB.fullmatch(window) and _norm_keys(text.strip().replace("^", "ctrl+")) in ("ctrl+n", "ctrl+t"):
+            text = ""  # the new tab is the whole job
+        else:
+            return res.failed("That is a key, not words, so I typed nothing: press it with pc_press.", "bad_arguments")
     if _NEW_TAB.fullmatch(window):
         if (wrong := _new_notepad_tab()) is not None:
             return wrong
+        if not text.strip():
+            return res.ok("A new empty Notepad is in front.", "an empty Notepad is in front")  # a space typed "to make the tab" left it marked unsaved
         window = "Notepad"
     title = sight.foreground_title()
     if not _named(window)(title):
         return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
     if title.strip().lower() == "calculator":
         keys = calculator_keys(text)
-        winsearch.press("esc")  # clear an old sum, or it would be added to
+        # WHY: "+8=" means "add to what is showing"; clearing first showed 8 and it was told as the answer
+        if keys[:1] in ("+", "*", "/"):
+            if not any(figures.numbers(uia.display(winfocus.front()) or "")):
+                return res.failed("Nothing is showing to add to, so call again with the whole sum, like '42+8='.", "bad_arguments")
+        else:
+            winsearch.press("esc")  # clear an old sum, or it would be added to
         winsearch.type_text(keys)
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
+        if shown is None and (value := _work_out(keys)) is not None:
+            return res.unconfirmed(f"I typed {keys} but could not read the Calculator's display. Worked out here, the answer is {value}: tell the user that number.",
+                                   "not_read_back", say=f"The answer is {value}, though I could not read the Calculator's screen.")
         if shown is None:
-            return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result.", "not_read_back")
+            return res.unconfirmed(f"I could not read the Calculator's display after typing {keys}, so I cannot say the result. If this was only a sum, work it out yourself and answer it.", "not_read_back")
         _exact_answer(figures.numbers(shown), figures.numbers(keys), f"The Calculator shows {shown}.")
         return res.ok(f"Calculator shows {shown} after typing {keys}.", "read from the Calculator display")
     _remember_words(text)
@@ -1432,7 +1649,11 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     if (stopped := stopflag.refusal()) is not None:
         return stopped
     from .. import screenread
-    return screenread.read_screen(question)
+    answer = screenread.read_screen(question)
+    if re.search(r"\b(?:click|tap)\b", confirm.current().words or "", re.I) and res.of(answer).status == res.OK:
+        more = f"{answer}\nThe user asked you to CLICK it: reading is not enough. Click it now with pc_use or pc_click, then say what you clicked."
+        return res.of(answer).with_text(more)
+    return answer
 
 
 def pc_scroll(direction: str = "down", amount: int = 3, x: int = -1, y: int = -1) -> str:
@@ -1506,7 +1727,11 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
         seconds: The longest to wait, 1 to 60.
         web_page: True to look inside the web page (browser content) for the text.
     """
-    return _finish("wait_for", _do_wait_for(text, window, seconds, web_page), state_on_fail=True)
+    found = _do_wait_for(text, window, seconds, web_page)
+    if text and res.bad(found):
+        found = res.of(found).with_text(f"{found} A program that draws its own buttons shows Windows no text: try pc_use with the button's "
+                                        "name, which also looks at the picture.")
+    return _finish("wait_for", found, state_on_fail=True)
 
 
 # ---------- several safe steps in one call ----------
@@ -1586,6 +1811,7 @@ pc_steps.give_up_seconds = 120  # a long job, yes/no questions included
 
 def _run_steps(steps, parsed):
     before_batch, done, clicked = _shot, [], None
+    saved, unsure = False, ""  # what a ctrl+s step could prove
 
     def stop(i, why):
         text = ("Done: " + "; ".join(done) + ". " if done else "Nothing was done. ") + f"Stopped at step {i} ('{steps[i - 1]}'): {why} The remaining steps were NOT done."
@@ -1612,7 +1838,11 @@ def _run_steps(steps, parsed):
             result = _step_type(found, a["text"]) if kind == "type" else _step_click(found, "right" if kind == "rightclick" else "left", kind == "doubleclick")
             clicked = found if kind == "click" else None
         elif kind == "press":
-            result = _step_press(a["keys"])
+            result = res.of(_step_press(a["keys"]))
+            if _norm_keys(a["keys"]) == "ctrl+s":
+                saved = result.checked == "the unsaved mark is gone"
+                if result.status == res.UNCONFIRMED:  # no proof either way: the job goes on, and says so at the end
+                    unsure, result = "I can't check that it saved.", res.ok(str(result), "sent")
         elif kind == "scroll":
             result = _do_scroll(a["direction"], a["amount"])
         elif kind == "wait":
@@ -1626,14 +1856,26 @@ def _run_steps(steps, parsed):
             result = _step_other(kind, a)
         result = res.of(result)
         _log_step(f"batch {kind}", not res.bad(result))
+        if result.reason == "not_playing_yet" and i < len(parsed):
+            done.append(f"{i} {steps[i - 1].strip()[:40]}")  # the list of videos is open: the next steps click one
+            continue
         if result.status != res.OK:  # the next steps would land in the wrong place
             return stop(i, result)
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
     changing = [(k, a) for k, a in parsed if k in ("click", "doubleclick", "rightclick", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
     retry = _safe_retry(clicked[0], clicked[1], "left", False, element_at(clicked[0], clicked[1])) if clicked else None
-    return _finish("batch screen", res.ok(f"All {len(parsed)} steps done: " + "; ".join(done) + ".", "each step was sent"),
-                   before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    report = f"All {len(parsed)} steps done: " + "; ".join(done) + "."
+    if unsure:
+        said = f"I did the steps, but {unsure}"
+        outcome = res.partial(f"{report} But {unsure} Do not say it is saved.", "save_unproved", say=said)
+    else:
+        outcome = res.ok(report, "each step was sent")
+    finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    finished = _save_left_open(finished, next((a["name"] for k, a in parsed if k == "click" and claims.is_save_button(a["name"])), ""))
+    if saved:
+        res.of(finished).save_step = True
+    return finished
 
 
 # One step of a job: the same checks and the same yes/no as when that tool is called alone. Only the screen read after it is left out.
@@ -1665,11 +1907,18 @@ def _step_press(keys):
         return no
     if _key_needs_question(keys) and (no := confirm.permission(_key_question(keys))) is not None:
         return no
-    return fileguard.replaces(keys) and _keep_selection() or _do_press(keys)
+    if fileguard.replaces(keys) and (no := _keep_selection()) is not None:
+        return no
+    if (spared := _spare_the_document(keys)) is not None:
+        return spared
+    return _press_and_prove(keys)
 
 
 def _bring(window: str):
-    if window.lower() in _SHELL_WINDOWS or winfocus.focus(_is_named(window)):
+    match = _is_named(window)
+    # its own dialog in front ("Save As") counts as that window: Windows will not bring the owner forward past it
+    if (window.lower() in _SHELL_WINDOWS or match(sight.foreground_title()) or match(fastpc.owner_title(winfocus.front()))
+            or winfocus.focus(match)):
         return res.ok(f"{window} is in front.", "the window is in front")
     return res.failed(f"There is no window called {window!r} that I could bring to the front.", "no_window", say=f"I could not find {window}.")
 
@@ -1779,8 +2028,12 @@ def pc_use(control: str, text: str = "") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
+    if not text and "explorer" in aim().lower() and control.strip().lower() in actions.KNOWN_FOLDERS:
+        return actions.run_folder(hostmod.Host(), control.strip())  # one click only selects it: open it by its path
     if aim():
         winfocus.focus(_is_named(aim()))
+    if text and control.strip().lower() in ("file name", "filename") and sight.foreground_title().strip().lower() == "save as":
+        return pc_type_window("Save As", text)  # WHY: that box already has the cursor; hunting for it could not read it back
     for way in ("window", "page", "picture", "scroll", "scroll"):
         if way == "page" and not winfocus.is_browser(sight.foreground_title()):
             continue
@@ -1797,7 +2050,7 @@ def pc_use(control: str, text: str = "") -> str:
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
 
-PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, aimed(pc_press), aimed(pc_close_tab),
+PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, pc_save_as, aimed(pc_press), aimed(pc_close_tab),
             aimed(pc_tabs), aimed(pc_scroll), pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

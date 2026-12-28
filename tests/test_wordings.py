@@ -81,9 +81,10 @@ class FiveWordings(unittest.TestCase):
 
     def test_tabs(self):
         for words in TABS:
-            with self.subTest(words), mock.patch.object(tabs, "read_tabs", lambda: ["Inbox", "GitHub"]), \
+            row = ["Inbox", "GitHub"]  # the close key takes the tab out of the list, as it does in a browser
+            with self.subTest(words), mock.patch.object(tabs, "read_tabs", lambda: list(row)), \
                     mock.patch.object(tabs, "switch_to", lambda name: True), \
-                    mock.patch.object(tabs.pc, "_call", lambda *a, **k: res.ok("Pressed.", "sent")), \
+                    mock.patch.object(tabs.pc, "_call", lambda *a, **k: row.remove("GitHub") or res.ok("Pressed.", "sent")), \
                     mock.patch.object(tabs.pc, "wait_for_change", lambda *a, **k: None), mock.patch.object(tabs, "_in_front", lambda name: False), \
                     mock.patch.object(apps.webbrowser, "open"):
                 said, results, line = ask(words, [(tabs.pc_tabs, {"action": "close", "names": ["GitHub"]})], "I closed the GitHub tab.")

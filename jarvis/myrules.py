@@ -5,7 +5,7 @@
              remove them. In the file you can only ADD to them."""
 import re
 
-from . import chesspage, config, gpumanager
+from . import chesspage, config, gpumanager, uia
 
 ASK_DEFAULTS = {
     "delete": "delete, remove, erase, discard, uninstall, empty recycle bin, empty bin, move to trash, format, factory reset",
@@ -85,8 +85,13 @@ def _has(text: str, words) -> bool:
     return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) for w in words)
 
 
+LONG_LABEL = 80  # longer than any button or menu item's name
+
+
 def asks_for(label: str):
     """The ASK FIRST category a button or menu item falls under, else None."""
+    if len(label or "") > LONG_LABEL:
+        label = label[:40]  # a link's whole description is not a button name ("we post new videos" does not post anything)
     for category, words in load()[0].items():
         if category != "run a command" and _has(label, words):
             return category
@@ -121,10 +126,49 @@ def marked_unsaved(title: str) -> bool:
 
 def unsaved(title: str) -> bool:
     """Closing this would truly lose work."""
-    # WHY not "Untitled - Notepad": Notepad puts a * on text that is not saved, so without one there is nothing to lose
-    if re.fullmatch(r"untitled\s*[-–]\s*notepad", (title or "").strip(), re.I):
+    # WHY not "Untitled - Notepad" or Paint: Notepad marks unsaved text with *, and Paint asks "save?" itself if you drew anything
+    if re.fullmatch(r"untitled\s*[-–]\s*(?:notepad|paint)", (title or "").strip(), re.I):
         return False
     return "close unsaved work" in load()[0] and bool(_UNSAVED.search(title or ""))
+
+
+# programs that keep work in tabs: when Windows cannot list their tabs, closing them is asked about
+_TABBED = re.compile(r"notepad|visual studio code|sublime|\bword\b|\bexcel\b|powerpoint|chrome|\bedge\b|firefox|brave", re.I)
+
+
+# programs that hold documents: only their windows are ever asked about. A calculator or a player closes at once.
+_DOCUMENTS = re.compile(_TABBED.pattern.split("|chrome")[0] + r"|wordpad|paint\b|onenote|libreoffice|writer|impress|photoshop|gimp|blender|"
+                        r"audacity|outlook|studio", re.I)
+
+
+def _tab_saved(name: str):
+    """True or False when the tab's own name says whether it is saved, None when it does not."""
+    low = (name or "").strip().lower()
+    if marked_unsaved(low) or re.search(r"(?<!un)modified\.?$|\bunsaved\b", low):
+        return False
+    return True if re.search(r"\bunmodified\.?$", low) else None
+
+
+def unsaved_window(handle, title: str) -> str:
+    """Why closing this whole window could lose work: "" when it cannot. Every tab counts, not only the one in front."""
+    if unsaved(title):
+        return "It has work you have not saved."
+    if "close unsaved work" not in load()[0] or not _DOCUMENTS.search(title or ""):
+        return ""
+    from . import savecheck
+    if why := savecheck.doubt(handle, title):
+        return why
+    if not _TABBED.search(title or ""):
+        return ""  # no document tabs (Paint's "Home" and "View" are not documents); its own "save?" box still guards the work
+    names = uia.tabs(handle) if handle else None
+    if names is None:
+        return "I cannot see its tabs, so it may have work you have not saved." if _TABBED.search(title or "") else ""
+    states = [_tab_saved(n) for n in names]
+    if False in states:
+        return "A tab in it has work you have not saved."
+    if len(names) > 1 and None in states:
+        return f"It has {len(names)} tabs and I cannot tell whether they are all saved."
+    return ""
 
 
 def bank_page(title: str) -> bool:

@@ -25,7 +25,7 @@ PROMPT = (
     "hold: they ask you to wait. stay: only to change how long you keep listening (normally 30 seconds). "
     "shorter_answers: they want you to say less. Never call end because a job or an answer is "
     "finished, and never for a request or a question, even one that has a goodbye word in it (how to say goodbye in another "
-    "language is a question).")
+    "language is a question). A complaint about you, or about how things keep going wrong, is not an end either.")
 
 def conversation_control(action: str, seconds: int = 0) -> str:
     """Steer this conversation. Call it when the user means to end it, asks you to wait, or wants shorter answers.
@@ -63,7 +63,7 @@ ENDING_QUESTION = (
     "You are shown the last turns of a talk between a person and a voice assistant. Answer one question about the person's LAST "
     "sentence: is the user ending the conversation? Reply with one word, yes or no. yes = they say goodbye, are leaving, let the "
     "assistant go or rest, or need nothing more. no = they ask for, tell or correct something, explain what they will do with a "
-    'thing, or keep talking. Examples: "bye" = yes. "thanks, I have what I came for" = yes. "time for me to sleep" = yes. '
+    'thing, or keep talking. A complaint about the assistant is not an end. Examples: "bye" = yes. "thanks, I have what I came for" = yes. "time for me to sleep" = yes. '
     '"what is sleep" = no. "thanks, next question" = no. "stop the music" = no. '
     '"I\'ll keep the volume like that, it resets tonight anyway" = no.')
 

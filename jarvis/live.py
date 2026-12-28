@@ -67,6 +67,7 @@ _REST = ('This is a message from the PC, not from the user. The connection dropp
 REPEATABLE = request.READS  # safe to run again after a dropped line
 ALREADY_RUN = ("Not run again: this was already started before the connection dropped, so it may be done. "
                "Tell the user in one sentence and ask them to check.")
+LATE_END_SECONDS = 10.0  # how long after your words the model's "end" still counts as being about them
 ACTION_MEMORY = 60.0  # seconds an action counts as "may just have happened" when the line is replaced
 CONNECT_TIMEOUT = 4.0  # a working line answers in about 1 s
 RESUME_LIMIT = 5.0  # seconds spent on resuming the old session; then one new session is tried, then this PC takes over
@@ -128,6 +129,23 @@ TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
           "Call the tool now for what the user asked. Do not say anything first.")
+# "I am navigating to their latest video." and the turn ends there: a next step announced and never taken
+_STILL_DOING = re.compile(r"\bI(?:'m| am| will|'ll)(?: now)? (?:going to |about to )?(?:navigat|go(?:ing)?\b|head|look|search|click|select|find)"
+                          r"[^.?!]*[.!]?\s*$|\b(?:so (?:that )?you can|for you to|please) (?:select|click|choose|pick|play|press)\b[^.?!]*[.!]?\s*$", re.I)  # or left to you
+_FINISH_IT = ("This is a message from the PC, not from the user. You announced a next step, or left it to the user, and called no more tools, "
+              "so that step has not happened. Call the tool for it now. If it is already done, call nothing. Do not say anything first.")
+NOT_FINISHED = "I stopped before finishing that. Please ask me again."
+_READ_IT = ("This is a message from the PC, not from the user. You answered about the screen without looking at it, so nothing you said was "
+            "played. What is there now is new: call pc_read_screen with the user's question. Do not say anything first.")
+NOT_LOOKED = "I did not get a look at your screen. Please ask me again."
+_CLICK_IT = ("This is a message from the PC, not from the user. The user asked you to CLICK something, and you have only looked: nothing you "
+             "said was played. Click it now with pc_use or pc_click. Do not say anything first.")
+NOT_CLICKED = "I did not click it. Please ask me again."
+_CLICK_ASKED = re.compile(r"^\W*(?:(?:please|now|jarvis|can you|could you)\W+)*(?:click|tap)\b|\bclick (?:the|on) ", re.I)
+_LOOK_THROUGH = ("This is a message from the PC, not from the user. The camera has only just come on and you answered without looking through it, so "
+                 "nothing you said was played. Call camera_look with the user's question. Do not say anything first.")
+NOT_SEEN = "I did not get a look through the camera. Please ask me again."
+_THE_SCREEN = re.compile(r"\b(?:screen|window|page)\b", re.I)
 DID_NOTHING = "I said I was on it, but I did not actually do anything. Please ask me again."
 _CALL_IT = ("This is a message from the PC, not from the user. You asked the user for permission yourself and called no action tool, so "
             "nothing has happened. Call the tool now for what the user asked: it asks the user yes or no itself when that is needed. "
@@ -367,6 +385,7 @@ class _Convo:
         self.gate = _AckGate()  # half an "On it." waits here for its other half
         self.promise_due = None  # "On it." was said with no tool call: when to act on that
         self.nudged = False  # Gemini has been prompted for the missing tool call
+        self.owed = None  # (prompt, honest line, why) when it answered without the tool your words needed
         self.asked_himself = False  # the turn ending now asked you for permission in words, with no action tool called
         self.prompted = False  # he has been prompted for that once since you last spoke
         self.screen_seen = False  # a screen tool ran in this conversation: he knows positions, so answers are checked whole
@@ -452,6 +471,7 @@ class _Convo:
         self.shorter = False
         self.decision = ""  # what the model decided about this turn
         self.job_said = (None, "")  # (turn, your words) the newest tool was called for
+        self.finished, self.local_turn = ("", 0.0, -1), -1  # (your words, when, turn) of the last turn that was only talk
         self.end_asked = None  # turn in which the model asked to end before your words for it had arrived
         self.answering_here = False  # this PC is writing the answer Google has not given yet
         self.why_closed = ""
@@ -578,6 +598,22 @@ def is_end_phrase(text):
     return any(p in " ".join(low.split()) for p in END_PHRASES)
 
 
+_PLAIN_BYE = re.compile(
+    r"^\W*(?:(?:ok|okay|alright|right)\W+)?(?:that(?:'s| is|'ll be| will be) all|good ?bye|bye(?: bye)?)"
+    r"(?:\W+(?:thank you|thanks|for now|jarvis))*\W*$", re.I)
+
+
+def plain_goodbye(words):
+    """A whole sentence that is nothing but a goodbye. WHY: with no free model left to ask, "That will be all" left the line open."""
+    return bool(_PLAIN_BYE.match(words or ""))
+
+
+def closing_words(words):
+    """Your last sentence is nothing but a way to end: "Turn off.", "Shut down now.", "That will be all." """
+    last = re.split(r"(?<=[.!?])\s+", (words or "").strip())[-1]
+    return bool(last) and (request.dismissal(last) or plain_goodbye(last))
+
+
 class LiveSession:
     """connect: a function(model, config) -> async context manager, normally client.aio.live.connect (tests pass a fake)."""
 
@@ -613,6 +649,8 @@ class LiveSession:
         self.judge = None  # main.py sets it: (your words, the last turns) -> are you ending the conversation? True, False or None
         self.local_handler = None  # main.py sets it: text -> spoken answer or None (jarvis/localcmd.try_local): done on the PC, no model
         self.transcribe = None  # main.py sets it: local Whisper, for the second hearing
+        self._hearing_lock, self._heard_locally = threading.Lock(), (float("-inf"), None)
+        self.tail = None  # a listener on the shared microphone, open since the wake word (voiceloop sets it)
         self._recent = deque(maxlen=94)  # about 12 s of the mic audio sent to Gemini (128 ms chunks)
         self._sent = deque(maxlen=240)  # the microphone audio of the exchange in hand, about 30 s, as meant for Google
         self.unanswered = []  # after a drop: the audio of the words nobody answered, for the PC to answer
@@ -968,8 +1006,9 @@ class LiveSession:
         if self._source_factory:
             source = self._source_factory(mic, lambda: muted() or talking())
         else:
-            # WHY: on speakers only your voiceprint keeps a TV from stopping him; with headphones he cannot hear himself anyway
-            echo = self._echo(say) if gate is not None or echomod.headphones() else None
+            # WHY: without your voiceprint any voice could stop him (a video did, 14 times on 27 December), so the mic is
+            # shut while he talks unless you ask for it with TALK_OVER=1 and wear headphones
+            echo = self._echo(say) if gate is not None or (config.TALK_OVER and echomod.headphones()) else None
             convo.headphones = getattr(echo, "headphones", False)
             player.on_sound = echo.played if echo is not None else None
             source = MicSource(mic, muted, talking=talking, echo=echo)
@@ -1050,6 +1089,9 @@ class LiveSession:
             cam_obj.screen_busy = pc_active
             if camera.status()["on"]:  # in its own thread: turning on can take a moment
                 threading.Thread(target=cam_obj.start_by_itself, daemon=True, name="camera-from-the-start").start()
+        for frame in self._said_meanwhile():  # what you said while the line was opening
+            for out in (gate.feed(self._pcm(frame)) if gate else [self._pcm(frame)]):
+                outq.put_nowait(out)
         convo.source = source
         source.start(to_gemini)
         status.publish("listening")
@@ -1544,11 +1586,13 @@ class LiveSession:
         spoke_at = convo.last_user_text_at or self.clock()
         before = convo.drop_audio
         convo.claimed = convo.local_handled = convo.drop_audio = True
+        convo.local_turn = convo.turn_no
         convo.claimed_at = self.clock()
         convo.local_from = len(convo.user_text)
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
         convo.pc_hold = False
         convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
+        convo.owed = None
         if self.local_matcher is not None and convo.answer.started is not None:
             player.clear()  # his "On it." stops here: the PC's answer is the only one
             convo.play_end = convo.last_chunk_start = float("-inf")
@@ -1729,6 +1773,18 @@ class LiveSession:
         if stopflag.is_stopped() and stopflag.is_new_instruction(convo.user_text[convo.text_at_stop:]):
             stopflag.clear()
             convo.drop_audio = False
+
+    def _said_meanwhile(self) -> list:
+        """The microphone since "hey Jarvis", in 128 ms pieces (at most the last 8 s), and stops keeping it."""
+        tail, self.tail = self.tail, None
+        if tail is None:
+            return []
+        frames = [tail.pending] if len(tail.pending) else []
+        while not tail.q.empty():
+            frames.append(tail.q.get_nowait())
+        tail.__exit__(None, None, None)
+        frames = frames[-250:]
+        return [np.concatenate(frames[i:i + 4]) for i in range(0, len(frames), 4)]
 
     def _pcm(self, frame):
         arr = np.asarray(frame)
@@ -1984,6 +2040,7 @@ class LiveSession:
             convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
+            convo.owed = None
             convo.asked_himself = convo.prompted = False
             now = self.clock()
             # WHY not on every late scrap of transcript: it would let Gemini run what the PC has just done
@@ -2270,6 +2327,10 @@ class LiveSession:
             conversation.log(user, convo.decision or "keep talking", self._window(convo))
         convo.decision = ""
         convo.last_words = user or convo.last_words
+        if user:  # a turn that did a job is never a goodbye, so its words are not kept for a late "end"
+            job = convo.turn_actions or convo.job_said[0] == convo.turn_no or convo.local_turn == convo.turn_no
+            job = job or (convo.request is not None and convo.request.acted())
+            convo.finished = ("" if job else user, self.clock(), convo.turn_no)
         convo.named = None
         convo.user_text, convo.model_text = "", ""
         convo.answer, convo.local_from = _Answer(), 0
@@ -2407,6 +2468,8 @@ class LiveSession:
         if self._maybe_pc(convo):
             convo.pc_hold = True
             return "hold"  # the PC may answer these words itself: not one word of his first
+        if self._skipped(convo):
+            return "hold"
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
@@ -2423,6 +2486,28 @@ class LiveSession:
             return "play" if not convo.acked and convo.ack_bytes < ACK_SECONDS * 2 * RECV_RATE else "drop"
         return "play" if convo.releasing else "hold"
 
+    def _skipped(self, convo):
+        """What your words needed and no tool has done: (prompt, honest line, why), else None.
+        A screen question answered with no look is from an earlier picture; "click it" answered by only reading is not done."""
+        words, req = convo.user_text, convo.request
+        if convo.tools_active:
+            return None
+        names = set(self.tools) if self.tool_list is None else {getattr(t, "__name__", "") for t in self.tool_list}  # None = all of them, as on the PC
+        if convo.camera_asked:
+            from .tools import camera_tool
+            if ("camera_look" in names and convo.camera is not None and camera_tool.just_on(convo.camera)
+                    and (req is None or not any(n == "camera_look" for n, _result in req.results))):
+                return _LOOK_THROUGH, NOT_SEEN, "the camera was not looked through"
+            return None
+        if not config.PC_CONTROL:
+            return None
+        if ((req is None or not req.calls) and "pc_read_screen" in names and _THE_SCREEN.search(words)
+                and screenread.is_screen_question(words)):
+            return _READ_IT, NOT_LOOKED, "the screen was not read"
+        if "pc_click" in names and _CLICK_ASKED.search(words) and (req is None or not req.acted() and not req.stopped and not req.over):
+            return _CLICK_IT, NOT_CLICKED, "nothing was clicked"
+        return None
+
     def _release(self, player, convo, say):
         """Play the held answer, unless it repeats what this request was already told."""
         held, text = convo.held, convo.held_text
@@ -2437,6 +2522,11 @@ class LiveSession:
             say(f"(live: not saying {text.strip()[:60]!r}: no fresh camera picture)")
             convo.repeat, convo.camera_asked = True, False
             self._have_said(convo, f"I can't see the camera right now{': ' + why if why else ''}.")
+            return
+        owed = None if not text or convo.relay is not None or _PREAMBLE.match(text) or text.strip().endswith("?") else self._skipped(convo)
+        if owed:
+            say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
+            convo.owed, convo.promise_due = owed, self.clock()
             return
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
@@ -2511,6 +2601,11 @@ class LiveSession:
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
         req = convo.request
+        if (not convo.nudged and convo.user_text.strip() and _STILL_DOING.search(convo.model_text) and not convo.tools_active
+                and not (req is not None and (req.stopped or req.over))):  # over: refused for safety, or by you
+            convo.owed = (_FINISH_IT, NOT_FINISHED, "he said he was still doing it and stopped")
+            convo.promise_due = self.clock() + TOOL_WAIT
+            return
         if req is not None and (req.calls or req.stopped) or convo.tools_active:
             return
         if convo.nudged:
@@ -2523,20 +2618,23 @@ class LiveSession:
             return
         convo.promise_due = None
         asked, convo.asked_himself = convo.asked_himself, False
+        owed = convo.owed
         if not convo.nudged and not (asked and convo.prompted):
             convo.nudged = True
             convo.prompted = convo.prompted or asked
             say("(live: he asked for permission and called no tool: prompting once)" if asked else
-                "(live: he said he was on it and called no tool: prompting once)")
+                "(live: he said he was on it and called no tool: prompting once)" if not owed else
+                f"(live: {owed[2]}: prompting once)")
             try:
-                await convo.session.send_realtime_input(text=_CALL_IT if asked else _NUDGE)
+                await convo.session.send_realtime_input(text=_CALL_IT if asked else owed[0] if owed else _NUDGE)
                 convo.promise_due = self.clock() + self.no_answer_seconds
                 return
             except Exception:
                 pass
         convo.nudged = False
         convo.drop_audio = False
-        self._have_said(convo, ONLY_ASKED if convo.prompted else DID_NOTHING)
+        convo.owed = None
+        self._have_said(convo, owed[1] if owed else ONLY_ASKED if convo.prompted else DID_NOTHING)
 
     def _say_outcome(self, player, convo, say):
         """A tool gave a result and he said nothing about it: have it said, never leave you guessing."""
@@ -2615,6 +2713,7 @@ class LiveSession:
             convo.request.stop()
         convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth, convo.relay = [], "", None, None, None, None
         convo.promise_due, convo.nudged, convo.silent_due = None, False, None
+        convo.owed = None
 
     def _request_for_call(self, convo):
         req = convo.request
@@ -2633,6 +2732,7 @@ class LiveSession:
         convo.releasing = convo.repeat = False
         req.final, convo.truth, convo.relay = False, None, None
         convo.promise_due, convo.nudged = None, False
+        convo.owed = None
         convo.answer_due = convo.silent_due = None
         return req
 
@@ -2654,11 +2754,15 @@ class LiveSession:
                 ending = await asyncio.to_thread(self.judge, words, history)
             except Exception as err:
                 say(f"(live: could not ask whether you are done: {describe(err)})")
-                return
+                ending = None
             finally:
                 convo.judging = False
+            if ending is None and plain_goodbye(words):
+                ending = True
             if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
                 return  # you have said something since
+            if ending and convo.job_said[1] == words:
+                return  # it was a job ("you can shut the calculator now"), and he is doing it: not a goodbye
             if ending and not convo.ending and not convo.window:
                 say(f"[live] ending, because you said: {words[:120]!r}")
                 convo.ending, convo.ending_at, convo.control_turn = True, self.clock(), turn
@@ -2673,8 +2777,17 @@ class LiveSession:
         task.add_done_callback(convo.checks.discard)
 
     def _may_end(self, convo):
+        if not convo.user_text.strip() and self._just_said(convo):
+            return True
+        if closing_words(convo.user_text):  # WHY: he chose "end"; with the side check refused (429) nothing else can agree
+            return True
         turn, said = convo.job_said
         return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
+
+    def _just_said(self, convo) -> str:
+        """The words of the turn that has just been finished, when it was only talk: else ""."""
+        words, at, turn = convo.finished
+        return words if turn == convo.turn_no - 1 and self.clock() - at < LATE_END_SECONDS else ""
 
     def _control(self, convo, args, say):
         action = str(args.get("action", "")).strip().lower()
@@ -2694,7 +2807,9 @@ class LiveSession:
                 return ("NOT ENDED: the user has not said goodbye. A finished job is never a reason to end. Say nothing about this: "
                         "answer what they asked, and say nothing more if you already have.")
             say(f"[live] ending, because you said: {words[:120]!r}")
-        convo.decision, convo.control_turn = action, convo.turn_no
+        # WHY one back for a late "end": your next words, and the "not a goodbye" check, both belong to the turn that was finished
+        late = action == "end" and not convo.user_text.strip() and bool(self._just_said(convo))
+        convo.decision, convo.control_turn = action, convo.turn_no - late
         if action == "end":
             convo.ending, convo.ending_at = True, self.clock()
             reply = "Say ONE short goodbye, worded differently from earlier ones, and nothing else."
@@ -2739,6 +2854,7 @@ class LiveSession:
                 return
             call = SimpleNamespace(function_calls=others)
         convo.job_said = (convo.turn_no, convo.user_text.strip())
+        convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye
         if self._turn is not None:
             self._turn["trips"] += 1
             self._turn["tools"] += [fc.name for fc in call.function_calls]
@@ -2777,7 +2893,7 @@ class LiveSession:
                     result = res.unconfirmed(ALREADY_RUN, "already_run", say="That may already be done, so please check.")
                 elif fc.name == "web_task_done":
                     result = "web_task has already done this whole job. Say its result once."
-                elif (result := req.gave_up(fc.name)) is None:
+                elif (result := req.gave_up(fc.name, dict(fc.args or {}))) is None:
                     if fc.name == "web_task":  # one job at a time
                         for old in (convo.job, self._job):
                             if old is not None and old.req is not req and not old.replaced:
@@ -2787,7 +2903,7 @@ class LiveSession:
                         result = await self._run_one(fc, req)
                     else:
                         async with convo.action_lock:
-                            if (ended := req.gave_up(fc.name)) is not None:  # refused while this one waited its turn
+                            if (ended := req.gave_up(fc.name, dict(fc.args or {}))) is not None:  # refused while this one waited its turn
                                 result = ended
                             else:
                                 convo.actions.append((self.clock(), *key))
@@ -2836,13 +2952,20 @@ class LiveSession:
     def _route(self, req, fc):
         """A several-step web job asked for with a single tool goes to web_task, in your own words."""
         steps = ("web_open", "web_click", "web_type", "web_press", "web_look", "open_website")
+        if (again := web_agent.corrected_job(req.words, [you for you, _him in self._history])) is not None:
+            req.words = again  # "No, I wanted...": the first website job again, with what you added
         if (fc.name in (*steps, "web_task", "web_search") and "web_lookup" in self.tools and features.on("agent")
                 and (found := web_lookup.lookup_job(req.words))):  # only reading: one plain lookup, no agent
             if any(name == "web_lookup" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: only a lookup: web_lookup instead of {fc.name})")
             return SimpleNamespace(name="web_lookup", args={"site": found[0], "search": found[1], "question": req.words}, id=fc.id)
-        if fc.name in steps and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
+        by_hand = ("pc_steps", "pc_click", "pc_type", "pc_press", "pc_scroll", "pc_use", "pc_look")  # not for a website job: they go by mouse position
+        if any(name == "web_task" and res.of(result).reason == "no_model" for name, result in req.results) and fc.name.startswith("web_"):
+            return fc  # the agent has no model to think with: the job goes on by element name in the same window
+        if fc.name == "pc_steps":
+            print(f"(live: pc_steps as asked, for {req.words!r})")
+        if fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
             if any(name == "web_task" for name, _result in req.results):
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: a job of several steps: web_task instead of {fc.name})")
@@ -2913,7 +3036,7 @@ class LiveSession:
         return task.result()
 
     def _run_tool(self, name, args, req):
-        fn = self.tools.get(name)
+        fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
         if name in NAMED_TOOLS:
@@ -2956,8 +3079,15 @@ class LiveSession:
         """Local Whisper's version of your latest words (from the same microphone audio Gemini got)."""
         if self.transcribe is None or not self._recent:
             return None
-        audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
-        return self.transcribe(audio)
+        asked = time.monotonic()
+        with self._hearing_lock:  # WHY one at a time: three tools asking at once took Whisper over 25 s on a CPU
+            done, text = self._heard_locally
+            if done > asked:
+                return text  # finished while this caller waited: the same words
+            audio = np.frombuffer(b"".join(list(self._recent)), dtype=np.int16).astype(np.float32) / 32768.0
+            text = self.transcribe(audio)
+            self._heard_locally = (time.monotonic(), text)
+            return text
 
 
 def _speaking_time(text):
@@ -2985,6 +3115,8 @@ class LiveVoiceLoop(VoiceLoop):
     def _record_and_answer(self):
         """Every turn goes to Live when Google is there, also in the middle of a chat this PC had to take over: same voice again."""
         if self.state not in (State.LISTENING, State.FOLLOWUP) or self.live is None or not self.live.available():
+            if self.live is not None:
+                getattr(self.live, "_said_meanwhile", list)()  # not going to Google after all: stop keeping the sound
             return self._answer_here()
         was, prefix = self.state, list(self.prefix or [])
         self.prefix = None
@@ -2993,6 +3125,7 @@ class LiveVoiceLoop(VoiceLoop):
             self.live.converse(self.mic, prefix, say=print)
         except LiveUnavailable as err:
             print(f"(live ears unavailable, using the Whisper path: {err})")
+            getattr(self.live, "_said_meanwhile", list)()
             self._tell_offline()  # main.reply says it after the answer
             self.prefix = list(self.live.unanswered) or prefix or None  # the line may have died after you started talking
             self._enter(was, "live unavailable")

@@ -58,5 +58,20 @@ def correct(google, whisper, app_name=False) -> str:
     return google
 
 
+def misheard(lesson: str, before: str) -> str:
+    """A word of a new lesson that is only a mishearing of a name already in the talk ("Jaws" for "Jarvis"), else "".
+    `before`: what was asked and done. A word that is itself the name of an app or of yours is never one."""
+    if not opens(lesson):
+        return ""
+    known = {w.lower() for name in [*_own_names(), *_app_names()] for w in _WORD.findall(name)}
+    talked = [w.lower() for w in _WORD.findall(before)]
+    for word in (w.lower() for w in _WORD.findall(lesson)):
+        if word in known or word in talked or word in identity.COMMON or len(word) < 3 or word.rstrip("s") in known or _OPENS.fullmatch(word):
+            continue
+        if any(t in known and difflib.SequenceMatcher(None, word, t).ratio() >= ALIKE for t in talked):
+            return word
+    return ""
+
+
 def _count(words, part):
     return sum(words[i:i + len(part)] == part for i in range(len(words) - len(part) + 1))

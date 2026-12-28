@@ -16,14 +16,14 @@ SPEED = 8.0  # fake seconds per real second. WHY not faster: a busy CI machine s
 
 
 class Clock:
-    def __init__(self):
-        self.t0 = time.monotonic()
+    def __init__(self, speed=SPEED):
+        self.t0, self.speed = time.monotonic(), speed
 
     def __call__(self):
-        return (time.monotonic() - self.t0) * SPEED
+        return (time.monotonic() - self.t0) * self.speed
 
     def real(self, fake):
-        return fake / SPEED
+        return fake / self.speed
 
 
 class LongPlayer(tl.FakePlayer):
@@ -51,14 +51,14 @@ class Countdown(unittest.TestCase):
         self.addCleanup(lambda: setattr(config, "LIVE_FOLLOWUP_SECONDS", self._saved[2]))
         self.addCleanup(confirm.set_confirmer, None)
 
-    def run_session(self, scripts):
-        clock = Clock()
+    def run_session(self, scripts, speed=SPEED):
+        clock = Clock(speed)
         session = tl.FakeSession(scripts)
         s = live.LiveSession(connect=tl.FakeConnect(session), source_factory=tl.FakeSource, player_factory=lambda: LongPlayer(clock),
                              clock=clock, models=["a"], probe=lambda: True)
         start = time.monotonic()
         n = s.converse(None, say=lambda *_: None)
-        return n, (time.monotonic() - start) * SPEED
+        return n, (time.monotonic() - start) * speed
 
     def answer(self, q, a):
         return [tl.msg(server_content=tl.content(input_transcription=tl.said(q))),
@@ -94,7 +94,7 @@ class Countdown(unittest.TestCase):
         # WHY 15 and not 5: 3 s of room was 0.4 real seconds, and a busy CI machine stalled longer. The 5 s are tested just above.
         self.addCleanup(setattr, config, "END_LINGER_SECONDS", config.END_LINGER_SECONDS)
         config.END_LINGER_SECONDS = 15.0
-        n, fake_seconds = self.run_session([self.goodbye() + [(20 + 2) / SPEED], self.answer("oh wait, one more thing", "Sure.")])
+        n, fake_seconds = self.run_session([self.goodbye() + [(20 + 2) / 3.0], self.answer("oh wait, one more thing", "Sure.")], speed=3.0)
         self.assertEqual(n, 2)
         self.assertGreater(fake_seconds, 20 + 28)  # back to the usual listening time
 

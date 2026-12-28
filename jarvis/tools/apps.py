@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 
 from .. import actionlog, config, confirm, intent, names, overlay, sight, winfocus
@@ -23,10 +24,12 @@ EASY_APPS = {
 }
 # Names that Start Menu search understands but are not their program name
 ALIASES = {"notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint", "word": "winword", "excel": "excel",
-           "powerpoint": "powerpnt", "visual studio code": "code", "vs code": "code", "settings": "ms-settings:"}
+           "powerpoint": "powerpnt", "visual studio code": "code", "vs code": "code", "settings": "ms-settings:",
+           "control panel": "control.exe"}
 # what Windows calls the program -> what the Start Menu calls the app
 PROGRAM_NAMES = {"mspaint": "paint", "calc": "calculator", "explorer": "file explorer", "snippingtool": "snipping tool",
-                 "winword": "word", "powerpnt": "powerpoint", "msedge": "microsoft edge", "systemsettings": "settings"}
+                 "winword": "word", "powerpnt": "powerpoint", "msedge": "microsoft edge", "systemsettings": "settings",
+                 "taskmgr": "task manager", "win32calc": "calculator", "calculatorapp": "calculator", "calculator app": "calculator"}
 _PLAIN_NAME = re.compile(r"^[\w .\-+()']{1,60}$")  # no & | < > ^ % quotes or path tricks: cmd would treat them as commands
 
 
@@ -152,6 +155,10 @@ def _open_app(app_name, key):
             question = names.ask(found, open_app)
             return res.asked(f"Nothing was opened. Ask the user exactly this: {question}", say=question)
         if verdict == "unknown" and len(listed) >= names.FULL_LIST and not shutil.which(key):
+            # WHY: a program that is open but not in the Start Menu (run from a folder) is not "not installed"
+            named = _window_of(key)
+            if _can_verify and winfocus.focus(lambda title: not winfocus.is_browser(title) and named(title)):
+                return res.ok(f"{app_name} is already open: I brought it to the front. Now do the rest of what was asked.", "its window is in front")
             return _by_search(app_name) or res.failed(f"Nothing was opened: there is no app called {app_name} on this PC. Ask the user to say the name again.",
                                                      "not_found", "the installed apps", say=f"There is no app called {app_name} on this PC.")
         key = found.lower() if verdict == "act" else key
@@ -214,6 +221,8 @@ def windows_search(query: str) -> str:
     from .. import appwindow
     if appwindow.is_mine(query):
         return appwindow.bring_up()
+    if query.lower() == "control panel":  # Windows search does not list it as an installed app
+        return open_app(query)
     return winsearch.run(query)
 
 
@@ -242,6 +251,46 @@ def _beside(url: str, words: str) -> str | None:
         return None
 
 
+_ERROR_TITLE = re.compile(r"^(?:wikimedia error|error\b|404\b|403\b|500\b|502\b|503\b|page not found|not found\b|access denied|"
+                          r"this site can.t be reached|this page isn.t (?:working|available))", re.I)
+
+
+_NOT_YET = re.compile(r"^(?:new tab|untitled|loading|about:blank|https?://|www\.)", re.I)
+
+
+def _error_page(before: str) -> str:
+    """The title of the page that just came to the front, when it is an error page."""
+    end = time.monotonic() + 6.0
+    while True:
+        title = sight.foreground_title() or ""
+        if _ERROR_TITLE.match(title):
+            return title[:60]
+        loaded = title and title != before and not _NOT_YET.match(title)
+        if loaded or time.monotonic() > end:
+            return ""
+        time.sleep(0.3)
+
+
+_A_TAB = re.compile(r"\bnew tab\b|\btab (?:next to|beside)\b", re.I)
+
+
+def _in_a_tab(url: str, words: str, front: str) -> bool:
+    """You asked for a tab beside the page in front: open it in that very window. The browser's own "open this address" picks any window."""
+    if not (_can_verify and (_NEXT_TO.search(words) or _A_TAB.search(words)) and winfocus.is_browser(front)):
+        return False
+    from .. import winsearch
+    keyboard, Key = winsearch._keys()
+    letter = "l" if front.lower().startswith("new tab") else "t"  # the empty tab may be open already
+    with keyboard.pressed(Key.ctrl):
+        keyboard.press(letter)
+        keyboard.release(letter)
+    time.sleep(0.5)
+    winsearch.type_text(url)
+    time.sleep(0.2)
+    winsearch.press("enter")
+    return True
+
+
 BROWSER_SECONDS, BROWSER_START_SECONDS = 2.0, 10.0  # the longest an open browser gets to show the page, and one that still has to start
 
 
@@ -259,15 +308,27 @@ def _start_browser(url: str) -> bool:
     return webbrowser.open(url)
 
 
-def _browser_came(before) -> bool:
+def _site_name(url: str) -> str:
+    parts = (urllib.parse.urlparse(url).hostname or "").split(".")
+    while len(parts) > 1 and parts[-1] in ("com", "org", "net", "co", "za", "uk", "io", "ac", "gov"):
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def _browser_came(before, url: str = "") -> bool:
     """A new window or a new title shows at once. After BROWSER_SECONDS a browser in front is enough: the page may have the same title."""
     handles, front, title = before
     began = time.monotonic()
     while True:
         now = sight.foreground_title()
         if winfocus.is_browser(now):
-            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title) or time.monotonic() - began >= BROWSER_SECONDS:
+            if winfocus.front() not in handles or (winfocus.front(), now) != (front, title):
                 return True
+            # WHY: a browser that was already in front proves nothing, unless it already shows that site
+            if time.monotonic() - began >= BROWSER_SECONDS and _site_name(url) in now.lower():
+                return True
+            if time.monotonic() - began >= BROWSER_START_SECONDS:
+                return False
         elif time.monotonic() - began >= BROWSER_START_SECONDS:
             return False
         time.sleep(0.05)
@@ -287,13 +348,22 @@ def open_website(url: str) -> str:
         return res.ok(f"Opened {url.strip()} in a new tab of Jarvis's own window, the same window as the page {title!r}. "
                       "Use web_look if you need to see it.", "a new tab in the same window", say=f"Opened it next to {title}.")
     before = {h for h, _t in winfocus.windows()}, winfocus.front(), sight.foreground_title()
-    if not _start_browser(url.strip()):  # False = this PC has no browser it can start: say so instead of claiming it opened
+    if not (_in_a_tab(url.strip(), intent.heard() or request.words or "", before[2]) or _start_browser(url.strip())):  # False = this PC has no browser it can start: say so instead of claiming it opened
         return res.failed("I could not start a web browser on this PC, so nothing opened.", "no_browser")
     actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that browser tab if you do not want it.")
     request.apart = True
-    if _can_verify and not _browser_came(before):
+    if _can_verify and not _browser_came(before, url.strip()):
         return res.unconfirmed(f"I asked the browser to open {url.strip()}, but no browser window came to the front. Do not say it is open.", "no_window",
                                say="I asked the browser to open it, but I don't see it.")
+    if _can_verify and (shown := _error_page(before[2])):
+        return res.partial(f"Opened {url.strip()}, but the page shows an error: {shown!r}. Say that the page did not load; do not say it is open.",
+                           "error_page", say="The page did not load: it shows an error.")
+    words = intent.heard() or request.words or ""
+    if "youtube.com" in url.lower() and "/watch" not in url and re.search(r"\b(play|put on|watch)\b", words, re.I):
+        # WHY not "ok": he opened a channel's list of videos and said the newest one was on
+        return res.partial(f"Opened {url.strip()}. NOT DONE: this is a list of videos, not the video, and nothing is playing. Now call pc_look, "
+                           "click the title of the video asked for (the newest is the first one), and check that its page opened.",
+                           "not_playing_yet", say="The page is open, but the video is not playing yet.")
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
                   "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
                   "the browser took the address", say="Opened it in the browser.")

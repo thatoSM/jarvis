@@ -3,12 +3,15 @@ import unittest
 from unittest import mock
 
 import conversation as conv
-from jarvis import screenread
+from jarvis import request, screenread
 
 
 class MathsOnScreen(unittest.TestCase):
     def test_eleven_turns(self):
         c = conv.Conversation(self, commands={"open notepad": "Notepad is open."})
+        # he reads the screen first, as on the PC: an answer about the screen with no look is never played
+        c.c.request = request.Request("What is the answer to question one on my screen?")
+        c.c.request.record("pc_read_screen", {}, "Question one: the domain is minus seven to minus three.")
         c.turn("What is the answer to question one on my screen?", "Question one: the domain is minus seven to minus three.",
                echo="the domain is minus seven")
         c.turn("And the range?", "The range is minus fifteen to zero.")

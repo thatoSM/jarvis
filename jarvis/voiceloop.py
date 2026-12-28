@@ -109,6 +109,10 @@ class VoiceLoop:
         warm = getattr(self.brain, "warm", None)
         if warm:
             warm()  # Ollama only: loads the model while you speak, so the first word of the answer is not waiting for it
+        # WHY: the line to Google takes a second to open, and "hey Jarvis, what is nine plus four?" lost "what is nine"
+        shared = getattr(self.listener, "mic", None)
+        if reason == "wake word" and getattr(self, "live", None) is not None and hasattr(shared, "listen"):
+            self.live.tail = shared.listen("float32").__enter__()
         if self.cues:
             # starts the ding and returns: the mic opens at once, so words said right after "hey jarvis" are not lost
             (getattr(self.cues, "chime_async", None) or self.cues.chime)()

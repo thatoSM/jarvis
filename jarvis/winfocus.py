@@ -95,6 +95,14 @@ def front():
     return ctypes.windll.user32.GetForegroundWindow()
 
 
+def exists(hwnd) -> bool:
+    """Is that window still there to be seen? (A closed or hidden one is not.)"""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    return bool(ctypes.windll.user32.IsWindowVisible(hwnd))
+
+
 def raise_window(hwnd, wait=0.3) -> bool:
     if hwnd is None:
         return False
