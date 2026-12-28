@@ -2,7 +2,7 @@ name: Real use
 
 # The real Jarvis on a GitHub Windows machine, spoken to through its microphone, with the real Gemini Live brain and real
 # apps. Results are judged from Windows, not from what Jarvis says (jarvis/humantest/realuse.py).
-# What to run is in .github/realuse.txt: set=short, full or video (the video-in-the-room steps only), ref= older code to take Jarvis from (empty = this branch).
+# What to run is in .github/realuse.txt: set=short, full, or group names with commas (sight,apps), ref= older code to take Jarvis from (empty = this branch).
 # The key is the repository secret GEMINI_API_KEY. Without it the run says NOT RUN and fails: it never passes.
 # Never use pull_request_target or a self-hosted runner here: this repository is public.
 on:
@@ -50,7 +50,8 @@ jobs:
           set_name="${SET:-$(sed -n 's/^set=//p' .github/realuse.txt)}"
           ref="${REF:-$([ '${{ github.event_name }}' = workflow_dispatch ] || sed -n 's/^ref=//p' .github/realuse.txt)}"
           if [ "$set_name" = full ]; then groups='["apps","notepad","risky","tabs","web","sight","talk","video","older","new"]'
-          elif [ "$set_name" = video ]; then groups='["video"]'; else groups='["notepad","tabs","talk"]'; fi
+          elif [ "$set_name" = short ]; then groups='["notepad","tabs","talk"]'
+          else groups="$(printf '%s' "$set_name" | jq -Rc 'split(",")')"; fi  # group names, comma between: only those
           echo "groups=$groups" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 

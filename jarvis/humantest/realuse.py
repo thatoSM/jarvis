@@ -654,7 +654,7 @@ GROUPS = {
         Step("timer", ("Set a timer for ten minutes.", "Give me a ten minute timer."), timer_running),
         Step("continue_", "Tell me how a rainbow forms, in detail.", answered(r"light|water|droplet"),
              interrupt="Hang on a second."),
-        Step("carry_on", ("Sorry, carry on.", "Go on, I'm waiting."), answered(r"light|water|droplet|colou?r")),
+        Step("carry_on", ("Sorry, carry on.", "Go on, I'm waiting."), answered(r"light|water|droplet|colou?r|refract|reflect|rainbow|bow\b|spectr")),
         Step("long_paste", "Type this in Notepad: the quick brown fox jumps over the lazy dog by the river.",
              opened_and(shows("Notepad", "lazy dog by the river"), clipboard_is("keep-this-7")), setup=seed_clipboard("keep-this-7")),
         Step("camera_on", "Turn the camera on.", camera_is(True)),

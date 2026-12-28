@@ -386,6 +386,34 @@ class SaveAsIsOneCallAndCheckedOnDisk(unittest.TestCase):
         self.assertNotEqual(done.status, res.OK)
         self.assertEqual((where / "note.txt").read_text(), "older words")
 
+class WhatTheFirstCountingRunFound(unittest.TestCase):
+    def test_closing_knows_the_names_opening_knows(self):
+        from jarvis import windowcmd, winfocus
+        with mock.patch.object(winfocus, "windows", lambda: [(1, "Calculator")]):
+            for name in ("calc", "Calc.exe", "win32calc.exe", "CalculatorApp.exe"):
+                self.assertEqual(windowcmd.find(name), (1, "Calculator"), name)
+            self.assertIsNotNone(windowcmd.job("you can shut the calculator now"))
+            self.assertIsNone(windowcmd.job("shut down the computer"))
+
+    def test_only_looking_is_never_i_tried(self):
+        req = request.Request("click the right answer on the screen")
+        req.record("pc_read_screen", {}, res.ok("B, Jupiter.", "read"))
+        self.assertEqual(claims.honest(req, "I've clicked Jupiter."), claims.NOT_DONE)
+
+    def test_the_camera_just_coming_on_is_never_read_from_the_live_view(self):
+        from jarvis import camsight
+        from jarvis.tools import camera_tool
+        self.assertTrue(camera_tool._just_on(NS(watching=False, _since=0.0)))
+        live = NS(watching=True, _since=0.0)
+        self.assertFalse(camera_tool._just_on(live))
+
+    def test_carry_on_about_a_rainbow_is_a_right_answer(self):
+        from jarvis.humantest import realuse
+        step = next(s for group in realuse.GROUPS.values() for s in group if s.id == "carry_on")
+        said = "As I was saying, this dual refraction and reflection creates the primary bow."
+        self.assertTrue(step.check(NS(answer=said))[0])
+        self.assertFalse(step.check(NS(answer="I have closed it."))[0])
+
 
 if __name__ == "__main__":
     unittest.main()

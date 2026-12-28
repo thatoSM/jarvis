@@ -12,13 +12,16 @@ from . import result as res
 SW_MAXIMISE, SW_MINIMISE, WM_CLOSE = 3, 6, 0x0010
 ALIASES = {"vs code": "visual studio code", "note pad": "notepad"}
 _THIS = r"(?:(?:this|the|that|my|current) )?"
+_ASK = r"(?:(?:you can|can you|could you) )?"
 _NOT_A_WINDOW = ("", "it", "this", "that", "tab", "all", "everything", "window", "the window", "program manager", "jarvis")
 
 
 def find(name, anywhere=False):
     """(handle, title) of the front-most window of the app called `name`, else None. The app's own name is the last part of
     a title ("Page - Google Chrome"): a web page called "Notepad" is not Notepad, except for switching (anywhere)."""
-    name = ALIASES.get(name.strip(), name.strip())
+    from .tools.apps import PROGRAM_NAMES  # closing knows a program by the same names as opening does
+    name = re.sub(r"\.exe$", "", name.strip(), flags=re.I)
+    name = ALIASES.get(name, PROGRAM_NAMES.get(name.lower(), name))
     if name in _NOT_A_WINDOW:
         return None
     wanted = re.compile(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])")
@@ -169,7 +172,7 @@ def job(t: str):
         return (lambda: _resize(window, how)) if window else None
     if re.fullmatch(rf"close {_THIS}window", t):
         return lambda: _close(None)
-    if m := re.fullmatch(rf"close {_THIS}(.+?)(?: window)?", t):
+    if m := re.fullmatch(rf"{_ASK}(?:close|shut) (?!down\b){_THIS}(.+?)(?: window)?(?: now| for me)*", t):
         window = find(m.group(1))
         return (lambda: _close_every(m.group(1), window)) if window else None
     return None

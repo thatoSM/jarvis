@@ -132,6 +132,10 @@ _NUDGE = ("This is a message from the PC, not from the user. You said you were o
 _READ_IT = ("This is a message from the PC, not from the user. You answered about the screen without looking at it, so nothing you said was "
             "played. What is there now is new: call pc_read_screen with the user's question. Do not say anything first.")
 NOT_LOOKED = "I did not get a look at your screen. Please ask me again."
+_CLICK_IT = ("This is a message from the PC, not from the user. The user asked you to CLICK something, and you have only looked: nothing you "
+             "said was played. Click it now with pc_use or pc_click. Do not say anything first.")
+NOT_CLICKED = "I did not click it. Please ask me again."
+_CLICK_ASKED = re.compile(r"^\W*(?:(?:please|now|jarvis|can you|could you)\W+)*(?:click|tap)\b|\bclick (?:the|on) ", re.I)
 _THE_SCREEN = re.compile(r"\b(?:screen|window|page)\b", re.I)
 DID_NOTHING = "I said I was on it, but I did not actually do anything. Please ask me again."
 _CALL_IT = ("This is a message from the PC, not from the user. You asked the user for permission yourself and called no action tool, so "
@@ -372,7 +376,7 @@ class _Convo:
         self.gate = _AckGate()  # half an "On it." waits here for its other half
         self.promise_due = None  # "On it." was said with no tool call: when to act on that
         self.nudged = False  # Gemini has been prompted for the missing tool call
-        self.unread = False  # it answered about the screen from memory: the prompt is to read it
+        self.owed = None  # (prompt, honest line, why) when it answered without the tool your words needed
         self.asked_himself = False  # the turn ending now asked you for permission in words, with no action tool called
         self.prompted = False  # he has been prompted for that once since you last spoke
         self.screen_seen = False  # a screen tool ran in this conversation: he knows positions, so answers are checked whole
@@ -1579,7 +1583,7 @@ class LiveSession:
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
         convo.pc_hold = False
         convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
-        convo.unread = False
+        convo.owed = None
         if self.local_matcher is not None and convo.answer.started is not None:
             player.clear()  # his "On it." stops here: the PC's answer is the only one
             convo.play_end = convo.last_chunk_start = float("-inf")
@@ -2027,7 +2031,7 @@ class LiveSession:
             convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
-            convo.unread = False
+            convo.owed = None
             convo.asked_himself = convo.prompted = False
             now = self.clock()
             # WHY not on every late scrap of transcript: it would let Gemini run what the PC has just done
@@ -2455,7 +2459,7 @@ class LiveSession:
         if self._maybe_pc(convo):
             convo.pc_hold = True
             return "hold"  # the PC may answer these words itself: not one word of his first
-        if self._unread_screen(convo):
+        if self._skipped(convo):
             return "hold"
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
@@ -2473,12 +2477,19 @@ class LiveSession:
             return "play" if not convo.acked and convo.ack_bytes < ACK_SECONDS * 2 * RECV_RATE else "drop"
         return "play" if convo.releasing else "hold"
 
-    def _unread_screen(self, convo) -> bool:
-        """You asked about what is on the screen and no tool has looked: an answer now is from an earlier picture."""
-        words = convo.user_text
-        return (config.PC_CONTROL and not convo.camera_asked and (convo.request is None or not convo.request.calls)
-                and not convo.tools_active and bool(_THE_SCREEN.search(words)) and screenread.is_screen_question(words)
-                and any(getattr(t, "__name__", "") == "pc_read_screen" for t in self.tool_list or ()))
+    def _skipped(self, convo):
+        """What your words needed and no tool has done: (prompt, honest line, why), else None.
+        A screen question answered with no look is from an earlier picture; "click it" answered by only reading is not done."""
+        words, req = convo.user_text, convo.request
+        if not config.PC_CONTROL or convo.camera_asked or convo.tools_active:
+            return None
+        names = {getattr(t, "__name__", "") for t in self.tool_list or ()}
+        if ((req is None or not req.calls) and "pc_read_screen" in names and _THE_SCREEN.search(words)
+                and screenread.is_screen_question(words)):
+            return _READ_IT, NOT_LOOKED, "the screen was not read"
+        if "pc_click" in names and _CLICK_ASKED.search(words) and (req is None or not req.acted() and not req.stopped and not req.over):
+            return _CLICK_IT, NOT_CLICKED, "nothing was clicked"
+        return None
 
     def _release(self, player, convo, say):
         """Play the held answer, unless it repeats what this request was already told."""
@@ -2495,9 +2506,10 @@ class LiveSession:
             convo.repeat, convo.camera_asked = True, False
             self._have_said(convo, f"I can't see the camera right now{': ' + why if why else ''}.")
             return
-        if text and convo.relay is None and not _PREAMBLE.match(text) and self._unread_screen(convo):
-            say(f"(live: not saying {text.strip()[:60]!r}: the screen was not read)")
-            convo.unread, convo.promise_due = True, self.clock()
+        owed = None if not text or convo.relay is not None or _PREAMBLE.match(text) or text.strip().endswith("?") else self._skipped(convo)
+        if owed:
+            say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
+            convo.owed, convo.promise_due = owed, self.clock()
             return
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
@@ -2584,23 +2596,23 @@ class LiveSession:
             return
         convo.promise_due = None
         asked, convo.asked_himself = convo.asked_himself, False
-        unread = convo.unread
+        owed = convo.owed
         if not convo.nudged and not (asked and convo.prompted):
             convo.nudged = True
             convo.prompted = convo.prompted or asked
             say("(live: he asked for permission and called no tool: prompting once)" if asked else
-                "(live: he said he was on it and called no tool: prompting once)" if not unread else
-                "(live: he answered about the screen without reading it: prompting once)")
+                "(live: he said he was on it and called no tool: prompting once)" if not owed else
+                f"(live: {owed[2]}: prompting once)")
             try:
-                await convo.session.send_realtime_input(text=_CALL_IT if asked else _READ_IT if unread else _NUDGE)
+                await convo.session.send_realtime_input(text=_CALL_IT if asked else owed[0] if owed else _NUDGE)
                 convo.promise_due = self.clock() + self.no_answer_seconds
                 return
             except Exception:
                 pass
         convo.nudged = False
         convo.drop_audio = False
-        convo.unread = False
-        self._have_said(convo, NOT_LOOKED if unread else ONLY_ASKED if convo.prompted else DID_NOTHING)
+        convo.owed = None
+        self._have_said(convo, owed[1] if owed else ONLY_ASKED if convo.prompted else DID_NOTHING)
 
     def _say_outcome(self, player, convo, say):
         """A tool gave a result and he said nothing about it: have it said, never leave you guessing."""
@@ -2679,7 +2691,7 @@ class LiveSession:
             convo.request.stop()
         convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth, convo.relay = [], "", None, None, None, None
         convo.promise_due, convo.nudged, convo.silent_due = None, False, None
-        convo.unread = False
+        convo.owed = None
 
     def _request_for_call(self, convo):
         req = convo.request
@@ -2698,7 +2710,7 @@ class LiveSession:
         convo.releasing = convo.repeat = False
         req.final, convo.truth, convo.relay = False, None, None
         convo.promise_due, convo.nudged = None, False
-        convo.unread = False
+        convo.owed = None
         convo.answer_due = convo.silent_due = None
         return req
 

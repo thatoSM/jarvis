@@ -10,7 +10,8 @@ from . import config, fastpc, screenread, sight
 
 MARK = "[seen]"  # in the element's extra text: found in a picture, not listed by Windows
 LONG_SIDE = 1600  # pixels: enough to read a button, quick to send
-SECONDS = 9.0  # the longest to wait for the answer
+SECONDS = 8.0  # the longest to wait for each try at the answer
+TRIES = 2  # a busy or slow reader is asked once more: without it the model guessed at positions and clicked beside the button
 SAME = 10.0  # mean brightness difference (0-255) below this = the control still looks the same
 PATCH = 24  # pixels around the middle of the control that are compared
 
@@ -78,8 +79,12 @@ def find(name: str, typing: bool, elements=(), ask=None):
         def work():
             screenread._think.level = "low"
             return (ask or screenread._model_call)([out.getvalue()], prompt)
-        answer = screenread._Later(work, "find-by-eye")
-        if not answer.wait(SECONDS) or answer.error is not None:
+        for _ in range(TRIES):
+            answer = screenread._Later(work, "find-by-eye")
+            answered = answer.wait(SECONDS) and answer.error is None
+            if answered:
+                break
+        if not answered:
             print(f"(could not look for it in a picture: {str(answer.error or 'no answer in time')[:120]})")
             return None
         data = screenread.parse(answer.value)

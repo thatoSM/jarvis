@@ -37,6 +37,7 @@ _ASKS_PAST = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:did|have|what did|when d
 _PAST = re.compile(r"\b(?:earlier|before|already)\b", re.I)
 _SAVE_BUTTON = re.compile(r"^\W*(?:(?:double|right)?click )?&?save(?: (?:changes|file|settings|now|all))?(?:\s*\(.*\))?\W*$", re.I)
 UNSURE = "I tried, but I can't confirm it worked."
+NOT_DONE = "I did not do that."
 LINES = {"play": "I can't hear anything playing, so I can't say it started.", "shut": UNSURE, "act": UNSURE, "save": UNSURE, "note": UNSURE, "remove": UNSURE, "send": UNSURE,
          "later": "I can't watch for that yet, so nothing is waiting. Tell me once you see it, and I'll do it then."}
 
@@ -171,6 +172,8 @@ def line(req, kind: str) -> str:
         for name, result in reversed(req.results):
             if name not in _LOOKING and result.status in ("failed", "partial", "refused", "unconfirmed"):
                 return result.say
+    if kind in ("act", "shut") and req is not None and all(name in _LOOKING for name, _result in req.results):
+        return NOT_DONE  # only looked: "I tried" would not be true either
     return LINES[kind]
 
 
