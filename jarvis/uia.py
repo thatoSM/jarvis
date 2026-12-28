@@ -221,8 +221,13 @@ def text_area(handle):
     return _ask("textarea", handle, timeout=6)
 
 
-def read_text(handle):
-    """The window's text for checking before a close: text_area, and when that cannot say, the text box's own window."""
+def read_text(handle, quick: str = ""):
+    """The window's text for checking before a close: text_area, and when that cannot say, the text box's own window.
+    With quick = the window's title, the text box's window is asked first (milliseconds, no PowerShell). Its "nothing there"
+    is not taken alone when the title is marked unsaved."""
+    text = _edit_text(handle) if quick else None
+    if text or (text == "" and not quick.lstrip().startswith(("*", "\u25cf", "\u2022"))):
+        return {"name": "", "text": text}
     box = text_area(handle)
     if box is None and handle and (text := _edit_text(handle)) is not None:
         box = {"name": "", "text": text}

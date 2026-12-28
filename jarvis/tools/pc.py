@@ -1093,7 +1093,7 @@ def _key_needs_question(keys: str) -> bool:
     if (kept := _keep_before_closing(keys)) is not None:
         _closing[keys] = kept
         if kept[0] != "ask":
-            return False  # the words are on disk (or it is not closed): there is nothing to ask
+            return False  # the words are on disk, or there are none, or it is not closed: there is nothing to ask
     return _key_reason(keys) is not None
 
 
@@ -1101,7 +1101,8 @@ _closing = {}  # keys -> what keep.before_close answered, for the press that fol
 
 
 def _keep_before_closing(keys: str):
-    """keep.before_close's answer for a closing key on a Notepad with unsaved text, else None."""
+    """keep.before_close's answer for a closing key on a Notepad with unsaved text, else None.
+    ("", "") = a Notepad with nothing to lose."""
     title = sight.foreground_title()
     if _norm_keys(keys) not in _CLOSE_KEYS or not _is_notepad(title):
         return None
@@ -1110,7 +1111,7 @@ def _keep_before_closing(keys: str):
     one = _norm_keys(keys) in _CLOSE_ONE_TAB
     why = (myrules.unsaved(title) and "It has work you have not saved.") or (
         savecheck.doubt(handle, title) if one else myrules.unsaved_window(handle, title))
-    return keep.before_close(handle, title, why, one_tab=one) if why else None
+    return keep.before_close(handle, title, why, one_tab=one) if why else ("", "")
 
 
 def dont_save() -> None:
