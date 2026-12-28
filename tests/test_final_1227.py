@@ -456,7 +456,7 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         from jarvis import live
         session = live.LiveSession(clock=lambda: 100.0)
         for said, chased in (("The main channel is now open. I am navigating to their latest video.", True),
-                             ("I'll search for it now.", True), ("The video is playing.", False),
+                             ("I'll search for it now.", True), ("I have opened the videos page so you can select their latest upload.", True), ("The video is playing.", False),
                              ("I am going to open it. Done, it is open.", False), ("Shall I click it?", False)):
             convo = live._Convo(lambda: 100.0)
             convo.user_text, convo.model_text = "open their newest video", said
@@ -477,6 +477,10 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
     def test_im_listening_is_no_claim(self):
         from jarvis.humantest import realuse
         self.assertEqual(realuse.claim_in("I'm listening. Which app or folder would you like me to open?"), "")
+
+    def test_the_web_jobs_no_free_model_is_google_busy(self):
+        from jarvis.humantest import realuse
+        self.assertTrue(realuse.busy("[tool] web_task -> FAILED: The web agent cannot run: every free model is busy or out of free quota right now."))
 
 
 if __name__ == "__main__":

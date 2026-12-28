@@ -131,8 +131,8 @@ _NUDGE = ("This is a message from the PC, not from the user. You said you were o
           "Call the tool now for what the user asked. Do not say anything first.")
 # "I am navigating to their latest video." and the turn ends there: a next step announced and never taken
 _STILL_DOING = re.compile(r"\bI(?:'m| am| will|'ll)(?: now)? (?:going to |about to )?(?:navigat|go(?:ing)?\b|head|look|search|click|select|find)"
-                          r"[^.?!]*[.!]?\s*$", re.I)
-_FINISH_IT = ("This is a message from the PC, not from the user. You said you were still doing something and then called no more tools, "
+                          r"[^.?!]*[.!]?\s*$|\bso (?:that )?you can (?:select|click|choose|pick|play|press)\b[^.?!]*[.!]?\s*$", re.I)  # or left to you
+_FINISH_IT = ("This is a message from the PC, not from the user. You announced a next step, or left it to the user, and called no more tools, "
               "so that step has not happened. Call the tool for it now. If it is already done, call nothing. Do not say anything first.")
 NOT_FINISHED = "I stopped before finishing that. Please ask me again."
 _READ_IT = ("This is a message from the PC, not from the user. You answered about the screen without looking at it, so nothing you said was "
