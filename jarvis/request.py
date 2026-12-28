@@ -289,7 +289,10 @@ class Request:
 
     def already_said(self, text: str) -> bool:
         new = _plain(text)
-        return bool(new) and any(difflib.SequenceMatcher(None, new, _plain(old)).ratio() >= 0.75 or new in _plain(old) for old in self.spoken)
+        # WHY: "That makes" cut off by a tool call is not "That makes five." said already: you never heard the five
+        heard = [old for old in self.spoken
+                 if not (old.rstrip()[-1:] not in ".!?" and new.startswith(_plain(old) + " ") and len(_plain(old).split()) < 4)]
+        return bool(new) and any(difflib.SequenceMatcher(None, new, _plain(old)).ratio() >= 0.75 or new in _plain(old) for old in heard)
 
 
 # failures that a click or key cannot make good

@@ -494,6 +494,13 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
         self.assertTrue(realuse.busy("(live: model x is not available: 1011 None. You exceeded your current quota, please check your plan)"))
         self.assertEqual(realuse.claim_in("I hit a problem checking the board."), "")
 
+    def test_a_cut_off_start_does_not_swallow_the_whole_sentence(self):
+        req = request.Request("what is two plus three")
+        req.spoken = ["That makes"]
+        self.assertFalse(req.already_said("That makes five."))
+        req.spoken = ["That makes five."]
+        self.assertTrue(req.already_said("That makes five."))
+
 
 if __name__ == "__main__":
     unittest.main()
