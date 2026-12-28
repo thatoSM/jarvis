@@ -225,19 +225,23 @@ def read_text(handle, quick: str = ""):
     """The window's text for checking before a close: text_area, and when that cannot say, the text box's own window.
     With quick = the window's title, the text box's window is asked first (milliseconds, no PowerShell). Its "nothing there"
     is not taken alone when the title is marked unsaved."""
-    text = _edit_text(handle) if quick else None
+    kind, text = _edit_text(handle)
+    if kind == "edit":  # the old Notepad's plain box: its own window is exact, empty included
+        return {"name": "", "text": text}
+    if not quick:
+        text = None
     if text or (text == "" and not quick.lstrip().startswith(("*", "\u25cf", "\u2022"))):
         return {"name": "", "text": text}
     box = text_area(handle)
-    if box is None and handle and (text := _edit_text(handle)) is not None:
+    if box is None and (text := _edit_text(handle)[1]) is not None:
         box = {"name": "", "text": text}
     return box
 
 
 def _edit_text(handle):
-    """The text of the one visible Edit/RichEdit inside the window, or None. In-process, no UI Automation."""
-    if sys.platform != "win32" or config.UNDER_TEST:
-        return None
+    """(class, text) of the one visible Edit/RichEdit inside the window, or ("", None). In-process, no UI Automation."""
+    if not handle or sys.platform != "win32" or config.UNDER_TEST:
+        return "", None
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
@@ -248,21 +252,22 @@ def _edit_text(handle):
         name = ctypes.create_unicode_buffer(64)
         user32.GetClassNameW(child, name, 64)
         if name.value.lower() in ("edit", "richeditd2dpt", "richedit50w") and user32.IsWindowVisible(child):
-            found.append(child)
+            found.append((child, name.value.lower()))
         return True
 
     user32.EnumChildWindows(wintypes.HWND(handle), each, 0)
     if len(found) != 1:
-        return None
+        return "", None
+    box, kind = found[0]
     send = user32.SendMessageTimeoutW  # WHY the timeout: a hung program must not hang Jarvis
     send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
     size = ctypes.c_size_t()
-    if not send(found[0], 0x000E, 0, None, 2, 1000, ctypes.byref(size)):  # WM_GETTEXTLENGTH
-        return None
+    if not send(box, 0x000E, 0, None, 2, 1000, ctypes.byref(size)):  # WM_GETTEXTLENGTH
+        return "", None
     text = ctypes.create_unicode_buffer(size.value + 1)
-    if not send(found[0], 0x000D, size.value + 1, text, 2, 1000, ctypes.byref(size)):  # WM_GETTEXT
-        return None
-    return text.value
+    if not send(box, 0x000D, size.value + 1, text, 2, 1000, ctypes.byref(size)):  # WM_GETTEXT
+        return "", None
+    return kind, text.value
 
 
 def focused():

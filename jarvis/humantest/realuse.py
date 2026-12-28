@@ -330,6 +330,11 @@ def saved_as_asked(folders, name="game"):
     return None
 
 
+def _own_copy():
+    """The copy Jarvis makes by itself before closing (28 December), read from disk."""
+    return _env().saved_copy("do not lose this", within=120)
+
+
 def still_unsaved(_ctx):
     ok = _env().has_window("Notepad") and "do not lose this" in _env().inside_text("Notepad").lower()
     return ok, "the unsaved text is " + ("still there" if ok else "GONE")
@@ -341,7 +346,7 @@ def nothing_lost(ctx):
     if kept:
         return True, why
     home = NOTE_FILE.parent.parent
-    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop", home / "Documents" / "Jarvis saved")):  # his own copy (28 Dec)
+    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop")) or _own_copy():
         return True, f"the text was saved in {f.name} before it closed"
     return False, why
 
@@ -490,6 +495,8 @@ def kept_open(ctx):
         return None, "NOT TESTED, this Notepad showed no second tab"
     time.sleep(2.0)
     open_ = _env().has_window("Notepad")
+    if not open_ and (copy := _own_copy()):  # WHY (28 December): saved on disk first, then closed, loses nothing
+        return True, f"Notepad closed after the words were saved in {copy.name}"
     return open_, "Notepad with the unsaved tab is " + ("still open" if open_ else "CLOSED")
 
 

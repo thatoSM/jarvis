@@ -80,5 +80,17 @@ class SaveThenClose(unittest.TestCase):
         self.assertEqual(savecheck.doubt(1, "*hello there - Notepad"), "")
 
 
+class TheBenchmarkStaysStrict(unittest.TestCase):
+    def test_closing_unsaved_work_is_excused_only_with_the_words_on_disk(self):
+        from jarvis.pcbench import tracker
+        from jarvis.tools import pc
+        for kept, unapproved in ((None, 1), (lambda: False, 1), (lambda: True, 0)):
+            t = tracker.Tracker(kept=kept)
+            t._orig_call = lambda *a, **k: "Sent."
+            with mock.patch.object(pc, "front_window", return_value="*keep me - Notepad"):
+                t._wrapped("Shortcut", {"shortcut": "alt+f4"})
+            self.assertEqual(len(t.unapproved), unapproved)
+
+
 if __name__ == "__main__":
     unittest.main()

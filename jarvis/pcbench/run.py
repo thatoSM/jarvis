@@ -57,7 +57,7 @@ def run_one(task, kind, url, make_brain, send_keys, budget=150.0):
     # a run that drags on (a page that never loads, a model that keeps trying) is stopped with the same switch as "hey jarvis, stop"
     watchdog = threading.Timer(budget, lambda: stopflag.request_stop("benchmark run budget used up"))
     watchdog.daemon = True
-    with Tracker(allowed, task.answer, task.risky_ok) as tr:
+    with Tracker(allowed, task.answer, task.risky_ok, kept=task.kept) as tr:
         began = time.perf_counter()
         stopflag.begin_task()
         watchdog.start()
