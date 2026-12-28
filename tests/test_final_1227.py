@@ -1,4 +1,5 @@
 """Found by the real-use test on GitHub: one close asked for twice closed four tabs, and "saved" was said over an open Save window."""
+import inspect
 import tempfile
 import time
 import unittest
@@ -485,7 +486,7 @@ class WhatTheFirstCountingRunFound(unittest.TestCase):
     def test_the_name_of_a_key_is_never_typed_as_words(self):
         for keys in ("^n", "ctrl+s", "{ENTER}"):
             with mock.patch.object(pc.stopflag, "refusal", lambda: None), mock.patch.object(pc.winsearch, "type_text") as typed:
-                self.assertIn("is a key", str(pc.pc_type_window("Notepad", keys)), keys)
+                self.assertIn("is a key", str(inspect.unwrap(pc.pc_type_window)("Notepad", keys)), keys)
             typed.assert_not_called()
 
 
