@@ -1469,6 +1469,21 @@ def _work_out(keys: str):
 _NEW_TAB = re.compile(r"\s*(?:a )?new notepad(?: tab)?\s*", re.I)
 
 
+_OPEN_AND_WRITE = re.compile(r"\bopen\b[^.?!]{0,20}\bnotepad\b.{0,30}?\b(?:type|write)\b", re.I)
+_A_DOCUMENT = re.compile(r"\.\w{2,4}\b|\bdot \w{2,4}\b|\b(?:file|called|named|existing|add|append|same|end of)\b", re.I)
+
+
+def _asked_words() -> str:
+    return intent.heard() or confirm.current().words or ""
+
+
+def _wants_new_page(title: str) -> bool:
+    """"Open Notepad and type X" with no file named: an old document that Notepad brought back is not the place for X."""
+    words = _asked_words()
+    return bool(_OPEN_AND_WRITE.search(words)) and not (_A_DOCUMENT.search(words) or fileguard.named(title, words)
+                                                        or getattr(confirm.current(), "notepad_page", False))
+
+
 def _new_notepad_tab():
     """Ctrl+N in Notepad, then check that an empty tab is really in front. None, or why nothing was typed."""
     handle, title = next(((h, t) for h, t in winfocus.windows() if t.endswith("Notepad")), (0, ""))
@@ -1602,9 +1617,14 @@ def pc_type_window(window: str, text: str) -> str:
     _remember_words(text)
     if _is_notepad(title):
         fresh = fileguard.new_and_empty(title)
+        if not fresh and _wants_new_page(title):
+            if (wrong := _new_notepad_tab()) is not None:
+                return wrong
+            title, fresh = sight.foreground_title(), True
         if fresh:
             fileguard.mark_ours(title)
         done = _type_in_notepad(text)
+        confirm.current().notepad_page = True  # anything more for this request goes on the same page
         _log_step("type window", not _blocked(done))
         if fresh:
             _note_tab(before="Untitled")  # Notepad renames the tab after its first line
@@ -1876,9 +1896,36 @@ def pc_steps(steps: list[str]) -> str:
             return res.failed(f"Step {i} ('{line}') was not understood: {err}. Nothing was done.", "bad_arguments")
     target = aim()
     try:
-        return _run_steps(steps, parsed)
+        done = _run_steps(steps, parsed)
     finally:
         _aim.name = target
+    return _closing_left(done, parsed)
+
+
+_CLOSE_KEYS = ("alt+f4", "ctrl+w", "ctrl+shift+w")
+_THEN_CLOSE = re.compile(r"\bthen\s+(?:close|quit|exit|shut)(?:\s+down)?\s+(?:the\s+)?([\w ]{2,30}?)(?:\s+(?:app|window|again))?\s*[.!]*\s*$", re.I)
+
+
+def _closes(kind: str, a: dict) -> bool:
+    if kind == "press":
+        return _norm_keys(a["keys"]) in _CLOSE_KEYS
+    return kind == "click" and bool(re.fullmatch(r"(?:close|exit|quit)\b.*", a["name"], re.I))
+
+
+def _closing_left(done, parsed):
+    """A "... then close X" at the end of what was asked must not be dropped (29 December: it was, and he said "closed")."""
+    done = res.of(done)
+    if any(_closes(kind, a) for kind, a in parsed):
+        done.close_step = True  # the one thing that lets a job of steps back the word "closed" (jarvis/claims.py)
+        return done
+    asked = _THEN_CLOSE.search(_asked_words().strip())
+    if done.status != res.OK or not asked:
+        return done
+    name = asked.group(1).strip()
+    if name.lower() in ("it", "that"):
+        name = next((a["app"] for kind, a in parsed if kind == "open"), name)
+    return done.with_text(f"{done} NOT CLOSED YET: you were also asked to close {name}. Call system_action with action "
+                          f"'close_program' and target '{name}' now; do not say it is closed until that works.")
 
 
 pc_steps.give_up_seconds = 120  # a long job, yes/no questions included

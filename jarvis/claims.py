@@ -85,7 +85,7 @@ def _later(sentence: str, ran: set) -> bool:
 
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
 # what each thing he says he did can have been done with
-_HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "pc_steps", "system_action"},
+_HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "close_step", "system_action"},
         "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_open_link", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
         "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps", "web_type"}, "click": {"pc_click", "pc_use", "pc_steps", "web_click"},
         "press": {"pc_press", "pc_click", "pc_steps", "web_press"}}
@@ -125,6 +125,8 @@ def _acts(req) -> list:
         if name in _LOOKING - _MEMORY:  # a memory tool looks like a read to the rest, but it does save a note
             continue
         out.append((name, r.status))
+        if getattr(r, "close_step", False):
+            out.append(("close_step", r.status))
         if getattr(r, "save_step", False) or getattr(r, "checked", "") == "the unsaved mark is gone":
             out.append(("save_step", "ok"))
     return out
@@ -186,6 +188,10 @@ def unproven(req, text: str, words: str = "") -> str:
             backed = _backed(next((tools for verb, tools in _HOW.items() if verb in match[0].lower()), None), acts, past, asked_past, bool(_BUT_FAILED.search(sentence)))
         if not backed:
             return kind
+        # WHY a second look: "your name is typed, and it has been closed" is two claims, and only the first was checked
+        if kind != "shut" and (shut := _SHUT.search(sentence)) and not _NOT.search(sentence[:shut.end()]) \
+                and not _backed(_HOW["clos"], acts, past, asked_past):
+            return "shut"
     return ""
 
 
