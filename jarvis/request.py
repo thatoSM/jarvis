@@ -20,12 +20,12 @@ _local = threading.local()
 # Arguments that can hold what you typed, wrote or asked to be remembered: only their length is logged.
 PRIVATE_ARGS = ("task", "find", "text", "content", "note", "fact", "value", "steps", "instruction", "query", "question", "body", "password")
 # Tools whose result is what is on your screen or in your memory: only "ok" or the failure is logged.
-PRIVATE_RESULTS = ("pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search",
+PRIVATE_RESULTS = ("pc_open_link", "pc_look", "pc_read_screen", "pc_wait_for", "recall_facts", "list_notes", "search_notes", "search_studystash", "web_search",
                    "web_task", "web_open", "web_look", "web_click", "web_type", "web_press", "web_code", "web_see", "web_research", "web_find",
                    "web_lookup", "find_file",
                    "research_report", "list_jobs", "read_clipboard")
 # One failed action is made good only by a later action of the same kind that works.
-_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "open_file": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
+_FAMILY = {"open_app": "open", "open_website": "open", "windows_search": "open", "open_file": "open", "pc_open_link": "open", "pc_tabs": "tabs", "pc_close_tab": "tabs",
            "pc_type": "type", "pc_type_window": "type", "pc_steps": "type", "pc_click": "input", "pc_use": "input", "pc_press": "input"}
 # Tools that only look something up. They change nothing, so nothing can be falsely "done" by them.
 READS = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check",
@@ -116,9 +116,24 @@ def once_key(name, args):
     return _key(name, args) if risky else None
 
 
+_GO_AGAIN = re.compile(r"^\W*(?:(?:yes|yeah|yep|okay|ok|please|now|jarvis|hey)\W+)*(?:try (?:it |that )?again|again|retry|one more time|"
+                       r"do (?:it|that)|go ahead|yes|yeah|yep|please do)(?:\W+(?:please|then|now|jarvis))*\W*$", re.I)
+AGAIN_SECONDS = 120.0
+
+
+def only_go_ahead(words: str) -> bool:
+    """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
+    return bool(_GO_AGAIN.match(words or ""))
+
+
 class Request:
+    def own_words(self) -> str:
+        """Everything you yourself said that this request stands for."""
+        return f"{self.before} {self.words}".strip()
+
     def __init__(self, words: str = ""):
         self.words = (words or "").strip()
+        self.before = ""  # your own words from a moment ago, when these only say "try again", "yes" or "do it"
         self.turn_open = False  # the non-Live paths: open while one spoken request is being answered
         self.running = 0  # tool calls still running: the permission stays open until they end
         self.stopped = False
@@ -130,6 +145,8 @@ class Request:
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
+        self.tries = 0  # other ways he has been sent to try by himself
+        self.sent_on = False  # he has been sent on once because he only looked, or the action failed
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.web_steps = []  # browser steps that worked, by control name (jarvis/browser/scripts.py)
         self.model = ""  # which model is working on it
@@ -248,6 +265,8 @@ class Request:
             if name.startswith("pc_"):
                 # WHY: a job done another way (alt+f4 after "I will not close it") must never be denied
                 self.problems = {f: line for f, line in self.problems.items() if f in _NOT_BY_HAND}
+        if result.status == res.OK and name in ("web_click", "pc_click", "pc_use", "pc_steps"):
+            self.problems.pop("web_task", None)  # the job went on another way: "the web agent cannot run" is old news
         if result.status == res.OK:
             if name in ("pc_click", "pc_use", "pc_steps", "pc_press", "pc_type") and result.checked in CLICK_CHANGED:
                 self.clicked = True

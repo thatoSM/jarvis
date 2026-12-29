@@ -208,11 +208,11 @@ class Claims(Base):
 class OneAnswer(Base):
     """H. The two real repeats: a second answer in other words, after the first was given."""
 
-    def run_it(self, calls, *answers, tools):
+    def run_it(self, calls, *answers, tools, words="open settings"):
         for name, value in (("FOLLOWUP_SECONDS", 0.5), ("LIVE_NO_SPEECH_SECONDS", 2.0), ("SIGHT", False),
                             ("GEMINI_API_KEY", config.GEMINI_API_KEY or "fake")):
             self.patch(config, name, value)
-        gemini = Gemini("open settings", calls, answers[0])
+        gemini = Gemini(words, calls, answers[0])
         original = gemini.send_tool_response
 
         async def more(function_responses):
@@ -237,7 +237,8 @@ class OneAnswer(Base):
         def pc_read_screen(question: str = "") -> str:
             return res.ok("Question as read: f has domain [-4, 0].", "checked")
         self.assertEqual(self.run_it([("pc_read_screen", {})], "It says f has a domain from minus four to zero.",
-                                     "On screen is a question about a function's domain and range.", tools=[pc_read_screen]), [11])
+                                     "On screen is a question about a function's domain and range.", tools=[pc_read_screen],
+                                     words="what is on my screen"), [11])
 
     def test_on_it_split_in_two_is_joined(self):
         self.assertEqual(score.answers(["On", "it.", "Done."]), ["Done."])

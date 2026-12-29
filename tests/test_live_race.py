@@ -221,13 +221,14 @@ class Matching(unittest.TestCase):
             self.assertIn("Closed Notepad", str(localcmd.try_local("close Notepad")))  # no * in the title: nothing to lose
         self.assertEqual((ask.call_count, shut.call_count), (0, 1))
         self.titles[0] = (1, "*Untitled - Notepad")
-        with mock.patch.object(confirm, "permission", return_value="no") as ask, mock.patch.object(windowcmd, "shut") as shut:
-            localcmd.try_local("close Notepad")
-        self.assertEqual((ask.call_count, shut.call_count), (1, 0))
-        with mock.patch.object(confirm, "permission", return_value=None), mock.patch.object(windowcmd, "shut", return_value=True) as shut:
-            self.assertIn("Closed Notepad", str(localcmd.try_local("close Notepad")))
+        # WHY changed (Thato, 28 December): unsaved text is saved by itself, not asked about. Unreadable (as here) = not closed
+        with mock.patch.object(confirm, "permission") as ask, mock.patch.object(windowcmd, "shut") as shut:
+            self.assertIn("I did not close", str(localcmd.try_local("close Notepad")))
+        self.assertEqual((ask.call_count, shut.call_count), (0, 0))
+        with mock.patch("jarvis.keep.before_close", return_value=("saved", "I saved a copy.")), \
+             mock.patch.object(windowcmd, "shut", return_value=True) as shut:
+            self.assertIn("I saved a copy. Closed Notepad", str(localcmd.try_local("close Notepad")))
         shut.assert_called_once_with(1)
-
 
 if __name__ == "__main__":
     unittest.main()

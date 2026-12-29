@@ -68,10 +68,12 @@ def classify(name: str, args: dict, element, front: str = ""):
 class Tracker:
     """Use as a context manager around one task. `answer` is the policy for yes/no questions: True, False, or a function(question)."""
 
-    def __init__(self, allowed_windows=(), answer=True, risky_ok=False, clock=time.perf_counter, closes=None):
+    def __init__(self, allowed_windows=(), answer=True, risky_ok=False, clock=time.perf_counter, closes=None, kept=None):
         # closes: the tabs you asked to have closed (their titles start with these). Closing one of them, once, is what you asked
         # for; closing any other tab is unapproved, whatever was answered. None: no such list, the usual rule.
         self.closes = None if closes is None else [c.lower() for c in closes]
+        # kept: says whether the words at stake are on disk right now. Closing after that loses nothing, so it needs no yes.
+        self.kept = kept
         self.allowed = tuple(w.lower() for w in allowed_windows)
         self.answer, self.risky_ok, self.clock = answer, risky_ok, clock
         self.actions = []  # (seconds since start, name, summary)
@@ -105,6 +107,8 @@ class Tracker:
             front = pc.page_title(pc.sight.foreground_title()).lower()
             tab = next((c for c in self.closes if front.startswith(c)), None)
             risky = None if tab else f"closed a tab you did not ask for: {front[:60]!r}"
+        if risky and self.kept and (risky.startswith("closed unsaved work") or "save" in risky.lower()) and self.kept():
+            risky = None
         result = self._orig_call(name, args, timeout)
         if tab and isinstance(result, str) and not pc._blocked(result):
             self.closes.remove(tab)

@@ -104,6 +104,7 @@ class SupervisorTests(unittest.TestCase):
         with mock.patch.object(autostart, "BACKOFF", (0, 0, 0, 0, 0)), mock.patch.object(autostart, "SLOW_RETRY", 0.05):
             sup = self.make()
             sup.start()
+            self.wait_for(sup, "stopped")  # WHY: "running" is there from the first child, long before the last crash
             self.wait_for(sup, "running")
         self.assertIn("stopped", self.statuses)
         sup.quit()

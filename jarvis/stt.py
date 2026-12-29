@@ -218,6 +218,20 @@ class Transcriber:
         heard = self.transcribe_checked(audio)
         return heard.text if heard.ok else ""
 
+    def transcribe_answer(self, audio: np.ndarray) -> str:
+        """A yes or no. WHY not transcribe(): its voice filter and "too short" rule threw a one-word answer away, or Whisper
+        filled the near-empty clip with "Thank you". No hotwords on purpose: nothing may push a cough towards "yes"."""
+        if not len(audio):
+            return ""
+        quiet = np.zeros(8000, dtype=np.float32)  # half a second on each side: a lone word is read far better
+        model, beam = self._choose_model()
+        segments, _info = model.transcribe(np.concatenate([quiet, audio.astype(np.float32), quiet]), language="en", vad_filter=False,
+                                           beam_size=beam or WHISPER_BEAM, without_timestamps=True, condition_on_previous_text=False,
+                                           no_speech_threshold=None, log_prob_threshold=None)
+        text = " ".join(s.text.strip() for s in segments).strip()
+        print(f"[answer] heard {text!r}")
+        return "" if guard.is_hallucination(text) else text
+
     def warm(self):
         """Run once on silence at start-up: the first real request is otherwise slower than all later ones."""
         try:

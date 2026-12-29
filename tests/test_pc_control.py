@@ -493,7 +493,7 @@ class PcSpeed(PcBase):
     def test_batch_rejects_bad_input_before_doing_anything(self):
         self.look()
         before = len(self.calls())
-        for steps in (["dance"], ["type nowhere hi"]):
+        for steps in (["dance"], ["type"]):  # "type words" is allowed now: it means the one text box there is
             self.assertIn("Nothing was done", pc.pc_steps(steps))
         for steps in ([], ["press tab"] * (pc.MAX_BATCH + 1)):
             self.assertIn("between 1 and", pc.pc_steps(steps))

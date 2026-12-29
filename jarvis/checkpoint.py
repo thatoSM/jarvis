@@ -84,6 +84,18 @@ def asks_permission(text: str) -> bool:
     return asked and not _CLAIMS.search(text)
 
 
+_ASKS_DO = re.compile(
+    r"^\W*(?:(?:hey|ok|okay|please|now|jarvis|so|and|no|can you|could you|would you|will you|go ahead and|i want you to|i need you to|i wanted you to)\W+)*"
+    r"(?:click|tap|press|open|close|type|put on|play|launch|start|switch to|go to|take me to|"
+    r"(?:find|show) me (?:the|a|an)\b[^.?!]*\b(?:page|website|site|video|channel)\b)\b"
+    r"|\bclick (?:on|the) ", re.I)
+
+
+def asks_to_do(words: str) -> bool:
+    """You asked for something to be done on the PC (opened, clicked, played, a page shown), not asked about it."""
+    return bool(_ASKS_DO.search(words or "")) and not re.search(r"\bhow\b|\bteach\b", words or "", re.I)
+
+
 def wants_action(words: str) -> bool:
     """True when what you said asks for something to be done, not just looked at or answered."""
     return bool(_ACTION_WORDS.search(words or ""))

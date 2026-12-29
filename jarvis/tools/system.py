@@ -2,7 +2,7 @@
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
 from .. import intent
 from .. import result as res
-from .. import myrules, winfocus
+from .. import keep, myrules, savecheck, winfocus
 from ..confirm import destructive
 from ..dashboard import CACHE, actions, checks, host as hostmod
 
@@ -44,7 +44,15 @@ def _precheck(action: str, target: str = ""):
 
 
 def _question(action: str, target: str = ""):
-    return actions.ACTIONS[action.strip().lower()]["ask"](HOST, target)
+    question = actions.ACTIONS[action.strip().lower()]["ask"](HOST, target)
+    if action.strip().lower() == "close_program" and (why := _unsaved.get(target)):
+        kept = "its text is not saved" if why == savecheck.WHY else why[0].lower() + why[1:].rstrip(".")
+        question = f"{question.rstrip('?')}, although {kept}?"
+    return question
+
+
+_unsaved = {}  # target -> why closing it could lose work, as just looked up
+_saved, _stopped = {}, {}  # target -> what was saved before closing, or why it is not closed
 
 
 def _needs_question(action: str, target: str = "") -> bool:
@@ -53,12 +61,24 @@ def _needs_question(action: str, target: str = "") -> bool:
         return False  # looking in a folder changes nothing
     if action.strip().lower() != "close_program":
         return True
+    for notes in (_unsaved, _saved, _stopped):
+        notes.pop(target, None)
     titles = dict(winfocus.windows())
     handles = actions._windows(HOST, actions._named(target))
     seen = [h for h in handles if titles.get(h)]
     if handles and not seen:
         return True  # nothing about it can be read
-    return any(myrules.unsaved_window(h, titles[h]) for h in seen)
+    for handle in seen:
+        if why := myrules.unsaved_window(handle, titles[handle]):
+            verdict, line = keep.before_close(handle, titles[handle], why)
+            if verdict == "ask":
+                _unsaved[target] = line
+                return True
+            if verdict == "stop":
+                _stopped[target] = line
+                return False
+            _saved[target] = f"{_saved.get(target, '')} {line}".strip()
+    return False
 
 
 @destructive(_question, precheck=_precheck, ask_if=_needs_question)
@@ -71,7 +91,18 @@ def system_action(action: str, target: str = "") -> str:
         action: close_program, stop_program, unload_ollama_models, clean_temp_files, disable_startup_item, enable_startup_item or open_folder.
         target: The program (chrome.exe), startup item, project name or drive letter. For clean_temp_files the age in days (default 7).
     """
-    return actions.ACTIONS[action.strip().lower()]["run"](HOST, target)
+    if line := _stopped.pop(target, ""):
+        return res.failed(line, "not_saved", say=line)
+    done = actions.ACTIONS[action.strip().lower()]["run"](HOST, target)
+    if saved := _saved.pop(target, ""):
+        done = res.of(done)
+        if done.reason == "still open":  # Notepad asks about the original: the words are already in the copy
+            from . import pc
+            pc.dont_save()
+            if not any(winfocus.exists(h) for h in actions._windows(HOST, actions._named(target))):
+                done = res.ok("Closed it.", "the window is gone", say="Closed it.")
+        return res.Result(f"{saved} {done}", done.status, done.reason, done.checked, f"{saved} {done._say or done}")
+    return done
 
 
 def pc_setting(setting: str, value: str = "") -> str:

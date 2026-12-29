@@ -334,6 +334,20 @@ def _browser_came(before, url: str = "") -> bool:
         time.sleep(0.05)
 
 
+_NEWEST = re.compile(r"\b(newest|latest|most recent|last)\b.*\b(video|upload)", re.I)
+_CHANNEL_FRONT = re.compile(r"(?i)^(https?://(?:www\.|m\.)?youtube\.com/(?:@[^/?#]+|(?:channel|c|user)/[^/?#]+))(?:/featured)?/?$")
+
+
+def _dated_list(url: str, words: str) -> str:
+    """WHY: the newest video is the first on a channel's list by date; its front page shows whatever the channel likes."""
+    return f"{found[1]}/videos" if _NEWEST.search(words) and (found := _CHANNEL_FRONT.match(url)) else url
+
+
+def one_item_not_a_list(url, words: str) -> bool:
+    """WHY: "the newest" counted on a video's own page was one of its suggestions."""
+    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com/(watch|shorts/)", str(url or "")))
+
+
 def open_website(url: str) -> str:
     """Open a web address in the user's browser (Edge, unless they chose another). Use this to go to a site, then pc_look to see the page.
 
@@ -343,6 +357,7 @@ def open_website(url: str) -> str:
     if problem := _check_url(url):  # opening a page is reversible (close the tab), so no yes/no, but only real web addresses
         return problem
     request = confirm.current()
+    url = _dated_list(url.strip(), intent.heard() or request.words or "")
     if title := _beside(url.strip(), intent.heard() or request.words):
         actionlog.record(f"opened {url.strip()[:60]}", cannot="Close that tab if you do not want it.")
         return res.ok(f"Opened {url.strip()} in a new tab of Jarvis's own window, the same window as the page {title!r}. "
@@ -361,8 +376,8 @@ def open_website(url: str) -> str:
     words = intent.heard() or request.words or ""
     if "youtube.com" in url.lower() and "/watch" not in url and re.search(r"\b(play|put on|watch)\b", words, re.I):
         # WHY not "ok": he opened a channel's list of videos and said the newest one was on
-        return res.partial(f"Opened {url.strip()}. NOT DONE: this is a list of videos, not the video, and nothing is playing. Now call pc_look, "
-                           "click the title of the video asked for (the newest is the first one), and check that its page opened.",
+        return res.partial(f"Opened {url.strip()}. NOT DONE: this is a list of videos, not the video, and nothing is playing. Open the one asked for with "
+                           "pc_open_link: for the newest or latest, pc_open_link(number=1, address_has='watch') on the list by date.",
                            "not_playing_yet", say="The page is open, but the video is not playing yet.")
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
                   "so never say alongside, next to or beside. Wait a moment, then use pc_look.",

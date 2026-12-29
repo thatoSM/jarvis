@@ -342,6 +342,11 @@ def web_task(task: str) -> str:
             log(words, "none (saved script)", value.status == res.OK, time.monotonic() - began, "script", value.say)
             return value
     watching = bool(_PLAYS.search(words))
+    if guard.for_your_eyes(words) and not engine.is_hidden():
+        # WHY (29 December): you cannot see his own window, and there the video's page kept a bare title and a robot check
+        return res.failed("To play or show something: open_website the page that lists it (a channel's /videos page, or the site's search "
+                          "page with the words), then pc_open_link. Do that now, without asking.", "use_their_browser",
+                          say="Not opened yet.")
     reads = guard.read_only_task(words) and guard.read_only_task(task) and not watching  # no rehearsal of something to watch
     if reads and config.BROWSER_REHEARSE and not engine.is_hidden():
         if (value := _rehearse(task, began)) is not None:
@@ -355,8 +360,8 @@ def web_task(task: str) -> str:
         return res.partial("NOT PLAYING: the video page is not open and playing. Do not say it is playing; say that it is not.",
                            "not_playing_yet", say="I got to the page, but the video is not playing.")
     if not ok and sentence == NO_MODEL:
-        return res.failed("The web agent cannot run: " + NO_MODEL + ". Do the job yourself in your own window with web_open, web_find and "
-                          "web_click, by the names of things; say plainly if you cannot.", "no_model", say=f"I could not do that: {NO_MODEL}.")
+        return res.failed("The web agent cannot run: " + NO_MODEL + ". Do the job yourself: something to show or play goes through open_website "
+                          "and then pc_open_link; otherwise your own window with web_open, web_find and web_click, by the names of things, without asking the user to do any step; say plainly if you cannot.", "no_model", say=f"I could not do that: {NO_MODEL}.")
     if not ok:
         return res.failed(f"The job failed. Tell the user plainly that it failed: {sentence}. Anything from your own knowledge must start with 'From memory'.", "task_failed", "the model's report",
                           f"I could not do that. {sentence}"[:300])

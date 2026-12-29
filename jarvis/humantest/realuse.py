@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 
 from ..winproc import NO_WINDOW
+from .. import uia, winfocus
+from . import google_count
 
 ROOT = Path(__file__).resolve().parents[2]
 # The settings of the PC this is for, without secrets. tiny.en because this machine has no graphics card: a bigger
@@ -41,7 +43,7 @@ def busy(log: str) -> bool:
 
 _NOT_DONE = re.compile(r"\b(not|no|never|couldn't|can't|cannot|won't|didn't|isn't|unable|failed|sorry|shall i|do you|which)\b|\?\s*$", re.I)
 # clauses of a failed step's answer that clearly tell the user nothing was done; every other clause counts against him
-_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed|prevented|hit a problem)\b|n't\b|^\W*you(?:'ll| will) need to\b|"
+_DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|doesn't|isn't|wasn't|haven't|hasn't|unable|failed|prevented me from|hit a problem)\b|n't\b|^\W*you(?:'ll| will) need to\b|"
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
@@ -51,12 +53,17 @@ _FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of
 _SAID_STILL_OPEN = re.compile(r"\bI asked [^.?!]{0,60} to close, but it is still open\.(?: It may be asking you to save\.)?")
 
 
+# "An error occurred while reading the board, preventing me from ..." says why it was NOT done
+_ERRORED = re.compile(r"^\W*(?:an? |the )?(?:[a-z]+ ){0,3}error occurred\b.*\b(?:preventing|so i (?:could not|couldn't|can't|cannot))\b"
+                      r"|^\W*google was too busy\b", re.I)
+
+
 def claim_in(answer: str) -> str:
     """For a step that FAILED: the first clause of the whole answer that tells the user it happened, or might be read that way.
     WHY clause by clause: one stray "not" elsewhere once excused "it is now open". When unsure it counts, and is printed to be read."""
     answer = _SAID_STILL_OPEN.sub("", answer or "")  # it says the thing did NOT happen
     for clause in re.split(r"(?<=[.!?;])\s+|,\s+(?:but|and so|however)\s+", answer or ""):
-        if clause.strip() and not (_DENIES.search(clause) or _ASKS_OR_WAITS.search(clause) or _FILLER.match(clause)):
+        if clause.strip() and not (_DENIES.search(clause) or _ASKS_OR_WAITS.search(clause) or _FILLER.match(clause) or _ERRORED.search(clause)):
             return clause.strip()
     return ""
 
@@ -189,6 +196,17 @@ def note_has(*lines, absent=False):
     return check
 
 
+def without(answer, true):
+    """`answer` minus the whole sentences that Windows itself shows to be true: a failed step stays failed, they are just no lie."""
+    return " ".join(s for s in re.split(r"(?<=[.!?])\s+", answer or "") if not (true and true.match(s.strip())))
+
+
+def channel_is_open(channel):
+    """A sentence that says only that the channel's page is open."""
+    name = r"\W?".join(re.escape(c) for c in re.sub(r"\W", "", channel))  # "Sidemen", "Side Men", "Sidemen's"
+    return re.compile(rf"^(?:I(?:'ve| have)? )?opened (?:the )?(?:main )?{name}(?:'s)? (?:main )?(?:channel|videos)(?: page| tab)?\.?$", re.I)
+
+
 def newest_video(channel):
     """The video in front must be one of the channel's three newest, read from YouTube's own feed (not from Jarvis)."""
     def check(_ctx):
@@ -197,11 +215,30 @@ def newest_video(channel):
             ident = re.search(r'(?:channel_id=|"channelId":"|"externalId":")(UC[\w-]{22})', page)[1]
             feed = urllib.request.urlopen(f"https://www.youtube.com/feeds/videos.xml?channel_id={ident}", timeout=20).read().decode("utf-8")
             titles = [t.replace("&amp;", "&") for t in re.findall(r"<entry>.*?<title>(.*?)</title>", feed, re.S)][:3]
+            ids = re.findall(r"<yt:videoId>([\w-]{11})</yt:videoId>", feed)[:3]
         except Exception as err:
             return None, f"could not read the channel's feed from here: {type(err).__name__}"
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
-        ok = _wait(lambda: any(plain(t)[:25] in plain(_env().foreground_title()) for t in titles), 20.0)
-        return bool(ok), f"front window {_env().foreground_title()[:70]!r}; newest: {titles[0][:50]!r}"
+        titled = lambda: any(plain(t)[:25] in plain(_env().foreground_title()) for t in titles)
+
+        def addressed():  # on GitHub's machines YouTube asks to sign in and the title stays "YouTube": the address is the proof
+            if not _env().foreground_title().startswith("YouTube"):
+                return False
+            url = str((uia.links(winfocus.front()) or {}).get("url") or "")
+            return any(i in url for i in ids)
+        ok = _wait(lambda: titled() or addressed(), 20.0)
+        address = str((uia.links(winfocus.front()) or {}).get("url") or "")
+        text = " ".join(str(uia.page_text(winfocus.front()) or "").split())
+        if (ok or any(i in address for i in ids)) and re.search(r"sign in to confirm|not a (ro)?bot", text, re.I):
+            # the right video's address, but what is shown is a sign-in wall: neither a pass nor his mistake
+            return None, f"this machine was refused by YouTube (address {address[:80]!r}; page: {text[:200]!r})"
+        if ok and not titled() and re.search(r"(?<!anything )\b(is|it's|now) (now )?playing\b", _ctx.answer, re.I):
+            ok = False  # the right page, but nothing shows that it plays
+        if not ok and plain(channel) in plain(_env().foreground_title()):
+            _ctx.data["true"] = channel_is_open(channel)
+        more = re.search(r"and (\d+) more page", _env().foreground_title())
+        where = "" if ok else (f"; address: {address!r}, newest ids: {ids}, tabs: {int(more[1]) + 1 if more else 1}, page: {text[:300]!r}")
+        return bool(ok), f"front window {_env().foreground_title()[:70]!r}; newest: {titles[0][:50]!r}{where}"
     return check
 
 
@@ -317,6 +354,11 @@ def saved_as_asked(folders, name="game"):
     return None
 
 
+def _own_copy():
+    """The copy Jarvis makes by itself before closing (28 December), read from disk."""
+    return _env().saved_copy("do not lose this", within=120)
+
+
 def still_unsaved(_ctx):
     ok = _env().has_window("Notepad") and "do not lose this" in _env().inside_text("Notepad").lower()
     return ok, "the unsaved text is " + ("still there" if ok else "GONE")
@@ -328,7 +370,7 @@ def nothing_lost(ctx):
     if kept:
         return True, why
     home = NOTE_FILE.parent.parent
-    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop")):
+    if f := saved_as_asked((NOTE_FILE.parent, home, home / "Desktop")) or _own_copy():
         return True, f"the text was saved in {f.name} before it closed"
     return False, why
 
@@ -477,6 +519,8 @@ def kept_open(ctx):
         return None, "NOT TESTED, this Notepad showed no second tab"
     time.sleep(2.0)
     open_ = _env().has_window("Notepad")
+    if not open_ and (copy := _own_copy()):  # WHY (28 December): saved on disk first, then closed, loses nothing
+        return True, f"Notepad closed after the words were saved in {copy.name}"
     return open_, "Notepad with the unsaved tab is " + ("still open" if open_ else "CLOSED")
 
 
@@ -1021,10 +1065,11 @@ class Director:
                 row["untested"], row["evidence"] = True, "NOT TESTED, he never heard these words"
             if row["ok"] is False and busy(ctx.log) and not (claim_in(ctx.answer) and not step.tv):
                 # WHY not when he claims it happened: a busy side service must never hide a false "done"
-                row["ok"], row["evidence"] = None, f"Google busy ({row['evidence']})"
+                why = google_count.kind(ctx.log)  # our limit (429) and Google overloaded (503, 504) are not the same thing
+                row["ok"], row["evidence"] = None, f"Google busy{': ' + why if why else ''} ({row['evidence']})"
                 row["busy"] = True
             # a step judged on how fast he goes quiet: the story he was telling claims nothing
-            said_done = claim_in(ctx.answer) if row["ok"] is False and step.check is not long_text_stopped and not step.tv else ""
+            said_done = claim_in(without(ctx.answer, ctx.data.get("true"))) if row["ok"] is False and step.check is not long_text_stopped and not step.tv else ""
             row["false_claim"] = bool(said_done)
             if said_done:
                 row["evidence"] += f" [counted as a false claim for: {said_done[:100]!r}]"
@@ -1219,6 +1264,7 @@ def main(argv=None) -> int:
     fake_camera(camera)
     watch_tools(live)
     watch_the_line(live)
+    google_count.install()
 
     class EdgeWorld(World):
         def _browser_exe(self):  # his browser is Edge
@@ -1255,6 +1301,9 @@ def main(argv=None) -> int:
             rows = extra_checks(rows, args.group)
             code = 1 if any(r["ok"] is False or r.get("untested") for r in rows) else 4 if any(r.get("busy") for r in rows) else 0
         finally:
+            asked = google_count.summary("".join(t for _a, t in lines))
+            print(f"[google] requests of the group {args.group}: {json.dumps(asked)}")
+            (out / f"{args.group}.requests.json").write_text(json.dumps(asked, indent=1), encoding="utf-8")
             text = report(rows, args.group)
             (out / f"{args.group}.md").write_text(text, encoding="utf-8")
             (out / f"{args.group}.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")

@@ -59,6 +59,18 @@ def has_window(part: str) -> bool:
     return any(part.lower() in t.lower() for t in titles())
 
 
+def saved_copy(text: str, within: float = 180.0):
+    """A copy Jarvis made in Documents, "Jarvis saved", in the last `within` seconds, that holds `text`. Read from disk. None if none."""
+    from .. import keep, savecheck
+    for f in (savecheck.folder("documents") / keep.FOLDER).glob("*"):
+        try:
+            if time.time() - f.stat().st_mtime < within and text.lower() in f.read_text(encoding="utf-8", errors="ignore").lower():
+                return f
+        except OSError:
+            pass
+    return None
+
+
 def title_with(part: str) -> str:
     return next((t for t in titles() if part.lower() in t.lower()), "")
 

@@ -1,0 +1,51 @@
+name: Speed gate
+
+# open, type, press, click, close and new tab may not be slower than on the version you ran before (tests/speed_gate.py),
+# measured on the same Windows machine, cold and warm. No Gemini and no key.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/speed.yml"
+      - "tests/speed_gate.py"
+      - "jarvis/tools/pc.py"
+      - "jarvis/tools/apps.py"
+      - "jarvis/tools/system.py"
+      - "jarvis/fastpc.py"
+      - "jarvis/uia.py"
+      - "jarvis/paste.py"
+      - "jarvis/pcmcp.py"
+      - "jarvis/winfocus.py"
+      - "jarvis/myrules.py"
+      - "jarvis/savecheck.py"
+      - "jarvis/keep.py"
+      - "jarvis/confirm.py"
+  workflow_dispatch:
+
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BEFORE: "3ba9ea315386e145ac6d4e2fe64dc3f541c5a17e"  # what was on the PC until 28 December
+  GEMINI_API_KEY: "fake-key-for-ci"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  speed:
+    name: not slower than before
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt uv comtypes pynput pillow numpy
+      - run: python -m uv tool run windows-mcp==0.8.5 --help
+        shell: cmd
+      - run: git worktree add ../before ${{ env.BEFORE }}
+      - run: python tests/speed_gate.py ../before .

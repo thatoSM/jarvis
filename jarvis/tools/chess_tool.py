@@ -157,5 +157,8 @@ def stockfish(move: str = "", side: str = "") -> str:
         say = f"{err}." if "does not fit" in str(err) else "I could not make out that position or move."
         return res.failed(f"I could not check it: {err}.", "no_board", say=say)
     except Exception as err:
-        return res.failed(f"I could not check the board: {type(err).__name__}: {str(err)[:80]}", "not_read", say="I could not check the board.")
+        if type(err).__name__ != "GoogleDown":
+            return res.failed(f"I could not check the board: {type(err).__name__}: {str(err)[:80]}", "not_read", say="I could not check the board.")
+        busy = "Google's free limit is used up" if re.search(r"429|quota|RESOURCE_EXHAUSTED", str(err), re.I) else "Google was too busy to read the board"
+        return res.failed(f"I could not check the board: {busy}. Say exactly that, in those plain words.", "not_read", say=f"{busy}, so I could not check.")
     return res.ok(f"{note} {text} Answer in your own words from these facts only.".strip(), "checked with Stockfish", say=f"Stockfish says {best}.")

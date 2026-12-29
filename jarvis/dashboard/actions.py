@@ -9,13 +9,19 @@ from pathlib import Path
 
 from . import host as hostmod
 from .. import config, result as res, windowcmd, winfocus
-from .scanner import CACHE
+from .scanner import CACHE, FRESH_SECONDS
 
 MB = 1024 ** 2
 
 
 def _snapshot():
-    return CACHE.get()
+    """The last scan, however old: a new one took 11 s on the PC, and "close Notepad" waited for it. It is renewed behind your back."""
+    snap = CACHE.snapshot
+    if snap is None:
+        return CACHE.get()
+    if CACHE.clock() - snap.get("taken_at", 0) > FRESH_SECONDS:
+        threading.Thread(target=CACHE.get, daemon=True).start()
+    return snap
 
 
 # ---- each action: check(host, target) -> problem text or None;  ask(host, target) -> question;  run(host, target) -> result ----

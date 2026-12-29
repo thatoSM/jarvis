@@ -605,6 +605,9 @@ def _click_precheck(x, y, button="left", double=False):
     if err := look_again():
         return res.failed(err + " I did not click.", "no_screen")
     now = element_at(x, y)
+    if seen is None and now is None and _guessed_on_a_page():
+        return res.failed("I did not click: nothing named is at that spot, and this page has named links. Use pc_open_link (by words or number), "
+                          "or pc_look and click something by name.", "guessed_spot", say="I did not click a spot I could not name.")
     if seen is not None and (now is None or now[3] != seen[3]):
         if moved := _moved_to(seen):  # never clicked for you: the model must ask for the new spot, so every check runs again
             return res.failed(f"'{seen[3]}' moved, so I did not click. It is now at {moved[0]}, {moved[1]}: call pc_click there if it is still what you want.",
@@ -613,6 +616,11 @@ def _click_precheck(x, y, button="left", double=False):
                           "Use pc_look and pick the target again.", "screen_changed", say="The screen changed, so I did not click.")
     _judged[(int(x), int(y))] = (now[3] if now else None, time.monotonic())
     return None
+
+
+def _guessed_on_a_page() -> bool:
+    """A web page is in front and Windows can list its links, so no spot needs to be guessed."""
+    return winfocus.is_browser(sight.foreground_title() or "") and bool((uia.links(winfocus.front()) or {}).get("links"))
 
 
 def _still_there(el, x, y) -> bool:
@@ -1016,6 +1024,7 @@ def _type_checked(text, x, y, press_enter, clear):
             time.sleep(DOUBLE_CLICK)
             return None
     before = box["text"]
+    picture = _grab_sig() if fastpc.on() else None
     if clear:
         if (no := _send(x, y, keys="ctrl+a")) is not None:
             return no
@@ -1024,6 +1033,8 @@ def _type_checked(text, x, y, press_enter, clear):
     if stopping is not None:
         return stopping
     if not shown:
+        if fastpc.slow() and not press_enter:
+            return _not_shown(picture, f"Typed at ({x},{y}), but the box does not show exactly those words.")
         said = f"Typed at ({x},{y}), but the box does not show exactly those words."
         if press_enter:
             return res.partial(said + " I did NOT press Enter.", "not_read_back", say="I typed it, but did not press Enter, because the box does not match.")
@@ -1084,7 +1095,39 @@ def _key_reason(keys: str):
 
 
 def _key_needs_question(keys: str) -> bool:
-    return not overlay.show_me_on() and _key_reason(keys) is not None
+    if overlay.show_me_on():
+        return False
+    _closing.pop(keys, None)
+    if (kept := _keep_before_closing(keys)) is not None:
+        _closing[keys] = kept
+        if kept[0] != "ask":
+            return False  # the words are on disk, or there are none, or it is not closed: there is nothing to ask
+    return _key_reason(keys) is not None
+
+
+_closing = {}  # keys -> what keep.before_close answered, for the press that follows
+
+
+def _keep_before_closing(keys: str):
+    """keep.before_close's answer for a closing key on a Notepad with unsaved text, else None.
+    ("", "") = a Notepad with nothing to lose."""
+    title = sight.foreground_title()
+    if _norm_keys(keys) not in _CLOSE_KEYS or not _is_notepad(title):
+        return None
+    from .. import keep
+    handle = winfocus.front()
+    one = _norm_keys(keys) in _CLOSE_ONE_TAB
+    why = (myrules.unsaved(title) and "It has work you have not saved.") or (
+        savecheck.doubt(handle, title) if one else myrules.unsaved_window(handle, title))
+    return keep.before_close(handle, title, why, one_tab=one) if why else ("", "")
+
+
+def dont_save() -> None:
+    """Answer "Don't save" to Notepad's own box. ONLY after the words were proven to be in a copy on disk."""
+    if look_again():
+        return
+    if found := _find_control("Don't save", False, sure=True) or _find_control("Don\u2019t save", False, sure=True):
+        _do_click(found[0], found[1], "left", False)
 
 
 def _key_question(keys: str) -> str:
@@ -1108,14 +1151,25 @@ def pc_press(keys: str) -> str:
             return res.ok(f"{aim()} is in front now.", "its window is in front")  # alt+tab after bringing it forward would leave it again
     if (spared := _spare_the_document(keys)) is not None:
         return spared
+    verdict, saved = _closing.pop(keys, ("", ""))
+    if verdict == "stop":
+        return res.failed(saved, "not_saved", say=saved)
+    saved = saved if verdict == "saved" else ""
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
     uia_before = fastpc.click_before() if fastpc.on() and check else None
     sent = res.of(_press_and_prove(keys))
+    if saved and sent.reason == "still_open":
+        handle = winfocus.front()
+        dont_save()
+        sent = res.of(_close_proof(keys, res.ok("Sent.", "sent"), handle, sight.foreground_title(), None))
     proof = sent.checked if sent.status == res.OK and _norm_keys(keys) in _CLOSE_KEYS else ""
     check = check and sent.status == res.OK  # a "save your work?" box also changes the screen: that is not a close
     done = _finish("press " + keys.strip(), sent, before=before, check=check, picture=picture, uia_before=uia_before, confirmed=proof)
+    if saved:
+        done = res.of(done)
+        done = res.Result(f"{saved} {done}", done.status, done.reason, done.checked, f"{saved} {done._say or done}")
     if _norm_keys(keys) in ("ctrl+t", "ctrl+n") and _is_notepad(sight.foreground_title()):
         _log_cursor("after " + keys.strip())
         _note_tab()
@@ -1188,7 +1242,7 @@ def _press_and_prove(keys):
     title, copies = sight.foreground_title(), winapi.clipboard_count()
     closing = _norm_keys(keys) in _CLOSE_KEYS
     handle = winfocus.front() if closing else None
-    tabs_before = uia.tabs(handle) if handle is not None else None
+    tabs_before = uia.tabs(handle) if handle is not None and _norm_keys(keys) != "alt+f4" else None  # alt+f4 is proved by the window alone
     return _close_proof(keys, _key_proof(keys, _do_press(keys), title, copies), handle, title, tabs_before)
 
 
@@ -1310,15 +1364,26 @@ def _type_in_notepad(text: str) -> str:
             request.unconfirmed.discard(words)
             return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
         return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
+    picture = _grab_sig()
     winsearch.type_text(text.replace("\r\n", "\n"))
-    for _ in range(3):
+    for _ in range(1 if fastpc.slow() else 3):
         time.sleep(0.4)
         area = uia.text_area(handle)
         if area and words in _squash(area.get("text", "")):
             return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
-    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
-                           "not_read_back", say="I could not confirm the text in Notepad.")
+    return _not_shown(picture, "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                      "I could not confirm the text in Notepad.")
+
+
+SEEN_NOT_READ = "I typed it and the window changed, but Windows was too slow for me to read the words back."
+
+
+def _not_shown(picture, line: str, say: str = ""):
+    """The words were not read back. When that is because Windows was too slow, the picture says whether anything arrived."""
+    if fastpc.slow() and picture is not None and wait_for_change(picture, QUICK_WAIT):
+        return res.unconfirmed(SEEN_NOT_READ + " Do not type it again.", "seen_not_read", say=SEEN_NOT_READ)
+    return res.unconfirmed(line, "not_read_back", say=say) if say else res.unconfirmed(line, "not_read_back")
 
 
 def _type_in_editor(text: str, box: dict):
@@ -1330,14 +1395,15 @@ def _type_in_editor(text: str, box: dict):
             request.unconfirmed.discard(words)
             return res.ok("Typed it into Notepad: the box shows it now. I did not type it again.", "read back from Notepad")
         return res.unconfirmed("I could not confirm the text in Notepad, and I did not type it again, so that it cannot go in twice.", "not_read_back")
+    picture = _grab_sig()
     stopping, shown = _enter_words(None, None, text.replace("\r\n", "\n"), box["text"])
     if stopping is not None:
         return stopping
     if shown:
         return res.ok("Typed it into Notepad: the box shows it.", "read back from Notepad")
     request.unconfirmed.add(words)
-    return res.unconfirmed("I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
-                           "not_read_back", say="I could not confirm the text in Notepad.")
+    return _not_shown(picture, "I could not confirm the text in Notepad: the box does not show what I typed. Do not type it again: tell the user.",
+                      "I could not confirm the text in Notepad.")
 
 
 def _replace_question():
@@ -1727,6 +1793,10 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
         seconds: The longest to wait, 1 to 60.
         web_page: True to look inside the web page (browser content) for the text.
     """
+    if web_page and not (text or "").strip() and not (window or "").strip():
+        # WHY: the model sometimes asks just to wait; refusing that made him say "That did not work." after a page had opened
+        time.sleep(max(1, min(int(seconds), 10)))
+        return res.ok("I waited. Look at the screen before you say anything about it.", "waited")
     found = _do_wait_for(text, window, seconds, web_page)
     if text and res.bad(found):
         found = res.of(found).with_text(f"{found} A program that draws its own buttons shows Windows no text: try pc_use with the button's "
@@ -1760,11 +1830,16 @@ def _parse_step(line) -> tuple:
         return kind, {"window": window.strip(), "text": text.removeprefix(" ")}
     if kind == "press" and rest.strip():
         return kind, {"keys": rest.strip()}
+    if kind in ("click", "doubleclick", "rightclick") and re.fullmatch(r"\(?\s*\d+\s*[, x]\s*\d+\s*\)?", rest.strip()):
+        raise ValueError("a step clicks by name, not by numbers: give the words on it, or use pc_open_link for a link")
     if kind in ("click", "doubleclick", "rightclick") and rest.strip():
         return kind, {"name": rest.strip().strip("'\"")}
-    if kind == "type":
+    if kind.rstrip(":") == "type":
         name, colon, text = rest.partition(":")
-        if not colon or not name.strip() or not text.strip():
+        if not colon or kind.endswith(":"):
+            name, text = "", rest  # "type hello": the window's one text box
+        kind = "type"
+        if not text.strip():
             raise ValueError("'type' needs the box's name, a colon and the text")
         return kind, {"name": name.strip(), "text": text.removeprefix(" ")}
     if kind == "scroll":
@@ -1827,7 +1902,7 @@ def _run_steps(steps, parsed):
     for i, (kind, a) in enumerate(parsed, 1):
         clicked = None
         if kind in ("type", "click", "doubleclick", "rightclick"):
-            found = _wait_control(a["name"], kind == "type")
+            found = _only_box() if not a["name"] else _wait_control(a["name"], kind == "type")
             if found is None:
                 found = res.failed(f"I found no control called {a['name']!r} in {aim() or 'the window in front'}.", "not_found",
                                    say=f"I could not find {a['name']}.")
@@ -1855,6 +1930,8 @@ def _run_steps(steps, parsed):
         else:
             result = _step_other(kind, a)
         result = res.of(result)
+        if result.reason == "seen_not_read":
+            unsure, result = "Windows was too slow for me to read the typed words back.", res.ok(str(result), "sent")
         _log_step(f"batch {kind}", not res.bad(result))
         if result.reason == "not_playing_yet" and i < len(parsed):
             done.append(f"{i} {steps[i - 1].strip()[:40]}")  # the list of videos is open: the next steps click one
@@ -1868,7 +1945,7 @@ def _run_steps(steps, parsed):
     report = f"All {len(parsed)} steps done: " + "; ".join(done) + "."
     if unsure:
         said = f"I did the steps, but {unsure}"
-        outcome = res.partial(f"{report} But {unsure} Do not say it is saved.", "save_unproved", say=said)
+        outcome = res.partial(f"{report} But {unsure} Do not say it is saved or checked.", "save_unproved", say=said)
     else:
         outcome = res.ok(report, "each step was sent")
     finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
@@ -1991,6 +2068,18 @@ def _by_eye(name: str, typing: bool):
     return found
 
 
+def _only_box():
+    """The target window's text box, when it has exactly one: the element, or why not."""
+    if err := look_again():
+        return res.failed(err, "no_screen")
+    window = aim() or sight.foreground_title()
+    boxes = [e for e in _elements if e[2] in ("edit", "document", "combo box") and window and _named(window)(e[5])]
+    if len(boxes) == 1:
+        return boxes[0]
+    return res.failed(f"There are {len(boxes)} text boxes in {window or 'the window in front'}, so name one: 'type NAME: text'.", "bad_arguments",
+                      say="I could not tell which box to type in.")
+
+
 def _find_control(wanted: str, typing: bool, sure: bool = False):
     """The element on the last screen list that best fits the name. The window in front wins; None when nothing fits.
     sure=True: nobody sees the list first, so only a whole-word match inside the target window counts."""
@@ -2049,8 +2138,9 @@ def pc_use(control: str, text: str = "") -> str:
 
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
+from .links import pc_open_link  # noqa: E402
 
 PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, pc_save_as, aimed(pc_press), aimed(pc_close_tab),
-            aimed(pc_tabs), aimed(pc_scroll), pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
+            aimed(pc_tabs), aimed(pc_scroll), pc_open_link, pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]

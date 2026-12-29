@@ -43,6 +43,10 @@ class TalkingOverHim(unittest.TestCase):
     def test_headphones_and_no_voiceprint_shut_the_mic_while_he_talks(self):
         self.assertIsNone(self.microphone("1"))  # a video in the room stopped him 14 times on 27 December
 
+    def test_talk_over_mine_lets_only_a_voice_as_loud_as_yours_through(self):
+        with mock.patch.object(config, "TALK_OVER_MINE", True):
+            self.assertTrue(self.microphone("1").own_only)
+
     def test_talk_over_asked_for_keeps_the_mic_open(self):
         with mock.patch.object(config, "TALK_OVER", True):
             self.assertTrue(self.microphone("1").headphones)
@@ -148,8 +152,9 @@ class TheWaitBeforeHisAnswer(unittest.TestCase):
     def test_short_after_a_finished_sentence_only(self):
         for words in ("What's on the camera?", "Open Notepad.", "Turn it on."):
             self.assertEqual(self.grace(words), config.LIVE_DONE_GRACE, words)
-        for words in ("Open YouTube and", "I want you to open the.", "My move is", "So...", ""):
+        for words in ("Open YouTube and", "My move is", "So...", ""):
             self.assertEqual(self.grace(words), config.LIVE_PAUSE_GRACE, words)
+        self.assertEqual(self.grace("I want you to open the."), live.OPEN_GRACE)  # no sentence ends on "the": longer still
 
 
 if __name__ == "__main__":

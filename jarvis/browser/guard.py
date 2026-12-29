@@ -68,6 +68,15 @@ def enter(element, title: str, url: str):
     return f"Submit: press Enter in '{element.get('name')}' on {site(url)}?"
 
 
+_SHOW_ME = re.compile(r"\b(play|put on|watch)\b", re.I)
+_SOMETHING_SHOWN = re.compile(r"\b(video|song|music|episode|trailer|youtube|film|movie)\b", re.I)
+
+
+def for_your_eyes(words: str) -> bool:
+    """You asked to have something played or shown: that happens in your own browser, where you can see and hear it."""
+    return bool(_SHOW_ME.search(words or "") and _SOMETHING_SHOWN.search(words or ""))
+
+
 def web_address(url: str):
     """(clean address, None) or (None, refusal). Only real web pages: no files, no browser settings."""
     url = (url or "").strip()

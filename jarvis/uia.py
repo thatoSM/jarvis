@@ -69,6 +69,30 @@ if ($Ask -eq 'serve') {
   }
   exit 0
 }
+if ($Ask -eq 'links' -or $Ask -eq 'follow') {
+  # the web page's real links: their words and their addresses, in the order the page lists them
+  $doc = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)))
+  if (-not $doc) { exit 0 }
+  $all = Find $doc $A::ControlTypeProperty ([System.Windows.Automation.ControlType]::Hyperlink)
+  if ($Ask -eq 'follow') {
+    if ($Index -ge 0 -and $Index -lt $all.Count) {
+      $all[$Index].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+      ConvertTo-Json -Compress @{ followed = $true }
+    }
+    exit 0
+  }
+  $found = @()
+  for ($i = 0; $i -lt $all.Count -and $i -lt 600; $i++) {
+    $p = $null
+    if (-not $all[$i].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { continue }
+    $found += @{ i = $i; name = "$($all[$i].Current.Name)"; url = "$($p.Current.Value)" }
+  }
+  $here = ''
+  $p = $null
+  if ($doc.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $here = "$($p.Current.Value)" }
+  ConvertTo-Json -Compress -Depth 3 @{ url = $here; links = @($found) }
+  exit 0
+}
 if ($Ask -eq 'textarea') {
   # the editor on screen (a hidden tab's editor is off screen): put the cursor in it and read it
   foreach ($type in @([System.Windows.Automation.ControlType]::Document, [System.Windows.Automation.ControlType]::Edit)) {
@@ -216,11 +240,70 @@ class PageReader:
             self._close()
 
 
+def links(handle):
+    """{"url": the page's address, "links": [{"i", "name", "url"}]} of the web page in the window, or None."""
+    return _ask("links", handle, timeout=20)
+
+
+def follow(handle, index: int) -> bool:
+    """Press the page's own link number `index` of the last links()."""
+    return bool((_ask("follow", handle, index) or {}).get("followed"))
+
+
 def text_area(handle):
     """Put the cursor in the window's text area. {"name": str, "text": str} of it, or None."""
-    return _ask("textarea", handle)
+    return _ask("textarea", handle, timeout=6)
+
+
+def read_text(handle, quick: str = ""):
+    """The window's text for checking before a close: text_area, and when that cannot say, the text box's own window.
+    With quick = the window's title, the text box's window is asked first (milliseconds, no PowerShell). Its "nothing there"
+    is not taken alone when the title is marked unsaved."""
+    kind, text = _edit_text(handle)
+    if kind == "edit":  # the old Notepad's plain box: its own window is exact, empty included
+        return {"name": "", "text": text}
+    if not quick:
+        text = None
+    if text or (text == "" and not quick.lstrip().startswith(("*", "\u25cf", "\u2022"))):
+        return {"name": "", "text": text}
+    box = text_area(handle)
+    if box is None and (text := _edit_text(handle)[1]) is not None:
+        box = {"name": "", "text": text}
+    return box
+
+
+def _edit_text(handle):
+    """(class, text) of the one visible Edit/RichEdit inside the window, or ("", None). In-process, no UI Automation."""
+    if not handle or sys.platform != "win32" or config.UNDER_TEST:
+        return "", None
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(child, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, name, 64)
+        if name.value.lower() in ("edit", "richeditd2dpt", "richedit50w") and user32.IsWindowVisible(child):
+            found.append((child, name.value.lower()))
+        return True
+
+    user32.EnumChildWindows(wintypes.HWND(handle), each, 0)
+    if len(found) != 1:
+        return "", None
+    box, kind = found[0]
+    send = user32.SendMessageTimeoutW  # WHY the timeout: a hung program must not hang Jarvis
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+    size = ctypes.c_size_t()
+    if not send(box, 0x000E, 0, None, 2, 1000, ctypes.byref(size)):  # WM_GETTEXTLENGTH
+        return "", None
+    text = ctypes.create_unicode_buffer(size.value + 1)
+    if not send(box, 0x000D, size.value + 1, text, 2, 1000, ctypes.byref(size)):  # WM_GETTEXT
+        return "", None
+    return kind, text.value
 
 
 def focused():
     """{"password": bool or None when Windows cannot say, "name": str, "text": str} of the box with the cursor, or None."""
-    return _ask("focused")
+    return _ask("focused", timeout=6)

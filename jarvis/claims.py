@@ -26,8 +26,23 @@ _SHUT = re.compile(r"\b(?:tabs?|windows?|notepads?|browser|app|it|that|chrome|ed
 # "is now playing", "I've selected their most recent video": only sound coming out of the PC backs these
 _PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|that)(?:'s| is)(?: now)? playing\b|^\W*playing\b(?! (?:chess|a game|games)\b| (?:[KQRBN]?[a-h1-8]?x?[a-h][1-8]|O-O|(?:the|your) (?:pawn|knight|bishop|rook|queen|king))\b[^.!?]{0,40}\b(?:is|would|will|looks?|gives?|loses?|keeps?)\b)"
                       r"|\bI(?:'m| am|'ve| have)?(?: now| just| successfully)? (?:played|playing|started playing)\b"
-                      r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|started|clicked|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode)\b", re.I)
+                      r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:started|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
+# "I've selected their newest video": that it was opened, which only an address-checked open backs. That it plays is _PLAYING's.
+_PICKED = re.compile(r"\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|clicked)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
+# "I've got the channel open" while a page of search results is in front: the address says it is not
+_CHANNEL_OPEN = re.compile(r"\b(?:got|opened|gone to|navigated to)\b[^.!?]{0,60}\b(?:channel|profile)\b(?![^.!?]{0,10}\bsearch)"
+                           r"|\b(?:channel|profile) is (?:now )?open\b", re.I)
+
+
+def _search_page_in_front() -> bool:
+    from . import sight, uia, winfocus  # here: they are heavy, and only this one sentence needs them
+    if not winfocus.is_browser(sight.foreground_title() or ""):
+        return False
+    address = str((uia.links(winfocus.front()) or {}).get("url") or "")
+    return bool(re.search(r"/results\?|/search\b|[?&](?:q|search_query)=", address))
+
+
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
@@ -71,7 +86,7 @@ def _later(sentence: str, ran: set) -> bool:
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
 # what each thing he says he did can have been done with
 _HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "pc_steps", "system_action"},
-        "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
+        "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_open_link", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
         "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps", "web_type"}, "click": {"pc_click", "pc_use", "pc_steps", "web_click"},
         "press": {"pc_press", "pc_click", "pc_steps", "web_press"}}
 
@@ -105,6 +120,8 @@ def _acts(req) -> list:
     """(tool, status) of everything that was tried this turn, a save step also under its own name."""
     out = []
     for name, r in (req.results if req is not None else ()):
+        if name == "pc_open_link" and getattr(r, "checked", "") == "read the links":
+            continue  # only read the list
         if name in _LOOKING - _MEMORY:  # a memory tool looks like a read to the rest, but it does save a note
             continue
         out.append((name, r.status))
@@ -142,6 +159,12 @@ def unproven(req, text: str, words: str = "") -> str:
             if not winapi.sound_playing():
                 return "play"
             continue
+        if (picked := _PICKED.search(sentence)) and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:picked.end()])):
+            if not _backed({"pc_open_link", "web_click", "web_play"}, acts, False):
+                return "act"
+            continue
+        if _CHANNEL_OPEN.search(sentence) and not _NOT.search(sentence) and _search_page_in_front():
+            return "act"
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
         if not match:

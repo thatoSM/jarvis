@@ -121,11 +121,18 @@ def _close(window):
     if window is None:
         return _say(res.failed, "There is no window in front, so I closed nothing.", "no window", "nothing")
     handle, title = window
-    if (why := myrules.unsaved_window(handle, title)) and (refused := confirm.permission(f"Close {title[:60]}? {why}")) is not None:
-        return refused
+    saved = ""
+    if why := myrules.unsaved_window(handle, title):
+        from . import keep
+        verdict, line = keep.before_close(handle, title, why)
+        if verdict == "stop":
+            return res.failed(line, "not_saved", say=line)
+        if verdict == "ask" and (refused := confirm.permission(f"Close {title[:60]}? {why}")) is not None:
+            return refused
+        saved = f"{line} " if verdict == "saved" and line else ""
     if shut(handle):
         actionlog.record(f"closed {title[:40]}", cannot="Open it again yourself.")
-        return _say(res.ok, f"Closed {_short(title)}.", "the window is gone")
+        return _say(res.ok, f"{saved}Closed {_short(title)}.", "the window is gone")
     return _say(res.unconfirmed, f"I asked {_short(title)} to close, but it is still open. It may be asking you to save.",
                 "still open", "the window")
 

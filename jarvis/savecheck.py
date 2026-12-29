@@ -81,13 +81,25 @@ def on_disk(name: str, text: str) -> bool:
     return False
 
 
+_kept = {}  # text already proven to be on disk -> the file (None: it needed none)
+
+
+def keep_note(text: str, path=None) -> None:
+    _kept[_same(text)] = path
+
+
+def _is_kept(text: str) -> bool:
+    path = _kept.get(_same(text))
+    return path is not None and holds(path, text)
+
+
 def doubt(handle, title: str) -> str:
     """Why closing this window could lose text: "" when it is not Notepad, is empty, or the disk holds its text."""
     if not _NOTEPAD.search(title or ""):
         return ""
-    box = uia.text_area(handle) if handle else None
+    box = uia.read_text(handle, quick=title) if handle else None
     if box is None:  # off Windows and in tests nothing can be read, and nothing is claimed
         return WHY if sys.platform == "win32" and not config.UNDER_TEST else ""
     text = box.get("text", "")
     name = _NOTEPAD.sub("", title).lstrip("*\u25cf\u2022 ").strip()
-    return "" if not _same(text) or on_disk(name, text) else WHY
+    return "" if not _same(text) or _is_kept(text) or on_disk(name, text) else WHY

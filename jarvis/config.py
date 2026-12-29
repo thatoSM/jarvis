@@ -199,6 +199,7 @@ GEMINI_FAIL_LOG = Path(os.getenv("JARVIS_GEMINI_FAIL_LOG", str(DATA_DIR / "gemin
 WHISPER_STATUS_FILE = Path(os.getenv("JARVIS_WHISPER_STATUS", str(DATA_DIR / "whisper-status.txt")))  # what Whisper really loaded last start (written by stt.py, read by doctor)
 # ---- speaker lock: only YOUR voice is answered (TV and other people are dropped) ----
 TALK_OVER = _flag("TALK_OVER", False)  # 1 = with headphones, any voice talks over him (a video in the room too)
+TALK_OVER_MINE = os.getenv("TALK_OVER", "").strip().lower() == "mine"  # ...or only a voice as loud as yours. Unset: the mic is shut
 SPEAKER_VERIFY = _flag("SPEAKER_VERIFY", True)  # on once you have run .\run.ps1 -Mode enrol; with no voiceprint it does nothing (and says so)
 SPEAKER_MODEL = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34.onnx"  # 26 MB, downloaded by setup.ps1 / enrol
 SPEAKER_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx"
@@ -249,6 +250,8 @@ PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
     "a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
+    "To play a video or song, or pick one item from a list on a web page: open_website the list, then pc_open_link; never a guessed spot "
+    "or web_task for that. Finding or reading something on a website is still web_lookup. "
     "Every click, key, typing and tab tool needs target: the window or tab it is meant for, as they named it. Tabs of Notepad are target 'Notepad'. "
     "A question or 'search for ...' gets a SPOKEN answer from web_search, like 'Tomorrow will be 28 degrees and sunny.': open a results page only when they ask to see one. "
     "Never say a web address or a note meant for you. One job uses one tab: do not open a second one for it. "
@@ -297,6 +300,8 @@ BROWSER_REHEARSE = os.getenv("BROWSER_REHEARSE", "0").strip() == "1"  # 1 = try 
 AGENT_MODELS = [m.strip() for m in os.getenv("AGENT_MODELS", "gemini-helium,gemini-3.8-flash,gemini-3.5-flash").split(",") if m.strip()]
 PROACTIVE = os.getenv("PROACTIVE", "1").strip() != "0"  # one quiet notification offering help with what is on screen (never during games)
 AGENT_SECONDS = float(os.getenv("AGENT_SECONDS", "180"))  # one job may take this long
+TRY_SECONDS = float(os.getenv("TRY_SECONDS", "90"))  # after this long since you asked, no further way is tried
+TRY_WAYS = int(os.getenv("TRY_WAYS", "2"))  # other ways he tries by himself when one fails (0 = off)
 AGENT_STEPS = int(os.getenv("AGENT_STEPS", "30"))  # and this many browser steps
 AGENT_LOOKUP_SECONDS = float(os.getenv("AGENT_LOOKUP_SECONDS", "25"))  # a simple "find this and tell me" job must answer in this time
 AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  # slower than this: the next free model (Google refuses less than 10)
@@ -305,7 +310,7 @@ WEB_PROMPT = (
     "user's tabs. For one quick thing ('open youtube') keep using open_website. To FIND SOMETHING OUT from a "
     "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
     "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
-    "call web_task ONCE with the whole job in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
+    "call web_task ONCE with the whole job in their words and then tell them its result (never to play a video or song: that is open_website, then pc_open_link). For the user's own open tabs keep using pc_tabs and pc_look. "
     "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
     "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
     "with 'From memory'. While web_task runs, never answer its question yourself.")
