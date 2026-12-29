@@ -180,6 +180,9 @@ def web_open(address: str) -> str:
 @browser_tool
 def web_look() -> str:
     """Read the page in Jarvis's browser window: its title, headings, controls with numbers, and text."""
+    if guard.for_your_eyes(confirm.current().words) and not engine.is_hidden():
+        return res.failed("That page is in your own browser, not this window: use pc_look, or pc_open_link to open something on it.",
+                          "use_their_browser", say="Not opened yet.")
     snap = look_now()
     value = res.ok(describe(snap, 3000), "read the page", say=_headline(snap))
     _did("web_look", {}, snap, "read the page", value)

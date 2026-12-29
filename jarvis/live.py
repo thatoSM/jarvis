@@ -34,6 +34,7 @@ from .request import Request, failed
 from .gain import AutoGain
 from .tool_schema import to_ollama_tool
 from .browser import agent as web_agent
+from .browser import guard as browser_guard
 from .browser import lookup as web_lookup
 from .tools import ALL_TOOLS, pc
 from .voiceloop import State, VoiceLoop
@@ -3042,7 +3043,8 @@ class LiveSession:
             return fc  # the agent has no model to think with: the job goes on by element name in the same window
         if fc.name == "pc_steps":
             print(f"(live: pc_steps as asked, for {req.words!r})")
-        if fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words):
+        if (fc.name in (*steps, *by_hand) and "web_task" in self.tools and features.on("agent") and web_agent.web_job(req.words)
+                and not browser_guard.for_your_eyes(req.words)):  # to play or show: in your own browser, never his own window
             if ran := [result for name, result in req.results if name == "web_task"]:
                 if res.bad(ran[-1]):  # it did not do the job: the other way must not be swallowed as "already done"
                     return fc

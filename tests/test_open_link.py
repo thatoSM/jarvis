@@ -75,7 +75,8 @@ class OpenLink(unittest.TestCase):
 
     def test_a_list_is_only_a_look(self):
         done = res.of(links.pc_open_link())
-        self.assertIn("2. SIDE AWARDS", str(done))
+        self.assertIn("1. SIDE AWARDS", str(done))
+        self.assertNotIn("Home", str(done))  # this site's own front page is no choice on it
         self.assertEqual(done.checked, "read the links")
 
     def test_a_risky_link_and_no_web_page_are_refused(self):
@@ -95,7 +96,7 @@ class OpenLink(unittest.TestCase):
         links._read[0] = None
         first = res.of(links.pc_open_link(number=1))
         self.assertEqual((first.checked, self.followed), ("read the links", []))
-        self.assertEqual(res.of(links.pc_open_link(number=2)).checked, "the page in front is the chosen one")
+        self.assertEqual(res.of(links.pc_open_link(number=1)).checked, "the page in front is the chosen one")
 
     def test_reading_the_list_is_no_proof_of_having_opened_anything(self):
         req = mock.Mock(results=[("pc_open_link", res.of(links.pc_open_link()))], words="open it")

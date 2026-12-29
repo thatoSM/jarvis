@@ -30,9 +30,11 @@ def _key(url: str) -> str:
 def _web(found) -> list:
     """The page's links, one per address (the longest words win: a picture and its title often go to the same place)."""
     rows, at = [], {}
+    here = urlsplit(str((found or {}).get("url") or "")).netloc.lower().removeprefix("www.")
     for link in (found or {}).get("links") or []:
         url, name = str(link.get("url") or ""), " ".join(str(link.get("name") or "").split())
-        if not re.match(r"https?://", url, re.I) or not name:
+        # WHY not this site's own front page: it is the logo and the "Home" button, listed first, and never what "number 1" means
+        if not re.match(r"https?://", url, re.I) or not name or (here and _key(url) == here):
             continue
         key = _key(url)
         if key in at:
@@ -122,7 +124,8 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
     # WHY: "number 1" of a list nobody has seen is the site's own logo, and he said the newest video was open (29 December)
     if (not number and not (words and len(rows) == 1)) or (number and not words and not address_has and _read[0] != here):
         _read[0] = here
-        return res.ok(f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number.", "read the links", say="I read the page's links.")
+        return res.ok(f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number. To count only one kind, give "
+                      "address_has too: a piece their addresses share, like 'watch' for videos.", "read the links", say="I read the page's links.")
     if number > len(rows) or number < 0:
         return res.failed(f"There are only {len(rows)} such links.\n{_listed(rows)}", "not_found", say="I could not find that link.")
     link = rows[number - 1] if number else rows[0]
