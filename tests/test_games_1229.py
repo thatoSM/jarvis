@@ -35,7 +35,7 @@ class SoundInGames(Base):
         quiet._seen["at"] = float("-inf")
 
     def test_an_answer_is_heard(self):
-        # 29 Dec 14:47:04 "Yes, Thato?" was played as silence
+        # 29 Dec 14:47:04: his "Yes?" was played as silence
         sound = np.full(10, 1000, dtype=np.int16)
         self.assertFalse(quiet.muted())
         self.assertEqual(quiet.silence(sound).max(), 1000)
