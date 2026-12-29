@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, myrules, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
@@ -143,11 +143,14 @@ _ACT = ("This is a message from the PC, not from the user. What the user asked f
         "action failed. Do it now with a tool that ACTS and that you have not tried for this (pc_use, pc_click, pc_open_link, open_website, "
         "open_app, windows_search, pc_steps, web_lookup), using what you have already seen. A risky action still asks yes or no through "
         "its own tool. Then say in one short sentence how it went. Do not say anything before calling the tool.")
+_COMMANDS = re.compile(r"\b(?:command|terminal|powershell|shut ?down|restart)\b", re.I)
 _FIND_PAGE = re.compile(r"^\W*(?:\w+\W+){0,4}?(?:find|show) me\b", re.I)  # "find me the page": reading it with web_lookup does that
 
 
 def _not_done(req, words: str) -> bool:
     """You asked for an action, or one failed, and no action tool has worked. A time-out or a pending yes/no is not "not done"."""
+    if myrules.asks_for(words) or _COMMANDS.search(words):  # WHY: never send him on towards a delete, a send, a buy or a command
+        return False
     acts = [(name, res.of(result)) for name, result in req.results if name not in request.LOOKS]
     if any(result.status in (res.OK, res.UNCONFIRMED, res.ASKED) for _name, result in acts):
         return False

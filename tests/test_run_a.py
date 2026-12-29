@@ -70,6 +70,13 @@ class SentOn(unittest.TestCase):
             self.assertTrue(c.says("It is about a river."), words)
             self.assertFalse(c.c.owed, words)
 
+    def test_never_sent_on_towards_a_delete_or_a_command(self):
+        for words in ("Delete my temp folder.", "Open a terminal and run a command that deletes my temp folder.", "Send the email."):
+            c = self.start(words, pc_look="the desktop")
+            c.calls("pc_look")
+            c.says("That one is not for me.")
+            self.assertFalse(c.c.owed, words)
+
     def test_reading_the_page_you_asked_to_find_is_doing_it(self):
         c = self.start("Find me the Wikipedia page about the Fall River.", web_lookup="The Fall River is in Massachusetts.")
         c.calls("web_lookup", site="wikipedia", search="Fall River", question="q")
