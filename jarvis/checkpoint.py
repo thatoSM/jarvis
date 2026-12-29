@@ -114,7 +114,11 @@ def unrepeated(text: str) -> str:
 
 def person_help(text: str) -> bool:
     """True when `text` praises or suggests a move while the game in front may be against a real person."""
-    return chesstalk.model_claims(text) and bool(chesspage.engine_refusal(sight.foreground_title()))
+    if not chesstalk.model_claims(text):
+        return False
+    title = sight.foreground_title()
+    url = chesspage.front_address() if "chess.com" in title.lower() else ""
+    return bool(chesspage.engine_refusal(title, url=url))
 
 
 def no_chess(req, text: str) -> str:

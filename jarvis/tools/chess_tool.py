@@ -22,12 +22,12 @@ def _front():
     return winfocus.front(), sight.foreground_title()
 
 
-def _from_page(title, handle):
+def _from_page(title, handle, url=""):
     """The position read as text, or None when there is no board to read that way. Refused for a game against a person."""
-    what = chesspage.kind(title)
+    what = chesspage.kind(title, url)
     text = "" if what == "other" or sys.platform != "win32" else uia.page_text(handle) or ""
     try:
-        return chesspage.read(title, text)
+        return chesspage.read(title, text, url)
     except chesspage.Refused:
         raise
     except chesspage.Unclear as err:
@@ -97,12 +97,12 @@ def _fit_move(board, said: str, guessed: bool):
     raise ValueError(f"{said} does not fit the board I read. A piece may be read wrong, so say it again once the board is still")
 
 
-def _from_picture(side: str, grab, ask):
+def _from_picture(side: str, grab, ask, computer: bool = False):
     """(board, note) read off a screenshot. ValueError when there is no board in it."""
     import chess
     reply = ask([grab()], PICTURE_PROMPT)
     found = json.loads(reply[reply.find("{"):reply.rfind("}") + 1] or "{}")
-    if found.get("person") is True:
+    if found.get("person") is True and not computer:  # the page's address beats a guess from a picture
         raise chesspage.Refused(chesspage.PERSON)
     turn = (side or "").strip().lower()[:1] or str(found.get("turn", "")).lower()[:1]
     guessed = turn not in ("w", "b")
@@ -130,11 +130,13 @@ def stockfish(move: str = "", side: str = "") -> str:
         side: 'white' or 'black', only when the user says whose turn it is.
     """
     handle, title = _front()
-    note = ""
+    note, url = "", ""
     try:
-        if chesspage.engine_refusal(title) == chesspage.PERSON:  # a person's game is not even read
+        if "chess.com" in title.lower():
+            url = chesspage.front_address(handle)
+        if chesspage.engine_refusal(title, url=url) == chesspage.PERSON:  # a person's game is not even read
             raise chesspage.Refused(chesspage.PERSON)
-        found = _from_page(title, handle)
+        found = _from_page(title, handle, url)
         if found is not None:
             board = found.board
         else:
@@ -142,7 +144,8 @@ def stockfish(move: str = "", side: str = "") -> str:
                 return res.failed(f"I did not look at the screen: {why}.", "sensitive", say=f"I did not look: {why}.")
             from .. import screenread
             screenread._think.level = "low"  # WHY: reading where the pieces are needs no long thought, and "high" took 20 to 35 s
-            board, note = _from_picture(side, _picture, screenread._model_call)
+            board, note = _from_picture(side, _picture, screenread._model_call,
+                                        computer=chesspage.address_kind(url) == "computer")
             board, move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
             if fitted:
                 note = f"{note.split(' Nothing showed')[0]} {fitted}"
@@ -150,6 +153,7 @@ def stockfish(move: str = "", side: str = "") -> str:
             return res.ok(f"That game is over: {board.result(claim_draw=True)}. {engine.position(board)}", "read the board")
         text, best = engine.facts(board, move)
     except chesspage.Refused as err:
+        print(f"[chess] refused: {chesspage.safe_seen(title, url)}")
         return res.refused(str(err), "person_game", str(err))
     except FileNotFoundError as err:
         return res.failed(str(err), "no_engine", say="Stockfish is not downloaded yet.")

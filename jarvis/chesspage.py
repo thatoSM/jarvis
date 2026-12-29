@@ -1,8 +1,12 @@
 """Reads a chess page as text: which site and kind of game it is, and the board on it.
 
 Engine help is allowed here ONLY on your Spar page, on Lichess or Chess.com against their computer, and on their analysis
-boards. A person, a BOT account or anything unclear is refused. This is fixed in code on purpose: there is no setting."""
+boards. A person, a BOT account or anything unclear is refused. This is fixed in code on purpose: there is no setting.
+The page's address counts for more than its title on Chess.com: chess.com/play/computer is a game against their computer
+(their fair-play policy does not cover those; Lichess allows help against its own computer and not against BOT accounts)."""
 import re
+import sys
+from urllib.parse import urlsplit
 
 # what the browser adds after the page's own title
 _BROWSER_END = re.compile(r"(?: and \d+ more pages?)?(?:\s+-\s+(?:personal|work|profile \d+))?\s+-\s+(?:google chrome|microsoft edge|brave)$", re.I)
@@ -26,6 +30,13 @@ PERSON = "That game is against a person, so I give no analysis, hints or labels.
 BOT = "That opponent is a BOT account, where engine help is not allowed, so I give no analysis, hints or labels."
 UNCLEAR = "I cannot tell that this is a computer game or an analysis board, so I give no analysis, hints or labels."
 
+
+NO_HELP = ", so I give no analysis, hints or labels."
+_BOT_PATH = re.compile(r"/(?:play|game)/computer(?:/|$)")
+_PERSON_PATH = re.compile(r"/(?:game/(?:live|daily)|play/online|live)(?:/|$)")
+# for the log: only these words of a title or an address are written down, so no user name ever is
+_PLAIN_WORDS = set("play chess online against the computer bots bot stockfish level analysis board editor and pgn your turn game live daily "
+                   "vs lichess org com free puzzles puzzle lessons learn friend member home analysis computer coach".split())
 
 NO_BOARD = "I can't see the board."
 # what your Spar page writes in its tab title (chess-coach, spTitle): the board now, up to 2 moves back, and an end mark
@@ -74,9 +85,56 @@ def page_title(title: str) -> str:
     return _BROWSER_END.sub("", " ".join((title or "").replace("\u200b", "").split()))
 
 
-def kind(title: str) -> str:
+def _place(url: str):
+    """(site, path) of an address, "" where there is none."""
+    if not url:
+        return "", ""
+    parts = urlsplit(url if "://" in url else "https://" + url)
+    return parts.netloc.lower().removeprefix("www."), parts.path.lower().rstrip("/")
+
+
+def address_kind(url: str) -> str:
+    """What a Chess.com address proves: "computer", "person", "other"; "" when it is not Chess.com or was not read."""
+    site, path = _place(url)
+    if site != "chess.com":
+        return ""
+    if _BOT_PATH.match(path):
+        return "computer"
+    return "person" if _PERSON_PATH.match(path) else "other"
+
+
+def front_address(handle=None) -> str:
+    """The address of the web page in front, read from the page itself ("" when it cannot be read)."""
+    if sys.platform != "win32":
+        return ""
+    from . import uia, winfocus
+    return str((uia.links(handle or winfocus.front()) or {}).get("url") or "")
+
+
+def safe_seen(title: str, url: str) -> str:
+    """What was seen, for the log: site words only, every other word and every number left out."""
+    def plain(text):
+        keep = _PLAIN_WORDS | set("12345678")  # 1 to 8: Stockfish's levels
+        return re.sub(r"\w+", lambda m: m[0] if m[0].lower() in keep else "#" if m[0].isdigit() else "…", text or "")
+    site, path = _place(url)
+    if site not in ("chess.com", "lichess.org"):
+        address = "not read" if not url else "another site"
+    elif site == "lichess.org":
+        address = site + ("/…" if path else "")  # a path there is a game id or a user's name
+    else:
+        address = site + re.sub(r"\d", "#", plain(path))
+    shown = re.sub(r"\((\d+)\??\)", "(#)", plain(page_title(title)))
+    return f"address {address}, title '{shown}'"
+
+
+def kind(title: str, url: str = "") -> str:
     """"lichess-ai", "lichess-board", "chesscom-ai", "chesscom-board", "blocked" (another chess-site page) or "other"."""
     name = page_title(title)
+    where = address_kind(url)
+    if where == "computer":
+        return "chesscom-ai"
+    if where == "person" or (where == "other" and _CHESSCOM_AI.fullmatch(name)):
+        return "blocked"
     for found, pattern in (("lichess-ai", _LICHESS_AI), ("lichess-board", _LICHESS_BOARD),
                            ("chesscom-ai", _CHESSCOM_AI), ("chesscom-board", _CHESSCOM_BOARD)):
         if pattern.fullmatch(name):
@@ -101,29 +159,39 @@ def input_refusal(*titles) -> str:
     return ""
 
 
-def engine_refusal(title: str, text: str = "") -> str:
+def engine_refusal(title: str, text: str = "", url: str = "") -> str:
     """Why no engine help may be given about this window: "" when it may. Only a game that may be against a person is refused."""
-    if not input_refusal(title):
+    what = kind(title, url)
+    if what != "blocked":
         return ""
-    return why_blocked(title, text)
+    if not address_kind(url) and not input_refusal(title):
+        return ""
+    return why_blocked(title, text, url)
 
 
-def why_blocked(title: str, text: str) -> str:
+def why_blocked(title: str, text: str, url: str = "") -> str:
     """The one sentence for a chess-site page where help is refused."""
     if _BOT.search(text or ""):
         return BOT
     name = page_title(title)
+    where = address_kind(url)
+    if where and _CHESSCOM_AI.fullmatch(name):
+        site, path = _place(url)
+        return (f"The tab says computer, but the address is {site}{re.sub(r'[0-9]+', '', path).rstrip('/')}, not chess.com/play/computer"
+                f"{NO_HELP}")
+    if where == "person":
+        return PERSON
     player = re.fullmatch(r"(?:your turn - )?play (\S+)(?: \(\d+\??\))?\s*[•·|-]\s*lichess\.org", name, re.I)
     if player or re.search(r"play chess online\s*[-|]\s*chess\.com|live chess|daily chess", name, re.I):
         return PERSON
     return UNCLEAR
 
 
-def read(title: str, text: str) -> Position:
+def read(title: str, text: str, url: str = "") -> Position:
     """The position on the page, or Refused / Unclear."""
-    what = kind(title)
+    what = kind(title, url)
     if what == "blocked":
-        raise Refused(why_blocked(title, text))
+        raise Refused(why_blocked(title, text, url))
     if what == "other":
         return _spar(title)
     if what == "lichess-ai":
@@ -131,8 +199,10 @@ def read(title: str, text: str) -> Position:
         # the page itself must say so too: a title can be left over from the page before
         if not re.search(rf"stockfish\s+level\s+{level}\b", text, re.I) or _BOT.search(text):
             raise Refused(UNCLEAR)
-    if what == "chesscom-ai" and _PERSON_ONLY.search(text):
-        raise Refused(UNCLEAR)
+    # WHY not when the address proves it: a computer game's page has some of these words too (menus, the site's own links)
+    if what == "chesscom-ai" and address_kind(url) != "computer" and _PERSON_ONLY.search(text):
+        raise Refused("The page has a draw, abort or message button and I could not read its address, so I cannot tell it is a "
+                      "computer game" + NO_HELP)
     if what.endswith("-ai") and _VARIANT.search(text):
         raise Unclear("this is a chess variant, and I only know standard chess")
     if what.endswith("-board"):
