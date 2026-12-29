@@ -9,6 +9,11 @@ from jarvis.humantest import google_count, realuse
 
 
 class SentOn(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(config, "PC_CONTROL", True)  # as on his PC; CI's runners start without it
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def start(self, words, **fakes):
         c = replay.Replay(self)
         for name, result in fakes.items():
@@ -50,7 +55,7 @@ class SentOn(unittest.TestCase):
         for words, answer, owed in (("Click the right answer on the screen.", "A) Mars, B) Jupiter. The answer is B) Jupiter.", "clicked"),
                                     ("Open YouTube and play the most recent Sidemen video.",
                                      "I've got the Sidemen channel open, and you can click on the latest video.", "another way")):
-            c = self.start(words, pc_read_screen="a quiz", pc_steps="All 6 steps done.")
+            c = self.start(words, pc_read_screen="a quiz", pc_steps="All 6 steps done.", pc_click="clicked")
             c.recv(turn_complete=True)  # as on the PC: "You: ..." is printed, and only then comes the tool
             self.assertEqual(c.c.user_text, "")
             c.calls("pc_steps" if "YouTube" in words else "pc_read_screen", **({"steps": ["x"]} if "YouTube" in words else {"question": "q"}))
