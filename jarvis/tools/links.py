@@ -9,6 +9,7 @@ from .. import myrules, sight, uia, winfocus
 from .. import result as res
 
 SHOWN = 40
+_read = [None]  # the address of the page whose list the model has been given: a bare number means that list
 SETTLE = 6.0  # the longest a page gets to arrive
 TITLE_AFTER = 5.0  # once the address is right: how long the title gets to catch up (a page swapped without a load is slow to)
 _BROWSER_TAIL = re.compile(r"(?: and \d+ more pages?)?(?:\s+-\s+(?:personal|work|profile \d+))?\s+-\s+(?:google chrome|microsoft\u200b? edge|brave|mozilla firefox|opera)$", re.I)
@@ -117,7 +118,10 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
     if not rows:
         return res.failed("No link on this page matches that. Call pc_open_link with nothing to see them all.", "not_found", say="I could not find that link.")
     number = int(number or 0)
-    if not number and not (words and len(rows) == 1):
+    here = (uia.links(handle) or {}).get("url")
+    # WHY: "number 1" of a list nobody has seen is the site's own logo, and he said the newest video was open (29 December)
+    if (not number and not (words and len(rows) == 1)) or (number and not words and not address_has and _read[0] != here):
+        _read[0] = here
         return res.ok(f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number.", "read the links", say="I read the page's links.")
     if number > len(rows) or number < 0:
         return res.failed(f"There are only {len(rows)} such links.\n{_listed(rows)}", "not_found", say="I could not find that link.")

@@ -309,7 +309,7 @@ WEB_PROMPT = (
     "user's tabs. For one quick thing ('open youtube') keep using open_website. To FIND SOMETHING OUT from a "
     "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
     "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
-    "call web_task ONCE with the whole job in their words and then tell them its result. For the user's own open tabs keep using pc_tabs and pc_look. "
+    "call web_task ONCE with the whole job in their words and then tell them its result (never to play or show something: that is open_website, then pc_open_link). For the user's own open tabs keep using pc_tabs and pc_look. "
     "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
     "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
     "with 'From memory'. While web_task runs, never answer its question yourself.")

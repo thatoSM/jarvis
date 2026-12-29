@@ -140,9 +140,6 @@ def unproven(req, text: str, words: str = "") -> str:
         if _later(sentence, here):
             return "later"
         playing = _PLAYING.search(sentence)
-        if playing and "playing" not in playing[0].lower() and "play" not in playing[0].lower() and any(
-                n == "pc_open_link" and getattr(r, "checked", "") == "the page in front is the chosen one" for n, r in (req.results if req is not None else ())):
-            playing = None  # "I selected their newest video": the page in front proves it; that it is playing would still need sound
         if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
             if not winapi.sound_playing():
                 return "play"

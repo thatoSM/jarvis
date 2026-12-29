@@ -91,14 +91,15 @@ class OpenLink(unittest.TestCase):
         with self.assertRaises(ValueError):
             pc._parse_step("click 213, 396")
 
-    def test_choosing_their_video_counts_only_with_the_page_proven(self):
-        said = "I have selected their most recent video."
-        proven = links.pc_open_link(number=1, address_has="watch")
-        req = mock.Mock(results=[("pc_open_link", res.of(proven))], words="open their newest video")
-        with mock.patch.object(claims.winapi, "sound_playing", lambda: False):
-            self.assertEqual(claims.unproven(req, said), "")
-            self.assertEqual(claims.unproven(req, "The video is now playing."), "play")
-            self.assertEqual(claims.unproven(mock.Mock(results=[], words=""), said), "play")
+    def test_a_number_from_a_list_nobody_saw_reads_the_list_first(self):
+        links._read[0] = None
+        first = res.of(links.pc_open_link(number=1))
+        self.assertEqual((first.checked, self.followed), ("read the links", []))
+        self.assertEqual(res.of(links.pc_open_link(number=2)).checked, "the page in front is the chosen one")
+
+    def test_reading_the_list_is_no_proof_of_having_opened_anything(self):
+        req = mock.Mock(results=[("pc_open_link", res.of(links.pc_open_link()))], words="open it")
+        self.assertEqual(claims.unproven(req, "I have opened it."), "act")
 
 
 if __name__ == "__main__":

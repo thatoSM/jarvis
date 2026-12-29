@@ -104,6 +104,8 @@ _ASKS = re.compile(r"\b(tell me|what|when|who|which|how (?:much|many|old|tall|fa
 
 
 _PLAYS = re.compile(r"\b(play|put on|watch)\b", re.I)
+# something to see or hear on your screen: not a job for his own window
+_SHOWS = re.compile(r"\b(video|song|music|episode|trailer|youtube|film|movie)\b", re.I)
 _DOES = re.compile(r"\b(click|select|choose|fill (?:in|out)|scroll|download|subscribe|add)\b", re.I)
 # the page you already have open is worked where it is, with the pc_ tools
 _YOURS = re.compile(r"\b(this (?:page|tab|video|one)|my tabs?|on (?:the|my) screen|i (?:have|already have) open)\b", re.I)
@@ -342,6 +344,11 @@ def web_task(task: str) -> str:
             log(words, "none (saved script)", value.status == res.OK, time.monotonic() - began, "script", value.say)
             return value
     watching = bool(_PLAYS.search(words))
+    if watching and _SHOWS.search(words) and not engine.is_hidden():
+        # WHY (29 December): you cannot see his own window, and there the video's page kept a bare title and a robot check
+        return res.failed("To play or show something: open_website the page that lists it (a channel's /videos page, or the site's search "
+                          "page with the words), then pc_open_link. Do that now, without asking.", "use_their_browser",
+                          say="I will open it in your own browser.")
     reads = guard.read_only_task(words) and guard.read_only_task(task) and not watching  # no rehearsal of something to watch
     if reads and config.BROWSER_REHEARSE and not engine.is_hidden():
         if (value := _rehearse(task, began)) is not None:
