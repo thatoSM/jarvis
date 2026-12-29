@@ -26,6 +26,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-ci.txt
       - run: pip install -r requirements-ci.txt
+      - name: Edge as the browser, without welcome screens
+        shell: powershell
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - run: python tests/windows_links.py
         env:
           PYTHONIOENCODING: "utf-8"

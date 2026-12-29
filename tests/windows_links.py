@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from jarvis import config, sight  # noqa: E402
+from jarvis import config, sight, winfocus  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.tools import apps, links  # noqa: E402
 
@@ -31,6 +31,9 @@ def serve(folder) -> str:
 def show(address):
     assert apps._start_browser(address), "Edge would not start"
     time.sleep(6)
+    winfocus.focus(winfocus.is_browser)  # a test runner's browser can open behind its console
+    time.sleep(2)
+    print("windows:", [t[:60] for _h, t in winfocus.windows()], flush=True)
     print("in front:", sight.foreground_title()[:90], flush=True)
 
 
