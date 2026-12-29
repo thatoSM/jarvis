@@ -469,6 +469,7 @@ class _Convo:
         self.last_tool_end = float("-inf")  # LIVE_MAX_SECONDS only counts once no tool has run for LIVE_TASK_GRACE
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
+        self.bye_due = self.bye_said = False  # you said goodbye: one answer is coming; it has been given
         self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
         self.last_user_text_at = None
         self.first_audio_at = None
@@ -2081,6 +2082,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.mute = False
+            convo.bye_due = convo.bye_said = False  # new words from you
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
@@ -2149,6 +2151,11 @@ class LiveSession:
         text = ot.text if ot is not None and ot.text else ""
         if convo.mute and (text or audio) and convo.relay is None and not convo.tools_active:
             text, audio = "", []  # said to nobody, on a new connection
+        # WHY: after the goodbye tool Google sometimes answers the same words a second time (29 December, three times)
+        if convo.bye_said and (text or audio) and not (convo.relay or convo.truth or convo.owed or convo.tools_active):
+            if text:
+                say(f"(live: not saying a second goodbye: {text.strip()[:60]!r})")
+            text, audio = "", []
         if text or audio:
             text, audio = convo.gate.feed(text, audio, self.clock())
             if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled or convo.claimed):
@@ -2222,6 +2229,8 @@ class LiveSession:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._ask_ending(convo, say)
+            if convo.bye_due and convo.model_text.strip():
+                convo.bye_due, convo.bye_said = False, True
             self._finish_turn(convo, say)
             convo.camera_asked = convo.screen_asked = False
             convo.audio_seen = False
@@ -2951,6 +2960,8 @@ class LiveSession:
         if spoken and not owed:  # he has already answered in this turn: nothing is said twice
             convo.drop_audio = True
             reply = "Done. You have already spoken: say nothing more."
+        elif action == "end" and not owed:
+            convo.bye_due = True
         return reply
 
     def _replace_job(self, convo, say):
@@ -2979,6 +2990,7 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
+        convo.bye_due = convo.bye_said = False
         convo.job_said = (convo.turn_no, convo.user_text.strip())
         convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye
         if self._turn is not None:
