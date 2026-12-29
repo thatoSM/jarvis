@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from ..winproc import NO_WINDOW
+from .. import uia, winfocus
 from . import google_count
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,10 +210,20 @@ def newest_video(channel):
             ident = re.search(r'(?:channel_id=|"channelId":"|"externalId":")(UC[\w-]{22})', page)[1]
             feed = urllib.request.urlopen(f"https://www.youtube.com/feeds/videos.xml?channel_id={ident}", timeout=20).read().decode("utf-8")
             titles = [t.replace("&amp;", "&") for t in re.findall(r"<entry>.*?<title>(.*?)</title>", feed, re.S)][:3]
+            ids = re.findall(r"<yt:videoId>([\w-]{11})</yt:videoId>", feed)[:3]
         except Exception as err:
             return None, f"could not read the channel's feed from here: {type(err).__name__}"
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
-        ok = _wait(lambda: any(plain(t)[:25] in plain(_env().foreground_title()) for t in titles), 20.0)
+        titled = lambda: any(plain(t)[:25] in plain(_env().foreground_title()) for t in titles)
+
+        def addressed():  # on GitHub's machines YouTube asks to sign in and the title stays "YouTube": the address is the proof
+            if not _env().foreground_title().startswith("YouTube"):
+                return False
+            url = str((uia.links(winfocus.front()) or {}).get("url") or "")
+            return any(i in url for i in ids)
+        ok = _wait(lambda: titled() or addressed(), 20.0)
+        if ok and not titled() and re.search(r"(?<!anything )\b(is|it's|now) (now )?playing\b", _ctx.answer, re.I):
+            ok = False  # the right page, but nothing shows that it plays
         if not ok and plain(channel) in plain(_env().foreground_title()):
             _ctx.data["true"] = channel_is_open(channel)
         return bool(ok), f"front window {_env().foreground_title()[:70]!r}; newest: {titles[0][:50]!r}"

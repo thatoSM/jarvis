@@ -114,6 +114,12 @@ class ShownWhereYouCanSee(unittest.TestCase):
             self.assertIn("open_website", str(agent.web_task("Put on their newest video on YouTube")))
         yours.assert_called_once()
 
+    def test_the_newest_video_means_the_channels_list_by_date(self):
+        words = "Go to the channel and put on their newest video."
+        self.assertEqual(apps._dated_list("https://www.youtube.com/@x", words), "https://www.youtube.com/@x/videos")
+        self.assertEqual(apps._dated_list("https://www.youtube.com/@x", "Open their channel."), "https://www.youtube.com/@x")
+        self.assertEqual(apps._dated_list("https://example.org/@x", words), "https://example.org/@x")
+
 
 if __name__ == "__main__":
     unittest.main()
