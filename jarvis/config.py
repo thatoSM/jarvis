@@ -325,8 +325,7 @@ LOCAL_PC_PROMPT = (" Start apps and the browser with open_app. You cannot look a
 
 
 CHESS_PROMPT = (" Choose the right tool yourself and never ask the user how. A chess position: call stockfish, never judge a move yourself, no help "
-                "in a game against a real person. 'Who is winning', 'matchup' or 'a good move' about anything else is not chess: look at the screen. "
-                "'Look' and 'watch' mean the screen unless they say camera.")
+                "in a game against a real person. 'Look' and 'watch' mean the screen unless they say camera.")
 
 
 # last in the instructions: a small model puts the thing right and forgets to learn from it when this stands further up
@@ -338,6 +337,7 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
 # not for the small offline model: one more line there pushed its first sentence from 1.6 s to 3.3 s
 CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
                    " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish."
+                   " 'Who is winning', 'matchup' or 'a good move' about anything else is not chess: look at the screen."
                    " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
                    " Never tell the user to click something you can click yourself."
                    " When they name an app to see something in ('show me my memory in Task Manager'), open that app with open_app first."
