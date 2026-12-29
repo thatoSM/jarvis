@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from jarvis import config, sight, winfocus  # noqa: E402
+from jarvis import config, sight, uia, winfocus  # noqa: E402
 from jarvis import result as res  # noqa: E402
 from jarvis.tools import apps, links  # noqa: E402
 
@@ -78,6 +78,12 @@ def real_page(channel="Sidemen") -> list:
     title = arrived(lambda got: any(plain(t)[:25] in plain(got) for t in newest))
     good = done.status == res.OK and any(plain(t)[:25] in plain(title) for t in newest)
     print(f"{'PASS' if good else 'FAIL'}  real channel page, newest video: {done.status}; in front {title[:80]!r}; newest {newest[:1]}; {str(done)[:300]}")
+    if not good:  # say what is there, so the reason is read and not guessed
+        here = (uia.links(winfocus.front()) or {}).get("url")
+        print("address in front:", here, flush=True)
+        print("page text:", " ".join((uia.page_text(winfocus.front()) or "").split())[:900], flush=True)
+        show(here)
+        print("after opening that address afresh:", arrived(lambda got: any(plain(t)[:25] in plain(got) for t in newest))[:90], flush=True)
     return [good]
 
 
