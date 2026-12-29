@@ -1909,13 +1909,13 @@ def pc_steps(steps: list[str]) -> str:
     return _closing_left(done, parsed)
 
 
-_CLOSE_KEYS = ("alt+f4", "ctrl+w", "ctrl+shift+w")
+_CLOSING_STEP_KEYS = ("alt+f4", "ctrl+q", "ctrl+w", "ctrl+shift+w")
 _THEN_CLOSE = re.compile(r"\bthen\s+(?:close|quit|exit|shut)(?:\s+down)?\s+(?:the\s+)?([\w ]{2,30}?)(?:\s+(?:app|window|again))?\s*[.!]*\s*$", re.I)
 
 
 def _closes(kind: str, a: dict) -> bool:
     if kind == "press":
-        return _norm_keys(a["keys"]) in _CLOSE_KEYS
+        return _norm_keys(a["keys"]) in _CLOSING_STEP_KEYS
     return kind == "click" and bool(re.fullmatch(r"(?:close|exit|quit)\b.*", a["name"], re.I))
 
 

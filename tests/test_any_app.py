@@ -73,6 +73,7 @@ class ByEye(Base):
         pc.aimed(pc.pc_use)("Go", target="Canvas Game Maker")
         self.assertIn(("Click", [600, 350]), self.sent)
         self.sent.clear()
+        confirm.begin_turn("Click Go.")  # you ask again: within one request he never presses it a second time by himself
         self.assertIn("All 1 steps", pc.aimed(pc.pc_steps)(["click Go"], target="Canvas Game Maker"))
         self.assertIn(("Click", [600, 350]), self.sent)
 

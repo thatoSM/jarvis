@@ -678,7 +678,7 @@ class At1750PcControl(unittest.TestCase):
         patched(self, sight, "foreground_title", lambda: "Harbour Tour Video - YouTube - Google Chrome")
         patched(self, pc, "picture_changed", lambda *a, **k: False)
         patched(self, pc, "_shot", frozenset({("link", "video", "w")}))
-        verdict, _state = pc._verify("click", "", pc._shot, "", None, titled="Results - YouTube - Google Chrome")
+        verdict, _state = pc._verify("click", "", pc._shot, "", titled="Results - YouTube - Google Chrome")
         self.assertEqual(verdict.status, res.OK)
 
 
