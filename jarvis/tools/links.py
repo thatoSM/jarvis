@@ -50,23 +50,27 @@ def _front() -> str:
     return _BROWSER_TAIL.sub("", sight.foreground_title() or "")
 
 
-def _there(handle, link, before: str) -> str:
-    """The title of the page in front when it is the chosen one, else "". Proof: its address, or a NEW title that names it."""
+def _there(handle, link, before: str) -> tuple:
+    """(title, named): the title of the page in front when it is the chosen one, else "". named = the title itself says which page
+    it is. Proof: a NEW title that names it, or its address."""
     end = time.monotonic() + SETTLE
     wanted = _plain(link["name"])
-    while True:
-        title = _front()
+
+    def names(title):
         stem = _plain(re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0])  # "Film name - YouTube" -> "film name"
         # WHY title != before: "Sidemen - YouTube" is part of a video's words too, and it was there before anything opened
-        if title != before and len(stem) >= 8 and (stem[:40] in wanted or wanted[:40] in _plain(title)):
-            return title
+        return title != before and len(stem) >= 8 and (stem[:40] in wanted or wanted[:40] in _plain(title))
+    while True:
+        title = _front()
+        if names(title):
+            return title, True
         here = (uia.links(handle) or {}).get("url")
         if here and _key(here) == _key(link["url"]):
-            while _front() == before and time.monotonic() < end:  # the title follows the address a moment later
+            while not names(_front()) and time.monotonic() < end:  # the title follows the address a moment later
                 time.sleep(0.3)
-            return _front() or here
+            return _front() or here, names(_front())
         if time.monotonic() >= end:
-            return ""
+            return "", False
         time.sleep(0.5)
 
 
@@ -114,10 +118,13 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
         return res.refused(f"'{link['name'][:60]}' would {risk}: use pc_look and pc_click on it, which asks first.", "asks_first",
                            say="That one needs your yes, so I did not open it.")
     before = _front()
-    title = uia.follow(handle, link["i"]) and _there(handle, link, before)
-    if not title:  # one other way: its address
+    title, named = _there(handle, link, before) if uia.follow(handle, link["i"]) else ("", False)
+    if not named:
+        # one other way: its address. WHY also when the address was already right: a click inside a page can leave the
+        # old or a bare title (YouTube shows just "YouTube"), and a fresh load names the page
         from . import apps
-        title = apps._start_browser(link["url"]) and _there(winfocus.front(), link, before)
+        if apps._start_browser(link["url"]):
+            title = _there(winfocus.front(), link, before)[0] or title
     if title:
         line = f"Opened {link['name'][:80]}."
         return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'.", "the page in front is the chosen one", say=line)

@@ -48,6 +48,16 @@ class OpenLink(unittest.TestCase):
         self.assertEqual(self.started, ["https://www.youtube.com/watch?v=bbb"])
         self.assertIn("Do not say it is open", str(done))
 
+    def test_a_bare_title_after_the_click_means_the_address_is_loaded_afresh(self):
+        def bare(handle, index):
+            self.title = "YouTube - Microsoft\u200b Edge"
+            return True
+        with mock.patch.object(uia, "follow", bare), \
+                mock.patch.object(uia, "links", lambda h: {"url": "https://www.youtube.com/watch?v=aaa" if "YouTube -" in self.title else "", "links": LINKS}):
+            done = res.of(links.pc_open_link(number=1, address_has="watch"))
+        self.assertEqual(done.status, res.OK)
+        self.assertEqual(self.started, ["https://www.youtube.com/watch?v=aaa"])
+
     def test_the_old_title_is_no_proof(self):
         self.title, self.works = "SIDE AWARDS - YouTube - Microsoft\u200b Edge", False
         with mock.patch.object(uia, "links", lambda h: {"url": "https://www.youtube.com/@x/videos", "links": LINKS}):
