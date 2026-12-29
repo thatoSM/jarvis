@@ -5,13 +5,13 @@ import re
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from .. import myrules, sight, uia, winfocus
+from .. import confirm, intent, myrules, sight, uia, winfocus
 from .. import result as res
+from . import apps
 
 SHOWN = 40
 _read = [None]  # the address of the page whose list the model has been given: a bare number means that list
 SETTLE = 6.0  # the longest a page gets to arrive
-TITLE_AFTER = 5.0  # once the address is right: how long the title gets to catch up (a page swapped without a load is slow to)
 _BROWSER_TAIL = re.compile(r"(?: and \d+ more pages?)?(?:\s+-\s+(?:personal|work|profile \d+))?\s+-\s+(?:google chrome|microsoft\u200b? edge|brave|mozilla firefox|opera)$", re.I)
 
 
@@ -54,34 +54,24 @@ def _front() -> str:
     return _BROWSER_TAIL.sub("", sight.foreground_title() or "")
 
 
-def _there(handle, link, before: str) -> tuple:
-    """(title, named): the title of the page in front when it is the chosen one, else "". named = the title itself says which page
-    it is. Proof: a NEW title that names it, or its address."""
-    end = time.monotonic() + SETTLE
+def _there(link, before: str) -> str:
+    """The title of the page in front when it is the chosen one, else "". Proof: its address, or a NEW title that names it."""
     wanted = _plain(link["name"])
 
     def names(title):
         stem = _plain(re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0])  # "Film name - YouTube" -> "film name"
         # WHY title != before: "Sidemen - YouTube" is part of a video's words too, and it was there before anything opened
         return title != before and len(stem) >= 8 and (stem[:40] in wanted or wanted[:40] in _plain(title))
-    def shares(title):
-        """With the address already right: a new title with a word of the link in it (not the site's own name after the dash)."""
-        own = re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0]
-        return title != before and bool({w for w in _plain(own).split() if len(w) >= 4} & set(wanted.split())
-                                        - set(_plain(urlsplit(link["url"]).netloc.replace(".", " ")).split()))
+    end = time.monotonic() + SETTLE
     while True:
         title = _front()
-        if names(title):
-            return title, True
-        here = (uia.links(handle) or {}).get("url")
+        here = (uia.links(winfocus.front()) or {}).get("url")  # the page in front now, not the window the click was made in
         if here and _key(here) == _key(link["url"]):
-            # the address is the proof. The title can pass through the old one and a bare site name first: keep looking
-            end = time.monotonic() + (TITLE_AFTER if SETTLE else 0)
-            while not (names(_front()) or shares(_front())) and time.monotonic() < end:
-                time.sleep(0.3)
-            return _front() or here, names(_front()) or shares(_front())
+            return _front() or here  # the address is the proof, whatever the title still says
+        if names(title):
+            return title
         if time.monotonic() >= end:
-            return "", False
+            return ""
         time.sleep(0.5)
 
 
@@ -107,6 +97,9 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
         return res.failed("There is no web page in front. Open the page first with open_website.", "wrong_window",
                           say="There is no web page in front.")
     handle = winfocus.front()
+    if number and not name.strip() and apps.one_item_not_a_list((uia.links(handle) or {}).get("url"), intent.heard() or confirm.current().words):
+        return res.failed("This page is one video, so its links are suggestions, not the list by date. open_website the channel's /videos page "
+                          "first, then call pc_open_link again.", "not_the_list", say="Not opened yet.")
     rows = _page_links(handle)
     if not rows:
         return res.failed("Windows showed me no links on this page. Use pc_look and click by name.", "not_found", say="I could not read the page's links.")
@@ -133,13 +126,9 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
         return res.refused(f"'{link['name'][:60]}' would {risk}: use pc_look and pc_click on it, which asks first.", "asks_first",
                            say="That one needs your yes, so I did not open it.")
     before = _front()
-    title, named = _there(handle, link, before) if uia.follow(handle, link["i"]) else ("", False)
-    if not named:
-        # one other way: its address. WHY also when the address was already right: a click inside a page can leave the
-        # old or a bare title (YouTube shows just "YouTube"), and a fresh load names the page
-        from . import apps
-        if apps._start_browser(link["url"]):
-            title = _there(winfocus.front(), link, before)[0] or title
+    title = _there(link, before) if uia.follow(handle, link["i"]) else ""
+    if not title and apps._start_browser(link["url"]):  # one other way, only when the click did not get there: its address
+        title = _there(link, before)  # WHY not kept from before: the proof is about the page in front at the end
     if title:
         line = f"Opened {link['name'][:80]}."
         return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'. It may still be loading: do not say that "

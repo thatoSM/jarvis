@@ -67,6 +67,22 @@ def saved_pages() -> list:
     return [first, check("saved page, by name", links.pc_open_link(name="bridges"), names[1])]
 
 
+def swapped_page() -> list:
+    """A page that changes its address without loading a new one and keeps a general title, as video sites do."""
+    folder = tempfile.mkdtemp()
+    script = "<script>function go(a){history.pushState({},'',a.getAttribute('href'));document.body.innerHTML='<h1>Now here</h1>';return false}</script>"
+    Path(folder, "feed.html").write_text(f"<title>Films</title>{script}<a href='clip1.html' onclick='return go(this)'>Harbour at night</a> "
+                                         "<a href='clip2.html' onclick='return go(this)'>Snow on the pass</a>", encoding="utf-8")
+    base = serve(folder)
+    show(base + "/feed.html")
+    before = sight.foreground_title()
+    done = res.of(links.pc_open_link(name="harbour"))
+    here = (uia.links(winfocus.front()) or {}).get("url") or ""
+    good = done.status == res.OK and here.endswith("clip1.html") and sight.foreground_title() == before  # no second tab
+    print(f"{'PASS' if good else 'FAIL'}  swapped address, general title: {done.status}; address {here!r}; in front {sight.foreground_title()[:60]!r}; {str(done)[:160]}", flush=True)
+    return [good]
+
+
 def real_page(channel="Sidemen") -> list:
     plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
     page = urllib.request.urlopen(f"https://www.youtube.com/@{channel}", timeout=20).read().decode("utf-8", "replace")
@@ -88,5 +104,5 @@ def real_page(channel="Sidemen") -> list:
 
 
 if __name__ == "__main__":
-    results = saved_pages() + real_page()
+    results = saved_pages() + swapped_page() + real_page()
     sys.exit(0 if all(results) else 1)

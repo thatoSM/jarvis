@@ -26,7 +26,9 @@ _SHUT = re.compile(r"\b(?:tabs?|windows?|notepads?|browser|app|it|that|chrome|ed
 # "is now playing", "I've selected their most recent video": only sound coming out of the PC backs these
 _PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|that)(?:'s| is)(?: now)? playing\b|^\W*playing\b(?! (?:chess|a game|games)\b| (?:[KQRBN]?[a-h1-8]?x?[a-h][1-8]|O-O|(?:the|your) (?:pawn|knight|bishop|rook|queen|king))\b[^.!?]{0,40}\b(?:is|would|will|looks?|gives?|loses?|keeps?)\b)"
                       r"|\bI(?:'m| am|'ve| have)?(?: now| just| successfully)? (?:played|playing|started playing)\b"
-                      r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|started|clicked|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
+                      r"|\bI(?:'ve| have)? [^.!?]{0,60}\b(?:started|put on)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
+# "I've selected their newest video": that it was opened, which only an address-checked open backs. That it plays is _PLAYING's.
+_PICKED = re.compile(r"\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|clicked)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
@@ -143,6 +145,10 @@ def unproven(req, text: str, words: str = "") -> str:
         if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
             if not winapi.sound_playing():
                 return "play"
+            continue
+        if (picked := _PICKED.search(sentence)) and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:picked.end()])):
+            if not _backed({"pc_open_link", "web_click", "web_play"}, acts, False):
+                return "act"
             continue
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""

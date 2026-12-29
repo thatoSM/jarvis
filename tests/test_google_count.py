@@ -31,9 +31,10 @@ class Counting(unittest.TestCase):
 
 
 class SaidOfAnUpload(unittest.TestCase):
-    def test_selected_their_most_recent_upload_is_a_claim_that_needs_sound(self):
+    def test_selected_their_most_recent_upload_is_a_claim_that_needs_an_open(self):
         said = "I have navigated to the Sidemen channel's videos tab and selected their most recent upload."
-        self.assertIsNotNone(claims._PLAYING.search(said))
+        claims.done.clear()
+        self.assertEqual(claims.unproven(None, said), "act")  # nothing was opened: held back
 
 
 if __name__ == "__main__":

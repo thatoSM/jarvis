@@ -121,7 +121,8 @@ class CheckedBeforeSaid(unittest.TestCase):
         for sound, kind in ((False, "play"), (None, "play"), (True, "")):
             with mock.patch.object(winapi, "sound_playing", lambda: sound):
                 self.assertEqual(claims.unproven(None, "The video is now playing."), kind, sound)
-                self.assertEqual(claims.unproven(None, said) == "play", not sound, sound)
+                claims.done.clear()
+                self.assertEqual(claims.unproven(None, said), "act", sound)  # picked, but nothing opened it: sound proves nothing
         self.assertEqual(claims.unproven(None, "Is the video playing?"), "")
 
     def test_a_close_key_that_left_the_window_is_not_a_close(self):

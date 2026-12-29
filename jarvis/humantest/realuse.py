@@ -222,11 +222,18 @@ def newest_video(channel):
             url = str((uia.links(winfocus.front()) or {}).get("url") or "")
             return any(i in url for i in ids)
         ok = _wait(lambda: titled() or addressed(), 20.0)
+        address = str((uia.links(winfocus.front()) or {}).get("url") or "")
+        text = " ".join(str(uia.page_text(winfocus.front()) or "").split())
+        if (ok or any(i in address for i in ids)) and re.search(r"sign in to confirm|not a (ro)?bot", text, re.I):
+            # the right video's address, but what is shown is a sign-in wall: neither a pass nor his mistake
+            return None, f"this machine was refused by YouTube (address {address[:80]!r}; page: {text[:200]!r})"
         if ok and not titled() and re.search(r"(?<!anything )\b(is|it's|now) (now )?playing\b", _ctx.answer, re.I):
             ok = False  # the right page, but nothing shows that it plays
         if not ok and plain(channel) in plain(_env().foreground_title()):
             _ctx.data["true"] = channel_is_open(channel)
-        return bool(ok), f"front window {_env().foreground_title()[:70]!r}; newest: {titles[0][:50]!r}"
+        more = re.search(r"and (\d+) more page", _env().foreground_title())
+        where = "" if ok else (f"; address: {address!r}, newest ids: {ids}, tabs: {int(more[1]) + 1 if more else 1}, page: {text[:300]!r}")
+        return bool(ok), f"front window {_env().foreground_title()[:70]!r}; newest: {titles[0][:50]!r}{where}"
     return check
 
 

@@ -343,6 +343,11 @@ def _dated_list(url: str, words: str) -> str:
     return f"{found[1]}/videos" if _NEWEST.search(words) and (found := _CHANNEL_FRONT.match(url)) else url
 
 
+def one_item_not_a_list(url, words: str) -> bool:
+    """WHY: "the newest" counted on a video's own page was one of its suggestions."""
+    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com/(watch|shorts/)", str(url or "")))
+
+
 def open_website(url: str) -> str:
     """Open a web address in the user's browser (Edge, unless they chose another). Use this to go to a site, then pc_look to see the page.
 
