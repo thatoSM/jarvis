@@ -92,15 +92,17 @@ def real_page(channel="Sidemen") -> list:
     show(f"https://www.youtube.com/@{channel}/videos")
     done = res.of(links.pc_open_link(number=1, address_has="watch"))
     title = arrived(lambda got: any(plain(t)[:25] in plain(got) for t in newest))
-    good = done.status == res.OK and any(plain(t)[:25] in plain(title) for t in newest)
-    print(f"{'PASS' if good else 'FAIL'}  real channel page, newest video: {done.status}; in front {title[:80]!r}; newest {newest[:1]}; {str(done)[:300]}")
-    if not good:  # say what is there, so the reason is read and not guessed
-        here = (uia.links(winfocus.front()) or {}).get("url")
-        print("address in front:", here, flush=True)
-        print("page text:", " ".join((uia.page_text(winfocus.front()) or "").split())[:900], flush=True)
-        show(here)
-        print("after opening that address afresh:", arrived(lambda got: any(plain(t)[:25] in plain(got) for t in newest))[:90], flush=True)
-    return [good]
+    ids = re.findall(r"<yt:videoId>([\w-]{11})</yt:videoId>", feed)[:3]
+    here = str((uia.links(winfocus.front()) or {}).get("url") or "")
+    text = " ".join(str(uia.page_text(winfocus.front()) or "").split())
+    right = done.status == res.OK and any(i in here for i in ids)
+    if right and re.search(r"sign in to confirm|not a (ro)?bot", text, re.I):
+        # WHY neither: the right address, but YouTube shows this machine a sign-in wall. It is not a pass, and not the code's fault
+        print(f"NOT TESTED  real channel page: this machine was refused by YouTube (address {here!r}; page: {text[:300]!r})", flush=True)
+        return []
+    print(f"{'PASS' if right else 'FAIL'}  real channel page, newest video: {done.status}; in front {title[:80]!r}; address {here!r}; "
+          f"newest {newest[:1]} {ids}; page: {text[:300]!r}", flush=True)
+    return [right]
 
 
 if __name__ == "__main__":
