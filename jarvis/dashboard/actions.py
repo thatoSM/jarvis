@@ -44,8 +44,21 @@ def check_close(host, target):
     return None
 
 
+def _own_app(target) -> bool:
+    """"Jarvis", "Jarvis.exe", "the Jarvis app": his own window. Closing it never stops him."""
+    from .. import appwindow
+    return appwindow.is_mine(re.sub(r"(?i)\.exe$", "", (target or "").strip()))
+
+
+def _app_windows() -> list:
+    from .. import identity, winfocus
+    return [handle for handle, title in winfocus.windows() if title == identity.name()]  # exactly: not a console that mentions him
+
+
 def _windows(host, name):
     """The windows that "close X" means: the program's own, else (for "XServices" and the like) the window called X."""
+    if _own_app(name):
+        return _app_windows()
     handles = host.windows_of(name)
     if handles:
         return handles
@@ -57,11 +70,15 @@ def _windows(host, name):
 
 def _named(target):
     """The program "close X" means: one of the big ones by its own name, else whatever you called it."""
+    if _own_app(target):
+        return target.strip()
     app = _running_app(_snapshot(), target)
     return app["name"] if app else target.strip()
 
 
 def check_close_window(host, target):
+    if _own_app(target):
+        return None if _app_windows() else "The app window is not open. I keep running in the background."
     # WHY not only the big programs: "close Duolingo" closes its window, as the X button does, however small it is
     if _running_app(_snapshot(), target) and (why := check_close(host, target)):
         return why
@@ -85,6 +102,8 @@ def run_close(host, target):
     shut = [windowcmd.shut(handle) for handle in _windows(host, name)]
     threading.Thread(target=CACHE.get, kwargs={"refresh": True}, daemon=True).start()  # a full scan took 11 s: nobody waits for it
     name = name.removesuffix(".exe")
+    if _own_app(name):
+        name = "the app window. I am still here"
     if shut and all(shut):
         return res.ok(f"Closed {name}.", "the window is gone", say=f"Closed {name}.")
     line = f"I asked {name} to close, but it is still open. It may be asking you to save."
