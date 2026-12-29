@@ -72,12 +72,30 @@ def _raise(hwnd):
     user32.AttachThreadInput(mine, front, False)
 
 
+# title words that name no particular window
+_DULL = {"the", "and", "for", "you", "new", "tab", "home", "google", "microsoft", "edge", "personal", "page", "pages", "more", "client", "screen"}
+
+
+def _stays_behind(title) -> bool:
+    """While a game is in front, bringing another window forward takes you out of it: that counts as input. Only for a window
+    you named, or for tabs and pages when you asked for one to be shown."""
+    from . import checkpoint, confirm, games
+    if not games.input_refusal():
+        return False
+    words = (confirm.current().words or "").lower()
+    if any(re.search(rf"\b{re.escape(w)}\b", words) for w in re.findall(r"[a-z0-9]{3,}", (title or "").lower()) if w not in _DULL):
+        return False
+    return not (checkpoint.asks_to_do(words) and is_browser(title or "") and re.search(r"\b(?:tab|page|website|site|video|browser)\b", words))
+
+
 def focus(match, wait=0.3) -> bool:
     """Make a window whose title passes match() the front one. True only when Windows really shows it in front."""
     if match(sight.foreground_title()):
         return True
     for hwnd, title in windows():
         if match(title):
+            if _stays_behind(title):
+                return False
             try:
                 _raise(hwnd)
             except Exception:
@@ -107,6 +125,8 @@ def raise_window(hwnd, wait=0.3) -> bool:
     if hwnd is None:
         return False
     if front() != hwnd:
+        if _stays_behind(next((t for h, t in windows() if h == hwnd), "")):
+            return False
         try:
             _raise(hwnd)
         except Exception:

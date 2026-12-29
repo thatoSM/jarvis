@@ -96,6 +96,19 @@ def asks_to_do(words: str) -> bool:
     return bool(_ASKS_DO.search(words or "")) and not re.search(r"\bhow\b|\bteach\b", words or "", re.I)
 
 
+_QUESTION = re.compile(r"^\W*(?:(?:hey|ok|okay|so|and|now|jarvis|please|but|well|bro)\W+)*(?:what|who|whose|which|why|when|where|how|is|are|am|was|"
+                       r"were|does|did|do|will|would|should|could|can|tell me|any idea)\b", re.I)
+_DOING = r"(?:open|close|click|press|play|type|write|save|launch|start|switch|put|set|turn|make|go|search|delete|remove|send|fix|show me the page)"
+# a request worded as a question ("can you open it?"), or a job after the question ("..., then close it")
+_ASKED_TO = re.compile(rf"\b(?:can|could|would|will) you\b[^.?!]*\b{_DOING}\b|\b(?:then|and) {_DOING}\b|\bi (?:want|need|wanted) (?:you )?to\b", re.I)
+
+
+def is_question(words: str) -> bool:
+    """You asked to be told something, not to have something done (29 December: a question sent him clicking over a game)."""
+    words = words or ""
+    return bool(_QUESTION.search(words)) and not _ASKED_TO.search(words) and not any(asks_to_do(s) for s in re.split(r"[.?!]+", words))
+
+
 def wants_action(words: str) -> bool:
     """True when what you said asks for something to be done, not just looked at or answered."""
     return bool(_ACTION_WORDS.search(words or ""))

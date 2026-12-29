@@ -44,7 +44,7 @@ _DISMISSAL = re.compile(r"^\W*(?:(?:ok|okay|ight|aight|alright|right|cool|yeah|y
                         r"(?:\W+(?:now|then|jarvis|please|bro|man))*\W*$", re.I)
 _YOUR_CHOICE = ("user_no", "no_yes", "bad_name")  # these refusals are not safety rules: you may correct what led to them
 _refused = deque(maxlen=8)  # the newest requests that ended in a refusal
-NOT_A_FAILURE = ("own_window", "off", "game", "stopped", "cancelled", "user_no")
+NOT_A_FAILURE = ("own_window", "off", "game", "stopped", "cancelled", "user_no", "only_look")
 
 
 def refused_for_safety(words: str) -> bool:

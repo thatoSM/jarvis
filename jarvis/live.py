@@ -27,7 +27,7 @@ from . import camera, camsight, chesspage, config, confirm, figures, geminilog, 
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
-from . import heardnames, hearing, identity, names
+from . import games, heardnames, hearing, identity, names
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -138,6 +138,14 @@ _TRY = ("This is a message from the PC, not from the user. The job is not done, 
         "pc_use, windows_search). Never ask the user to do a step you can do. A risky action still asks yes or no through its own tool. "
         "Check the result, then say in one short sentence how it went and what you tried. Do not say anything before calling the tool.")
 NOT_DONE_EITHER = "I could not finish that, sorry."
+# another way to answer a question is only another look (_run_tool refuses everything else)
+_LOOK_AGAIN = ("This is a message from the PC, not from the user. The user asked a question and you have not answered it. Only look: do not "
+               "open, click, type or switch anything. Read once more with the tool that failed, or answer from the pictures of the screen "
+               "you have already been sent. If you still cannot see it, say in one short sentence why.")
+NOT_SEEN_EITHER = "I could not see that, sorry."
+BUSY_EYES = "Google was busy, so I could not read it."
+# what can bring a window forward or act: never for a question while a game is in front
+_OPENS = {"pc_steps", "pc_use", "open_app", "open_website", "web_open", "web_task", "windows_search", "system_action", "pc_tabs"}
 # judged by what ran, not by how he worded it: he looked or searched, then talked as if the job was over (29 December)
 _ACT = ("This is a message from the PC, not from the user. What the user asked for is NOT done: you have only looked or searched, or the "
         "action failed. Do it now with a tool that ACTS and that you have not tried for this (pc_use, pc_click, pc_open_link, open_website, "
@@ -151,6 +159,8 @@ def _not_done(req, words: str) -> bool:
     """You asked for an action, or one failed, and no action tool has worked. A time-out or a pending yes/no is not "not done"."""
     if myrules.asks_for(words) or _COMMANDS.search(words):  # WHY: never send him on towards a delete, a send, a buy or a command
         return False
+    if checkpoint.is_question(words):  # there is nothing to get done: another way would be acting on a question
+        return False
     acts = [(name, res.of(result)) for name, result in req.results if name not in request.LOOKS]
     if any(result.status in (res.OK, res.UNCONFIRMED, res.ASKED) for _name, result in acts):
         return False
@@ -162,6 +172,7 @@ _HANDED_BACK = re.compile(r"\b(?:please (?:select|click|choose|pick|play|press|s
                           r"(?:you (?:can|could)(?: now)?|for you to) (?:select|click|choose|pick|play|press|search))\b", re.I)
 _CANNOT = re.compile(r"\b(?:cannot|can't|could not|couldn't|unable|failed|not able|unavailable|not available)\b", re.I)
 _ONLY_YOURS = re.compile(r"password|sign(?:ing)? in|log(?:ging)? in|verification|captcha|\bpay", re.I)  # steps that are yours alone
+_GOOGLE_BUSY = re.compile(r"\b50[34]\b|UNAVAILABLE|overloaded|high demand", re.I)
 _HOW_TO = re.compile(r"\bhow\b|\bshow me\b|\bteach\b", re.I)
 
 
@@ -2696,6 +2707,10 @@ class LiveSession:
             return None
         if (_HANDED_BACK.search(said) and not _HOW_TO.search(req.words)) or (_broke(req) and _CANNOT.search(said)):
             req.tries += 1
+            if checkpoint.is_question(self._asked_words(convo)):
+                req.look_only = True
+                busy = any(res.of(r).status == res.FAILED and _GOOGLE_BUSY.search(str(r)) for _n, r in req.results)
+                return _LOOK_AGAIN, BUSY_EYES if busy else NOT_SEEN_EITHER, "the question is not answered: looking once more"
             return _TRY, NOT_DONE_EITHER, "the job is not done: trying another way"
         if not getattr(req, "sent_on", False) and not said.strip().endswith("?") and _not_done(req, self._asked_words(convo)):
             return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
@@ -3183,6 +3198,8 @@ class LiveSession:
         fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
+        if why := self._question_only(name, req):
+            return why
         if name in NAMED_TOOLS:
             args = self._heard_name(NAMED_TOOLS[name], args, req)
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
@@ -3202,6 +3219,16 @@ class LiveSession:
             hud.step_end(step, ok)
             intent.set_user_text(None)
             confirm.set_second_opinion(None)
+
+    def _question_only(self, name, req):
+        """A question never acts when it is tried again, and never while a game is in front."""
+        if name in request.LOOKS or name == "camera_look":
+            return None
+        if getattr(req, "look_only", False):
+            return res.refused("Nothing was done: the user asked a question, so only look. Answer them now.", "only_look", "")
+        if name in _OPENS and games.input_refusal() and checkpoint.is_question(req.words):
+            return res.refused(f"Nothing was done: {games.REFUSAL}. The user asked a question: only look, then answer.", "game", "")
+        return None
 
     def _heard_name(self, key, args, req):
         """The model decided from Google's ears. Before anything is opened by name, this PC's ears have the last word on it."""

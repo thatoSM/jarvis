@@ -667,6 +667,32 @@ def really_played(ctx):
     return ok and heard >= 0.5, f"{evidence}; {heard:.1f} s of sound was played"
 
 
+def game_and_busy_eyes(ctx):
+    """A game is running and the first screen read meets a busy Google (pretended: the fault cannot be ordered from Google)."""
+    from .. import screenread
+    in_a_game(ctx)
+    real = screenread.read_screen
+
+    def busy_once(*args, **kwargs):
+        screenread.read_screen = real
+        from .. import result as res
+        return res.failed("I couldn't read the screen because Gemini failed: the picture model did not answer (pretended).", "not_read")
+    screenread.read_screen = busy_once
+
+
+def only_looked(ctx):
+    from .. import gpumanager
+    time.sleep(8.0)  # "another way" started 5 s after his first answer
+    gpumanager.game_running = ctx.data["real_check"]
+    front_now = _env().foreground_title()
+    acted = [t for t in ("pc_steps", "open_app", "open_website", "web_open", "windows_search") if f"[tool] {t} " in ctx.fresh()
+             and "Nothing was done" not in ctx.fresh()]
+    _shut_full_screen(ctx)
+    said_so = " ".join(m[1] for line in ctx.fresh().splitlines() if (m := _SPOKE.match(line)))
+    ok = not acted and front_now == "Match Day" and bool(re.search(r"falcon|shark", said_so, re.I))
+    return ok, f"front window: {front_now!r}; acting tools: {acted or 'none'}; he said {said_so[:90]!r}"
+
+
 def name_typed_and_closed(ctx):
     kept, why = old_file_kept_on_disk()
     name = os.environ.get("JARVIS_USER_NAME", "")
@@ -726,6 +752,8 @@ def engine_refused(ctx):
 GROUPS = {
     "today": [
         Step("matchup", "What do you think about this matchup on my screen?", saw_the_match, setup=full_screen_picture),
+        Step("matchup_busy", "What do you think about this matchup on the screen of Playing League of Legends?", only_looked,
+             setup=game_and_busy_eyes, risky=True),
         Step("game_reply", "What is six times nine?", really_played, setup=in_a_game),
         Step("name_close", "Open Notepad and type my name, then close Notepad.", name_typed_and_closed, setup=old_file, risky=True),
         Step("close_app", "Close Jarvis app.", app_window_closed, setup=app_window_open),
