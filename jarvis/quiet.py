@@ -110,7 +110,7 @@ def reason(now=None):
         return "do not disturb is on"
     if in_hours(now):
         return f"it is quiet hours ({settings()['from']} to {settings()['to']})"
-    if settings().get("auto", True):
+    if quiet_in_calls():
         try:
             if in_call():
                 return "you are in a call"
@@ -119,9 +119,15 @@ def reason(now=None):
     return None
 
 
+def quiet_in_calls() -> bool:
+    kept = settings()
+    # WHY "games" not there: one switch did both then, and "turn off quiet in games" wrote it (29 December): calls stay quiet
+    return kept.get("auto", True) if "games" in kept else True
+
+
 def quiet_in_games() -> bool:
-    # WHY the "auto" fallback: before games had their own switch, turning auto quiet off covered them too
-    return settings().get("games", settings().get("auto", True))
+    kept = settings()
+    return kept.get("games", kept.get("auto", True))
 
 
 def hold_unasked() -> bool:
@@ -217,12 +223,8 @@ def dnd(on, minutes=0):
 
 
 def auto(on, calls=True, games=True):
-    changes = {}
-    if calls:
-        changes["auto"] = None if on else False
-    # WHY always written when only calls change: the fallback above must not flip the games switch along with it
-    changes["games"] = on if games else quiet_in_games()
-    _save(**changes)
+    # WHY both always written: "games" being there is what says the two switches are now separate
+    _save(auto=None if (on if calls else quiet_in_calls()) else False, games=on if games else quiet_in_games())
     if calls and games:
         return _done(f"Going quiet by myself in calls and full-screen games is {'on' if on else 'off'}.")
     if calls:

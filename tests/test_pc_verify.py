@@ -80,14 +80,33 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
         self.assertIn("VERIFIED after waiting", out)
         self.assertEqual(self.count("Click"), 1)
 
-    def test_unchanged_link_click_is_retried_once_then_reported_honestly(self):
+    def test_unchanged_link_click_is_not_pressed_again_and_is_reported_honestly(self):
         self.set_screen(LINK)
         self.look()
         out = pc.pc_click(650, 500)  # the fake screen never changes
-        self.assertEqual(self.count("Click"), 2)  # the click and exactly one retry
+        self.assertEqual(self.count("Click"), 1)  # never a second press by himself, not even on a link
         self.assertIn("Check: NOT VERIFIED", out)
         self.assertIn("Do NOT tell the user it worked", out)
-        self.assertIn("even after waiting and clicking once more", out)
+        self.assertIn("Do NOT click the same thing again", out)
+
+    def test_the_model_cannot_press_it_twice_either(self):
+        """29 December, step "drawn": Launch showed nothing, then the same spot was pressed again."""
+        from jarvis import confirm
+        confirm.begin_turn("In Canvas Studio, click the Launch button.")
+        self.look()
+        pc.pc_click(650, 400)
+        again = pc.pc_click(652, 401)
+        self.assertEqual(self.count("Click"), 1)
+        self.assertIn("did NOT press it again", again)
+        self.assertEqual(again.say, "I pressed it once, but I can't see a result.")
+
+    def test_you_can_ask_for_it_twice(self):
+        from jarvis import confirm
+        confirm.begin_turn("Click Open twice.")
+        self.look()
+        pc.pc_click(650, 400)
+        pc.pc_click(650, 400)
+        self.assertEqual(self.count("Click"), 2)
 
     def test_a_button_is_never_clicked_a_second_time(self):
         """Found by the Windows benchmark: a Calculator key changes nothing in the screen list, and the retry typed every digit twice."""
@@ -166,11 +185,11 @@ class Verify(base.PcBase):  # PcBase, not PcSpeed: a subclass would run all of P
         self.assertIn("Check: VERIFIED", out)
         self.assertEqual(self.count("Click"), 1)
 
-    def test_batch_with_an_unchanged_final_link_click_retries_it_once(self):
+    def test_batch_with_an_unchanged_final_link_click_presses_it_once(self):
         self.set_screen(LINK)
         self.look()
         out = pc.pc_steps(["press ctrl+t", "click Read more"])
-        self.assertEqual(self.count("Click"), 2)
+        self.assertEqual(self.count("Click"), 1)
         self.assertIn("NOT VERIFIED", out)
 
     def test_batch_that_changes_the_screen_is_verified(self):

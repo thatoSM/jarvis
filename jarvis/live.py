@@ -157,6 +157,7 @@ def _not_done(req, words: str) -> bool:
     if _FIND_PAGE.search(words) and any(n in ("web_lookup", "web_research") and res.of(r).status == res.OK for n, r in req.results):
         return False
     return checkpoint.asks_to_do(words) or any(result.reason not in request.NOT_A_FAILURE for _name, result in acts)
+_PRESSES = ("pc_click", "pc_use", "web_click")
 _HANDED_BACK = re.compile(r"\b(?:please (?:select|click|choose|pick|play|press|search|open)|you(?:'ll| will) (?:need|have) to|"
                           r"(?:you (?:can|could)(?: now)?|for you to) (?:select|click|choose|pick|play|press|search))\b", re.I)
 _CANNOT = re.compile(r"\b(?:cannot|can't|could not|couldn't|unable|failed|not able|unavailable|not available)\b", re.I)
@@ -2684,6 +2685,8 @@ class LiveSession:
         return not (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
                     or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
                     or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
+                    # WHY: something was pressed and no result seen; "nothing was done" would be wrong and invites a second press
+                    or any(n in _PRESSES and res.of(r).reason == "no_change" for n, r in req.results)
                     or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words))
 
     def _try_another(self, convo, said):

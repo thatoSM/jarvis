@@ -236,7 +236,7 @@ def web_click(target: str) -> str:
 
     # WHY one go for a risky button: if it DID work but nothing visible changed, a second click would send or buy twice
     ways = [normal] if question else [normal, forced, scripted]
-    before, problem = _signature(), ""
+    before, problem, pressed = _signature(), "", False
     for way in ways:
         if (stopped := stopflag.refusal()) is not None:
             return stopped
@@ -245,13 +245,15 @@ def web_click(target: str) -> str:
         except Exception as err:
             problem = str(err).split("\n", 1)[0][:120]
             continue
+        pressed = True
         if _changed(before):
             after = look_now()
             value = res.ok(f"Clicked {name!r}. Now:\n{describe(after)}", "the page changed", say=f"Clicked {name[:60]}.")
             _did("web_click", args, snap, f"click {name!r}", value)
             return value
+        break  # it was pressed: another way would be a second press
     after = look_now()
-    tried = "once" if len(ways) == 1 else "three ways"
+    tried = "once" if pressed or len(ways) == 1 else "three ways"
     value = res.unconfirmed(f"I clicked {name!r} {tried} and nothing on the page changed. {problem} Do not claim it worked.\n{describe(after, 600, 30)}",
                             "no_change", "the page did not change", f"I clicked {name[:40]} {tried} but nothing changed, so it may not have worked.")
     _did("web_click", args, snap, f"click {name!r}", value)

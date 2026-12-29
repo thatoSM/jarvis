@@ -451,11 +451,12 @@ def _typed_visible(typed: str, state: str) -> bool:
     return bool(typed.strip()) and typed.strip()[:30].lower() in state.lower()
 
 
-def _verify(label, state, before, typed, retry, titled=None):
+def _verify(label, state, before, typed, titled=None):
     """Compare the screen read after a step with the one before it. Returns (verdict line, newest screen text).
 
     Not a proof of success: it says whether the screen visibly changed (or the typed words appeared). If it did not, wait a moment
-    (slow redraw), then retry the click once when that is safe, and only then report 'NOT VERIFIED'."""
+    (slow redraw) and look again, and only then report 'NOT VERIFIED'. Nothing is ever pressed a second time here: a second press
+    can undo a toggle or start something twice."""
     if before is STALE:  # the list from before the step was old, so "it differs" would prove nothing
         if typed and _typed_visible(typed, state):
             return res.ok("Check: VERIFIED. The typed words are on the screen.", "the typed words are on the screen"), state
@@ -481,22 +482,13 @@ def _verify(label, state, before, typed, retry, titled=None):
                     or titled and sight.foreground_title() not in ("", titled)):
                 return res.ok("Check: VERIFIED after waiting a moment. The screen changed (" + _describe_change(before, _shot) + ").", "the screen changed"), state
         how = "even after waiting a moment"
-    if retry is not None and stopflag.refusal() is None:
-        sent = retry()  # a second, safe attempt (only ever a plain click that needs no yes/no)
-        if not _blocked(sent):
-            time.sleep(config.PC_SETTLE)
-            again = _read_screen(_last_dom, config.PC_STATE_CHARS)
-            if not _blocked(again):
-                state = again
-                if _shot != before:
-                    return res.ok("Check: VERIFIED after clicking a second time (" + _describe_change(before, _shot) + ").", "the screen changed"), state
-        how = "even after waiting and clicking once more"
     n = verify.record(False, f"{label}: " + ("the typed words did not appear" if typed else "the screen showed no change"))
     advice = ("Try ONE different route (another element, a keyboard shortcut, or open_website)." if n < 2
               else "You have already tried another way: STOP and tell the user honestly what did not work.")
     what = "the typed words did not appear" if typed else "the screen did not change"
-    if retry is None and not typed:
-        advice += " Do NOT click the same thing again just to be sure: a button can do its job twice (a calculator key would type its digit twice). Look at the screen picture or read the screen again for another sign first."
+    if not typed:
+        advice += (" Do NOT click the same thing again: it was pressed, only the result was not seen, and a button can do its job twice. "
+                   "Read the screen again for another sign, and if there is none say you pressed it but cannot see a result.")
     return res.unconfirmed(f"Check: NOT VERIFIED. After '{label}' {what}{' ' + how if how else ''}. Do NOT tell the user it worked. {advice}", "no_change"), state
 
 
@@ -545,7 +537,7 @@ def _quick_finish(label: str, result, picture, uia_before=None, confirmed: str =
                       res.OK, "", checked, result._say or res.plain(res.OK))
 
 
-def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", retry=None, check: bool = False,
+def _finish(label: str, result: str, state_on_fail: bool = False, before=None, typed: str = "", check: bool = False,
             picture=None, titled=None, uia_before=None, confirmed: str = "") -> str:
     """End of one action: log its time and, when it worked, add the new screen so the model needs no pc_look.
     With check=True it also says whether the screen really changed, compared with `before` (what the screen held before the action)."""
@@ -571,7 +563,7 @@ def _finish(label: str, result: str, state_on_fail: bool = False, before=None, t
                 before = STALE  # one list is of the window and one of the whole screen: a difference proves nothing
             if check and ok and not partly and config.PC_VERIFY and before is not None:
                 _spent["how"] = "reading the whole screen"
-                verdict, state = _verify(label, state, before, typed, retry, titled)
+                verdict, state = _verify(label, state, before, typed, titled)
                 if verdict.status == res.OK:
                     verify.record(True)
                 outcome = verdict
@@ -693,11 +685,13 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         double: True for a double click (opens things).
     """
     before, el = _before_shot(), element_at(x, y)
+    if (no := _pressed_already(x, y, el)) is not None:
+        return no
     picture = _grab_sig() if fastpc.on() else None
     uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
-    done = _finish("click", _do_click(x, y, button, double), before=before, check=True, retry=_safe_retry(x, y, button, double, el),
-                   picture=picture, titled=titled, uia_before=uia_before)
+    done = _finish("click", _do_click(x, y, button, double), before=before, check=True, picture=picture, titled=titled, uia_before=uia_before)
+    _note_press(x, y, el, done)
     label = el[3] if el else ""
     if re.search(r"\b(send|post|delete|remove|close)\b", label, re.I):
         res.of(done).once = True  # the same click again for this request is not made
@@ -720,22 +714,35 @@ def _save_left_open(done, label: str):
     return done
 
 
-# Only things that OPEN something are clicked a second time. A button can do its job twice (a Calculator key, "Add", "+1"), and the benchmark
-# on a real Windows machine caught exactly that: every Calculator digit was typed twice because the key changes nothing in the screen list.
-RETRY_KINDS = ("hyperlink", "link", "tab item", "menu item", "list item", "tree item")
+# ---------- never the same press twice by himself ----------
+_ASKS_TWICE = re.compile(r"\b(?:again|twice|double|(?:two|three|\d+) times|keep (?:click|press)\w*)\b", re.I)
+SAME_SPOT = 12  # pixels
 
 
-def _safe_retry(x, y, button, double, el):
-    """A function that clicks the same spot once more, or None when a second click could do harm (toggles, double clicks, buttons, anything risky)."""
-    if el is None or double or button != "left" or "toggle" in el[4] or el[2] not in RETRY_KINDS or _click_risk(x, y, button, double) is not None:
+def _unseen_press(x, y, el):
+    """The earlier press of this thing, in this request, whose result was never seen."""
+    name = (el[3] if el else "").strip().lower()
+    for px, py, pressed in getattr(confirm.current(), "unseen_presses", ()):
+        if (abs(px - x) <= SAME_SPOT and abs(py - y) <= SAME_SPOT) or (name and name == pressed and abs(px - x) + abs(py - y) <= 80):
+            return name or "that spot"
+    return None
+
+
+def _pressed_already(x, y, el):
+    """A refusal when he would press again, by himself, what was pressed with no visible result (29 December: two Launches)."""
+    what = _unseen_press(x, y, el)
+    if what is None or _ASKS_TWICE.search(_asked_words()):
         return None
+    return res.unconfirmed(f"I already pressed {what!r} and saw no result, so I did NOT press it again. Look for another sign (pc_look); if there "
+                           "is none, tell the user: pressed, result not seen.", "no_change", say="I pressed it once, but I can't see a result.")
 
-    def again():
-        now = element_at(x, y)
-        if now is None or now[3] != el[3]:  # the page moved on: do not click blind
-            return res.failed("PC control failed: the target moved", "pc")
-        return _call("Click", {"loc": [int(x), int(y)], "button": "left", "clicks": 1})
-    return again
+
+def _note_press(x, y, el, done):
+    request = confirm.current()
+    if res.of(done).reason == "no_change":
+        request.unseen_presses = [*getattr(request, "unseen_presses", ()), (int(x), int(y), (el[3] if el else "").strip().lower())]
+    elif res.of(done).status == res.OK:
+        request.unseen_presses = []  # the screen moved on: a later press is a new one
 
 
 def _do_click(x, y, button="left", double=False) -> str:
@@ -1988,14 +1995,13 @@ def _run_steps(steps, parsed):
         done.append(f"{i} {steps[i - 1].strip()[:40]}")
     changing = [(k, a) for k, a in parsed if k in ("click", "doubleclick", "rightclick", "type", "press") and not (k == "press" and _norm_keys(a["keys"]) in _NO_VISIBLE_CHANGE)]
     typed = next((a["text"] for k, a in reversed(parsed) if k == "type"), "")
-    retry = _safe_retry(clicked[0], clicked[1], "left", False, element_at(clicked[0], clicked[1])) if clicked else None
     report = f"All {len(parsed)} steps done: " + "; ".join(done) + "."
     if unsure:
         said = f"I did the steps, but {unsure}"
         outcome = res.partial(f"{report} But {unsure} Do not say it is saved or checked.", "save_unproved", say=said)
     else:
         outcome = res.ok(report, "each step was sent")
-    finished = _finish("batch screen", outcome, before=before_batch, typed=typed, retry=retry, check=bool(changing))
+    finished = _finish("batch screen", outcome, before=before_batch, typed=typed, check=bool(changing))
     finished = _save_left_open(finished, next((a["name"] for k, a in parsed if k == "click" and claims.is_save_button(a["name"])), ""))
     if saved:
         res.of(finished).save_step = True
@@ -2015,6 +2021,8 @@ def _step_type(found, text):
 
 
 def _step_click(found, button="left", double=False):
+    if (no := _pressed_already(found[0], found[1], element_at(found[0], found[1]))) is not None:
+        return no
     x, y = found[0], found[1]
     if _in_calculator(found):
         return res.refused(USE_KEYBOARD, "not_allowed")

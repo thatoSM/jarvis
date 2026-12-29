@@ -70,6 +70,15 @@ class SoundInGames(Base):
         localcmd.try_local("auto quiet on")
         self.assertTrue(quiet.hold_unasked())
 
+    def test_the_old_games_off_keeps_calls_quiet(self):
+        quiet._save(auto=False)  # data/quiet.json after "Turn off quiet in games" at 16:02:43 on the old code
+        self.assertFalse(quiet.hold_unasked())
+        with mock.patch.object(quiet, "in_call", return_value=True):
+            self.assertEqual(quiet.reason(), "you are in a call")
+        localcmd.try_local("quiet in games on")
+        self.assertTrue(quiet.quiet_in_calls())
+        self.assertTrue(quiet.hold_unasked())
+
     def test_calls_and_quiet_hours_as_before(self):
         with mock.patch.object(quiet, "in_call", return_value=True):
             self.assertTrue(quiet.muted())
