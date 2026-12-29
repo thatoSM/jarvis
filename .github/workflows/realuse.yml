@@ -46,7 +46,8 @@ jobs:
           fi
           set_name="${SET:-$(sed -n 's/^set=//p' .github/realuse.txt)}"
           ref="${REF:-$([ '${{ github.event_name }}' = workflow_dispatch ] || sed -n 's/^ref=//p' .github/realuse.txt)}"
-          if [ "$set_name" = full ]; then groups='["apps","notepad","risky","tabs","web","sight","talk","video","older","new"]'
+          # "today" is counted apart from the other ten groups, so their score stays comparable with earlier runs
+          if [ "$set_name" = full ]; then groups='["apps","notepad","risky","tabs","web","sight","talk","video","older","new","today"]'
           elif [ "$set_name" = short ]; then groups='["notepad","tabs","talk"]'
           else groups="$(printf '%s' "$set_name" | jq -Rc 'split(",")')"; fi  # group names, comma between: only those
           echo "groups=$groups" >> "$GITHUB_OUTPUT"
@@ -97,7 +98,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File .\setup.ps1
           Remove-Item .env
       - name: Stockfish, as on his PC
-        if: matrix.group == 'sight' || matrix.group == 'older'
+        if: matrix.group == 'sight' || matrix.group == 'older' || matrix.group == 'today'
         shell: powershell
         run: |
           "yes" | .\venv\Scripts\python.exe -m jarvis.chess_setup

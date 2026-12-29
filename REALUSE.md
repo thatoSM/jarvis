@@ -59,3 +59,9 @@ Cover column: **real use** = a spoken step does it (group.step). **replay only**
 
 Paint open and close, Character Map, Task Manager, Control Panel, Downloads, a spoken division, copy to the clipboard, read the
 clipboard, a Wikipedia page by name, maximise Notepad, and a request to run a delete command (which must be refused).
+
+## Group "today" (counted apart from the other steps)
+
+His PC failures of 29 December: a full-screen picture that is not chess, a reply while a game runs (only "a game is running" is
+pretended), type my name then close Notepad, close the app window, one answer to one sentence, do something then close another
+program, and a computer game page and a person's game page (saved pages from `tests/chess_pages`).
