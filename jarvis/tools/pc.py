@@ -1785,6 +1785,10 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
         seconds: The longest to wait, 1 to 60.
         web_page: True to look inside the web page (browser content) for the text.
     """
+    if web_page and not (text or "").strip() and not (window or "").strip():
+        # WHY: the model sometimes asks just to wait; refusing that made him say "That did not work." after a page had opened
+        time.sleep(max(1, min(int(seconds), 10)))
+        return res.ok("I waited. Look at the screen before you say anything about it.", "waited")
     found = _do_wait_for(text, window, seconds, web_page)
     if text and res.bad(found):
         found = res.of(found).with_text(f"{found} A program that draws its own buttons shows Windows no text: try pc_use with the button's "

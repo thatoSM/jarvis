@@ -1,2 +1,2 @@
-set=web,older
+set=short
 ref=

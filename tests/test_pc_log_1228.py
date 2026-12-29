@@ -142,5 +142,15 @@ class NoWebcam(unittest.TestCase):
         self.assertIn("I found no webcam I could open. Is it plugged in", Path("jarvis/camera.py").read_text(encoding="utf-8"))
 
 
+class JustWaiting(unittest.TestCase):
+    def test_a_wait_with_nothing_named_is_not_a_failure(self):
+        from jarvis import result as res
+        from jarvis.tools import pc
+        with mock.patch.object(pc.time, "sleep") as sleep:
+            done = res.of(pc.pc_wait_for(seconds=5, web_page=True))
+        self.assertEqual(done.status, res.OK)
+        sleep.assert_called_once_with(5)
+
+
 if __name__ == "__main__":
     unittest.main()
