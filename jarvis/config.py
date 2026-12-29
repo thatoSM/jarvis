@@ -325,7 +325,8 @@ LOCAL_PC_PROMPT = (" Start apps and the browser with open_app. You cannot look a
 
 
 CHESS_PROMPT = (" Choose the right tool yourself and never ask the user how. A chess position: call stockfish, never judge a move yourself, no help "
-                "in a game against a real person. 'Look' and 'watch' mean the screen unless they say camera.")
+                "in a game against a real person. 'Who is winning', 'matchup' or 'a good move' about anything else is not chess: look at the screen. "
+                "'Look' and 'watch' mean the screen unless they say camera.")
 
 
 # last in the instructions: a small model puts the thing right and forgets to learn from it when this stands further up
