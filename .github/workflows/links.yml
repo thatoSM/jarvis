@@ -1,0 +1,31 @@
+name: Open a link by name
+
+# pc_open_link on real Windows and Edge: saved pages and a real channel page. No model, no key, no quota.
+on:
+  pull_request:
+    paths:
+      - "jarvis/tools/links.py"
+      - "jarvis/uia.py"
+      - "tests/windows_links.py"
+      - ".github/workflows/links.yml"
+
+concurrency:
+  group: links-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    name: open a link by name
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: pip install -r requirements-ci.txt
+      - run: python tests/windows_links.py
+        env:
+          PYTHONIOENCODING: "utf-8"

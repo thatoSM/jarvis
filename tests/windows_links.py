@@ -1,0 +1,76 @@
+"""pc_open_link on real Windows and real Edge, with no model: saved pages first, then a real channel page.
+
+    python tests/windows_links.py"""
+import functools
+import http.server
+import re
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from jarvis import config, sight  # noqa: E402
+from jarvis import result as res  # noqa: E402
+from jarvis.tools import apps, links  # noqa: E402
+
+config.PC_CONTROL = True
+
+
+def serve(folder) -> str:
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
+    handler.log_message = lambda *a: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def show(address):
+    assert apps._start_browser(address), "Edge would not start"
+    time.sleep(6)
+    print("in front:", sight.foreground_title()[:90], flush=True)
+
+
+def check(label, done, want):
+    done = res.of(done)
+    title = sight.foreground_title()
+    good = done.status == res.OK and want.lower() in title.lower()
+    print(f"{'PASS' if good else 'FAIL'}  {label}: {done.status}; in front {title[:80]!r}; {str(done)[:160]}", flush=True)
+    return good
+
+
+def saved_pages() -> list:
+    folder = tempfile.mkdtemp()
+    names = ("Newest film about otters", "Older film about bridges", "Oldest film about kites")
+    rows = "".join(f'<p><a href="watch{i}.html"><img alt="" width="80" height="40"></a> <a href="watch{i}.html">{n}</a></p>' for i, n in enumerate(names))
+    Path(folder, "list.html").write_text(f"<title>The channel list</title><a href='list.html'>Home</a>{rows}", encoding="utf-8")
+    for i, name in enumerate(names):
+        Path(folder, f"watch{i}.html").write_text(f"<title>{name} - Films</title><h1>{name}</h1>", encoding="utf-8")
+    base = serve(folder)
+    show(base + "/list.html")
+    first = check("saved page, first in the list", links.pc_open_link(number=1, address_has="watch"), names[0])
+    show(base + "/list.html")
+    return [first, check("saved page, by name", links.pc_open_link(name="bridges"), names[1])]
+
+
+def real_page(channel="Sidemen") -> list:
+    plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    page = urllib.request.urlopen(f"https://www.youtube.com/@{channel}", timeout=20).read().decode("utf-8", "replace")
+    ident = re.search(r'(?:channel_id=|"channelId":"|"externalId":")(UC[\w-]{22})', page)[1]
+    feed = urllib.request.urlopen(f"https://www.youtube.com/feeds/videos.xml?channel_id={ident}", timeout=20).read().decode("utf-8")
+    newest = [t.replace("&amp;", "&") for t in re.findall(r"<entry>.*?<title>(.*?)</title>", feed, re.S)][:3]
+    show(f"https://www.youtube.com/@{channel}/videos")
+    done = res.of(links.pc_open_link(number=1, address_has="watch"))
+    time.sleep(3)
+    title = sight.foreground_title()
+    good = done.status == res.OK and any(plain(t)[:25] in plain(title) for t in newest)
+    print(f"{'PASS' if good else 'FAIL'}  real channel page, newest video: {done.status}; in front {title[:80]!r}; newest {newest[:1]}; {str(done)[:300]}")
+    return [good]
+
+
+if __name__ == "__main__":
+    results = saved_pages() + real_page()
+    sys.exit(0 if all(results) else 1)

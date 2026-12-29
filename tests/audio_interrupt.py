@@ -83,6 +83,27 @@ def talk_over(you, video, rng):
     return results
 
 
+def video_at_a_question(video, rng):
+    """A video talks during and after a question, as loud as you: nothing of it may count as yes."""
+    from jarvis.stt import Transcriber
+    stt = Transcriber()
+    theirs = ("Welcome back to the channel, today we are going to try something new.",
+              "Yesterday the match ended two goals to one after a late penalty.", "Subscribe for more videos every single week.")
+    passed = 0
+    for _ in range(TRIALS):
+        film = video(rng.choice(theirs), YOU_LEVEL * rng.uniform(0.8, 1.2))
+        speaker = Speaker(2.5)
+        stream = Stream(add(noise(14, rng.np), film, rng.uniform(0.5, 3.0)), speaker)
+        gain = AutoGain(block_seconds=bargein.FRAME_SECONDS)
+
+        def lifted(frame, gain=gain):
+            return gain.apply(np.clip(frame * 32768, -32768, 32767).astype(np.int16)).astype(np.float32) / 32768.0
+        frames, _over = answer.record(stream, speaker, SileroVAD(RATE), lambda: None, True, 10.0, lifted)
+        heard = stt.transcribe_answer(np.concatenate([lifted(f) for f in frames])) if frames else ""
+        passed += confirm.meaning("Close notepad? Shall I?", heard) is not True
+    return {"a video does not answer the question": passed}
+
+
 class Speaker:
     """He asks the question for `seconds`; with a headset none of it reaches the microphone."""
 
@@ -136,7 +157,7 @@ def main():
     rng = random.Random(28)
     rng.np = np.random.default_rng(28)
     you, video = voice("en_GB-alan-medium"), voice("en_US-ryan-medium")
-    results = {**talk_over(you, video, rng), **first_yes(you, rng)}
+    results = {**talk_over(you, video, rng), **first_yes(you, rng), **video_at_a_question(video, rng)}
     for name, passed in results.items():
         print(f"{'PASS' if passed >= PASS else 'FAIL'}  {name}: {passed} of {TRIALS}", flush=True)
     return 0 if all(p >= PASS for p in results.values()) else 1

@@ -1,0 +1,80 @@
+"""pc_open_link: the page's real links, chosen by name or place, and checked afterwards. No Windows: the links are given."""
+import unittest
+from unittest import mock
+
+from jarvis import claims, config, sight, uia, winfocus
+from jarvis import result as res
+from jarvis.tools import apps, links, pc
+
+PAGE = "Videos - YouTube - Microsoft\u200b Edge"
+LINKS = [{"i": 0, "name": "Home", "url": "https://www.youtube.com/"},
+         {"i": 1, "name": "12:01", "url": "https://www.youtube.com/watch?v=aaa&pp=x"},
+         {"i": 2, "name": "SIDE AWARDS 12 minutes", "url": "https://www.youtube.com/watch?v=aaa"},
+         {"i": 3, "name": "Older film", "url": "https://www.youtube.com/watch?v=bbb"},
+         {"i": 4, "name": "Delete account", "url": "https://example.com/delete"}]
+
+
+class OpenLink(unittest.TestCase):
+    def setUp(self):
+        self.title, self.followed, self.started = PAGE, [], []
+        self.works = True
+        for target, name, value in ((sight, "foreground_title", lambda: self.title), (winfocus, "front", lambda: 1),
+                                    (uia, "links", lambda h: {"url": "https://www.youtube.com/@x/videos", "links": LINKS}),
+                                    (uia, "follow", self.follow), (apps, "_start_browser", self.start), (links, "SETTLE", 0.0)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def follow(self, handle, index):
+        self.followed.append(index)
+        if self.works:
+            self.title = "SIDE AWARDS - YouTube - Microsoft\u200b Edge"
+        return True
+
+    def start(self, url):
+        self.started.append(url)
+        return True
+
+    def test_the_first_video_is_opened_and_proven_by_the_page_in_front(self):
+        done = res.of(links.pc_open_link(number=1, address_has="watch"))
+        self.assertEqual((done.status, done.checked), (res.OK, "the page in front is the chosen one"))
+        self.assertEqual(self.followed, [2])  # the picture and the title go to one place: one entry
+        self.assertEqual(self.started, [])
+
+    def test_nothing_opened_means_the_address_is_tried_and_then_it_is_said(self):
+        self.works = False
+        done = res.of(links.pc_open_link(name="older film"))
+        self.assertEqual(done.status, res.UNCONFIRMED)
+        self.assertEqual(self.started, ["https://www.youtube.com/watch?v=bbb"])
+        self.assertIn("Do not say it is open", str(done))
+
+    def test_a_list_is_only_a_look(self):
+        done = res.of(links.pc_open_link())
+        self.assertIn("2. SIDE AWARDS", str(done))
+        self.assertEqual(done.checked, "read the links")
+
+    def test_a_risky_link_and_no_web_page_are_refused(self):
+        self.assertEqual(res.of(links.pc_open_link(name="delete account")).status, res.REFUSED)
+        self.title = "Untitled - Notepad"
+        self.assertEqual(res.of(links.pc_open_link(number=1)).status, res.FAILED)
+
+    def test_he_is_given_the_tool_and_told_when_to_use_it(self):
+        self.assertIn(links.pc_open_link, pc.PC_TOOLS)
+        self.assertIn("pc_open_link", config.PC_PROMPT)
+
+    def test_a_step_cannot_click_numbers(self):
+        with self.assertRaises(ValueError):
+            pc._parse_step("click 213, 396")
+
+    def test_choosing_their_video_counts_only_with_the_page_proven(self):
+        said = "I have selected their most recent video."
+        proven = links.pc_open_link(number=1, address_has="watch")
+        req = mock.Mock(results=[("pc_open_link", res.of(proven))], words="open their newest video")
+        with mock.patch.object(claims.winapi, "sound_playing", lambda: False):
+            self.assertEqual(claims.unproven(req, said), "")
+            self.assertEqual(claims.unproven(req, "The video is now playing."), "play")
+            self.assertEqual(claims.unproven(mock.Mock(results=[], words=""), said), "play")
+
+
+if __name__ == "__main__":
+    unittest.main()

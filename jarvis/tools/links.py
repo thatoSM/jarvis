@@ -1,0 +1,109 @@
+"""Open a link on the web page in front by its words or its place in the list, then check that page is really in front.
+
+WHY (29 December): with no name to go by, the model clicked guessed spots, landed on another page and said it was done."""
+import re
+import time
+from urllib.parse import parse_qs, urlsplit
+
+from .. import myrules, sight, uia, winfocus
+from .. import result as res
+
+SHOWN = 40
+SETTLE = 6.0  # the longest a page gets to arrive
+_BROWSER_TAIL = re.compile(r"(?: and \d+ more pages?)?(?:\s+-\s+(?:personal|work|profile \d+))?\s+-\s+(?:google chrome|microsoft\u200b? edge|brave|mozilla firefox|opera)$", re.I)
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", (text or "").casefold()).split())
+
+
+def _key(url: str) -> str:
+    """An address as far as "is it the same page" goes: no www, no tracking, but the video or article number."""
+    parts = urlsplit(url if "://" in (url or "") else "https://" + (url or ""))
+    ident = parse_qs(parts.query)
+    kept = "".join(f"&{k}={ident[k][0]}" for k in ("v", "q", "id", "p") if k in ident)
+    return parts.netloc.lower().removeprefix("www.") + parts.path.rstrip("/") + kept
+
+
+def _web(found) -> list:
+    """The page's links, one per address (the longest words win: a picture and its title often go to the same place)."""
+    rows, at = [], {}
+    for link in (found or {}).get("links") or []:
+        url, name = str(link.get("url") or ""), " ".join(str(link.get("name") or "").split())
+        if not re.match(r"https?://", url, re.I) or not name:
+            continue
+        key = _key(url)
+        if key in at:
+            if len(name) > len(rows[at[key]]["name"]):
+                rows[at[key]].update(name=name, i=link["i"])
+            continue
+        at[key] = len(rows)
+        rows.append({"i": link["i"], "name": name, "url": url})
+    return rows
+
+
+def _listed(rows) -> str:
+    return "\n".join(f"{n}. {r['name'][:100]}  ({urlsplit(r['url']).path[:60]})" for n, r in enumerate(rows[:SHOWN], 1))
+
+
+def _there(handle, link) -> str:
+    """The title of the page in front when it is the chosen one, else ""."""
+    end = time.monotonic() + SETTLE
+    wanted = _plain(link["name"])
+    while True:
+        title = _BROWSER_TAIL.sub("", sight.foreground_title() or "")
+        stem = _plain(re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0])  # "Film name - YouTube" -> "film name"
+        if len(stem) >= 4 and (stem[:40] in wanted or wanted[:40] in _plain(title)):
+            return title
+        here = (uia.links(handle) or {}).get("url")
+        if here and _key(here) == _key(link["url"]):
+            return title or here
+        if time.monotonic() >= end:
+            return ""
+        time.sleep(0.5)
+
+
+def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
+    """Open a link, video or result on the web page in front, by words or list number, and check it opened. Nothing given: list them.
+
+    Args:
+        name: Words on the link.
+        number: Place in the list, 1 = first (newest first on channels).
+        address_has: Part of the address, e.g. "watch".
+    """
+    front = sight.foreground_title() or ""
+    if not winfocus.is_browser(front):
+        return res.failed("There is no web page in front. Open the page first with open_website.", "wrong_window",
+                          say="There is no web page in front.")
+    handle = winfocus.front()
+    rows = _web(uia.links(handle))
+    if not rows:
+        return res.failed("Windows showed me no links on this page. Use pc_look and click by name.", "not_found", say="I could not read the page's links.")
+    if address_has:
+        rows = [r for r in rows if address_has.casefold() in r["url"].casefold()] or []
+    words = _plain(name).split()
+    if words:
+        rows = [r for r in rows if all(w in _plain(r["name"] + " " + r["url"]) for w in words)]
+        exact = [r for r in rows if _plain(r["name"]) == " ".join(words)]
+        rows = exact[:1] or rows
+    if not rows:
+        return res.failed("No link on this page matches that. Call pc_open_link with nothing to see them all.", "not_found", say="I could not find that link.")
+    number = int(number or 0)
+    if not number and not (words and len(rows) == 1):
+        return res.ok(f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number.", "read the links", say="I read the page's links.")
+    if number > len(rows) or number < 0:
+        return res.failed(f"There are only {len(rows)} such links.\n{_listed(rows)}", "not_found", say="I could not find that link.")
+    link = rows[number - 1] if number else rows[0]
+    if len(link["name"].split()) <= 5 and (risk := myrules.asks_for(link["name"])):
+        return res.refused(f"'{link['name'][:60]}' would {risk}: use pc_look and pc_click on it, which asks first.", "asks_first",
+                           say="That one needs your yes, so I did not open it.")
+    title = uia.follow(handle, link["i"]) and _there(handle, link)
+    if not title:  # one other way: its address
+        from . import apps
+        title = apps._start_browser(link["url"]) and _there(winfocus.front(), link)
+    if title:
+        line = f"Opened {link['name'][:80]}."
+        return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'.", "the page in front is the chosen one", say=line)
+    now = _BROWSER_TAIL.sub("", sight.foreground_title() or "")[:80]
+    return res.unconfirmed(f"I tried two ways to open '{link['name'][:80]}', but the page in front is '{now}'. Do not say it is open.", "not_there",
+                           say=f"I could not open it. What is open is {now}.")

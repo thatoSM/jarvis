@@ -71,7 +71,7 @@ def _later(sentence: str, ran: set) -> bool:
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
 # what each thing he says he did can have been done with
 _HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "pc_steps", "system_action"},
-        "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
+        "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_open_link", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
         "typ": {"pc_type", "pc_type_window", "pc_use", "pc_steps", "web_type"}, "click": {"pc_click", "pc_use", "pc_steps", "web_click"},
         "press": {"pc_press", "pc_click", "pc_steps", "web_press"}}
 
@@ -105,6 +105,8 @@ def _acts(req) -> list:
     """(tool, status) of everything that was tried this turn, a save step also under its own name."""
     out = []
     for name, r in (req.results if req is not None else ()):
+        if name == "pc_open_link" and getattr(r, "checked", "") == "read the links":
+            continue  # only read the list
         if name in _LOOKING - _MEMORY:  # a memory tool looks like a read to the rest, but it does save a note
             continue
         out.append((name, r.status))
@@ -138,6 +140,9 @@ def unproven(req, text: str, words: str = "") -> str:
         if _later(sentence, here):
             return "later"
         playing = _PLAYING.search(sentence)
+        if playing and "playing" not in playing[0].lower() and "play" not in playing[0].lower() and any(
+                n == "pc_open_link" and getattr(r, "checked", "") == "the page in front is the chosen one" for n, r in (req.results if req is not None else ())):
+            playing = None  # "I selected their newest video": the page in front proves it; that it is playing would still need sound
         if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
             if not winapi.sound_playing():
                 return "play"

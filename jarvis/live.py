@@ -1033,12 +1033,12 @@ class LiveSession:
         if self._source_factory:
             source = self._source_factory(mic, lambda: muted() or talking())
         else:
-            # WHY: without your voiceprint any voice could stop him (a video did, 14 times on 27 December). With headphones only
-            # a voice as loud as yours counts; TALK_OVER=1 lets any voice, TALK_OVER=0 keeps the mic shut while he talks
-            headset = not config.TALK_OVER_OFF and echomod.headphones()
-            echo = self._echo(say) if gate is not None or headset else None
+            # WHY: without your voiceprint any voice could stop him (a video did, 14 times on 27 December), so the mic is shut
+            # while he talks. With headphones you can ask for it: TALK_OVER=mine (a voice as loud as yours) or =1 (any voice)
+            asked = (config.TALK_OVER or config.TALK_OVER_MINE) and echomod.headphones()
+            echo = self._echo(say) if gate is not None or asked else None
             if echo is not None and gate is None:
-                echo.own_only = not config.TALK_OVER
+                echo.own_only = config.TALK_OVER_MINE
             convo.headphones = getattr(echo, "headphones", False)
             player.on_sound = echo.played if echo is not None else None
             source = MicSource(mic, muted, talking=talking, echo=echo)

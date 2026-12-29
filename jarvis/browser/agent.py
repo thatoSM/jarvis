@@ -355,8 +355,8 @@ def web_task(task: str) -> str:
         return res.partial("NOT PLAYING: the video page is not open and playing. Do not say it is playing; say that it is not.",
                            "not_playing_yet", say="I got to the page, but the video is not playing.")
     if not ok and sentence == NO_MODEL:
-        return res.failed("The web agent cannot run: " + NO_MODEL + ". Do the job yourself in your own window with web_open, web_find and "
-                          "web_click, by the names of things, without asking the user to do any step; say plainly if you cannot.", "no_model", say=f"I could not do that: {NO_MODEL}.")
+        return res.failed("The web agent cannot run: " + NO_MODEL + ". Do the job yourself: something to show or play goes through open_website "
+                          "and then pc_open_link; otherwise your own window with web_open, web_find and web_click, by the names of things, without asking the user to do any step; say plainly if you cannot.", "no_model", say=f"I could not do that: {NO_MODEL}.")
     if not ok:
         return res.failed(f"The job failed. Tell the user plainly that it failed: {sentence}. Anything from your own knowledge must start with 'From memory'.", "task_failed", "the model's report",
                           f"I could not do that. {sentence}"[:300])

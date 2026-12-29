@@ -69,6 +69,30 @@ if ($Ask -eq 'serve') {
   }
   exit 0
 }
+if ($Ask -eq 'links' -or $Ask -eq 'follow') {
+  # the web page's real links: their words and their addresses, in the order the page lists them
+  $doc = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)))
+  if (-not $doc) { exit 0 }
+  $all = Find $doc $A::ControlTypeProperty ([System.Windows.Automation.ControlType]::Hyperlink)
+  if ($Ask -eq 'follow') {
+    if ($Index -ge 0 -and $Index -lt $all.Count) {
+      $all[$Index].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+      ConvertTo-Json -Compress @{ followed = $true }
+    }
+    exit 0
+  }
+  $found = @()
+  for ($i = 0; $i -lt $all.Count -and $i -lt 600; $i++) {
+    $p = $null
+    if (-not $all[$i].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { continue }
+    $found += @{ i = $i; name = "$($all[$i].Current.Name)"; url = "$($p.Current.Value)" }
+  }
+  $here = ''
+  $p = $null
+  if ($doc.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $here = "$($p.Current.Value)" }
+  ConvertTo-Json -Compress -Depth 3 @{ url = $here; links = @($found) }
+  exit 0
+}
 if ($Ask -eq 'textarea') {
   # the editor on screen (a hidden tab's editor is off screen): put the cursor in it and read it
   foreach ($type in @([System.Windows.Automation.ControlType]::Document, [System.Windows.Automation.ControlType]::Edit)) {
@@ -214,6 +238,16 @@ class PageReader:
     def close(self):
         with self._lock:
             self._close()
+
+
+def links(handle):
+    """{"url": the page's address, "links": [{"i", "name", "url"}]} of the web page in the window, or None."""
+    return _ask("links", handle, timeout=20)
+
+
+def follow(handle, index: int) -> bool:
+    """Press the page's own link number `index` of the last links()."""
+    return bool((_ask("follow", handle, index) or {}).get("followed"))
 
 
 def text_area(handle):

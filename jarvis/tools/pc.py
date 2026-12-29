@@ -605,6 +605,9 @@ def _click_precheck(x, y, button="left", double=False):
     if err := look_again():
         return res.failed(err + " I did not click.", "no_screen")
     now = element_at(x, y)
+    if seen is None and now is None and _guessed_on_a_page():
+        return res.failed("I did not click: nothing named is at that spot, and this page has named links. Use pc_open_link (by words or number), "
+                          "or pc_look and click something by name.", "guessed_spot", say="I did not click a spot I could not name.")
     if seen is not None and (now is None or now[3] != seen[3]):
         if moved := _moved_to(seen):  # never clicked for you: the model must ask for the new spot, so every check runs again
             return res.failed(f"'{seen[3]}' moved, so I did not click. It is now at {moved[0]}, {moved[1]}: call pc_click there if it is still what you want.",
@@ -613,6 +616,11 @@ def _click_precheck(x, y, button="left", double=False):
                           "Use pc_look and pick the target again.", "screen_changed", say="The screen changed, so I did not click.")
     _judged[(int(x), int(y))] = (now[3] if now else None, time.monotonic())
     return None
+
+
+def _guessed_on_a_page() -> bool:
+    """A web page is in front and Windows can list its links, so no spot needs to be guessed."""
+    return winfocus.is_browser(sight.foreground_title() or "") and bool((uia.links(winfocus.front()) or {}).get("links"))
 
 
 def _still_there(el, x, y) -> bool:
@@ -1822,6 +1830,8 @@ def _parse_step(line) -> tuple:
         return kind, {"window": window.strip(), "text": text.removeprefix(" ")}
     if kind == "press" and rest.strip():
         return kind, {"keys": rest.strip()}
+    if kind in ("click", "doubleclick", "rightclick") and re.fullmatch(r"\(?\s*\d+\s*[, x]\s*\d+\s*\)?", rest.strip()):
+        raise ValueError("a step clicks by name, not by numbers: give the words on it, or use pc_open_link for a link")
     if kind in ("click", "doubleclick", "rightclick") and rest.strip():
         return kind, {"name": rest.strip().strip("'\"")}
     if kind.rstrip(":") == "type":
@@ -2128,8 +2138,9 @@ def pc_use(control: str, text: str = "") -> str:
 
 
 from .tabs import pc_tabs  # noqa: E402  (at the end: tabs.py uses the helpers above)
+from .links import pc_open_link  # noqa: E402
 
 PC_TOOLS = [pc_look, pc_read_screen, aimed(pc_use), aimed(pc_click), aimed(pc_type), pc_type_window, pc_save_as, aimed(pc_press), aimed(pc_close_tab),
-            aimed(pc_tabs), aimed(pc_scroll), pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
+            aimed(pc_tabs), aimed(pc_scroll), pc_open_link, pc_wait_for, aimed(pc_steps), pc_wait, pc_point, pc_show_me_how]
 # The Windows-MCP tools these wrappers call. The Windows CI checks that the server still has every one of them.
 SERVER_TOOLS_USED = ["Snapshot", "Click", "Type", "Shortcut", "Scroll", "Wait", "WaitFor"]
