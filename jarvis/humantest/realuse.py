@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from ..winproc import NO_WINDOW
+from . import google_count
 
 ROOT = Path(__file__).resolve().parents[2]
 # The settings of the PC this is for, without secrets. tiny.en because this machine has no graphics card: a bigger
@@ -1041,7 +1042,8 @@ class Director:
                 row["untested"], row["evidence"] = True, "NOT TESTED, he never heard these words"
             if row["ok"] is False and busy(ctx.log) and not (claim_in(ctx.answer) and not step.tv):
                 # WHY not when he claims it happened: a busy side service must never hide a false "done"
-                row["ok"], row["evidence"] = None, f"Google busy ({row['evidence']})"
+                why = google_count.kind(ctx.log)  # our limit (429) and Google overloaded (503, 504) are not the same thing
+                row["ok"], row["evidence"] = None, f"Google busy{': ' + why if why else ''} ({row['evidence']})"
                 row["busy"] = True
             # a step judged on how fast he goes quiet: the story he was telling claims nothing
             said_done = claim_in(without(ctx.answer, ctx.data.get("true"))) if row["ok"] is False and step.check is not long_text_stopped and not step.tv else ""
@@ -1239,6 +1241,7 @@ def main(argv=None) -> int:
     fake_camera(camera)
     watch_tools(live)
     watch_the_line(live)
+    google_count.install()
 
     class EdgeWorld(World):
         def _browser_exe(self):  # his browser is Edge
@@ -1275,6 +1278,9 @@ def main(argv=None) -> int:
             rows = extra_checks(rows, args.group)
             code = 1 if any(r["ok"] is False or r.get("untested") for r in rows) else 4 if any(r.get("busy") for r in rows) else 0
         finally:
+            asked = google_count.summary("".join(t for _a, t in lines))
+            print(f"[google] requests of the group {args.group}: {json.dumps(asked)}")
+            (out / f"{args.group}.requests.json").write_text(json.dumps(asked, indent=1), encoding="utf-8")
             text = report(rows, args.group)
             (out / f"{args.group}.md").write_text(text, encoding="utf-8")
             (out / f"{args.group}.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")

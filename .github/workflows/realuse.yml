@@ -5,12 +5,9 @@ name: Real use
 # What to run is in .github/realuse.txt: set=short, full, or group names with commas (sight,apps), ref= older code to take Jarvis from (empty = this branch).
 # The key is the repository secret GEMINI_API_KEY. Without it the run says NOT RUN and fails: it never passes.
 # Never use pull_request_target or a self-hosted runner here: this repository is public.
+# WHY no pull_request trigger (29 December): every push started a real run and used up the free limit. It is started by hand now,
+# with only the groups a change touches; "full" only when those pass, and never two runs at once.
 on:
-  pull_request:
-    paths:
-      - "jarvis/**"
-      - ".github/workflows/realuse.yml"
-      - ".github/realuse.txt"
   workflow_dispatch:
     inputs:
       set:
@@ -25,7 +22,7 @@ on:
 
 concurrency:
   group: realuse-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # a full run that is going is never cut off by the next one
 
 jobs:
   plan:
