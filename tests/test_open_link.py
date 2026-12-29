@@ -102,5 +102,17 @@ class OpenLink(unittest.TestCase):
         self.assertEqual(claims.unproven(req, "I have opened it."), "act")
 
 
+class ShownWhereYouCanSee(unittest.TestCase):
+    def test_a_video_asked_for_opens_in_your_own_browser(self):
+        from jarvis import confirm
+        from jarvis.browser import agent, engine, tools
+        confirm.begin_turn("Put on their newest video on YouTube.")
+        with mock.patch.object(apps, "open_website", return_value="opened in yours") as yours, \
+                mock.patch.object(engine, "is_hidden", lambda: False):
+            self.assertIn("opened in yours", str(tools.web_open("https://www.youtube.com/@x/videos")))
+            self.assertIn("open_website", str(agent.web_task("Put on their newest video on YouTube")))
+        yours.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

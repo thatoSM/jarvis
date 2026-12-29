@@ -159,6 +159,9 @@ def web_open(address: str) -> str:
     url, refusal = guard.web_address(address)
     if refusal:
         return refusal
+    if guard.for_your_eyes(confirm.current().words) and not engine.is_hidden():
+        from ..tools import apps  # WHY: in this window nobody can see it, and it was then reported as open (29 December)
+        return apps.open_website(url)
     def go(page):
         response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
         engine.settle(page)

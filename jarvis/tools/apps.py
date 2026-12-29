@@ -361,8 +361,9 @@ def open_website(url: str) -> str:
     words = intent.heard() or request.words or ""
     if "youtube.com" in url.lower() and "/watch" not in url and re.search(r"\b(play|put on|watch)\b", words, re.I):
         # WHY not "ok": he opened a channel's list of videos and said the newest one was on
-        return res.partial(f"Opened {url.strip()}. NOT DONE: this is a list of videos, not the video, and nothing is playing. Now call pc_look, "
-                           "click the title of the video asked for (the newest is the first one), and check that its page opened.",
+        return res.partial(f"Opened {url.strip()}. NOT DONE: this is a list of videos, not the video, and nothing is playing. Open the one asked for with "
+                           "pc_open_link. The newest or latest is the first on the page that lists them by date (a channel's /videos page, "
+                           "not its front page): open_website that, then pc_open_link(number=1, address_has='watch').",
                            "not_playing_yet", say="The page is open, but the video is not playing yet.")
     return res.ok(f"Opened {url.strip()} in the user's normal browser. It may not be in the same window as any page they mentioned, "
                   "so never say alongside, next to or beside. Wait a moment, then use pc_look.",
