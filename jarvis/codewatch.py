@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from . import config, identity, status
+from . import config, identity, quiet, status
 from .winproc import NO_WINDOW
 
 RESTART_EXIT = 75  # "restart me": the tray supervisor (autostart.py) starts a new Jarvis at once, without counting a crash
@@ -152,7 +152,7 @@ def start(speaker=None):
 
     def announce(text):
         print(f"Jarvis: {text}")
-        if speaker:
+        if speaker and not quiet.hold_unasked():
             speaker.speak(text)
             speaker.wait()
 

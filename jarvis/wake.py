@@ -5,7 +5,7 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
-from . import bargein, config, followup, identity, wakelog, wakemodel
+from . import bargein, config, followup, games, identity, wakelog, wakemodel
 from .gain import AutoGain
 
 SAMPLE_RATE = 16000
@@ -19,6 +19,9 @@ PRE_ROLL_FRAMES = 3  # ~100 ms kept from before the first voiced frame of a phra
 WORDS_PAUSE_FRAMES = 12  # ~0.4 s of quiet ends a phrase: then Whisper checks it for "jarvis"
 WORDS_MIN_FRAMES = 6  # ~0.2 s of voice: shorter is a click or a cough, not "hey jarvis"
 WORDS_MAX_FRAMES = 190  # ~6 s: longer is talk (TV, a call), checked once and dropped
+NEAR_KEEP_FRAMES = 62  # ~2 s of sound kept, to read again after a near miss in a game
+NEAR_WAIT_FRAMES = 47  # ~1.5 s: a pause comes first in a quiet room, and then the ordinary check has done it
+NEAR_EVERY = 3.0  # seconds between two such checks: Whisper takes the game's CPU for over a second
 
 
 class WakeListener:
@@ -27,6 +30,7 @@ class WakeListener:
     woke_by, wake_prefix, wake_text = None, (), ""
     clock = staticmethod(time.monotonic)
     _near_at = float("-inf")  # when a "hey <name close to Jarvis>" was last heard
+    _looked_at = float("-inf")  # when a near miss last had its second look
     ignored = 0  # phrases without the name: counted, never written
     key = "hey_jarvis"  # the model's name in openWakeWord's answers
     def __init__(self):
@@ -92,6 +96,8 @@ class WakeListener:
         phrase, voiced, quiet = [], 0, 0
         before = deque(maxlen=PRE_ROLL_FRAMES)  # the start of a word is soft: keep a little audio from before it
         use_words = (config.WAKE_WORDS or identity.is_custom()) and self.transcribe is not None
+        recent = deque(maxlen=NEAR_KEEP_FRAMES)
+        near, near_left = 0.0, 0  # the best near-miss score still waiting for its second look, and how long it waits
         with self._listen("float32") as stream:
             if on_listening:
                 on_listening()
@@ -99,6 +105,7 @@ class WakeListener:
                 block, _ = stream.read(VAD_BLOCK)
                 frame = np.asarray(block, dtype=np.float32).reshape(-1)
                 speech = self.vad.process(frame) >= SPEECH_PROB
+                recent.append(frame)
                 pending = np.concatenate([pending, np.clip(frame * 32768.0, -32768, 32767).astype(np.int16)])
                 while len(pending) >= WAKE_BLOCK:  # openWakeWord wants 80 ms blocks, the voice detector 32 ms
                     chunk, pending = pending[:WAKE_BLOCK], pending[WAKE_BLOCK:]
@@ -109,6 +116,10 @@ class WakeListener:
                         self.log(f"[wake] score={score:.2f} (needs {config.WAKE_THRESHOLD}) wake-word boost={self._gain_now():.1f}x")
                     streak = streak + 1 if score >= config.WAKE_THRESHOLD else 0
                     phrase_score = max(phrase_score, score)
+                    # WHY only in a game: its noise never lets the phrase end, so Whisper is never asked (WAKE_NEAR 0 = off)
+                    if use_words and 0 < config.WAKE_NEAR <= score < config.WAKE_THRESHOLD and (near or games.running()):
+                        near_left = near_left if near else NEAR_WAIT_FRAMES
+                        near = max(near, score)
                     # two medium blocks or one strong one: a lone medium spike (a click, a TV word) is not enough
                     if (streak >= config.WAKE_FRAMES or score >= config.WAKE_STRONG) and not identity.test_running_elsewhere():
                         self.woke_by = "model"
@@ -135,10 +146,32 @@ class WakeListener:
                         wakelog.log_trigger("words", self.last_score, config.WAKE_THRESHOLD, 0, self._gain_now(), self.wake_text)
                         self._debug_result()
                         return True
+                    if voiced >= WORDS_MIN_FRAMES:
+                        near = 0.0  # Whisper has just read it
                     phrase, voiced, quiet, phrase_score = [], 0, 0, 0.0
                     before.clear()
+                if near:
+                    near_left -= 1
+                    if near_left <= 0:
+                        score, near = near, 0.0
+                        if self._second_look(list(recent), score):
+                            self.woke_by = "words"
+                            wakelog.log_trigger("words", self.last_score, config.WAKE_THRESHOLD, 0, self._gain_now(), self.wake_text)
+                            self._debug_result()
+                            return True
         self._debug_result()
         return False
+
+    def _second_look(self, frames, score):
+        """A near miss in a game: ask Whisper about the last two seconds. The time it took is printed, to judge its cost."""
+        now = self.clock()
+        if now - self._looked_at < NEAR_EVERY or identity.test_running_elsewhere():
+            return False
+        self._looked_at = now
+        found = self._phrase_has_wake(frames, score)
+        self.log(f"[wake] near miss {score:.2f} in a game: Whisper took {self.clock() - now:.1f} s, "
+                 f"{'heard the name' if found else 'no name'}")
+        return found
 
     def _phrase_has_wake(self, phrase, score=0.0):
         audio = np.concatenate(phrase)

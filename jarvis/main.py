@@ -212,7 +212,7 @@ def announce_dashboard(future, speaker):
         print(f"(System check skipped: {err or 'the scan took too long'})")
         return
     print(f"Jarvis: {text}")
-    if speaker:
+    if speaker and not quiet.hold_unasked():
         speaker.speak(text)
         speaker.wait()  # finish before the wake word starts listening, or the mic hears him
 
@@ -223,7 +223,7 @@ def announce_mode(brain, speaker):
     if not isinstance(note, str):
         return
     print(f"Jarvis: {note}")
-    if speaker:
+    if speaker and not quiet.hold_unasked():
         speaker.speak(note)
         speaker.wait()
 
@@ -238,7 +238,7 @@ def announce_selfcheck(speaker):
         return
     if text:
         print(f"Jarvis: {text}")
-        if speaker:
+        if speaker and not quiet.hold_unasked():
             speaker.speak(text)
             speaker.wait()  # before the wake word listens, or the mic hears him
 
@@ -604,7 +604,7 @@ def share_mic(listener, stt, barge=None, mic=None):
 def watch_mic(mic, listener, speaker):
     """Say once, with the fix, when the microphone is wrong, muted, too quiet or distorting."""
     from . import michealth, micpick
-    health = michealth.MicHealth(lambda words: speaker.speak(words) if speaker else None)
+    health = michealth.MicHealth(lambda words: speaker.speak(words) if speaker and not quiet.hold_unasked() else None)
     if (config.MIC_DEVICE or micpick.saved_choice()) and micpick.device_index() is None:
         health.tell("wrong_device")
     health.watch(mic)
@@ -772,10 +772,10 @@ def main():
     jobs.restore()  # research a restart cut off is started again
     if "--dashboard" in sys.argv:  # the flag autostart passes: the quiet daily check runs before he starts listening
         announce_selfcheck(speaker)
-    if "--wake" in sys.argv and (quiet := hearing.mic_advice_once(device=_mic_name())):
-        print(f"(Mic: {quiet})")
-        if speaker:
-            speaker.speak(quiet)
+    if "--wake" in sys.argv and (advice := hearing.mic_advice_once(device=_mic_name())):
+        print(f"(Mic: {advice})")
+        if speaker and not quiet.hold_unasked():
+            speaker.speak(advice)
     from . import features
     from . import myrules
     myrules.ensure()  # data\my-rules.txt, so there is something to edit
