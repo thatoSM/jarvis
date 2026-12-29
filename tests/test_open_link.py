@@ -56,7 +56,17 @@ class OpenLink(unittest.TestCase):
                 mock.patch.object(uia, "links", lambda h: {"url": "https://www.youtube.com/watch?v=aaa" if "YouTube -" in self.title else "", "links": LINKS}):
             done = res.of(links.pc_open_link(number=1, address_has="watch"))
         self.assertEqual(done.status, res.OK)
-        self.assertEqual(self.started, ["https://www.youtube.com/watch?v=aaa"])
+        self.assertEqual(self.started, ["https://www.youtube.com/watch?v=aaa&pp=x"])
+
+    def test_a_title_still_general_with_the_right_address_is_opened_not_failed(self):
+        def bare(handle, index):
+            self.title = "YouTube - Microsoft\u200b Edge"
+            return True
+        with mock.patch.object(uia, "follow", bare), \
+                mock.patch.object(uia, "links", lambda h: {"url": "https://www.youtube.com/watch?v=aaa" if "YouTube -" in self.title else "", "links": LINKS}):
+            done = res.of(links.pc_open_link(number=1, address_has="watch"))
+        self.assertEqual(done.status, res.OK)
+        self.assertIn("still be loading", str(done))
 
     def test_the_old_title_is_no_proof(self):
         self.title, self.works = "SIDE AWARDS - YouTube - Microsoft\u200b Edge", False

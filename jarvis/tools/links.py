@@ -10,6 +10,7 @@ from .. import result as res
 
 SHOWN = 40
 SETTLE = 6.0  # the longest a page gets to arrive
+TITLE_AFTER = 5.0  # once the address is right: how long the title gets to catch up (a page swapped without a load is slow to)
 _BROWSER_TAIL = re.compile(r"(?: and \d+ more pages?)?(?:\s+-\s+(?:personal|work|profile \d+))?\s+-\s+(?:google chrome|microsoft\u200b? edge|brave|mozilla firefox|opera)$", re.I)
 
 
@@ -60,15 +61,22 @@ def _there(handle, link, before: str) -> tuple:
         stem = _plain(re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0])  # "Film name - YouTube" -> "film name"
         # WHY title != before: "Sidemen - YouTube" is part of a video's words too, and it was there before anything opened
         return title != before and len(stem) >= 8 and (stem[:40] in wanted or wanted[:40] in _plain(title))
+    def shares(title):
+        """With the address already right: a new title with a word of the link in it (not the site's own name after the dash)."""
+        own = re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0]
+        return title != before and bool({w for w in _plain(own).split() if len(w) >= 4} & set(wanted.split())
+                                        - set(_plain(urlsplit(link["url"]).netloc.replace(".", " ")).split()))
     while True:
         title = _front()
         if names(title):
             return title, True
         here = (uia.links(handle) or {}).get("url")
         if here and _key(here) == _key(link["url"]):
-            while not names(_front()) and time.monotonic() < end:  # the title follows the address a moment later
+            # the address is the proof. The title can pass through the old one and a bare site name first: keep looking
+            end = time.monotonic() + (TITLE_AFTER if SETTLE else 0)
+            while not (names(_front()) or shares(_front())) and time.monotonic() < end:
                 time.sleep(0.3)
-            return _front() or here, names(_front())
+            return _front() or here, names(_front()) or shares(_front())
         if time.monotonic() >= end:
             return "", False
         time.sleep(0.5)
@@ -127,7 +135,8 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
             title = _there(winfocus.front(), link, before)[0] or title
     if title:
         line = f"Opened {link['name'][:80]}."
-        return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'.", "the page in front is the chosen one", say=line)
+        return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'. It may still be loading: do not say that "
+                      "anything is playing unless you know it.", "the page in front is the chosen one", say=line)
     now = _front()[:80]
     return res.unconfirmed(f"I tried two ways to open '{link['name'][:80]}', but the page in front is '{now}'. Do not say it is open.", "not_there",
                            say=f"I could not open it. What is open is {now}.")
