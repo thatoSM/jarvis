@@ -64,7 +64,13 @@ def saved_pages() -> list:
     show(base + "/list.html")
     first = check("saved page, first in the list", links.pc_open_link(number=1, address_has="watch"), names[0])
     show(base + "/list.html")
-    return [first, check("saved page, by name", links.pc_open_link(name="bridges"), names[1])]
+    second = check("saved page, by name", links.pc_open_link(name="bridges"), names[1])
+    show(base + "/list.html")
+    links._read[0] = None
+    listed = res.of(links.pc_open_link(number=1))  # a bare number first gets the list, and nothing opens
+    held = listed.status != res.OK and "NOT OPENED YET" in str(listed) and "The channel list" in sight.foreground_title()
+    print(f"{'PASS' if held else 'FAIL'}  saved page, bare number: {listed.status}; {str(listed)[:60]}", flush=True)
+    return [first, second, held, check("saved page, the same call again", links.pc_open_link(number=2), names[0])]
 
 
 def swapped_page() -> list:

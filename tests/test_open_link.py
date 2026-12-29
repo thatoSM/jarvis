@@ -96,6 +96,8 @@ class OpenLink(unittest.TestCase):
         links._read[0] = None
         first = res.of(links.pc_open_link(number=1))
         self.assertEqual((first.checked, self.followed), ("read the links", []))
+        self.assertEqual(first.status, res.PARTIAL)  # asked for one and got the list: that is not "ok"
+        self.assertIn("NOT OPENED YET", str(first))
         self.assertEqual(res.of(links.pc_open_link(number=1)).checked, "the page in front is the chosen one")
 
     def test_a_video_picked_needs_the_address_checked_open_and_playing_needs_sound(self):
@@ -110,6 +112,23 @@ class OpenLink(unittest.TestCase):
     def test_reading_the_list_is_no_proof_of_having_opened_anything(self):
         req = mock.Mock(results=[("pc_open_link", res.of(links.pc_open_link()))], words="open it")
         self.assertEqual(claims.unproven(req, "I have opened it."), "act")
+
+    def test_their_most_recent_video_ends_on_the_right_page_after_the_list(self):
+        import replay
+        said = "No, I wanted you to open their main channel and select their most recent video."
+        links._read[0] = None
+        c = replay.Replay(self)
+        c.fake("open_website", "Opened the channel's list of videos.")
+        c.tool(links.pc_open_link)
+        c.hears(said)
+        c.calls("open_website", url="https://www.youtube.com/@x/videos")
+        self.assertIn("NOT OPENED YET", c.calls("pc_open_link", number=1))
+        line = c.c.session
+        self.assertFalse(c.says("I've selected their most recent video."))  # nothing is open: not heard
+        c.c.session = line  # saying the PC's own sentence swaps the fake line for one that only sends
+        self.assertEqual(self.followed, [])
+        self.assertIn("Opened the link 'SIDE AWARDS", c.calls("pc_open_link", number=1))  # the same call again goes through
+        self.assertEqual((self.followed, self.title), ([2], "SIDE AWARDS - YouTube - Microsoft\u200b Edge"))
 
 
 class ShownWhereYouCanSee(unittest.TestCase):

@@ -117,8 +117,12 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
     # WHY: "number 1" of a list nobody has seen is the site's own logo, and he said the newest video was open (29 December)
     if (not number and not (words and len(rows) == 1)) or (number and not words and not address_has and _read[0] != here):
         _read[0] = here
-        return res.ok(f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number. To count only one kind, give "
-                      "address_has too: a piece their addresses share, like 'watch' for videos.", "read the links", say="I read the page's links.")
+        listed = (f"The page's links:\n{_listed(rows)}\nCall pc_open_link again with the number. To count only one kind, give "
+                  "address_has too: a piece their addresses share, like 'watch' for videos.")
+        if number or words:  # WHY not "ok": asked for number 1, he got this list, took it for done and said the video was open
+            return res.partial("NOT OPENED YET: nothing has been clicked or opened. " + listed, "not_opened_yet", "read the links",
+                               say="Not opened yet.")
+        return res.ok(listed, "read the links", say="I read the page's links.")
     if number > len(rows) or number < 0:
         return res.failed(f"There are only {len(rows)} such links.\n{_listed(rows)}", "not_found", say="I could not find that link.")
     link = rows[number - 1] if number else rows[0]
