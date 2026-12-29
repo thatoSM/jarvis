@@ -46,21 +46,37 @@ def _listed(rows) -> str:
     return "\n".join(f"{n}. {r['name'][:100]}  ({urlsplit(r['url']).path[:60]})" for n, r in enumerate(rows[:SHOWN], 1))
 
 
-def _there(handle, link) -> str:
-    """The title of the page in front when it is the chosen one, else ""."""
+def _front() -> str:
+    return _BROWSER_TAIL.sub("", sight.foreground_title() or "")
+
+
+def _there(handle, link, before: str) -> str:
+    """The title of the page in front when it is the chosen one, else "". Proof: its address, or a NEW title that names it."""
     end = time.monotonic() + SETTLE
     wanted = _plain(link["name"])
     while True:
-        title = _BROWSER_TAIL.sub("", sight.foreground_title() or "")
+        title = _front()
         stem = _plain(re.split(r"\s+[-|\u2013\u2014]\s+(?=[^-|\u2013\u2014]*$)", title)[0])  # "Film name - YouTube" -> "film name"
-        if len(stem) >= 4 and (stem[:40] in wanted or wanted[:40] in _plain(title)):
+        # WHY title != before: "Sidemen - YouTube" is part of a video's words too, and it was there before anything opened
+        if title != before and len(stem) >= 8 and (stem[:40] in wanted or wanted[:40] in _plain(title)):
             return title
         here = (uia.links(handle) or {}).get("url")
         if here and _key(here) == _key(link["url"]):
-            return title or here
+            while _front() == before and time.monotonic() < end:  # the title follows the address a moment later
+                time.sleep(0.3)
+            return _front() or here
         if time.monotonic() >= end:
             return ""
         time.sleep(0.5)
+
+
+def _page_links(handle) -> list:
+    """WHY more than once: a browser builds the list of what is on a page only after it is first asked."""
+    for attempt in range(3):
+        if rows := _web(uia.links(handle)):
+            return rows
+        time.sleep(1.5 if attempt < 2 else 0)
+    return []
 
 
 def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
@@ -76,7 +92,7 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
         return res.failed("There is no web page in front. Open the page first with open_website.", "wrong_window",
                           say="There is no web page in front.")
     handle = winfocus.front()
-    rows = _web(uia.links(handle))
+    rows = _page_links(handle)
     if not rows:
         return res.failed("Windows showed me no links on this page. Use pc_look and click by name.", "not_found", say="I could not read the page's links.")
     if address_has:
@@ -97,13 +113,14 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
     if len(link["name"].split()) <= 5 and (risk := myrules.asks_for(link["name"])):
         return res.refused(f"'{link['name'][:60]}' would {risk}: use pc_look and pc_click on it, which asks first.", "asks_first",
                            say="That one needs your yes, so I did not open it.")
-    title = uia.follow(handle, link["i"]) and _there(handle, link)
+    before = _front()
+    title = uia.follow(handle, link["i"]) and _there(handle, link, before)
     if not title:  # one other way: its address
         from . import apps
-        title = apps._start_browser(link["url"]) and _there(winfocus.front(), link)
+        title = apps._start_browser(link["url"]) and _there(winfocus.front(), link, before)
     if title:
         line = f"Opened {link['name'][:80]}."
         return res.ok(f"Opened the link '{link['name'][:100]}'. The page in front is '{title[:100]}'.", "the page in front is the chosen one", say=line)
-    now = _BROWSER_TAIL.sub("", sight.foreground_title() or "")[:80]
+    now = _front()[:80]
     return res.unconfirmed(f"I tried two ways to open '{link['name'][:80]}', but the page in front is '{now}'. Do not say it is open.", "not_there",
                            say=f"I could not open it. What is open is {now}.")

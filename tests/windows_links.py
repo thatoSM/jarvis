@@ -37,9 +37,17 @@ def show(address):
     print("in front:", sight.foreground_title()[:90], flush=True)
 
 
+def arrived(good) -> str:
+    """The front title, waited for up to 20 s as the real-use judge does."""
+    end = time.monotonic() + 20
+    while not good(sight.foreground_title()) and time.monotonic() < end:
+        time.sleep(0.5)
+    return sight.foreground_title()
+
+
 def check(label, done, want):
     done = res.of(done)
-    title = sight.foreground_title()
+    title = arrived(lambda t: want.lower() in t.lower())
     good = done.status == res.OK and want.lower() in title.lower()
     print(f"{'PASS' if good else 'FAIL'}  {label}: {done.status}; in front {title[:80]!r}; {str(done)[:160]}", flush=True)
     return good
@@ -67,8 +75,7 @@ def real_page(channel="Sidemen") -> list:
     newest = [t.replace("&amp;", "&") for t in re.findall(r"<entry>.*?<title>(.*?)</title>", feed, re.S)][:3]
     show(f"https://www.youtube.com/@{channel}/videos")
     done = res.of(links.pc_open_link(number=1, address_has="watch"))
-    time.sleep(3)
-    title = sight.foreground_title()
+    title = arrived(lambda got: any(plain(t)[:25] in plain(got) for t in newest))
     good = done.status == res.OK and any(plain(t)[:25] in plain(title) for t in newest)
     print(f"{'PASS' if good else 'FAIL'}  real channel page, newest video: {done.status}; in front {title[:80]!r}; newest {newest[:1]}; {str(done)[:300]}")
     return [good]
