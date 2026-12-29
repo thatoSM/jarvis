@@ -30,6 +30,19 @@ _PLAYING = re.compile(r"\bnow playing\b|\b(?:video|song|music|track|episode|it|t
 # "I've selected their newest video": that it was opened, which only an address-checked open backs. That it plays is _PLAYING's.
 _PICKED = re.compile(r"\bI(?:'ve| have)? [^.!?]{0,60}\b(?:selected|clicked)\b[^.!?]{0,40}\b(?:video|song|track|episode|upload|clip)\b", re.I)
 # "I have initiated the close sequence again": something done on the PC, said with no tool behind it
+# "I've got the channel open" while a page of search results is in front: the address says it is not
+_CHANNEL_OPEN = re.compile(r"\b(?:got|opened|gone to|navigated to)\b[^.!?]{0,60}\b(?:channel|profile)\b(?![^.!?]{0,10}\bsearch)"
+                           r"|\b(?:channel|profile) is (?:now )?open\b", re.I)
+
+
+def _search_page_in_front() -> bool:
+    from . import sight, uia, winfocus  # here: they are heavy, and only this one sentence needs them
+    if not winfocus.is_browser(sight.foreground_title() or ""):
+        return False
+    address = str((uia.links(winfocus.front()) or {}).get("url") or "")
+    return bool(re.search(r"/results\?|/search\b|[?&](?:q|search_query)=", address))
+
+
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
                   r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
@@ -150,6 +163,8 @@ def unproven(req, text: str, words: str = "") -> str:
             if not _backed({"pc_open_link", "web_click", "web_play"}, acts, False):
                 return "act"
             continue
+        if _CHANNEL_OPEN.search(sentence) and not _NOT.search(sentence) and _search_page_in_front():
+            return "act"
         match = _CLAIM.search(sentence)
         kind = _kind(match["a"] or match["b"] or match["c"]) if match else ""
         if not match:

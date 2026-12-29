@@ -152,8 +152,9 @@ class TheWaitBeforeHisAnswer(unittest.TestCase):
     def test_short_after_a_finished_sentence_only(self):
         for words in ("What's on the camera?", "Open Notepad.", "Turn it on."):
             self.assertEqual(self.grace(words), config.LIVE_DONE_GRACE, words)
-        for words in ("Open YouTube and", "I want you to open the.", "My move is", "So...", ""):
+        for words in ("Open YouTube and", "My move is", "So...", ""):
             self.assertEqual(self.grace(words), config.LIVE_PAUSE_GRACE, words)
+        self.assertEqual(self.grace("I want you to open the."), live.OPEN_GRACE)  # no sentence ends on "the": longer still
 
 
 if __name__ == "__main__":

@@ -126,6 +126,8 @@ def half_way(text: str, interrupted: bool, generated: bool) -> bool:
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
 HOLD_FAILED = 8.0  # the same, when a sentence that must be checked whole stops in the middle
+OPEN_GRACE = 2.5  # seconds waited when your words stop on a word that cannot end them
+_OPEN_END = re.compile(r"\b(?:the|a|an|my|your|to)\s*[.\u2026]*\s*$", re.I)
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
 _NUDGE = ("This is a message from the PC, not from the user. You said you were on it but called no tool, so nothing has happened. "
@@ -136,6 +138,22 @@ _TRY = ("This is a message from the PC, not from the user. The job is not done, 
         "pc_use, windows_search). Never ask the user to do a step you can do. A risky action still asks yes or no through its own tool. "
         "Check the result, then say in one short sentence how it went and what you tried. Do not say anything before calling the tool.")
 NOT_DONE_EITHER = "I could not finish that, sorry."
+# judged by what ran, not by how he worded it: he looked or searched, then talked as if the job was over (29 December)
+_ACT = ("This is a message from the PC, not from the user. What the user asked for is NOT done: you have only looked or searched, or the "
+        "action failed. Do it now with a tool that ACTS and that you have not tried for this (pc_use, pc_click, pc_open_link, open_website, "
+        "open_app, windows_search, pc_steps, web_lookup), using what you have already seen. A risky action still asks yes or no through "
+        "its own tool. Then say in one short sentence how it went. Do not say anything before calling the tool.")
+_FIND_PAGE = re.compile(r"^\W*(?:\w+\W+){0,4}?(?:find|show) me\b", re.I)  # "find me the page": reading it with web_lookup does that
+
+
+def _not_done(req, words: str) -> bool:
+    """You asked for an action, or one failed, and no action tool has worked. A time-out or a pending yes/no is not "not done"."""
+    acts = [(name, res.of(result)) for name, result in req.results if name not in request.LOOKS]
+    if any(result.status in (res.OK, res.UNCONFIRMED, res.ASKED) for _name, result in acts):
+        return False
+    if _FIND_PAGE.search(words) and any(n in ("web_lookup", "web_research") and res.of(r).status == res.OK for n, r in req.results):
+        return False
+    return checkpoint.asks_to_do(words) or any(result.reason not in request.NOT_A_FAILURE for _name, result in acts)
 _HANDED_BACK = re.compile(r"\b(?:please (?:select|click|choose|pick|play|press|search|open)|you(?:'ll| will) (?:need|have) to|"
                           r"(?:you (?:can|could)(?: now)?|for you to) (?:select|click|choose|pick|play|press|search))\b", re.I)
 _CANNOT = re.compile(r"\b(?:cannot|can't|could not|couldn't|unable|failed|not able|unavailable|not available)\b", re.I)
@@ -2382,13 +2400,16 @@ class LiveSession:
 
     def _grace(self, convo):
         """How long you must have been quiet: short after a finished sentence, long while it may go on."""
-        if sentence_done(self._utterance(convo)):
+        words = self._utterance(convo)
+        if _OPEN_END.search(words):  # "Can you open the": the name is still coming
+            return max(OPEN_GRACE, config.LIVE_PAUSE_GRACE)
+        if sentence_done(words):
             return min(config.LIVE_DONE_GRACE, config.LIVE_PAUSE_GRACE)
         return config.LIVE_PAUSE_GRACE
 
     def _flush_waiting(self, convo, player, say):
         now = self.clock()
-        if not convo.waiting or (now - convo.last_voice_at < self._grace(convo) and now - convo.waiting_since < PAUSE_HOLD_MAX):
+        if not convo.waiting or (now - convo.last_voice_at < self._grace(convo) and now - convo.waiting_since < max(PAUSE_HOLD_MAX, self._grace(convo))):
             return
         held, convo.waiting = convo.waiting, []
         for data in held:
@@ -2517,10 +2538,16 @@ class LiveSession:
             return "play" if not convo.acked and convo.ack_bytes < ACK_SECONDS * 2 * RECV_RATE else "drop"
         return "play" if convo.releasing else "hold"
 
-    def _skipped(self, convo):
+    def _asked_words(self, convo) -> str:
+        """Your words for the job in hand. WHY not only this turn's: Google can end its turn between your words and the tool's
+        answer, which empties them; then no check on what you asked for ever ran (29 December: "Click the right answer")."""
+        req = convo.request
+        return convo.user_text.strip() or (req.words if req is not None and req.calls else "")
+
+    def _skipped(self, convo, sentence=""):
         """What your words needed and no tool has done: (prompt, honest line, why), else None.
         A screen question answered with no look is from an earlier picture; "click it" answered by only reading is not done."""
-        words, req = convo.user_text, convo.request
+        words, req = self._asked_words(convo), convo.request
         if convo.tools_active:
             return None
         names = set(self.tools) if self.tool_list is None else {getattr(t, "__name__", "") for t in self.tool_list}  # None = all of them, as on the PC
@@ -2537,6 +2564,11 @@ class LiveSession:
             return _READ_IT, NOT_LOOKED, "the screen was not read"
         if "pc_click" in names and _CLICK_ASKED.search(words) and (req is None or not req.acted() and not req.stopped and not req.over):
             return _CLICK_IT, NOT_CLICKED, "nothing was clicked"
+        said = sentence or f"{convo.model_text} {convo.held_text}".strip()
+        # WHY not an honest "I could not": only a sentence that sounds done is held. The other way is still tried after it
+        if (req is not None and not getattr(req, "sent_on", False) and not req.admits(said) and not _CANNOT.search(said)
+                and self._may_send_on(convo, said) and _not_done(req, words or req.words)):
+            return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
         return None
 
     def _release(self, player, convo, say):
@@ -2554,7 +2586,7 @@ class LiveSession:
             convo.repeat, convo.camera_asked = True, False
             self._have_said(convo, f"I can't see the camera right now{': ' + why if why else ''}.")
             return
-        owed = None if not text or convo.relay is not None or _PREAMBLE.match(text) or text.strip().endswith("?") else self._skipped(convo)
+        owed = None if not text or convo.relay is not None or _PREAMBLE.match(text) or text.strip().endswith("?") else self._skipped(convo, text)
         if owed:
             say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
             convo.owed, convo.promise_due = owed, self.clock()
@@ -2633,26 +2665,37 @@ class LiveSession:
             return
         convo.silent_due = self.clock() + self.no_answer_seconds
 
-    def _try_another(self, convo, said):
-        """(prompt, honest line, why) when the job is left undone and another way may be tried, else None. Never after a refusal
-        or your "no", never a password or payment step, at most TRY_WAYS times and only within TRY_SECONDS."""
+    def _may_send_on(self, convo, said) -> bool:
+        """The limits on another try: never after a refusal or your "no", never a password or payment step, at most TRY_WAYS
+        times and only within TRY_SECONDS."""
         req = convo.request
-        if (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
-                or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
-                or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
-                or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words)):
+        return not (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
+                    or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
+                    or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
+                    or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words))
+
+    def _try_another(self, convo, said):
+        """(prompt, honest line, why) when the job is left undone and another way may be tried, else None."""
+        req = convo.request
+        if not self._may_send_on(convo, said):
             return None
         if (_HANDED_BACK.search(said) and not _HOW_TO.search(req.words)) or (_broke(req) and _CANNOT.search(said)):
             req.tries += 1
             return _TRY, NOT_DONE_EITHER, "the job is not done: trying another way"
+        if not getattr(req, "sent_on", False) and not said.strip().endswith("?") and _not_done(req, self._asked_words(convo)):
+            return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
         return None
 
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
         req = convo.request
-        if not convo.nudged and convo.user_text.strip() and (owed := self._try_another(convo, convo.model_text)):
-            convo.owed, convo.promise_due = owed, self.clock() + TOOL_WAIT
-            return
+        if not convo.nudged and convo.model_text.strip() and self._asked_words(convo):
+            if owed := self._try_another(convo, convo.model_text):
+                convo.owed, convo.promise_due = owed, self.clock() + TOOL_WAIT
+                return
+            if req is not None and req.calls and not convo.tools_active and _not_done(req, self._asked_words(convo)):
+                print(f"(live: the job looks undone and is left: {req.tries} other ways tried, sent on {getattr(req, 'sent_on', False)}, "
+                      f"{self.clock() - convo.job_started:.0f} s)")  # so a real run says which limit it was
         if (not convo.nudged and convo.user_text.strip() and _STILL_DOING.search(convo.model_text) and not convo.tools_active
                 and not (req is not None and (req.stopped or req.over))):  # over: refused for safety, or by you
             convo.owed = (_FINISH_IT, NOT_FINISHED, "he said he was still doing it and stopped")
@@ -2680,6 +2723,8 @@ class LiveSession:
             return
         if not convo.nudged and not (asked and convo.prompted):
             convo.nudged = True
+            if owed and owed[0] == _ACT and convo.request is not None:  # once, and it counts as one of the other ways
+                convo.request.sent_on, convo.request.tries = True, convo.request.tries + 1
             convo.prompted = convo.prompted or asked
             say("(live: he asked for permission and called no tool: prompting once)" if asked else
                 "(live: he said he was on it and called no tool: prompting once)" if not owed else

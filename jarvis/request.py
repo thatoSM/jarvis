@@ -146,6 +146,7 @@ class Request:
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
         self.tries = 0  # other ways he has been sent to try by himself
+        self.sent_on = False  # he has been sent on once because he only looked, or the action failed
         self.calls = []  # (name, safe arguments, safe result, failed)
         self.web_steps = []  # browser steps that worked, by control name (jarvis/browser/scripts.py)
         self.model = ""  # which model is working on it

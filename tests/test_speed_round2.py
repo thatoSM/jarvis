@@ -63,7 +63,7 @@ class Ack(unittest.TestCase):
 
 class Pause(unittest.TestCase):
     def speak(self, r, seconds_quiet):
-        r.recv(said="Tell me about the")
+        r.recv(said="Tell me about")  # not ending on "the": that now waits longer still
         r.c.last_voice_at = r.t
         r.t += seconds_quiet
         r.recv(text="The what?", data=b"\2\2" * 100)
@@ -74,7 +74,7 @@ class Pause(unittest.TestCase):
         self.assertEqual(r.p.queue, [], "his answer waits")
         r.t += 0.2
         r.c.last_voice_at = r.t  # you carry on after 1 second
-        r.recv(said=" history of the telescope")
+        r.recv(said=" the history of the telescope")
         r.recv(turn_complete=True)
         r.t += 3
         r.s._flush_waiting(r.c, r.p, r.lines.append)

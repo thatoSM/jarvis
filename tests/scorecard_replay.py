@@ -28,7 +28,7 @@ def stays_open_after_a_job() -> bool:
     case.setUp()
     try:
         asked, sound, last = case.answer("Go to the tab so I can see.", "Here it is.")
-        job = tl.msg(tool_call=NS(function_calls=[NS(name="list_timers", args={}, id="0")]))
+        job = tl.msg(tool_call=NS(function_calls=[NS(name="set_timer", args={"minutes": 60}, id="0")]))  # a job: a tool that does something
         end = tl.msg(tool_call=NS(function_calls=[NS(name="conversation_control", args={"action": "end"}, id="1")]))
         _n, seconds = case.run_session([[asked, job, end, sound, last]])
     finally:

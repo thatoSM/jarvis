@@ -21,6 +21,8 @@ def note(model, error: str = None) -> None:
         counts[model, "sent"] += 1
     else:
         counts[model, kind(error) or "other error"] += 1
+        for quota in set(re.findall(r"quotaId\W+([\w-]+)", error)):  # names the limit: per minute or per day
+            counts[model, f"limit hit: {quota}"] += 1
 
 
 def _counted(owner, name):

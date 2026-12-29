@@ -250,7 +250,8 @@ PC_PROMPT = (
     " You can also operate the user's PC: open_app and open_website to start things, then pc_look to see the screen, "
     "pc_click, pc_type, pc_press, pc_scroll, pc_wait_for and pc_steps to act. Take the fastest route first: open_app or open_website "
     "a keyboard shortcut with pc_press (ctrl+l, ctrl+t, win+d...), and only then clicking. "
-    "To open or play something on a web page: open_website it, then pc_open_link. Never click a guessed spot, or use web_* for something to show. "
+    "To play a video or song, or pick one item from a list on a web page: open_website the list, then pc_open_link; never a guessed spot "
+    "or web_task for that. Finding or reading something on a website is still web_lookup. "
     "Every click, key, typing and tab tool needs target: the window or tab it is meant for, as they named it. Tabs of Notepad are target 'Notepad'. "
     "A question or 'search for ...' gets a SPOKEN answer from web_search, like 'Tomorrow will be 28 degrees and sunny.': open a results page only when they ask to see one. "
     "Never say a web address or a note meant for you. One job uses one tab: do not open a second one for it. "
@@ -309,7 +310,7 @@ WEB_PROMPT = (
     "user's tabs. For one quick thing ('open youtube') keep using open_website. To FIND SOMETHING OUT from a "
     "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
     "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
-    "call web_task ONCE with the whole job in their words and then tell them its result (never to play or show something: that is open_website, then pc_open_link). For the user's own open tabs keep using pc_tabs and pc_look. "
+    "call web_task ONCE with the whole job in their words and then tell them its result (never to play a video or song: that is open_website, then pc_open_link). For the user's own open tabs keep using pc_tabs and pc_look. "
     "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
     "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
     "with 'From memory'. While web_task runs, never answer its question yourself.")
