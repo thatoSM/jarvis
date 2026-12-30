@@ -6,7 +6,7 @@ from unittest import mock
 from jarvis import config, screenread
 from jarvis.tools import camera_tool
 
-MAIN, SECOND, LIGHT = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL, config.GEMINI_FALLBACK_MODEL
+MAIN, SECOND, LIGHT = config.GEMINI_MODEL, "gemini-3.8-flash", config.GEMINI_FALLBACK_MODEL
 
 
 class Refused(Exception):
@@ -19,6 +19,9 @@ class Order(unittest.TestCase):
     def setUp(self):
         screenread._out_until.clear()
         self.addCleanup(screenread._out_until.clear)
+        on = mock.patch.object(config, "GEMINI_SECOND_MODEL", SECOND)
+        on.start()
+        self.addCleanup(on.stop)
         self.asked = []
 
     def look(self, **errors):
@@ -55,6 +58,10 @@ class Order(unittest.TestCase):
             return model
         with mock.patch.object(screenread, "SECOND_PATIENCE", 0.1):
             self.assertEqual(screenread.first_answer(call, screenread.picture_models(), 8.0), LIGHT)
+
+    def test_it_is_off_unless_you_set_it(self):
+        with mock.patch.object(config, "GEMINI_SECOND_MODEL", ""):
+            self.assertEqual(screenread.picture_models(), [MAIN, LIGHT])
 
     def test_an_ordinary_look_leaves_the_second_one_alone(self):
         screenread._note_quota(MAIN, Refused(429))
