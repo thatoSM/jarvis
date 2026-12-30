@@ -36,6 +36,7 @@ from .tool_schema import to_ollama_tool
 from .browser import agent as web_agent
 from .browser import guard as browser_guard
 from .browser import lookup as web_lookup
+from . import solver
 from .tools import ALL_TOOLS, pc
 from .voiceloop import State, VoiceLoop
 
@@ -151,6 +152,7 @@ _ACT = ("This is a message from the PC, not from the user. What the user asked f
         "action failed. Do it now with a tool that ACTS and that you have not tried for this (pc_use, pc_click, pc_open_link, open_website, "
         "open_app, windows_search, pc_steps, web_lookup), using what you have already seen. A risky action still asks yes or no through "
         "its own tool. Then say in one short sentence how it went. Do not say anything before calling the tool.")
+_SOLVE = "solve"  # not a prompt for Google: the PC works the job itself (jarvis/solver.py)
 _COMMANDS = re.compile(r"\b(?:command|terminal|powershell|shut ?down|restart)\b", re.I)
 _FIND_PAGE = re.compile(r"^\W*(?:\w+\W+){0,4}?(?:find|show) me\b", re.I)  # "find me the page": reading it with web_lookup does that
 
@@ -2716,6 +2718,8 @@ class LiveSession:
     def _try_another(self, convo, said):
         """(prompt, honest line, why) when the job is left undone and another way may be tried, else None."""
         req = convo.request
+        if config.SOLVER and (owed := self._unproven_way(convo, said)):
+            return owed
         if not self._may_send_on(convo, said):
             return None
         if (_HANDED_BACK.search(said) and not _HOW_TO.search(req.words)) or (_broke(req) and _CANNOT.search(said)):
@@ -2728,6 +2732,20 @@ class LiveSession:
         if not getattr(req, "sent_on", False) and not said.strip().endswith("?") and _not_done(req, self._asked_words(convo)):
             return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
         return None
+
+    def _unproven_way(self, convo, said):
+        """The solver's own cases: nothing is reported wrong, but no result shows what you asked for."""
+        words = self._asked_words(convo)
+        if not words or convo.tools_active or _COMMANDS.search(words):
+            return None
+        req = convo.request
+        if req is None or not req.calls:  # nothing was tried: only a question about the screen, answered without looking
+            if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))
+                    and request.Request.admits(said)):
+                return None
+        elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, bool(_CLICK_ASKED.search(words)), False)):
+            return None
+        return _SOLVE, NOT_DONE_EITHER, "not proven: working it on this PC"
 
     def _check_promise(self, convo):
         """A turn ended. Wait for the tool call when it was only "On it."; after the prompt, any end without one is the end."""
@@ -2757,6 +2775,13 @@ class LiveSession:
         convo.promise_due = None
         asked, convo.asked_himself = convo.asked_himself, False
         owed = convo.owed
+        if config.SOLVER and owed and owed[0] in (_SOLVE, _TRY, _ACT, _LOOK_AGAIN, _CLICK_IT) and self._asked_words(convo):
+            convo.owed, convo.nudged, convo.drop_audio, convo.answering_here = None, False, False, True
+            say(f"(live: {owed[2]}: working it here)")
+            task = asyncio.get_running_loop().create_task(self._solve_for_him(player, convo, self._asked_words(convo), say))
+            convo.checks.add(task)
+            task.add_done_callback(convo.checks.discard)
+            return
         if owed and owed[0] == _LOOK_THROUGH:  # WHY not ask him to: on the PC he did not, and you were told to ask again
             convo.owed, convo.nudged, convo.drop_audio, convo.answering_here = None, False, False, True
             say(f"(live: {owed[2]}: looking now)")
@@ -2813,6 +2838,34 @@ class LiveSession:
         convo.camera_asked = False
         if not req.stopped and (convo.last_user_text_at or 0) <= began:  # no new words from you: Google ending its turn is not that
             self._have_said(convo, str(result) if result.status == res.OK else result._say or NOT_SEEN)
+
+    async def _solve_for_him(self, player, convo, words, say):
+        """The fast way failed or was not proven: one loop works the job with the same tools and their yes/no."""
+        req = convo.request if convo.request is not None else self._request_for_call(convo)
+        req.sent_on, req.tries, req.final = True, req.tries + 1, True  # one request, one try; Google says nothing more about it
+
+        def run(name, args):
+            if (stop := req.gave_up(name, args)) is not None:
+                return stop
+            result = res.of(self._run_tool(name, args, req))
+            req.record(name, args, result)
+            return result
+
+        def look(window):
+            from .tools import pc
+            return pc.look_named(window)
+
+        job = solver.Job(req, words, run, look, gone_quiet=lambda: convo.request is not req)
+        work = asyncio.get_running_loop().create_task(asyncio.to_thread(job.solve))
+        try:
+            done, _pending = await asyncio.wait({work}, timeout=config.SOLVER_ACK)
+            if not done:
+                self._say_on_it(convo, player, say)
+            line = await work
+        finally:
+            convo.answering_here = False
+        if line and not req.stopped and convo.request is req:
+            self._have_said(convo, line)
 
     async def _answer_here(self, convo, say):
         """Google read a page's text and said nothing: it is not asked again. Ollama answers from the same text, or the best

@@ -1,0 +1,346 @@
+"""The one-loop solver (issue 209), with a pretend PC and a scripted model.
+
+WHAT THIS PROVES: what the loop does with a model's replies: the order, the refusals, and that nothing is said which was not
+proven. It does NOT prove that a free model chooses the right steps: that needs real Google (jobs measured later)."""
+import asyncio
+import json
+import time
+import unittest
+from unittest import mock
+
+import test_live_race as race
+from jarvis import config, live, request, solver, stopflag
+from jarvis import result as res
+from jarvis.browser import agent
+
+
+class PC:
+    """Windows by title, each with its named controls and some text."""
+
+    def __init__(self, *titles):
+        self.windows = {t: [] for t in titles}
+        self.front = titles[0] if titles else ""
+        self.on, self.ran, self.text = {}, [], {}
+
+    def look(self, window=""):
+        front = self.front
+        return front, list(self.windows), res.ok(" | ".join(self.windows.get(front, [])) + " " + self.text.get(front, ""), "read")
+
+    def run(self, name, args):
+        self.ran.append((name, args))
+        handler = self.on.get((name, str(next(iter(args.values()), "")))) or self.on.get((name, "*"))
+        return handler(args) if handler else res.failed("nothing happened", "no_change")
+
+    def opens(self, title, *controls):
+        def done(args):
+            self.windows[title], self.front = list(controls), title
+            return res.ok("Opened.", "its window is in front")
+        return done
+
+    def closes(self, title):
+        def done(args):
+            self.windows.pop(title, None)
+            self.front = next(iter(self.windows), "")
+            return res.ok("Pressed.", "the window is gone")
+        return done
+
+    def works(self, text="Done."):
+        return lambda args: res.ok(text, "the screen changed")
+
+
+def goals(*parts, skip=()):
+    return {"goals": [{"part": p, "proof": proof} for p, proof in parts], "skip": list(skip)}
+
+
+def act(name, **args):
+    return {"action": name, "args": args}
+
+
+def opened(name):
+    return {"kind": "open", "name": name}
+
+
+def gone(name):
+    return {"kind": "gone", "name": name}
+
+
+def did(action, value):
+    return {"kind": "did", "action": action, "value": value}
+
+
+ANSWER = {"kind": "answer"}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        stopflag.clear()
+        self.addCleanup(stopflag.clear)
+
+    def solve(self, words, pc, *replies):
+        self.replies, self.prompts = list(replies), []
+
+        def model(prompt):
+            self.prompts.append(prompt)
+            reply = self.replies.pop(0) if self.replies else {"give_up": "no more ideas"}
+            return json.dumps(reply)
+        self.job = solver.Job(request.Request(words), words, pc.run, pc.look, model=model)
+        return self.job.solve()
+
+
+class ReportedJobs(Base):
+    def test_close_jarvis_app_is_not_done_by_bringing_it_forward(self):
+        pc = PC("Jarvis", "Chrome")
+        pc.on["open_app", "Jarvis"] = pc.opens("Jarvis")
+        pc.on["pc_press", "alt+f4"] = pc.closes("Jarvis")
+        said = self.solve("Close Jarvis app", pc, goals(("Close Jarvis app", gone("Jarvis"))),
+                          act("open_app", app_name="Jarvis"), act("pc_press", keys="alt+f4", target="Jarvis"))
+        self.assertEqual(said, "Jarvis is closed.")
+        self.assertNotIn("Jarvis", pc.windows)
+
+    def test_open_type_then_close_notepad(self):
+        pc = PC("Chrome")
+        pc.on["open_app", "notepad"] = pc.opens("Untitled - Notepad")
+        pc.on["pc_type_window", "Notepad"] = pc.works()
+        pc.on["pc_press", "alt+f4"] = pc.closes("Untitled - Notepad")
+        said = self.solve("Open Notepad and type my name, then close Notepad", pc,
+                          goals(("Open Notepad", opened("Notepad")), ("and type my name", did("pc_type_window", "Sam")),
+                                ("then close Notepad", gone("Notepad"))),
+                          act("open_app", app_name="notepad"), act("pc_type_window", window="Notepad", text="Sam"),
+                          act("pc_press", keys="alt+f4", target="Notepad"))
+        self.assertEqual(said, "Notepad is open. I typed Sam into Notepad. Notepad is closed.")
+
+    def test_a_button_in_an_app_with_no_readable_controls(self):
+        pc = PC("Canvas Game Maker")
+        pc.on["pc_use", "Start"] = pc.works()
+        said = self.solve("click Start", pc, goals(("click Start", did("pc_use", "Start"))),
+                          act("pc_use", control="Start", text="", target="Canvas Game Maker"))
+        self.assertEqual(said, "I pressed Start and saw it respond.")
+        self.assertNotIn("open_website", [n for n, _a in pc.ran])
+
+    def test_best_move_is_not_answered_without_looking(self):
+        pc = PC("Some chess program")
+        pc.look = lambda window="": ("Some chess program", ["Some chess program"], res.failed("could not read", "no_screen"))
+        pc.on["stockfish", "*"] = lambda args: res.ok("Knight to f3.", "the engine", say="Knight to f3.")
+        said = self.solve("what is the best move", pc, {"answer": "There is no board."}, act("stockfish", move="", side=""),
+                          {"answer": "Play knight to f3."})
+        self.assertEqual(said, "Play knight to f3.")
+
+    def test_a_slow_launcher_is_waited_for(self):
+        pc = PC("Desktop")
+        pc.on["open_app", "launcher"] = lambda a: res.unconfirmed("no window yet", "not_shown")
+        pc.on["pc_wait_for", "Play"] = pc.opens("Big Launcher", "Play")
+        said = self.solve("open the launcher", pc, goals(("open the launcher", opened("Launcher"))),
+                          act("open_app", app_name="launcher"), act("pc_wait_for", text="Play", window="", seconds=10))
+        self.assertEqual(said, "Launcher is open.")
+
+    def test_the_move_list_is_given_to_the_model_as_text(self):
+        pc = PC("A chess page")
+        pc.text["A chess page"] = "1. e4 e5 2. Nf3 Nc6"
+        said = self.solve("what was the last move", pc, {"answer": "Black played knight to c6."})
+        self.assertIn("1. e4 e5 2. Nf3 Nc6", self.prompts[0])
+        self.assertEqual(said, "Black played knight to c6.")
+
+
+class NewJobs(Base):
+    """Apps with no rule of their own."""
+
+    def test_already_closed_things_are_not_claimed(self):
+        said = self.solve("close Zorp", PC("Chrome"), goals(("close Zorp", gone("Zorp"))), {"give_up": "not there"})
+        self.assertEqual(said, "I found no window for “close Zorp”, so I closed nothing.")
+
+    def test_already_open_is_success_with_no_action(self):
+        pc = PC("Quill - draft")
+        self.assertEqual(self.solve("open Quill", pc, goals(("open Quill", opened("Quill")))), "Quill is open.")
+        self.assertEqual(pc.ran, [])
+
+    def test_first_way_fails_and_another_works(self):
+        pc = PC("Zorp Studio")
+        pc.on["pc_press", "ctrl+e"] = pc.works()
+        said = self.solve("click Export", pc, goals(("click Export", did("pc_press", "ctrl+e"))),
+                          act("pc_use", control="Export", target="Zorp Studio"), act("pc_press", keys="ctrl+e", target="Zorp Studio"))
+        self.assertEqual(said, "I pressed ctrl+e and saw it work.")
+
+    def test_the_same_press_is_never_made_twice(self):
+        pc = PC("Zorp Studio")
+        press = act("pc_use", control="Export", target="Zorp Studio")
+        said = self.solve("click Export", pc, goals(("click Export", did("pc_use", "Export"))), press, press, press)
+        self.assertEqual(len(pc.ran), 1)
+        self.assertEqual(said, "I could not finish this: click Export.")
+
+    def test_the_models_own_done_is_not_proof(self):
+        said = self.solve("open Quill", PC("Chrome"), goals(("open Quill", opened("Quill"))),
+                          {"answer": "Quill is open now."}, {"answer": "Done!"}, {"give_up": "x"})
+        self.assertEqual(said, "I could not finish this: open Quill.")
+
+    def test_another_control_than_the_one_asked_for_proves_nothing(self):
+        pc = PC("Zorp Studio")
+        pc.on["pc_use", "Help"] = pc.works()
+        said = self.solve("click Export", pc, goals(("click Export", did("pc_use", "Export"))),
+                          act("pc_use", control="Help", target="Zorp Studio"))
+        self.assertEqual(said, "I could not finish this: click Export.")
+
+    def test_bringing_a_window_forward_can_not_be_named_as_proof(self):
+        pc = PC("Jarvis")
+        pc.on["open_app", "Jarvis"] = pc.opens("Jarvis")
+        said = self.solve("close Jarvis", pc, goals(("close Jarvis", did("open_app", "Jarvis"))), act("open_app", app_name="Jarvis"))
+        self.assertEqual(said, "I could not finish this: close Jarvis.")
+
+    def test_a_dropped_then_part_is_noticed(self):
+        short = goals(("open Quill", opened("Quill")))
+        said = self.solve("open Quill then close Zorp", PC("Zorp", "Quill"), short, short)
+        self.assertEqual(said, solver.NOT_UNDERSTOOD)
+
+    def test_a_long_part_cannot_be_skipped(self):
+        dropped = goals(("open Quill", opened("Quill")), skip=("then close the Zorp window",))
+        self.assertEqual(self.solve("open Quill then close the Zorp window", PC("Quill"), dropped, dropped), solver.NOT_UNDERSTOOD)
+
+    def test_a_question_only_looks(self):
+        pc = PC("Inbox - Mailer")
+        pc.on["pc_read_screen", "*"] = lambda a: res.ok("Three unread.", "seen")
+        said = self.solve("what does this say", pc, act("pc_press", keys="delete", target="Mailer"),
+                          act("open_app", app_name="mailer"), act("pc_read_screen", question="x"), {"answer": "Three unread."})
+        self.assertEqual([n for n, _a in pc.ran], ["pc_read_screen"])
+        self.assertEqual(said, "Three unread.")
+        self.assertNotIn("open_app", self.prompts[0])
+
+    def test_find_out_first_then_act(self):
+        pc = PC("Settings")
+        pc.on["web_lookup", "*"] = lambda a: res.ok("The newest version is 4.2.", "a page", say="The newest is 4.2.")
+        pc.on["pc_type_window", "Notes"] = pc.works()
+        pc.windows["Notes"] = []
+        said = self.solve("look up the newest version and write it in Notes", pc,
+                          goals(("look up the newest version", did("web_lookup", "version")),
+                                ("and write it in Notes", did("pc_type_window", "4.2"))),
+                          act("web_lookup", question="newest version"), act("pc_type_window", window="Notes", text="4.2"))
+        self.assertEqual(said, "The newest is 4.2. I typed 4.2 into Notes.")
+
+    def test_half_done_says_which_half(self):
+        pc = PC("Desktop")
+        pc.on["open_app", "quill"] = pc.opens("Quill")
+        said = self.solve("open Quill then click Sync", pc, goals(("open Quill", opened("Quill")), ("then click Sync", did("pc_use", "Sync"))),
+                          act("open_app", app_name="quill"), {"give_up": "there is no Sync"})
+        self.assertEqual(said, "Quill is open. I could not finish this: then click Sync.")
+
+    def test_a_no_from_you_ends_it(self):
+        pc = PC("Mailer")
+        pc.on["pc_use", "Send"] = lambda a: res.refused("You said no.", "user_no", "I did not send it.")
+        req_said = []
+
+        def run(name, args):
+            value = pc.run(name, args)
+            self.job.req.record(name, args, value)
+            return value
+        with mock.patch.object(solver.Job, "__init__", _with_run(run)):
+            req_said = self.solve("click Send", pc, goals(("click Send", did("pc_use", "Send"))), act("pc_use", control="Send", target="Mailer"),
+                                  act("pc_press", keys="ctrl+enter", target="Mailer"))
+        self.assertEqual((req_said, [n for n, _a in pc.ran]), ("I did not send it.", ["pc_use"]))
+
+    def test_unchecked_is_said_as_unconfirmed(self):
+        pc = PC("Player")
+        pc.on["pc_press", "space"] = pc.works()
+        said = self.solve("press play", pc, goals(("press play", {"kind": "unchecked"})),
+                          act("pc_press", keys="space", target="Player"), {"answer": "It is playing."})
+        self.assertEqual(said, "I did this, but could not confirm it: press play.")
+
+    def test_it_stops_at_the_step_limit(self):
+        pc = PC("Zorp")
+        with mock.patch.object(config, "SOLVER_STEPS", 3):
+            self.solve("click Export", pc, goals(("click Export", did("pc_use", "Export"))),
+                       *[act("pc_scroll", direction="down", target="Zorp")] * 9)
+        self.assertEqual(len(pc.ran), 3)
+
+    def test_google_busy_is_said_plainly(self):
+        def busy(prompt):
+            raise RuntimeError("no free model answered: 503 UNAVAILABLE")
+        pc = PC("Zorp")
+        job = solver.Job(request.Request("click Export"), "click Export", pc.run, pc.look, model=busy)
+        self.assertEqual(job.solve(), solver.BUSY)
+
+    def test_stop_cuts_a_slow_model_call_within_a_second(self):
+        def slow(prompt):
+            stopflag.request_stop("you said stop")
+            time.sleep(3)
+            return "{}"
+        pc = PC("Zorp")
+        job = solver.Job(request.Request("click Export"), "click Export", pc.run, pc.look, model=slow)
+        began = time.monotonic()
+        self.assertEqual(job.solve(), "")
+        self.assertLess(time.monotonic() - began, 1.0)
+
+
+def _with_run(run):
+    original = solver.Job.__init__
+
+    def init(job, req, words, _run, look, **kw):
+        original(job, req, words, run, look, **kw)
+    return init
+
+
+class Models(unittest.TestCase):
+    def test_a_busy_gemini_hands_the_step_to_groq(self):
+        def busy(model, prompt):
+            raise TimeoutError("timed out")
+        with mock.patch.dict(agent._dead, clear=True), mock.patch.object(solver, "ask_gemini", busy), \
+                mock.patch.object(solver, "ask_groq", lambda p: "{}"), mock.patch.object(config, "GROQ_API_KEY", "x"):
+            self.assertEqual(solver.ask("step"), "{}")
+
+    def test_flash_lite_is_the_model(self):
+        self.assertEqual(config.SOLVER_MODELS[0], "gemini-3.5-flash-lite")
+
+    def test_it_is_off_unless_set(self):
+        self.assertFalse(config.SOLVER)
+
+
+class InTheLiveConversation(race.Race):
+    def turn(self, words, *results):
+        self.c.user_text = words
+        self.c.request = req = request.Request(words)
+        for name, args, result in results:
+            req.record(name, args, result)
+        req.calls = req.calls or []
+        self.c.job_started = self.t
+        return req
+
+    def brought_forward(self):
+        return self.turn("Close Jarvis app", ("open_app", {"app_name": "Jarvis"}, res.ok("Jarvis was already open.", "in front")))
+
+    def test_off_nothing_changes(self):
+        self.brought_forward()
+        self.assertIsNone(self.s._try_another(self.c, "It is in focus."))
+
+    def test_on_a_close_that_only_brought_it_forward_is_taken_over(self):
+        self.brought_forward()
+        with mock.patch.object(config, "SOLVER", True):
+            self.assertEqual(self.s._try_another(self.c, "It is in focus.")[0], live._SOLVE)
+
+    def test_on_a_job_that_worked_is_left_alone(self):
+        self.turn("open Notepad", ("open_app", {"app_name": "notepad"}, res.ok("Opened.", "in front")))
+        with mock.patch.object(config, "SOLVER", True):
+            self.assertIsNone(self.s._try_another(self.c, "Opened."))
+
+    def test_on_your_no_is_never_tried_again(self):
+        self.turn("close Jarvis", ("pc_press", {"keys": "alt+f4"}, res.refused("You said no.", "user_no")))
+        with mock.patch.object(config, "SOLVER", True):
+            self.assertIsNone(self.s._try_another(self.c, "I did not."))
+
+    def test_the_job_is_worked_and_only_the_proof_is_said(self):
+        req = self.brought_forward()
+        pc = PC("Jarvis")
+        replies = [goals(("Close Jarvis app", gone("Jarvis"))), act("pc_press", keys="alt+f4", target="Jarvis")]
+        self.s.tools = {"pc_press": lambda **kw: pc.closes("Jarvis")(kw)}
+        heard = []
+        with mock.patch.object(solver.Job.__init__, "__defaults__", (lambda p: json.dumps(replies.pop(0)), lambda: False, time.monotonic)), \
+                mock.patch("jarvis.tools.pc.look_named", pc.look), mock.patch.object(self.s, "_have_said", lambda convo, line: heard.append(line)):
+            asyncio.run(self.s._solve_for_him(self.p, self.c, req.words, lambda *_: None))
+        self.assertEqual(heard, ["Jarvis is closed."])
+        self.assertFalse(self.c.answering_here)
+        self.assertTrue(req.final)
+
+
+for name in [n for n in dir(race.Race) if n.startswith("test_")]:
+    setattr(InTheLiveConversation, name, None)  # those run in their own file
+del race
+
+
+if __name__ == "__main__":
+    unittest.main()
