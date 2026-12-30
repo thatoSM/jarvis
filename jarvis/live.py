@@ -484,6 +484,7 @@ class _Convo:
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
         self.bye_due = self.bye_said = False  # you said goodbye: one answer is coming; it has been given
+        self.stray = False  # what was heard was not said to him (a video): nothing is said and the line closes
         self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
         self.last_user_text_at = None
         self.first_audio_at = None
@@ -2137,7 +2138,7 @@ class LiveSession:
             if (convo.ending or convo.window) and convo.turn_no > convo.control_turn and re.search(r"[a-z0-9]", it.text, re.I):
                 if convo.ending:
                     say("[live] you carried on: the conversation stays open")
-                convo.ending, convo.window = False, None
+                convo.ending, convo.window, convo.stray = False, None, False
             job = convo.job
             if job is not None and convo.request is job.req and now - job.started > 1.5:
                 trace.finish(convo.request, "live")  # words said while the job runs are not the job's words
@@ -2997,7 +2998,7 @@ class LiveSession:
                 say(f"[live] ending, because you said: {words[:120]!r}")
                 convo.ending, convo.ending_at, convo.control_turn = True, self.clock(), turn
                 conversation.log(words, "end")
-            elif not ending and convo.ending and convo.control_turn == turn:
+            elif not ending and convo.ending and not convo.stray and convo.control_turn == turn:
                 say(f"[live] not a goodbye, the conversation stays open: {words[:120]!r}")
                 convo.ending = False
                 convo.deadline, convo.quiet_since = None, None
@@ -3030,6 +3031,17 @@ class LiveSession:
         spoken = bool(convo.model_text.strip())
         if action not in conversation.ACTIONS:
             return f"Unknown action. Use one of: {', '.join(conversation.ACTIONS)}."
+        if action == "not_for_me":
+            if convo.tools_active or convo.outbox or self._owes_answer(convo):
+                return "Noted. Say nothing about what you just heard."  # what you did ask for is still owed
+            # WHY ending, not a timer: a video woke him and every sentence of it was answered for 90 s (30 December).
+            # Words of yours that follow open the line again, exactly as after a goodbye.
+            convo.stray = convo.ending = convo.drop_audio = True
+            convo.ending_at, convo.control_turn = self.clock(), convo.turn_no
+            convo.held, convo.held_text, convo.held_since = [], "", None
+            conversation.log(convo.user_text.strip() or convo.last_words, "not for me")
+            say("[live] not said to me: staying quiet")
+            return "Say nothing at all."
         if action == "end":
             words = convo.user_text.strip() or convo.last_words
             if not self._may_end(convo):
