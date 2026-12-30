@@ -140,6 +140,8 @@ class Job:
         self.started, self.calls = clock(), 0
         self.goals, self.done, self.tried, self.seen = [], [], set(), set()
         self.proven, self.looked, self.since = [], False, 0  # since: the first step that may prove the goal in hand
+        # what the fast way already did: shown to the model so that it takes another way. It proves nothing
+        self.before = [f"- already tried: {c[0]} {json.dumps(c[1], ensure_ascii=False)}: {c[2]}" for c in req.calls[-6:]]
         self.record = {"words": self.words[:300], "kind": "job" if self.job else "question", "goals": [], "looks": [], "steps": []}
 
     def stopped(self) -> bool:
@@ -227,7 +229,8 @@ class Job:
         self.record["steps"].append({"action": name, "args": request.safe_args(args), "status": result.status, "why": result.reason})
 
     def _history(self) -> str:
-        return "\n".join(f"- {n} {json.dumps(a, ensure_ascii=False)}: {r.status}: {str(r)[:500]}" for n, a, r in self.done[-8:]) or "- nothing yet"
+        now = [f"- {n} {json.dumps(a, ensure_ascii=False)}: {r.status}: {str(r)[:500]}" for n, a, r in self.done[-8:]]
+        return "\n".join(self.before + now) or "- nothing yet"
 
     def solve(self) -> str:
         """The one sentence (or few) to say. "" when you stopped it."""

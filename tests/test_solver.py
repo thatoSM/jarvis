@@ -276,6 +276,34 @@ def _with_run(run):
     return init
 
 
+# 30 December 13:18, as his log has it
+BY_PROGRAM = res.failed("Duolingo has no window: it is a background process.", "failed")
+TITLE = "Duolingo - The world's most popular way to learn"
+
+
+class Duolingo(Base):
+    """A store app: closing by program finds no window, although one is in front. No rule for it: the loop looks and uses
+    the window's own button."""
+
+    def test_the_failed_way_is_shown_and_the_window_is_closed_by_its_own_button(self):
+        pc = PC(TITLE)
+        pc.windows[TITLE] = ["Minimize", "Maximize", "Close"]
+        pc.on["pc_use", "Close"] = pc.closes(TITLE)
+        req = request.Request("Close Duolingo.")
+        req.record("system_action", {"action": "close_program", "target": "Duolingo"}, BY_PROGRAM)
+        replies = [goals(("Close Duolingo.", gone("Duolingo"))), act("pc_use", control="Close", text="", target="Duolingo")]
+        prompts = []
+
+        def model(prompt):
+            prompts.append(prompt)
+            return json.dumps(replies.pop(0))
+        said = solver.Job(req, req.words, pc.run, pc.look, model=model).solve()
+        self.assertEqual(said, "Duolingo is closed.")
+        self.assertIn("already tried: system_action", prompts[1])
+        self.assertIn("Close", prompts[1].split("What you see now")[1])
+        self.assertEqual([n for n, _a in pc.ran], ["pc_use"])
+
+
 class Models(unittest.TestCase):
     def test_a_busy_gemini_hands_the_step_to_groq(self):
         def busy(model, prompt):
@@ -317,6 +345,12 @@ class InTheLiveConversation(race.Race):
         self.turn("open Notepad", ("open_app", {"app_name": "notepad"}, res.ok("Opened.", "in front")))
         with mock.patch.object(config, "SOLVER", True):
             self.assertIsNone(self.s._try_another(self.c, "Opened."))
+
+    def test_on_a_failed_close_is_taken_over_even_when_he_ends_with_a_question(self):
+        self.turn("Close Duolingo.", ("system_action", {"action": "close_program", "target": "Duolingo"}, BY_PROGRAM))
+        with mock.patch.object(config, "SOLVER", True):
+            owed = self.s._try_another(self.c, "Duolingo is running as a background process. Shall I stop it?")
+        self.assertEqual(owed[0], live._SOLVE)
 
     def test_on_your_no_is_never_tried_again(self):
         self.turn("close Jarvis", ("pc_press", {"keys": "alt+f4"}, res.refused("You said no.", "user_no")))
