@@ -135,7 +135,8 @@ def main(part=1, parts=1):
             else:
                 with_lesson, lesson, words, pattern = case
                 if with_lesson:
-                    mistakes.save("", *lesson)
+                    # WHY with your words: a lesson is used only if you complained and "right" is what you said
+                    mistakes.save(f"No, that was wrong: {lesson[2]}.", *lesson)
                 answer, did, _tools = talk(recorder, words)
                 good = bool(re.search(pattern, f"{answer} {did}", re.I))
                 used += with_lesson and good
