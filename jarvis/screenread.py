@@ -107,10 +107,11 @@ def is_out(model) -> bool:
     return time.time() < _out_until.get(model, 0)
 
 
-def picture_models():
-    """The order for one look: the second strong model only stands in for a main one that is out of quota."""
+def picture_models(strong: bool = True):
+    """The order for one look. The second strong model (20 free a day) only stands in for a main one that is out of quota, and
+    only for a `strong` look: a hard question or a chess board. Every other look goes straight on to the light one."""
     main, second, light = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL, config.GEMINI_FALLBACK_MODEL
-    return [m for m in dict.fromkeys([main, second, light]) if m]
+    return [m for m in dict.fromkeys([main, second if strong else "", light]) if m]
 
 
 def first_answer(call, models, slow_after, limit=None):
@@ -443,7 +444,7 @@ def _model_call(images, prompt):
         print(f"[google] picture read by {model}")
         return reply.text or ""
     try:
-        return first_answer(call, picture_models(),
+        return first_answer(call, picture_models(level == "high" or getattr(_think, "strong", False)),
                             SLOW_AFTER_HARD if level == "high" else SLOW_AFTER)
     except Exception as err:
         last = err

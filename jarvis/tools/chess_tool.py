@@ -172,8 +172,12 @@ def stockfish(move: str = "", side: str = "") -> str:
             screenread._think.level = "low"  # WHY: reading where the pieces are needs no long thought, and "high" took 20 to 35 s
             for again in (False, True):
                 try:
-                    board, note = _from_picture(side, _picture, screenread._model_call,
-                                                computer=chesspage.address_kind(url) == "computer")
+                    screenread._think.strong = True  # a board is worth the second strong model
+                    try:
+                        board, note = _from_picture(side, _picture, screenread._model_call,
+                                                    computer=chesspage.address_kind(url) == "computer")
+                    finally:
+                        screenread._think.strong = False
                     board, fitted_move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
                     break
                 except ValueError as err:

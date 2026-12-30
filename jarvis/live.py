@@ -126,8 +126,7 @@ def half_way(text: str, interrupted: bool, generated: bool) -> bool:
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
 HOLD_FAILED = 8.0  # the same, when a sentence that must be checked whole stops in the middle
-_UNFINISHED = re.compile(r"\b(?:open|close|the|a|an|my|your)\s*[.\u2026]*\s*$", re.I)  # "Can you open the"
-OPEN_GRACE = 2.5  # seconds waited when your words stop on a word that cannot end them
+OPEN_GRACE = 5.0  # seconds waited when your words stop on a word that cannot end them
 _OPEN_END = re.compile(r"\b(?:the|a|an|my|your|to)\s*[.\u2026]*\s*$", re.I)
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
@@ -2445,10 +2444,6 @@ class LiveSession:
         if not convo.waiting or (now - convo.last_voice_at < self._grace(convo) and now - convo.waiting_since < max(PAUSE_HOLD_MAX, self._grace(convo))):
             return
         held, convo.waiting = convo.waiting, []
-        if convo.request is None and _UNFINISHED.search(self._utterance(convo)):
-            say("(live: your sentence stopped half way: waiting for the rest)")
-            convo.drop_audio = True
-            return
         for data in held:
             self._play(data, player, convo, say, waited=True)
 
@@ -2937,7 +2932,7 @@ class LiveSession:
                 ending = True
             # WHY: the model's "end" alone is a guess. Nobody to ask and no goodbye word in it: stay open for the usual wait.
             if ending is None and convo.ending and convo.control_turn == turn and convo.turn_no == turn + 1 \
-                    and not convo.user_text.strip() and not (closing_words(words) or _BYE_WORD.search(words)):
+                    and not convo.user_text.strip() and not (closing_words(words) or _BYE_WORD.search(words) or checkpoint.asks_to_end(words)):
                 say(f"[live] not clearly a goodbye, the conversation stays open: {words[:120]!r}")
                 convo.ending, convo.deadline, convo.quiet_since = False, None, None
                 return

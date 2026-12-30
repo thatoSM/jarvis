@@ -10,6 +10,7 @@ file-system and process tools of Windows-MCP are NOT passed on. Rules, decided i
 
 Speed: every action answers with the new screen list (so no extra pc_look round trip to the model), pc_steps runs several
 SAFE steps in one call, pc_wait_for waits for something to appear instead of sleeping, and every action's time is logged."""
+from collections import Counter
 import contextlib
 import csv
 import difflib
@@ -1582,8 +1583,9 @@ def _other_numbers(words: str, keys: str) -> str:
     said = figures.numbers(words)
     if len(said) < 2 or _EARLIER.search(words):
         return ""
+    # without signs ("100 minus 45" reads as -45): every number typed is one you said, no more often than you said it
     typed = figures.numbers(keys.replace("-", " - "))
-    if sorted(said) == sorted(typed):
+    if not Counter(map(abs, typed)) - Counter(map(abs, said)):
         return ""
     wanted = ", ".join(f"{n:g}" for n in said)
     return f"I did not type: the user said the numbers {wanted} and those keys are not that sum. Call again with exactly their numbers."

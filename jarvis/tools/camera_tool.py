@@ -2,7 +2,7 @@
 import re
 import time
 
-from .. import camera, camsight, config, confirm
+from .. import camera, camsight, config, confirm, screenread
 from .. import result as res
 
 PROMPT = ("This is ONE picture from the user's webcam. Answer their question in one or two short spoken sentences: \"{question}\"\n"
@@ -30,13 +30,17 @@ def _first_picture(wait: float = 4.0) -> bytes:
 
 
 def _ask_either(jpeg: bytes, question: str) -> str:
-    """The photo, from the lighter model when the main one is busy or out of free quota."""
-    try:
-        return _ask(jpeg, question)
-    except Exception:
-        if config.GEMINI_FALLBACK_MODEL in ("", config.GEMINI_MODEL):
-            raise
-        return _ask(jpeg, question, config.GEMINI_FALLBACK_MODEL)
+    """The photo, from the lighter model when the main one is busy or out of free quota. One out of quota is not asked."""
+    models = [m for m in dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL]) if m]
+    models = [m for m in models if not screenread.is_out(m)] or models[-1:]
+    for model in models:
+        try:
+            return _ask(jpeg, question) if model == config.GEMINI_MODEL else _ask(jpeg, question, model)
+        except Exception as err:
+            if screenread.quota_refused(err):
+                screenread._note_quota(model, err)
+            if model == models[-1]:
+                raise
 
 
 # "look at this board / page" means the screen. The webcam is only for when you say so, or for things that are not on a screen

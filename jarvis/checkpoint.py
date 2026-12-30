@@ -108,7 +108,15 @@ def is_question(words: str) -> bool:
     words = (words or "").strip()
     # "I want to play d4, is that good?": the last clause asks, whatever came before it
     asks = _QUESTION.search(words) or (words.endswith("?") and _QUESTION.search(re.split(r"[,.;!]\s*", words)[-1]))
-    return bool(asks) and not _ASKED_TO.search(words) and not any(asks_to_do(s) for s in re.split(r"[.?!]+", words))
+    return bool(asks) and not asks_to_end(words) and not _ASKED_TO.search(words) and not any(asks_to_do(s) for s in re.split(r"[.?!]+", words))
+
+
+_ASKS_TO_END = re.compile(r"\b(?:can|could|shall) we (?:please )?(?:stop|end|finish|leave it|call it a (?:day|night)|wrap (?:this |it )?up)\b", re.I)
+
+
+def asks_to_end(words: str) -> bool:
+    """"Can we stop here?" is a goodbye put as a question."""
+    return bool(_ASKS_TO_END.search(words or ""))
 
 
 def last_sentence(words: str) -> str:

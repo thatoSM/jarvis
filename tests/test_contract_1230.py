@@ -41,6 +41,11 @@ class TheLine(race.Race):
             asyncio.run(go())
             self.assertFalse(self.c.ending, words)
 
+    def test_asking_to_stop_can_still_end_it(self):
+        self.heard("Can we stop here?")
+        self.assertTrue(self.s._may_end(self.c))
+        self.assertFalse(checkpoint.is_question("Can we stop here?"))
+
     def test_a_plain_goodbye_still_closes_at_once(self):
         self.heard("That will be all. Thank you.")
         self.s._control(self.c, {"action": "end"}, lambda *_: None)
@@ -96,6 +101,9 @@ class TheSum(unittest.TestCase):
         self.assertTrue(pc._other_numbers(words, "7*7="))
         self.assertEqual(pc._other_numbers(words, "7*8="), "")
         self.assertEqual(pc._other_numbers("Now add eight to that.", "+8="), "")
+        for said, keys in (("Work out 100 minus 45", "100-45="), ("Work out 7 times 8, then set a timer for 10 minutes", "7*8="),
+                           ("Open two tabs and work out 12 times 13", "12*13=")):
+            self.assertEqual(pc._other_numbers(said, keys), "", said)
         self.assertEqual(pc._other_numbers("What is 15% of 80?", "80*15/100="), "")
 
 
@@ -140,13 +148,21 @@ class TheCamera(race.Race):
 
 
 class HalfASentence(race.Race):
-    def test_it_is_not_answered(self):
-        self.c.user_text = "Can you open the"
-        self.c.waiting, self.c.waiting_since, self.c.last_voice_at = [b"\0\0"], self.t - 30, self.t - 30
+    def waited(self, words, quiet):
+        self.c.user_text = words
+        self.c.waiting, self.c.waiting_since, self.c.last_voice_at = [b"\0\0"], self.t - quiet, self.t - quiet
         played = []
         self.s._play = lambda *a, **k: played.append(1)
         self.s._flush_waiting(self.c, self.p, lambda *_: None)
-        self.assertEqual((played, self.c.drop_audio), ([], True))
+        return bool(played)
+
+    def test_it_is_waited_for_longer_and_then_answered(self):
+        self.assertFalse(self.waited("Can you open the", 3.0))
+        self.assertTrue(self.waited("Can you open the", 6.0))  # nothing more came: never silence
+
+    def test_a_whole_sentence_is_not_taken_for_half_of_one(self):
+        for words in ("What time does the shop open", "Is the window open", "That was close."):
+            self.assertTrue(self.waited(words, 3.0), words)
 
 
 class TheTestItself(unittest.TestCase):
