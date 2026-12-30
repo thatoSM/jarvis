@@ -72,7 +72,7 @@ jobs:
           GEMINI_FALLBACK_MODEL: gemini-3.8-flash
           PYTHONPATH: .
         run: |
-          python -c "import io; from PIL import Image, ImageDraw; from jarvis import screenread as s; p=Image.new('RGB',(900,300),'white'); ImageDraw.Draw(p).text((40,80),'7 x 8 = ?',fill='black',font_size=96); b=io.BytesIO(); p.save(b,'JPEG'); s._think.level='low'; print(s._model_call([b.getvalue()],'Answer the question in the picture as JSON with the key answer.'))"
+          python -c "import io, time; from PIL import Image, ImageDraw; from google import genai; from google.genai import types; from jarvis import config; p=Image.new('RGB',(900,300),'white'); ImageDraw.Draw(p).text((40,80),'7 x 8 = ?',fill='black',font_size=96); b=io.BytesIO(); p.save(b,'JPEG'); c=genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=90000)); t=time.monotonic(); r=c.models.generate_content(model='gemini-3.8-flash', contents=[types.Part.from_bytes(data=b.getvalue(), mime_type='image/jpeg'), 'Answer the question in the picture as JSON with the key answer.'], config=types.GenerateContentConfig(response_mime_type='application/json', thinking_config=types.ThinkingConfig(thinking_level='low'))); print('3.8 answered in %.1f s: %s' % (time.monotonic()-t, r.text))"
 
   realuse:
     if: needs.plan.outputs.groups != '[]'
@@ -82,8 +82,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # the free Gemini allowance does not stretch to more conversations at once; a counting (full) run holds one at a time
-      max-parallel: ${{ inputs.set == 'full' && 1 || 2 }}
+      # the free Gemini allowance does not stretch to more conversations at once: two lanes
+      max-parallel: 2
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
