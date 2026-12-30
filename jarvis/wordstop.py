@@ -14,6 +14,7 @@ The mic thread only cuts phrases; the decision logic is `decide()`, which the te
 import re
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -27,6 +28,8 @@ MIN_VOICED = 6  # ~0.2 s of voice: shorter is a click, not a word
 MAX_BLOCKS = 80  # ~2.5 s: longer is talk (his voice, the TV), dropped without asking Whisper
 PRE_ROLL = 3
 MAX_WORDS = 8
+RECENT_BLOCKS = 75  # ~2.4 s given to Whisper when a short phrase cannot be cut out
+LONG_EVERY = 47  # ~1.5 s: how often talk that never pauses (a video, his voice) is looked at, for the name AND "stop"
 OWN_TAIL_WORDS = 15  # how much of his latest speech "what he is saying right now" means
 _CALLING = {"hey", "hi", "yo", "ok", "okay", "please", "wait", "no", "excuse", "me"}  # words that only call him
 
@@ -69,18 +72,41 @@ def _just_the_name(text):
     return not [w for w in _words(followup._JARVIS.sub(" ", text)) if w not in _CALLING]
 
 
-def decide_mixed(text, spoken="") -> str | None:
-    """For audio where his voice and yours overlap (loud speakers): only the name counts, and only if HE did not just say it."""
-    if not followup.mentions_wake(text) or followup.mentions_wake(" ".join(_words(spoken)[-OWN_TAIL_WORDS * 2:])):
+def _ends_in_stop(words):
+    return any(stopflag.is_stop_phrase(" ".join(words[-n:])) for n in (1, 2, 3) if len(words) >= n)
+
+
+def _stop_after_name(text):
+    """"... hey Jarvis, stop ..." inside other talk: a stop word right after his name."""
+    found = list(followup._JARVIS.finditer(text or ""))
+    after = _words(text[found[-1].end():])[:3] if found else []
+    return any(stopflag.is_stop_phrase(" ".join(after[:n])) for n in range(1, len(after) + 1))
+
+
+def decide_mixed(text, spoken="", strong=False, need_stop=False) -> str | None:
+    """For audio where his voice or a video overlaps yours. The name counts, if HE did not just say it. With `strong` (the wake
+    model was sure for one block) "stop" at the end counts too: Whisper loses the name under noise. `need_stop`: only the name
+    followed by "stop", for talk that nothing else pointed at."""
+    named = followup.mentions_wake(text) and not followup.mentions_wake(" ".join(_words(spoken)[-OWN_TAIL_WORDS * 2:]))
+    if named and _stop_after_name(text):
+        return "voice (Whisper heard stop): 'stop'"
+    if need_stop:
         return None
-    return f"voice (Whisper confirmed jarvis): {text.strip()!r}"
+    if named:
+        return f"voice (Whisper confirmed jarvis): {text.strip()!r}"
+    words = _words(text)
+    if strong and words and _ends_in_stop(words) and not is_his_own(words[-1], spoken):
+        return "voice (Whisper heard stop): 'stop'"
+    return None
 
 
 class WordStopWatcher:
     """Cuts short phrases out of the mic stream, asks Whisper about each, and calls on_stop(reason) for a stop command."""
     COOLDOWN = 1.0
 
-    def __init__(self, mic, transcribe, on_stop, spoken=lambda: "", vad=None, boost=None, clock=time.monotonic, enabled=None):
+    def __init__(self, mic, transcribe, on_stop, spoken=lambda: "", vad=None, boost=None, clock=time.monotonic, enabled=None,
+                 long_talk=False):
+        self.long_talk = long_talk  # Live: also look inside talk that never pauses
         self.mic, self.transcribe, self.on_stop, self.spoken = mic, transcribe, on_stop, spoken
         self._vad, self.boost, self.clock = vad, boost, clock
         self.enabled = config.WORD_STOP if enabled is None else enabled
@@ -124,29 +150,40 @@ class WordStopWatcher:
         self.on_stop(reason)
         return True
 
-    def check(self, frames):
-        """The wake model half-heard its name during his reply: ask Whisper about the last couple of seconds."""
+    def check(self, frames, score=None, need_stop=False):
+        """Ask Whisper about the last couple of seconds: the wake model half-heard its name (`score`), or talk never paused."""
         audio = np.concatenate(frames)
         if self.boost is not None:
             audio = self.boost(audio)
         self.asked += 1
-        reason = decide_mixed(self.transcribe(audio) or "", self.spoken() or "")
-        if reason is None or self.clock() < getattr(self, "_quiet_until", 0.0):
+        text = self.transcribe(audio) or ""
+        reason = decide_mixed(text, self.spoken() or "", strong=score is not None and score >= config.WAKE_STRONG, need_stop=need_stop)
+        if reason is None:
+            if score is not None or followup.mentions_wake(text):  # a near miss is written down; a video's talk is not
+                why = ("no name heard" if not followup.mentions_wake(text)
+                       else "no stop after the name" if need_stop else "he had just said his name himself")
+                print(f"[stop] near miss: wake score {'none' if score is None else f'{score:.2f}'}, "
+                      f"Whisper wrote {followup.from_name(text)[:80] if followup.mentions_wake(text) else text[-80:]!r}, "
+                      f"not a stop: {why}")
+            return False
+        if self.clock() < getattr(self, "_quiet_until", 0.0):
             return False
         self.fired += 1
         self._quiet_until = self.clock() + self.COOLDOWN
         self.on_stop(reason)
         return True
 
-    def check_async(self, frames):
+    def check_async(self, frames, score=None, need_stop=False):
         """Never blocks the mic thread; one check at a time."""
         if not self._checking.acquire(blocking=False):
+            if score is not None:
+                print(f"[stop] near miss: wake score {score:.2f}, not checked: Whisper was still on the check before")
             return
 
         def run():
             try:
                 if not self._stop.is_set():
-                    self.check(frames)
+                    self.check(frames, score, need_stop)
             except Exception as err:
                 print(f"(voice stop check failed: {err})")
             finally:
@@ -158,13 +195,19 @@ class WordStopWatcher:
             vad = self._make_vad()
             vad.reset()
             before, phrase, voiced, quiet = [], [], 0, 0
-            skipping = False  # inside talk that was already too long: ignore it until a real pause
+            skipping = False  # inside talk that was already too long: no short phrase until a real pause
+            recent, unlooked = deque(maxlen=RECENT_BLOCKS), 0
             with self.mic.listen("float32") as stream:
                 while not self._stop.is_set():
                     block, _ = stream.read(BLOCK)
                     frame = np.asarray(block, dtype=np.float32).reshape(-1)
                     is_voice = float(vad.process(frame)) >= SPEECH_PROB
+                    recent.append(frame)
                     if skipping:
+                        unlooked += 1
+                        if self.long_talk and unlooked >= LONG_EVERY:
+                            unlooked = 0
+                            self.check_async(list(recent), need_stop=True)
                         if not is_voice:
                             quiet += 1
                             skipping = quiet < PAUSE_BLOCKS
@@ -186,6 +229,9 @@ class WordStopWatcher:
                         if short and voiced >= MIN_VOICED:
                             self.handle_phrase(np.concatenate(phrase))
                         skipping = not short and quiet < PAUSE_BLOCKS  # too long: its rest is talk too
+                        if not short and self.long_talk:
+                            unlooked = 0
+                            self.check_async(list(recent), need_stop=True)
                         phrase, voiced, quiet, before = [], 0, 0, []
         except Exception as err:
             if not self._stop.is_set():

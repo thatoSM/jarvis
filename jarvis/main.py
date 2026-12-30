@@ -643,15 +643,17 @@ def live_voice_stop(listener, stt=None, live=None):
     def make(mic, on_stop):
         detector = WakeInterrupt(functools.partial(_wake_score, listener), listener.wake.reset,
                                  boost=lambda chunk: listener._boost(chunk, speech=False))
-        wake = VoiceStopWatcher(mic, detector, on_stop)
+        words = None if stt is None else word_stop_watcher(mic, listener, stt, on_stop,
+                                                           spoken=lambda: live.spoken_now() if live else "", long_talk=True)
+        wake = VoiceStopWatcher(mic, detector, on_stop, words=words)
         if stt is None:
             return wake
         from .wordstop import Both
-        return Both(wake, word_stop_watcher(mic, listener, stt, on_stop, spoken=lambda: live.spoken_now() if live else ""))
+        return Both(wake, words)
     return make
 
 
-def word_stop_watcher(mic, listener, stt, on_stop, spoken):
+def word_stop_watcher(mic, listener, stt, on_stop, spoken, long_talk=False):
     """The Whisper backup stop (None when WORD_STOP=0). The same gain the wake word uses lifts a quiet mic for Whisper too."""
     if not config.WORD_STOP:
         return None
@@ -660,7 +662,8 @@ def word_stop_watcher(mic, listener, stt, on_stop, spoken):
     def boost(audio):
         pcm = np.clip(np.asarray(audio, dtype=np.float32) * 32768.0, -32768, 32767).astype(np.int16)
         return listener._boost(pcm, speech=False).astype(np.float32) / 32768.0
-    return WordStopWatcher(mic, getattr(stt, "transcribe_plain", stt.transcribe), on_stop, spoken=spoken, boost=boost)
+    return WordStopWatcher(mic, getattr(stt, "transcribe_plain", stt.transcribe), on_stop, spoken=spoken, boost=boost,
+                           long_talk=long_talk)
 
 
 def start_captions(speaker, argv):
