@@ -123,6 +123,8 @@ jobs:
       - name: Stockfish, as on his PC
         if: matrix.group == 'sight' || matrix.group == 'older' || matrix.group == 'today'
         shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           "yes" | .\venv\Scripts\python.exe -m jarvis.chess_setup
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

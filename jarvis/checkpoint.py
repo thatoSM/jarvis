@@ -204,6 +204,8 @@ def _checked(req, text: str, whole: bool) -> str:
     if req is not None and req.false_claim(out):
         out = req.problem()  # it sounded like it worked and the tool says otherwise
     out = claims.honest(req, no_denial(req, out))
+    if claims.unlooked(req, out):
+        out = "I did not get a look at your screen. Please ask me again."
     if req is not None and req.admits(out):
         req.admitted = True
     return unrepeated(out)

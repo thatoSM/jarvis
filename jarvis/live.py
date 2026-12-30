@@ -2330,6 +2330,11 @@ class LiveSession:
                     player.clear()
                     convo.drop_audio = True
                     self._have_said(convo, claims_check.line(convo.request, unproven))
+                if convo.relay is None and claims_check.unlooked(convo.request, convo.model_text + text) and self._skipped(convo, convo.model_text + text):
+                    say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing looked at the screen)")
+                    player.clear()
+                    convo.drop_audio = True
+                    convo.owed, convo.promise_due = (_READ_IT, NOT_LOOKED, "nothing looked at the screen"), self.clock()
                 claims = convo.relay is None and checkpoint.person_help(convo.model_text + text)
                 if claims and not checkpoint.person_help(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
@@ -2596,6 +2601,8 @@ class LiveSession:
         if ((req is None or not req.calls) and "pc_read_screen" in names and _THE_SCREEN.search(words)
                 and screenread.is_screen_question(words)):
             return _READ_IT, NOT_LOOKED, "the screen was not read"
+        if "pc_read_screen" in names and claims_check.unlooked(req, sentence or f"{convo.model_text} {convo.held_text}"):
+            return _READ_IT, NOT_LOOKED, "nothing looked at the screen"
         if "pc_click" in names and _CLICK_ASKED.search(words) and (req is None or not req.acted() and not req.stopped and not req.over):
             return _CLICK_IT, NOT_CLICKED, "nothing was clicked"
         said = sentence or f"{convo.model_text} {convo.held_text}".strip()

@@ -268,6 +268,8 @@ def aimed(fn):
             return res.failed("Nothing was pressed: give target, the window or tab this is meant for.", "no_target",
                               say="I did nothing, because I was not sure which window you meant.")
         before, _aim.name = aim(), str(target).strip()
+        if fn.__name__ in ("pc_use", "pc_click"):  # what was just read is what gets pressed
+            _aim.name = _window_just_read(_aim.name) or _aim.name
         try:
             return fn(*args, **kwargs)
         finally:
@@ -318,6 +320,27 @@ def _right_window(name: str, args: dict, el=None):
     return None if winfocus.focus(match) else refused
 
 
+def _front_first(name: str, args: dict, el=None) -> None:
+    """The aimed window comes forward BEFORE "before" is noted, or its coming forward looks like proof of the click or key."""
+    if aim() and stopflag.refusal() is None and not overlay.show_me_on() and not games.input_refusal() and not health.screen_locked():
+        _right_window(name, args, el)  # a refusal is not handled here: _guard makes it again before any input
+
+
+_read = None  # (your words, window title, when) of the newest screen read, until something is pressed
+
+
+def _window_just_read(target: str) -> str:
+    """The window the screen was just read from, when the next press names another one that you never named."""
+    if _read is None or _read[0] != intent.heard() or time.monotonic() - _read[2] > 60:
+        return ""
+    words, title = _read[0].lower(), _read[1]
+    wanted = target.lower().strip()
+    if (not title or title.startswith("Jarvis") or wanted in _SHELL_WINDOWS or wanted in ("current", "current window", "this window", "active window", "front window")
+            or _is_named(wanted)(title) or any(w in words for w in wanted.split())):
+        return ""
+    return "browser" if winfocus.is_browser(title) else title
+
+
 def _guard(name: str, args: dict):
     """Every check before input goes to the PC. None = go ahead, else the result that says why not."""
     if name in _ACTIONS and (game := games.input_refusal()):  # looking is always allowed
@@ -334,6 +357,8 @@ def _guard(name: str, args: dict):
             return res.failed(f"PC control failed: {health.ELEVATED}", "elevated",
                               say="I could not do it: the window in front runs as administrator.")
     if name in _ACTIONS:  # last thing before the input: no yes, retry or batch gets past it
+        global _read
+        _read = None
         loc = args.get("loc")
         el = element_at(*loc) if loc else None
         if refusal := _person_game(el):
@@ -685,6 +710,7 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
         button: 'left' (default), 'right' or 'middle'.
         double: True for a double click (opens things).
     """
+    _front_first("Click", {}, element_at(x, y))
     before, el = _before_shot(), element_at(x, y)
     if (no := _pressed_already(x, y, el)) is not None:
         return no
@@ -692,11 +718,31 @@ def pc_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     uia_before = fastpc.click_before(x, y) if fastpc.on() else None
     titled = sight.foreground_title()
     done = _finish("click", _do_click(x, y, button, double), before=before, check=True, picture=picture, titled=titled, uia_before=uia_before)
-    _note_press(x, y, el, done)
     label = el[3] if el else ""
+    if not getattr(_aim, "found", False):  # found = pc_use picked the spot by the control's name
+        done = _only_what_was_there(done, label or (uia_before or {}).get("name", ""))
+    _note_press(x, y, el, done)
     if re.search(r"\b(send|post|delete|remove|close)\b", label, re.I):
         res.of(done).once = True  # the same click again for this request is not made
     return claims.clicked_save(_save_left_open(done, label), label)
+
+
+def _only_what_was_there(done, name: str):
+    """A click by numbers proves only that something was clicked. What it was is known only from the control under that spot."""
+    done = res.of(done)
+    if done.status != res.OK:
+        return done
+    if name.strip():
+        out = res.Result(f"{done}\nThe control at that spot is named {name[:80]!r}: name nothing else as clicked.",
+                         done.status, done.reason, done.checked, done._say)
+    elif done.checked == "the cursor is in that box":
+        out = done
+    else:
+        out = res.unconfirmed(f"{done}\nBUT no named control is at that spot, so WHAT was clicked is not known: a change on the screen is no proof. "
+                              "Do not say you clicked a thing by name. Say you could not confirm it.", "unnamed_spot",
+                              say="I clicked there, but I could not confirm what I clicked.")
+    out.named = name.strip()
+    return out
 
 
 _SAVE_WINDOW = re.compile(r"(?i)^\s*(confirm )?save( as)?\s*$")
@@ -1163,6 +1209,7 @@ def pc_press(keys: str) -> str:
     if verdict == "stop":
         return res.failed(saved, "not_saved", say=saved)
     saved = saved if verdict == "saved" else ""
+    _front_first("Shortcut", {"shortcut": keys})
     before = _before_shot()
     check = _norm_keys(keys) not in _NO_VISIBLE_CHANGE
     picture = _grab_sig() if fastpc.on() and check else None
@@ -1762,7 +1809,11 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     if (stopped := stopflag.refusal()) is not None:
         return stopped
     from .. import screenread
+    front = sight.foreground_title()
     answer = screenread.read_screen(question)
+    if res.of(answer).status == res.OK:
+        global _read
+        _read = (intent.heard(), front, time.monotonic())
     if re.search(r"\b(?:click|tap)\b", confirm.current().words or "", re.I) and res.of(answer).status == res.OK:
         more = f"{answer}\nThe user asked you to CLICK it: reading is not enough. Click it now with pc_use or pc_click, then say what you clicked."
         return res.of(answer).with_text(more)
@@ -2206,7 +2257,13 @@ def pc_use(control: str, text: str = "") -> str:
         if way != "picture" and _blocked(state := _read_screen(way == "page", LOOK_CHARS)):
             return state
         if found := _by_eye(control, bool(text)) if way == "picture" else _find_control(control, bool(text)):
-            return pc_type(text, found[0], found[1]) if text else pc_click(found[0], found[1])
+            if text:
+                return pc_type(text, found[0], found[1])
+            _aim.found = True
+            try:
+                return pc_click(found[0], found[1])
+            finally:
+                _aim.found = False
     seen = sorted({e[3] for e in _elements if e[3]})[:25]
     return res.failed(f"I found no control called {control!r}, also after looking at the picture and scrolling down. I can see: {', '.join(seen)}. "
                       "Pick one of those, or try another way (a menu, a keyboard shortcut, search).", "not_found", say=f"I could not find {control}.")

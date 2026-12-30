@@ -145,6 +145,32 @@ def _kind(verb):
     return next(k for k, v in _KINDS.items() if re.fullmatch(v, verb, re.I))
 
 
+# what he says he clicked: the words after the verb, up to where the sentence turns to something else
+_WHAT = re.compile(r"\b(?:[Cc]licked|[Pp]ressed|[Tt]apped|[Ss]elected|[Cc]hosen|[Pp]icked)(?:\s+on)?\s+(?P<what>[^.!?,;]*?)(?=\s+(?:on|in|at|for|to|and|so|with|from|of)\b|[.!?,;]|$)")
+
+
+def _misnamed(req, sentence: str) -> bool:
+    """He names (with a capital) a thing as clicked, and the only clicks that worked were by numbers on a differently named spot."""
+    worked = [(name, r) for name, r in (req.results if req is not None else ()) if name in _HOW["click"] and r.status in ("ok", "unconfirmed")]
+    if not worked or any(name != "pc_click" or getattr(r, "named", None) is None for name, r in worked):
+        return False
+    found = _WHAT.search(sentence)
+    named = [w.lower() for w in re.findall(r"\b[A-Z][\w+#-]*", found["what"]) if w not in ("I", "The", "A", "An")] if found else []
+    seen = " ".join(r.named for _name, r in worked).lower()
+    return any(not re.search(rf"(?<!\w){re.escape(w)}(?!\w)", seen) for w in named)
+
+
+# "I don't see a chessboard on your screen": a claim about the screen like any other
+_UNSEEN = re.compile(r"(?:\bI(?:'m| am)?(?:\s+\w+){0,2}?\s+(?:(?:do|can|could|did)(?:\s*not|n't)|can't|not)(?:\s+\w+){0,2}?\s+(?:see|seeing|find)\b"
+                     r"|\bthere(?:'s| is| are|'re)?\s+(?:no|nothing|not (?:a|an|any))\b)[^.!?]{0,60}\bon (?:your|the|this) (?:screen|page|window|monitor)\b", re.I)
+_EYES = {"pc_look", "pc_read_screen", "pc_use", "pc_open_link", "pc_wait_for", "pc_click", "stockfish", "camera_look"}
+
+
+def unlooked(req, text: str) -> bool:
+    """True when he says something is not on the screen and nothing has looked at it for this request."""
+    return bool(_UNSEEN.search(text or "")) and not any(name in _EYES for name, _result in (req.results if req is not None else ()))
+
+
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
@@ -186,7 +212,7 @@ def unproven(req, text: str, words: str = "") -> str:
             backed = bool(acts) and acts[-1][1] == "ok"
         else:
             backed = _backed(next((tools for verb, tools in _HOW.items() if verb in match[0].lower()), None), acts, past, asked_past, bool(_BUT_FAILED.search(sentence)))
-        if not backed:
+        if not backed or (kind == "act" and _misnamed(req, sentence)):
             return kind
         # WHY a second look: "your name is typed, and it has been closed" is two claims, and only the first was checked
         if kind != "shut" and (shut := _SHUT.search(sentence)) and not _NOT.search(sentence[:shut.end()]) \
