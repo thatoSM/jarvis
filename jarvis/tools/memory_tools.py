@@ -58,6 +58,11 @@ def learn_correction(about: str, wrong: str, right: str) -> str:
                           "misheard", say="I may have misheard that name, so I did not learn it. Which name did you mean?")
     if _ANSWER.match(right):  # "No, don't close it, leave it open" answers a question: learnt, it would turn "close it" round for good
         return res.refused("NOT SAVED: that is an answer about this one time, not a correction.", "not_a_correction", "")
+    if req.words and not mistakes.complains(req.words):  # "Actually, play the other one" is only what you want now
+        return res.refused("NOT SAVED: that is a new request, not a correction. Do what was asked.", "not_a_correction", "")
+    if req.words and len(req.words.split()) < 2 and not mistakes.only_said(right, req.words, mistakes.said(about)):
+        return res.refused("NOT SAVED: those words were not said by the user. If you cannot tell what was right, ask.",
+                           "not_a_correction", "")
     try:
         mistakes.save(req.words, about, wrong, right)
     except OSError as err:
