@@ -10,6 +10,7 @@ import unittest
 import numpy as np
 
 from jarvis import interrupt, live, main, wordstop
+from jarvis.humantest import realuse
 from jarvis.bargein import WakeInterrupt
 from tests.test_interrupt import wait_for
 from tests.test_word_stop import FakeMic, FakeVad, quiet, voiced
@@ -92,6 +93,17 @@ class LongTalk(unittest.TestCase):
         wake, words = both.watchers
         self.assertIs(wake.words, words)
         self.assertTrue(words.long_talk)
+
+
+class NoisyRealUse(unittest.TestCase):
+    def test_your_words_come_on_top_of_the_video(self):
+        mixed = realuse.under_video(np.full(16000, 0.1, np.float32), np.full(48000, 0.01, np.float32))
+        at = int(realuse.NOISY_LEAD * 16000)
+        self.assertEqual((len(mixed), round(float(mixed[0]), 2), round(float(mixed[at]), 2)), (48000, 0.01, 0.11))
+
+    def test_stopping_before_you_spoke_or_late_fails(self):
+        for stopped_in, ok in ((None, False), (0.5, False), (2.5, True), (6.0, False)):
+            self.assertEqual(realuse.noisy_stopped(realuse.Ctx(stopped_in=stopped_in))[0], ok, stopped_in)
 
 
 if __name__ == "__main__":
