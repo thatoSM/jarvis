@@ -304,6 +304,47 @@ class Duolingo(Base):
         self.assertEqual([n for n, _a in pc.ran], ["pc_use"])
 
 
+# 30 December 13:19: he had the page open and a search ran in another window
+PAGE = "Wikipedia - Google Chrome"
+
+
+class SamePage(Base):
+    """No rule for the site: what you asked for must show on the page in front of you."""
+
+    def looked_up_elsewhere(self):
+        req = request.Request("Search about GTA.")
+        req.record("web_lookup", {"site": "wikipedia.org", "search": "Grand Theft Auto"}, res.ok("Grand Theft Auto is ...", "read"))
+        return req
+
+    def test_a_lookup_somewhere_else_is_not_proof_when_a_page_is_in_front(self):
+        req = self.looked_up_elsewhere()
+        self.assertTrue(solver.not_proven(req, req.words, "Grand Theft Auto is ...", False, False, on_a_page=True))
+        self.assertFalse(solver.not_proven(req, req.words, "Grand Theft Auto is ...", False, False, on_a_page=False))
+
+    def test_the_search_is_done_in_the_page_in_front(self):
+        pc = PC(PAGE)
+        pc.windows[PAGE] = ["Search Wikipedia"]
+        pc.on["pc_use", "Search Wikipedia"] = pc.works()
+
+        def enter(args):
+            pc.windows = {"Grand Theft Auto - Wikipedia - Google Chrome": []}
+            pc.front = next(iter(pc.windows))
+            return res.ok("Pressed.", "the screen changed")
+        pc.on["pc_press", "enter"] = enter
+        req = self.looked_up_elsewhere()
+        replies = [goals(("Search about GTA.", {"kind": "page", "text": "Grand Theft Auto"})),
+                   act("pc_use", control="Search Wikipedia", text="GTA", target="Wikipedia"), act("pc_press", keys="enter", target="Wikipedia")]
+        said = solver.Job(req, req.words, pc.run, pc.look, model=lambda p: json.dumps(replies.pop(0))).solve()
+        self.assertEqual(said, "The window in front now shows Grand Theft Auto - Wikipedia - Google Chrome.")
+        self.assertEqual([n for n, _a in pc.ran], ["pc_use", "pc_press"])
+
+    def test_a_title_that_was_there_before_proves_nothing(self):
+        pc = PC(PAGE)
+        said = self.solve("search about GTA", pc, goals(("search about GTA", {"kind": "page", "text": "Wikipedia"})),
+                          {"give_up": "no box"})
+        self.assertEqual(said, "I could not finish this: search about GTA.")
+
+
 class Models(unittest.TestCase):
     def test_a_busy_gemini_hands_the_step_to_groq(self):
         def busy(model, prompt):

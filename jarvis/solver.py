@@ -41,12 +41,14 @@ proof is one of:
  {{"kind": "open", "name": "<window title>"}}   a window is open
  {{"kind": "gone", "name": "<window title>"}}   a window is closed: copy the title from the open windows
  {{"kind": "did", "action": "<one of {proving}>", "value": "<the control name, keys or text that action must carry>"}}
+ {{"kind": "page", "text": "<words the title of the window in front will carry once it shows the result>"}}
  {{"kind": "answer"}}   the user asked to be told something
  {{"kind": "unchecked"}}   nothing on a screen can show it
 The user's name is {name}. The sentence: {words}
 Open windows: {windows}"""
 
 STEP = """You work the user's PC one step at a time. {kind}
+Do it in the window in front of them when it can be done there.
 The goal now: {goal} (proof: {proof})
 Done so far:
 {done}
@@ -60,14 +62,17 @@ Reply with JSON only: {{"action": "<name>", "args": {{...}}}}, or {{"answer": "<
 
 def is_job(words: str) -> bool:
     """Decided once, at the start. Anything unclear is a question, and a question only looks."""
-    return not checkpoint.is_question(words) and (checkpoint.asks_to_do(words) or checkpoint.wants_action(words))
+    return not checkpoint.is_question(words) and bool(checkpoint.asks_to_do(words) or checkpoint.wants_action(words)
+                                                      or re.match(rf"\W*{checkpoint._DOING}\b", words, re.I))
 
 
-def not_proven(req, words: str, said: str, asked_click: bool, about_screen: bool) -> bool:
+def not_proven(req, words: str, said: str, asked_click: bool, about_screen: bool, on_a_page: bool = False) -> bool:
     """The fast way reported nothing wrong, yet what was asked is not shown by any result."""
     done = [(name, res.of(r)) for name, r in req.results]
     if asked_click and not any(name in ("pc_use", "pc_click", "pc_steps", "web_click") and r.status == res.OK for name, r in done):
         return True
+    if on_a_page and is_job(words) and done and all(name in request.LOOKS for name, _r in done):
+        return True  # a job, a page in front of you, and it was only looked up somewhere else: your page does not show it
     if is_job(words) and request._ONCE_WORDS.search(words) and done and not req.once:
         return True  # asked to close (or delete, send) and nothing that closes anything has run
     return not done and about_screen and checkpoint.is_question(words) and req.admits(said)  # "there is no board", never looked
@@ -141,6 +146,7 @@ class Job:
         self.goals, self.done, self.tried, self.seen = [], [], set(), set()
         self.proven, self.looked, self.since = [], False, 0  # since: the first step that may prove the goal in hand
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
+        self.first_front = None  # the title in front when the job began
         self.before = [f"- already tried: {c[0]} {json.dumps(c[1], ensure_ascii=False)}: {c[2]}" for c in req.calls[-6:]]
         self.record = {"words": self.words[:300], "kind": "job" if self.job else "question", "goals": [], "looks": [], "steps": []}
 
@@ -174,6 +180,9 @@ class Job:
 
     def see(self, window: str = ""):
         front, titles, text = self.look(window)
+        self.front = front
+        if self.first_front is None:
+            self.first_front = front
         self.seen.update(t for t in titles if t)
         self.looked = self.looked or bool(text) and not res.bad(res.of(text))
         self.record["looks"].append({"windows": len(titles), "read": bool(text)})
@@ -204,6 +213,12 @@ class Job:
             # WHY seen: a title the model made up is "gone" from the start
             if any(_matches(name, t) for t in self.seen) and not any(_matches(name, t) for t in titles):
                 return f"{name} is closed."
+        if kind == "page":
+            text = str(proof.get("text", "")).strip().lower()
+            # WHY a new title and a step of ours: what was on the screen before the job proves nothing
+            if (text and text in self.front.lower() and self.front != self.first_front
+                    and any(r.status in (res.OK, res.UNCONFIRMED) for n, _a, r in self.done[self.since:] if n not in request.LOOKS)):
+                return f"The window in front now shows {self.front}."
         if kind == "did":
             action, value = str(proof.get("action", "")), str(proof.get("value", "")).strip()
             if action not in _CAN_PROVE:

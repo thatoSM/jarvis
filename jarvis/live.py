@@ -27,7 +27,7 @@ from . import camera, camsight, chesspage, config, confirm, figures, geminilog, 
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
-from . import games, heardnames, hearing, identity, names
+from . import games, heardnames, hearing, identity, names, winfocus
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -2744,7 +2744,8 @@ class LiveSession:
             if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))
                     and request.Request.admits(said)):
                 return None
-        elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, bool(_CLICK_ASKED.search(words)), False)):
+        elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, bool(_CLICK_ASKED.search(words)), False,
+                                                                       winfocus.is_browser(sight.foreground_title()))):
             return None
         return _SOLVE, NOT_DONE_EITHER, "not proven: working it on this PC"
 
