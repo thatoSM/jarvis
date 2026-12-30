@@ -22,6 +22,9 @@ from pathlib import Path
 
 import numpy as np
 
+if "today" in sys.argv:  # WHY before the imports: the name is part of the prompt, built when jarvis.config is loaded
+    os.environ.setdefault("JARVIS_USER_NAME", "Travis")  # an invented name for "type my name"
+
 from ..winproc import NO_WINDOW
 from .. import uia, winfocus
 from . import google_count
@@ -1381,10 +1384,6 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     for key, value in PROFILE.items():
         os.environ.setdefault(key, value)
-    if args.group == "today":
-        os.environ.setdefault("JARVIS_USER_NAME", "Travis")  # an invented name for "type my name"
-        from .. import config as loaded  # already imported at the top of this file, before the name was set
-        loaded.USER_NAME = os.environ["JARVIS_USER_NAME"]
     if not os.environ.get("GEMINI_API_KEY", "").strip():
         print("NOT RUN: there is no GEMINI_API_KEY, so nothing was tested. Add the repository secret GEMINI_API_KEY.")
         return 3

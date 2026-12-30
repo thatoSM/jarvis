@@ -84,6 +84,16 @@ def analyse(board, move=None):
         engine.quit()
 
 
+def reason(board, move) -> str:
+    """WHY: asked "why?", he had only the verdict to repeat. What the moved piece does is on the board."""
+    import chess
+    after = board.copy()
+    piece = NAMES[board.piece_type_at(move.from_square)]
+    after.push(move)
+    covered = ", ".join(chess.square_name(s) for s in after.attacks(move.to_square))
+    return f"If asked why, say what the move does: the {piece} on {chess.square_name(move.to_square)} then covers {covered or 'no square'}."
+
+
 def facts(board, said: str = ""):
     """(text for the model, the best move as words). ValueError when `said` is no move here."""
     import chess
@@ -109,4 +119,5 @@ def facts(board, said: str = ""):
         word = ("the best move" if move == best else "about as good as the best" if loss < 5 else
                 "an inaccuracy" if loss < 10 else "a mistake" if loss < 15 else "a blunder")
         out.append(f"The move asked about, {speak(board, move)}, is {word}: {pawns(yours)}.")
+        out.append(reason(board, move))
     return " ".join(out), speak(board, best)
