@@ -2346,7 +2346,7 @@ class LiveSession:
                         convo.drop_audio = True
                 convo.model_text += text
                 convo.answer.text = convo.model_text
-                if convo.relay is None and not _PREAMBLE.match(convo.model_text):
+                if convo.relay is None and not claims and not _PREAMBLE.match(convo.model_text):
                     convo.truth = None  # his own answer got there first: the waiting line is not said as well
                 new_words = True
         for data in audio:
@@ -2557,6 +2557,8 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
+        if not convo.releasing and checkpoint.asks_move(self._asked_words(convo) or convo.user_text):
+            return "hold"  # checked whole: the sound of a verdict can arrive before its words
         if self._blind(convo) and not convo.releasing:
             return "hold"  # checked whole: he may not describe what he cannot see
         if claims_check.asks_write(convo.user_text) and not convo.releasing:

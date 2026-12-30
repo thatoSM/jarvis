@@ -131,6 +131,10 @@ _ASKS_MOVE = re.compile(r"\b(?:best|good|my|a|next) move\b|\bwhat (?:do|can|shou
 NOT_CHECKED = "I could not check that move, so I give no verdict on it."
 
 
+def asks_move(words: str) -> bool:
+    return bool(_ASKS_MOVE.search(words or ""))
+
+
 def unproven_verdict(req, words: str, text: str) -> bool:
     """A verdict on a move with no successful Stockfish result for that move in this request."""
     if not chesstalk.model_claims(text):

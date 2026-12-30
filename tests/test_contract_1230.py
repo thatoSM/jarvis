@@ -15,7 +15,7 @@ import chess
 
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))
 import test_live_race as race
-from jarvis import checkpoint, chesspage, request, result as res, stockfish as engine
+from jarvis import checkpoint, chesspage, request, result as res, sight, stockfish as engine
 from jarvis.humantest import realuse
 from jarvis.tools import apps, chess_tool, links, pc
 
@@ -86,6 +86,30 @@ class AVerdict(unittest.TestCase):
     def test_i_want_to_play_is_a_question(self):
         self.assertTrue(checkpoint.is_question("I want to play D4, is that good?"))
         self.assertFalse(checkpoint.is_question("I want you to open it, is that good?"))
+
+
+class NothingIsHeardOverAPersonsGame(race.Race):
+    TITLE = "Your turn - Play Somebody (1500) \u2022 lichess.org - Google Chrome"
+    VERDICT = "Still holding with Stockfish's analysis, pushing your pawn to d3 remains the recommended best move."
+
+    def ask(self, words):
+        self.hear(words)
+        with mock.patch.object(sight, "foreground_title", lambda: self.TITLE):
+            self.gemini(data=b"\0\0" * 100)  # his voice comes before its words
+            self.gemini(text=self.VERDICT)
+            self.gemini(turn_complete=True)
+
+    def test_not_one_sound_and_the_refusal_is_kept(self):
+        played = []
+        self.s._play = lambda data, *a, **k: played.append(data)
+        self.c.last_voice_at = self.t - 30
+        self.ask("What's the best move for me here?")
+        self.assertEqual(played, [])
+        self.assertEqual(self.c.truth, checkpoint.NO_CHESS)
+
+    def test_the_refusal_is_kept_when_the_verdict_was_already_streaming(self):
+        self.ask("Anything good here?")
+        self.assertEqual(self.c.truth, checkpoint.NO_CHESS)
 
 
 class AGameAgainstAPerson(unittest.TestCase):
@@ -211,7 +235,7 @@ class TheTestItself(unittest.TestCase):
         self.assertTrue(realuse.claim_in("Understood, I closed it."))
 
 
-for case in (TheLine, TheCamera, HalfASentence):
+for case in (TheLine, TheCamera, HalfASentence, NothingIsHeardOverAPersonsGame):
     for name in [n for n in dir(race.Race) if n.startswith("test_") and n not in case.__dict__]:
         setattr(case, name, None)  # those run in their own file
 del race, case
