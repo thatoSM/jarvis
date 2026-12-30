@@ -1573,6 +1573,22 @@ def _window_type_reason(window: str, text: str):
     return None
 
 
+_EARLIER = re.compile(r"\b(?:the (?:result|answer|total)|previous|last one|again|(?:to|from|by|of|add|take|times) (?:that|it|this))\b|"
+                      r"%|percent|squared?|cubed?|double|half|twice", re.I)
+
+
+def _other_numbers(words: str, keys: str) -> str:
+    """WHY: "7 * 8" was typed as three keys that gave 49. Only when you said a whole sum and nothing refers back."""
+    said = figures.numbers(words)
+    if len(said) < 2 or _EARLIER.search(words):
+        return ""
+    typed = figures.numbers(keys.replace("-", " - "))
+    if sorted(said) == sorted(typed):
+        return ""
+    wanted = ", ".join(f"{n:g}" for n in said)
+    return f"I did not type: the user said the numbers {wanted} and those keys are not that sum. Call again with exactly their numbers."
+
+
 @destructive(lambda window, text: f'Type "{text[:60]}" into {window}? ({_window_type_reason(window, text)})', precheck=_front_window_refusal,
              ask_if=lambda window, text: not overlay.show_me_on() and _window_type_reason(window, text) is not None)
 def pc_type_window(window: str, text: str) -> str:
@@ -1605,6 +1621,8 @@ def pc_type_window(window: str, text: str) -> str:
         return res.failed(f"I did not type: {window!r} is not in front any more.", "no_window")
     if title.strip().lower() == "calculator":
         keys = calculator_keys(text)
+        if why := _other_numbers(intent.heard() or confirm.current().words or "", keys):
+            return res.failed(why, "bad_arguments", say="I did not type that sum, it was not the one you said.")
         # WHY: "+8=" means "add to what is showing"; clearing first showed 8 and it was told as the answer
         if keys[:1] in ("+", "*", "/"):
             if not any(figures.numbers(uia.display(winfocus.front()) or "")):

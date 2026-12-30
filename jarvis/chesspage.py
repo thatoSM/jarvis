@@ -161,12 +161,20 @@ def input_refusal(*titles) -> str:
 
 def engine_refusal(title: str, text: str = "", url: str = "") -> str:
     """Why no engine help may be given about this window: "" when it may. Only a game that may be against a person is refused."""
+    global _person_page
+    name, where = page_title(title), _place(url)
     what = kind(title, url)
-    if what != "blocked":
-        return ""
-    if not address_kind(url) and not input_refusal(title):
-        return ""
-    return why_blocked(title, text, url)
+    why = ""
+    if what == "blocked" and (address_kind(url) or input_refusal(title)):
+        why = why_blocked(title, text, url)
+    if why == PERSON:
+        _person_page = (name, where if url else None)
+    elif not why and (where == _person_page[1] if url and _person_page[1] else name == _person_page[0] and bool(name)):
+        return PERSON  # WHY: a game against a person stays one until the page changes, however the next reading comes out
+    return why
+
+
+_person_page = ("", None)  # the last page seen to be a game against a person
 
 
 def why_blocked(title: str, text: str, url: str = "") -> str:

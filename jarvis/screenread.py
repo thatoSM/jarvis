@@ -88,21 +88,65 @@ class _Later:
         return self._done.wait(max(0.0, seconds))
 
 
+SECOND_PATIENCE = 4.0  # the second strong model is not waited for alone longer than this
+_out_until = {}  # model -> time.time() until which Google refuses it for quota
+
+
+def quota_refused(err) -> bool:
+    return getattr(err, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(err)
+
+
+def _note_quota(model, err):
+    """A per-minute refusal is over in a minute; any other lasts until the daily reset, midnight in California (08:00 UTC)."""
+    now = time.time()
+    daily = "PerDay" in str(err) or "PerMinute" not in str(err)
+    _out_until[model] = now + (86400 - (now - 8 * 3600) % 86400 if daily else 65)
+
+
+def is_out(model) -> bool:
+    return time.time() < _out_until.get(model, 0)
+
+
+def picture_models():
+    """The order for one look: the second strong model only stands in for a main one that is out of quota."""
+    main, second, light = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL, config.GEMINI_FALLBACK_MODEL
+    return [m for m in dict.fromkeys([main, second, light]) if m]
+
+
 def first_answer(call, models, slow_after, limit=None):
     """call(model) on the first model; when it fails or is slow, the next one as well. The first good answer wins."""
     began = time.monotonic()
     end = began + (ANSWER_BY if limit is None else limit)
-    running = [_Later(lambda: call(models[0]), "screen-model")]
-    running[0].wait(min(slow_after, end - time.monotonic()))
-    rest = list(models[1:])
+    main, second = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL
+
+    def asked(model):
+        def work():
+            try:
+                return call(model)
+            except Exception as err:
+                if quota_refused(err):
+                    _note_quota(model, err)
+                raise
+        return _Later(work, "screen-model")
+
+    def usable(model):
+        return not (is_out(model) or (model == second and not is_out(main)))
+    rest = list(models)
+    head = next((m for m in rest if usable(m)), rest[-1])
+    rest = rest[rest.index(head) + 1:]
+    running = [asked(head)]
+    started, wait = began, SECOND_PATIENCE if head == second else slow_after
+    running[0].wait(min(wait, end - time.monotonic()))
     while True:
         for one in running:
             if one._done.is_set() and one.error is None:
                 return one.value
         failed = all(one._done.is_set() for one in running)
-        if rest and (failed or time.monotonic() - began >= slow_after):
+        if rest and (failed or time.monotonic() - started >= wait):
             model = rest.pop(0)
-            running.append(_Later(lambda model=model: call(model), "screen-model"))
+            if usable(model) or not rest:
+                running.append(asked(model))
+                started, wait = time.monotonic(), SECOND_PATIENCE if model == second else slow_after
             continue
         if failed:
             raise running[-1].error
@@ -389,14 +433,17 @@ def _model_call(images, prompt):
     level = getattr(_think, "level", "high")  # read here: the calls below run on their own threads
 
     def call(model):
+        # WHY: Google says to send no temperature to 3.8
+        cool = {} if model == config.GEMINI_SECOND_MODEL else {"temperature": 0.1}
         reply = client.models.generate_content(
             model=model, contents=parts,
-            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1,
+            config=types.GenerateContentConfig(response_mime_type="application/json", **cool,
                                                # WHY high: reading a screen and checking maths by substitution is a hard task (jarvis/thinking.py)
                                                thinking_config=types.ThinkingConfig(thinking_level=level)))
+        print(f"[google] picture read by {model}")
         return reply.text or ""
     try:
-        return first_answer(call, list(dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL])),
+        return first_answer(call, picture_models(),
                             SLOW_AFTER_HARD if level == "high" else SLOW_AFTER)
     except Exception as err:
         last = err

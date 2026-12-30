@@ -100,13 +100,40 @@ _QUESTION = re.compile(r"^\W*(?:(?:hey|ok|okay|so|and|now|jarvis|please|but|well
                        r"were|does|did|do|will|would|should|could|can|tell me|any idea)\b", re.I)
 _DOING = r"(?:open|close|click|press|play|type|write|save|launch|start|switch|put|set|turn|make|go|search|delete|remove|send|fix|show me the page)"
 # a request worded as a question ("can you open it?"), or a job after the question ("..., then close it")
-_ASKED_TO = re.compile(rf"\b(?:can|could|would|will) you\b[^.?!]*\b{_DOING}\b|\b(?:then|and) {_DOING}\b|\bi (?:want|need|wanted) (?:you )?to\b", re.I)
+_ASKED_TO = re.compile(rf"\b(?:can|could|would|will) you\b[^.?!]*\b{_DOING}\b|\b(?:then|and) {_DOING}\b|\bi (?:want|need|wanted) you to\b", re.I)
 
 
 def is_question(words: str) -> bool:
     """You asked to be told something, not to have something done (29 December: a question sent him clicking over a game)."""
-    words = words or ""
-    return bool(_QUESTION.search(words)) and not _ASKED_TO.search(words) and not any(asks_to_do(s) for s in re.split(r"[.?!]+", words))
+    words = (words or "").strip()
+    # "I want to play d4, is that good?": the last clause asks, whatever came before it
+    asks = _QUESTION.search(words) or (words.endswith("?") and _QUESTION.search(re.split(r"[,.;!]\s*", words)[-1]))
+    return bool(asks) and not _ASKED_TO.search(words) and not any(asks_to_do(s) for s in re.split(r"[.?!]+", words))
+
+
+def last_sentence(words: str) -> str:
+    """Your newest sentence. A short one ("Thank you.") takes the one before it along."""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s*", words or "") if p.strip()]
+    if len(parts) > 1 and len(parts[-1].split()) < 3:
+        return " ".join(parts[-2:])
+    return parts[-1] if parts else ""
+
+
+_ASKS_MOVE = re.compile(r"\b(?:best|good|my|a|next) move\b|\bwhat (?:do|can|should) i play\b|\bshould i play\b", re.I)
+NOT_CHECKED = "I could not check that move, so I give no verdict on it."
+
+
+def unproven_verdict(req, words: str, text: str) -> bool:
+    """A verdict on a move with no successful Stockfish result for that move in this request."""
+    if not chesstalk.model_claims(text):
+        return False
+    calls = [(args, res.of(result)) for (name, args, *_), (_n, result) in zip(req.calls, req.results) if name == "stockfish"] if req else []
+    named = re.findall(r"[a-h][1-8]", (words or "").lower())
+    for args, result in calls:
+        move = str((args or {}).get("move") or "").lower()
+        if result.status == res.OK and (not named or not move or named[-1] in move):
+            return False
+    return bool(calls or _ASKS_MOVE.search(words or "") or chesstalk.names_a_move(words or ""))
 
 
 def wants_action(words: str) -> bool:
@@ -131,7 +158,9 @@ def person_help(text: str) -> bool:
         return False
     title = sight.foreground_title()
     url = chesspage.front_address() if "chess.com" in title.lower() else ""
-    return bool(chesspage.engine_refusal(title, url=url))
+    refused = bool(chesspage.engine_refusal(title, url=url))
+    print(f"[chess] a move was talked about over {chesspage.safe_seen(title, url)}{': against a person' if refused else ''}")
+    return refused
 
 
 def no_chess(req, text: str) -> str:

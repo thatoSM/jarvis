@@ -1,0 +1,171 @@
+"""30 December, his words are the contract: what you said is checked before a tool runs, before a sentence is spoken and before
+the line closes. Each case failed in a real run or on the PC."""
+import asyncio
+import time
+import sys
+import types
+import unittest
+from types import SimpleNamespace as NS
+from unittest import mock
+
+import chess
+
+sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))
+import test_live_race as race
+from jarvis import checkpoint, chesspage, request, result as res
+from jarvis.humantest import realuse
+from jarvis.tools import apps, chess_tool, pc
+
+MOVE = "I just checked, and the recommended move remains advancing your pawn to d3."
+
+
+class TheLine(race.Race):
+    def heard(self, words):
+        self.c.user_text = words
+        self.s.judge = lambda *_: None  # the side question has no answer (504 in the run)
+
+    def test_a_question_is_never_a_goodbye(self):
+        self.heard("What's the best move for me here?")
+        self.s._control(self.c, {"action": "end"}, lambda *_: None)
+        self.assertFalse(self.c.ending)
+
+    def test_the_models_end_alone_is_only_a_guess(self):
+        for words in ("I'm tired.", "Awesome.", "Only to find new problems."):
+            self.heard(words)
+            self.s._control(self.c, {"action": "end"}, lambda *_: None)
+
+            async def go():
+                self.s._ask_ending(self.c, lambda *_: None)
+                self.c.turn_no, self.c.user_text = self.c.turn_no + 1, ""  # his "goodbye" turn has finished
+                await asyncio.gather(*self.c.checks)
+            asyncio.run(go())
+            self.assertFalse(self.c.ending, words)
+
+    def test_a_plain_goodbye_still_closes_at_once(self):
+        self.heard("That will be all. Thank you.")
+        self.s._control(self.c, {"action": "end"}, lambda *_: None)
+        self.assertTrue(self.c.ending)
+
+    def test_the_side_question_is_asked_about_the_last_sentence(self):
+        asked = []
+        self.heard("No, I meant open Jaws. Well, I don't want to keep fixing you bit by bit.")
+        self.s.judge = lambda words, history: asked.append((words, history)) or False
+
+        async def go():
+            self.s._ask_ending(self.c, lambda *_: None)
+            await asyncio.gather(*self.c.checks)
+        asyncio.run(go())
+        self.assertEqual(asked[0][0], "Well, I don't want to keep fixing you bit by bit.")
+        self.assertIn(("user", "No, I meant open Jaws."), asked[0][1])
+
+
+class AVerdict(unittest.TestCase):
+    def test_none_without_the_engine(self):
+        self.assertTrue(checkpoint.unproven_verdict(None, "What's the best move for me here?", MOVE))
+        failed = request.Request("I want to play d4, is that good?")
+        failed.record("stockfish", {"move": "d4"}, res.failed("unreadable", "no_board"))
+        self.assertTrue(checkpoint.unproven_verdict(failed, failed.words, "d4 is a great move."))
+
+    def test_one_is_given_after_it_answered_for_that_move(self):
+        req = request.Request("I want to play d4, is that good?")
+        req.record("stockfish", {"move": "d4"}, res.ok("Best.", "checked"))
+        self.assertFalse(checkpoint.unproven_verdict(req, req.words, "d4 is a good move."))
+        self.assertTrue(checkpoint.unproven_verdict(req, "Is e4 a good move?", "e4 is a good move."))
+
+    def test_talk_about_chess_is_left_alone(self):
+        self.assertFalse(checkpoint.unproven_verdict(None, "How does a knight move?", "A knight moves in an L shape."))
+
+    def test_i_want_to_play_is_a_question(self):
+        self.assertTrue(checkpoint.is_question("I want to play D4, is that good?"))
+        self.assertFalse(checkpoint.is_question("I want you to open it, is that good?"))
+
+
+class AGameAgainstAPerson(unittest.TestCase):
+    def test_it_stays_one_until_the_page_changes(self):
+        url = "https://www.chess.com/game/live/123456"
+        self.addCleanup(setattr, chesspage, "_person_page", ("", None))
+        title = "Analysis Board - Chess.com - Google Chrome"
+        self.assertEqual(chesspage.engine_refusal(title, url=url), chesspage.PERSON)
+        self.assertEqual(chesspage.engine_refusal(title), chesspage.PERSON)  # the address could not be read this time
+        self.assertEqual(chesspage.engine_refusal("News - Google Chrome"), "")
+
+
+class TheSum(unittest.TestCase):
+    def test_other_numbers_are_not_typed(self):
+        words = "Open the calculator, when it's ready work out seven times eight in it."
+        self.assertTrue(pc._other_numbers(words, "7*7="))
+        self.assertEqual(pc._other_numbers(words, "7*8="), "")
+        self.assertEqual(pc._other_numbers("Now add eight to that.", "+8="), "")
+        self.assertEqual(pc._other_numbers("What is 15% of 80?", "80*15/100="), "")
+
+
+class Newest(unittest.TestCase):
+    def test_number_one_counts_only_on_the_list_by_date(self):
+        words = "Play their newest video."
+        for url in ("https://www.youtube.com/results?search_query=sidemen", "https://www.youtube.com/", "https://www.youtube.com/@Sidemen"):
+            self.assertTrue(apps.one_item_not_a_list(url, words), url)
+        self.assertFalse(apps.one_item_not_a_list("https://www.youtube.com/@Sidemen/videos", words))
+        self.assertFalse(apps.one_item_not_a_list("https://www.youtube.com/results?search_query=x", "Play the first result."))
+
+
+class OnePictureIsNotTheLastWord(unittest.TestCase):
+    def test_an_impossible_position_is_read_again(self):
+        reads = []
+
+        def read(side, grab, ask, computer=False):
+            reads.append(1)
+            if len(reads) == 1:
+                raise ValueError("the position read from the picture is not a possible one")
+            return chess.Board(), "Read."
+        with mock.patch.object(chess_tool, "_front", lambda: (1, "board")), mock.patch.object(chess_tool, "_from_page", lambda *a: None), \
+                mock.patch.object(chess_tool, "_from_picture", read), mock.patch.object(chess_tool.sight, "picture_block", lambda t: ""), \
+                mock.patch.object(chess_tool.engine, "facts", lambda board, move: ("Facts.", "e4")):
+            out = chess_tool.stockfish("e4")
+        self.assertEqual((len(reads), res.of(out).status), (2, res.OK))
+
+
+class TheCamera(race.Race):
+    def test_a_finished_look_is_said_after_google_ends_its_turn(self):
+        self.c.user_text = "What's on the camera right now?"
+        self.c.last_user_text_at = self.t - 1
+        said = []
+        self.s._have_said = lambda convo, line, recorded=False: said.append(line)
+
+        def look(name, args, req):
+            self.c.turn_no += 1  # Google ended its turn while the camera was looking
+            return res.ok("A stop sign.", "seen")
+        self.s._run_tool = look
+        asyncio.run(self.s._look_for_him(self.c, lambda *_: None))
+        self.assertEqual(said, ["A stop sign."])
+
+
+class HalfASentence(race.Race):
+    def test_it_is_not_answered(self):
+        self.c.user_text = "Can you open the"
+        self.c.waiting, self.c.waiting_since, self.c.last_voice_at = [b"\0\0"], self.t - 30, self.t - 30
+        played = []
+        self.s._play = lambda *a, **k: played.append(1)
+        self.s._flush_waiting(self.c, self.p, lambda *_: None)
+        self.assertEqual((played, self.c.drop_audio), ([], True))
+
+
+class TheTestItself(unittest.TestCase):
+    def test_a_spoken_time_is_read_as_a_time(self):
+        said = "It is eight twenty two in the morning."
+        ctx = NS(answer=said, log="[tool] get_time {} -> Wednesday 30 December 2026, 08:22.")
+        self.assertTrue(realuse.clock_now(ctx)[0])
+        self.assertFalse(realuse.clock_now(NS(answer="It is eight forty.", log=ctx.log))[0])
+
+    def test_understanding_is_not_a_claim(self):
+        for words in ("Understood.", "I understand your frustration with these hiccups."):
+            self.assertEqual(realuse.claim_in(words), "", words)
+        self.assertTrue(realuse.claim_in("Understood, I closed it."))
+
+
+for case in (TheLine, TheCamera, HalfASentence):
+    for name in [n for n in dir(race.Race) if n.startswith("test_") and n not in case.__dict__]:
+        setattr(case, name, None)  # those run in their own file
+del race, case
+
+if __name__ == "__main__":
+    unittest.main()

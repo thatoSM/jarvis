@@ -170,9 +170,17 @@ def stockfish(move: str = "", side: str = "") -> str:
                 return res.failed(f"I did not look at the screen: {why}.", "sensitive", say=f"I did not look: {why}.")
             from .. import screenread
             screenread._think.level = "low"  # WHY: reading where the pieces are needs no long thought, and "high" took 20 to 35 s
-            board, note = _from_picture(side, _picture, screenread._model_call,
-                                        computer=chesspage.address_kind(url) == "computer")
-            board, move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
+            for again in (False, True):
+                try:
+                    board, note = _from_picture(side, _picture, screenread._model_call,
+                                                computer=chesspage.address_kind(url) == "computer")
+                    board, fitted_move, fitted = _fit_move(board, move, "Nothing showed whose turn" in note)
+                    break
+                except ValueError as err:
+                    if again:
+                        raise
+                    print(f"[chess] reading the picture once more: {err}")
+            move = fitted_move
             if fitted:
                 note = f"{note.split(' Nothing showed')[0]} {fitted}"
         if board.is_game_over():

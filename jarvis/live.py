@@ -126,6 +126,7 @@ def half_way(text: str, interrupted: bool, generated: bool) -> bool:
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
 HOLD_FAILED = 8.0  # the same, when a sentence that must be checked whole stops in the middle
+_UNFINISHED = re.compile(r"\b(?:open|close|the|a|an|my|your)\s*[.\u2026]*\s*$", re.I)  # "Can you open the"
 OPEN_GRACE = 2.5  # seconds waited when your words stop on a word that cannot end them
 _OPEN_END = re.compile(r"\b(?:the|a|an|my|your|to)\s*[.\u2026]*\s*$", re.I)
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
@@ -659,6 +660,9 @@ def is_end_phrase(text):
 _PLAIN_BYE = re.compile(
     r"^\W*(?:(?:ok|okay|alright|right)\W+)?(?:that(?:'s| is|'ll be| will be) all|good ?bye|bye(?: bye)?)"
     r"(?:\W+(?:thank you|thanks|for now|jarvis))*\W*$", re.I)
+
+
+_BYE_WORD = re.compile(r"\b(?:good ?bye|bye|good ?night|see you)\b", re.I)
 
 
 def plain_goodbye(words):
@@ -2330,6 +2334,11 @@ class LiveSession:
                 claims = convo.relay is None and checkpoint.person_help(convo.model_text + text)
                 if claims and not checkpoint.person_help(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
+                asked = self._asked_words(convo) or convo.user_text
+                if not claims and convo.relay is None and checkpoint.unproven_verdict(convo.request, asked, convo.model_text + text):
+                    claims = True
+                    if not checkpoint.unproven_verdict(convo.request, asked, convo.model_text):
+                        self._have_said(convo, checkpoint.NOT_CHECKED)
                 if claims or pattern.search(convo.model_text + text) or _COORDS.search(convo.model_text + text):  # streaming: cut it off
                     player.clear()
                     if convo.tools_active or convo.outbox:
@@ -2436,6 +2445,10 @@ class LiveSession:
         if not convo.waiting or (now - convo.last_voice_at < self._grace(convo) and now - convo.waiting_since < max(PAUSE_HOLD_MAX, self._grace(convo))):
             return
         held, convo.waiting = convo.waiting, []
+        if convo.request is None and _UNFINISHED.search(self._utterance(convo)):
+            say("(live: your sentence stopped half way: waiting for the rest)")
+            convo.drop_audio = True
+            return
         for data in held:
             self._play(data, player, convo, say, waited=True)
 
@@ -2639,6 +2652,11 @@ class LiveSession:
             convo.repeat = True
             self._have_said(convo, checkpoint.NO_CHESS)
             return
+        if convo.relay is None and checkpoint.unproven_verdict(convo.request, self._asked_words(convo) or convo.user_text, text):
+            say(f"(live: not saying {text.strip()[:60]!r}: no engine result for that move)")
+            convo.repeat = True
+            self._have_said(convo, checkpoint.NOT_CHECKED)
+            return
         clean = self._speakable(convo, text)
         if text and clean.split() != text.split():
             say(f"(live: not saying {text.strip()[:60]!r} as it is)")
@@ -2789,7 +2807,7 @@ class LiveSession:
 
     async def _look_for_him(self, convo, say):
         """He answered about the camera without looking: look now and have him say what is there."""
-        turn = convo.turn_no
+        began = self.clock()
         req = convo.request if convo.request is not None else self._request_for_call(convo)
         try:
             result = res.of(await asyncio.to_thread(self._run_tool, "camera_look", {"question": convo.user_text.strip()}, req))
@@ -2798,7 +2816,7 @@ class LiveSession:
         req.calls.append(("camera_look", {}, str(result), False))
         req.results.append(("camera_look", result))
         convo.camera_asked = False
-        if not req.stopped and convo.turn_no == turn:  # you have not moved on
+        if not req.stopped and (convo.last_user_text_at or 0) <= began:  # no new words from you: Google ending its turn is not that
             self._have_said(convo, str(result) if result.status == res.OK else result._say or NOT_SEEN)
 
     async def _answer_here(self, convo, say):
@@ -2900,18 +2918,29 @@ class LiveSession:
             return
         turn = convo.turn_no
         history = [pair for you, him in list(self._history)[-2:] for pair in (("user", you), ("model", him))]
+        sentence = checkpoint.last_sentence(words)  # judged on its own, the ones before it are context
+        if checkpoint.is_question(sentence) and not closing_words(words):
+            return
+        if sentence != words:
+            history.append(("user", words[:-len(sentence)].strip() if words.endswith(sentence) else words))
         convo.judging = True
 
         async def run():
             try:
-                ending = await asyncio.to_thread(self.judge, words, history)
+                ending = await asyncio.to_thread(self.judge, sentence, history)
             except Exception as err:
                 say(f"(live: could not ask whether you are done: {describe(err)})")
                 ending = None
             finally:
                 convo.judging = False
-            if ending is None and plain_goodbye(words):
+            if ending is None and plain_goodbye(sentence):
                 ending = True
+            # WHY: the model's "end" alone is a guess. Nobody to ask and no goodbye word in it: stay open for the usual wait.
+            if ending is None and convo.ending and convo.control_turn == turn and convo.turn_no == turn + 1 \
+                    and not convo.user_text.strip() and not (closing_words(words) or _BYE_WORD.search(words)):
+                say(f"[live] not clearly a goodbye, the conversation stays open: {words[:120]!r}")
+                convo.ending, convo.deadline, convo.quiet_since = False, None, None
+                return
             if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
                 return  # you have said something since
             if ending and convo.job_said[1] == words:
@@ -2934,6 +2963,8 @@ class LiveSession:
             return True
         if closing_words(convo.user_text):  # WHY: he chose "end"; with the side check refused (429) nothing else can agree
             return True
+        if checkpoint.is_question(checkpoint.last_sentence(convo.user_text.strip() or convo.last_words)):
+            return False  # a question is never a goodbye
         turn, said = convo.job_said
         return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
 

@@ -17,6 +17,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+# for pictures only, and only while the main model is out of free quota: every model has its own free limit
+GEMINI_SECOND_MODEL = os.getenv("GEMINI_SECOND_MODEL", "gemini-3.8-flash")
 GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "10"))  # seconds Gemini (text) may be silent before the next brain answers; twice that when it thinks hard. Google refuses less than 10
 GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again

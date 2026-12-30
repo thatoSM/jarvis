@@ -98,7 +98,7 @@ def pc_open_link(name: str = "", number: int = 0, address_has: str = "") -> str:
                           say="There is no web page in front.")
     handle = winfocus.front()
     if number and not name.strip() and apps.one_item_not_a_list((uia.links(handle) or {}).get("url"), intent.heard() or confirm.current().words):
-        return res.failed("This page is one video, so its links are suggestions, not the list by date. open_website the channel's /videos page "
+        return res.failed("This page is not the channel's list by date, so number 1 here is not the newest. open_website the channel's /videos page "
                           "first, then call pc_open_link again.", "not_the_list", say="Not opened yet.")
     rows = _page_links(handle)
     if not rows:

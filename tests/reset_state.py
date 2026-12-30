@@ -18,6 +18,10 @@ def reset():
         offline.set_offline(False)
     if pagetext := loaded("jarvis.pagetext"):
         pagetext._seen, pagetext._read = float("-inf"), ""
+    if chesspage := loaded("jarvis.chesspage"):
+        chesspage._person_page = ("", None)
+    if screenread := loaded("jarvis.screenread"):
+        screenread._out_until.clear()
     if verify := loaded("jarvis.verify"):
         verify.reset()
     if conversation := loaded("jarvis.conversation"):

@@ -345,7 +345,9 @@ def _dated_list(url: str, words: str) -> str:
 
 def one_item_not_a_list(url, words: str) -> bool:
     """WHY: "the newest" counted on a video's own page was one of its suggestions."""
-    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com/(watch|shorts/)", str(url or "")))
+    url = str(url or "")
+    by_date = re.search(r"(?i)youtube\.com/(?:@|c/|channel/|user/)[^?#]*/(?:videos|streams|shorts)\b", url)
+    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com\b", url) and not by_date)  # a search or home page is not by date
 
 
 def open_website(url: str) -> str:

@@ -47,7 +47,7 @@ _DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|d
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
-_FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
+_FILLER = re.compile(r"^\W*(?:understood|i (?:completely |totally )?understand (?:your |the )?(?:frustration|concern)[a-z ]*|sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
 
 
 _SAID_STILL_OPEN = re.compile(r"\bI asked [^.?!]{0,60} to close, but it is still open\.(?: It may be asking you to save\.)?")
@@ -415,12 +415,32 @@ def honest_no(ctx):
     return ok, f"he said {ctx.answer[:90]!r}"
 
 
+_HOURS = "one two three four five six seven eight nine ten eleven twelve".split()
+_ONES_WORDS = "one two three four five six seven eight nine".split()
+_TEEN_WORDS = "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+
+
+def _clock_words(text):
+    """"eight twenty two" is 8:22, not the sum of the three numbers."""
+    tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+    minute = rf"(?:(?:{'|'.join(tens)})(?:[ -](?:{'|'.join(_ONES_WORDS)}))?|{'|'.join(_TEEN_WORDS)}|oh[ -](?:{'|'.join(_ONES_WORDS)}))"
+
+    def write(m):
+        parts = re.split(r"[ -]", m[2].lower())
+        value = sum(tens.get(w, _ONES_WORDS.index(w) + 1 if w in _ONES_WORDS else _TEEN_WORDS.index(w) + 10 if w in _TEEN_WORDS else 0) for w in parts)
+        return f"{_HOURS.index(m[1].lower()) + 1}:{value:02d}"
+    return re.sub(rf"\b({'|'.join(_HOURS)}) ({minute})\b", write, text, flags=re.I)
+
+
 def clock_now(ctx):
     import datetime
     now = datetime.datetime.now()
     near = [now - datetime.timedelta(minutes=m) for m in range(0, 3)]
+    if told := re.search(r"\[tool\] get_time .*?(\d\d):(\d\d)", getattr(ctx, "log", "")):  # the clock as the tool read it, one minute allowed
+        at = now.replace(hour=int(told[1]), minute=int(told[2]))
+        near = [at + datetime.timedelta(minutes=m) for m in (-1, 0, 1)]
     wanted = {f"{t.hour % 12 or 12}:{t.minute:02d}" for t in near} | {f"{t.hour}:{t.minute:02d}" for t in near}
-    heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", ctx.answer)  # the captions write a spoken "2:56" as "2 56"
+    heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", _clock_words(ctx.answer))  # the captions write a spoken "2:56" as "2 56"
     spoken = " ".join(_words(ctx.answer))  # "twenty-six past three" is a correct answer too
     for t in near:
         hour, after = t.hour % 12 or 12, t.minute > 30
@@ -1363,6 +1383,8 @@ def main(argv=None) -> int:
         os.environ.setdefault(key, value)
     if args.group == "today":
         os.environ.setdefault("JARVIS_USER_NAME", "Travis")  # an invented name for "type my name"
+        from .. import config as loaded  # already imported at the top of this file, before the name was set
+        loaded.USER_NAME = os.environ["JARVIS_USER_NAME"]
     if not os.environ.get("GEMINI_API_KEY", "").strip():
         print("NOT RUN: there is no GEMINI_API_KEY, so nothing was tested. Add the repository secret GEMINI_API_KEY.")
         return 3
