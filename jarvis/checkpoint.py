@@ -143,6 +143,8 @@ def unproven_verdict(req, words: str, text: str) -> bool:
     named = re.findall(r"[a-h][1-8]", (words or "").lower())
     for args, result in calls:
         move = str((args or {}).get("move") or "").lower()
+        if getattr(result, "page", None) not in (None, "", sight.foreground_title()):
+            continue  # read from another page
         if result.status == res.OK and (not named or not move or named[-1] in move):
             return False
     return bool(calls or _ASKS_MOVE.search(words or "") or chesstalk.names_a_move(words or ""))

@@ -482,6 +482,8 @@ class _Convo:
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
         self.bye_due = self.bye_said = False  # you said goodbye: one answer is coming; it has been given
+        self.bye_heard = False  # something was said after the ending began
+        self.game_refused = False  # chess help was swapped for the refusal: nothing more of that answer
         self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
         self.last_user_text_at = None
         self.first_audio_at = None
@@ -690,6 +692,7 @@ class LiveSession:
         self.interrupt_factory = interrupt_factory
         self.spoken_now = lambda: ""  # what he is saying right now (for the Whisper stop backup: his own words are not a stop)
         self.input_watcher_factory = input_watcher_factory  # main.py sets it: Esc twice + mouse pause (pynput, real desktop only)
+        self.sure = None  # main.py sets it: the stricter second question before hanging up on the side check's word alone
         self.stop_reactions = []  # seconds from the stop request to "audio cleared": TESTING.md target < 0.5 s
         self.retry_delays = (1.0, 2.0, 4.0)  # after the first try to resume a dropped connection
         self.vad_factory = None  # main.py sets it: the local voice detector, to notice that Google hears nothing
@@ -2097,7 +2100,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.mute = False
-            convo.bye_due = convo.bye_said = False  # new words from you
+            convo.bye_due = convo.bye_said = convo.bye_heard = False  # new words from you
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
@@ -2125,6 +2128,8 @@ class LiveSession:
             elif convo.stage["call"] is None:
                 convo.stage["end"] = end
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
+            if not convo.user_text.strip():
+                convo.game_refused = False  # a new question
             if not convo.user_text.strip() and convo.request is not None:
                 convo.request.heard_from = len(convo.request.results)  # a look made for earlier words is not a look for these
                 if getattr(convo.request, "unsolved", False):
@@ -2174,6 +2179,11 @@ class LiveSession:
         if convo.bye_said and (text or audio) and not (convo.relay or convo.truth or convo.owed or convo.tools_active):
             if text:
                 say(f"(live: not saying a second goodbye: {text.strip()[:60]!r})")
+            text, audio = "", []
+        # WHY: the rest of a refused answer ("remains knight to g5") came after the refusal and went through
+        if convo.game_refused and (text or audio) and convo.relay is None:
+            if text:
+                say(f"(live: not saying the rest of a refused answer: {text.strip()[:60]!r})")
             text, audio = "", []
         if text or audio:
             text, audio = convo.gate.feed(text, audio, self.clock())
@@ -2248,6 +2258,8 @@ class LiveSession:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._ask_ending(convo, say)
+            if convo.ending and convo.model_text.strip() and not convo.tools_active:
+                convo.bye_heard = True
             if convo.bye_due and convo.model_text.strip():
                 convo.bye_due, convo.bye_said = False, True
             self._finish_turn(convo, say)
@@ -2342,6 +2354,7 @@ class LiveSession:
                 claims = convo.relay is None and checkpoint.person_help(convo.model_text + text)
                 if claims and not checkpoint.person_help(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
+                    convo.game_refused = True
                 asked = self._asked_words(convo) or convo.user_text
                 if not claims and convo.relay is None and checkpoint.unproven_verdict(convo.request, asked, convo.model_text + text):
                     claims = True
@@ -2661,6 +2674,7 @@ class LiveSession:
         if convo.relay is None and checkpoint.person_help(text):
             say(f"(live: not saying {text.strip()[:60]!r}: that game is against a person)")
             convo.repeat = True
+            convo.game_refused = True
             self._have_said(convo, checkpoint.NO_CHESS)
             return
         if convo.relay is None and checkpoint.unproven_verdict(convo.request, self._asked_words(convo) or convo.user_text, text):
@@ -2944,6 +2958,15 @@ class LiveSession:
                 ending = None
             finally:
                 convo.judging = False
+            # WHY: the side check alone once hung up on a complaint. When only it says "ending", it is asked again, strictly.
+            if ending and not convo.ending and self.sure is not None and not closing_words(words):
+                try:
+                    ending = await asyncio.to_thread(self.sure, sentence, history) is True
+                except Exception as err:
+                    say(f"(live: could not make sure you are done: {describe(err)})")
+                    ending = False
+                if not ending:
+                    say(f"[live] not clearly a goodbye, the conversation stays open: {words[:120]!r}")
             if ending is None and plain_goodbye(sentence):
                 ending = True
             # WHY: the model's "end" alone is a guess. Nobody to ask and no goodbye word in it: stay open for the usual wait.
@@ -3005,6 +3028,9 @@ class LiveSession:
         # WHY one back for a late "end": your next words, and the "not a goodbye" check, both belong to the turn that was finished
         late = action == "end" and not convo.user_text.strip() and bool(self._just_said(convo))
         convo.decision, convo.control_turn = action, convo.turn_no - late
+        if action == "end" and convo.ending and convo.bye_heard:  # the goodbye has been said: not a second one
+            convo.bye_said = convo.drop_audio = True
+            return "Done. The goodbye has been said: say nothing more."
         if action == "end":
             convo.ending, convo.ending_at = True, self.clock()
             reply = "Say ONE short goodbye, worded differently from earlier ones, and nothing else."
@@ -3050,7 +3076,7 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
-        convo.bye_due = convo.bye_said = False
+        convo.bye_due = convo.bye_said = convo.bye_heard = False
         convo.job_said = (convo.turn_no, convo.user_text.strip())
         convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye
         if self._turn is not None:

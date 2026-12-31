@@ -2,7 +2,7 @@
 The model's words are checked here against the tool record, never against what it says it did."""
 import re
 
-from . import config, winapi
+from . import config, winapi, winfocus
 
 _KINDS = {"save": r"saved", "note": r"noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
@@ -173,6 +173,27 @@ def unlooked(req, text: str) -> bool:
     return bool(_UNSEEN.search(text or "")) and not any(name in _EYES for name, _result in results)
 
 
+_CLOSED = re.compile(r"\bclosed\b(?! (?:on|for)\b)", re.I)
+
+
+def _still_there(sentence: str) -> str:
+    """The app he says is closed while its window can be seen right now, else "". WHY: a close made before the typing, then a new
+    window, was reported as "typed in, and then closed"."""
+    found = _CLOSED.search(sentence)
+    if not found or sentence.rstrip().endswith("?") or _NOT.search(sentence[:found.end()]):
+        return ""
+    apps = {re.split(r"\s+[-\u2013\u2014]\s+", title.replace("\u200b", "").strip())[-1].strip("* ")  # "x - Notepad" -> "Notepad"
+            for _handle, title in winfocus.windows()}
+    apps = {a for a in apps if len(a) > 2}
+    named = lambda text: [(m.start(), a) for a in apps for m in re.finditer(rf"(?<!\w){re.escape(a)}(?!\w)", text, re.I)]
+    after = sentence[found.end():]
+    if direct := [a for at, a in named(after) if at <= 8]:  # "closed Notepad", "closed the Calculator"
+        return direct[0]
+    if re.match(r"\W*(?:$|it\b|again\b|now\b|too\b|as well\b)", after):  # "... and then closed": the thing named before it
+        return max(named(sentence[:found.start()]), default=(0, ""))[1]
+    return ""
+
+
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
@@ -184,6 +205,10 @@ def unproven(req, text: str, words: str = "") -> str:
     for sentence in _SENTENCES.split((text or "").strip()):
         if _later(sentence, here):
             return "later"
+        if app := _still_there(sentence):
+            if req is not None:
+                req.still_open = app
+            return "there"
         playing = _PLAYING.search(sentence)
         if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
             if not winapi.sound_playing():
@@ -225,6 +250,8 @@ def unproven(req, text: str, words: str = "") -> str:
 
 def line(req, kind: str) -> str:
     """What is said instead of an unbacked claim: what failed, when something did."""
+    if kind == "there":
+        return f"{req.still_open} is still open." if req is not None and req.still_open else UNSURE
     if kind not in ("later", "play") and req is not None:
         for name, result in reversed(req.results):
             if name not in _LOOKING and result.status in ("failed", "partial", "refused", "unconfirmed"):

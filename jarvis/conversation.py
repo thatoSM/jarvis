@@ -68,6 +68,12 @@ ENDING_QUESTION = (
     '"I\'ll keep the volume like that, it resets tonight anyway" = no.')
 
 
+SURE_QUESTION = (
+    "A voice assistant is about to hang up on a person. Look at the person's LAST sentence. Are those words themselves about "
+    "ending this talk: saying goodbye, leaving, sending the assistant away, or needing nothing more? A complaint, a worry, a "
+    "remark about how well the assistant works, or anything you are unsure of is no. Reply with one word, yes or no.")
+
+
 def ending_input(words: str, history=()) -> str:
     """The turns the question is asked about. `history`: (role, text) pairs, oldest first."""
     lines = [f"{'Person' if role == 'user' else 'Assistant'}: {text.strip()[:200]}" for role, text in list(history)[-4:] if text.strip()]

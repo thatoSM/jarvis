@@ -1176,12 +1176,22 @@ def _keep_before_closing(keys: str):
     return keep.before_close(handle, title, why, one_tab=one) if why else ("", "")
 
 
-def dont_save() -> None:
-    """Answer "Don't save" to Notepad's own box. ONLY after the words were proven to be in a copy on disk."""
-    if look_again():
-        return
-    if found := _find_control("Don't save", False, sure=True) or _find_control("Don\u2019t save", False, sure=True):
-        _do_click(found[0], found[1], "left", False)
+def dont_save(handle=None) -> None:
+    """Answer "Don't save" to Notepad's own box. ONLY after the words were proven to be in a copy on disk.
+    `handle`: the window that was asked to close; its box is looked for there and nowhere else."""
+    before = aim()
+    if handle is not None:
+        if not winfocus.raise_window(handle):
+            return
+        _aim.name = dict(winfocus.windows()).get(handle, "")
+    try:
+        if look_again():
+            return
+        if found := _find_control("Don't save", False, sure=True) or _find_control("Don\u2019t save", False, sure=True):
+            _judged[(found[0], found[1])] = (found[3], time.monotonic())  # WHY: without it the click was refused as "the screen changed"
+            _do_click(found[0], found[1], "left", False)
+    finally:
+        _aim.name = before
 
 
 def _key_question(keys: str) -> str:
@@ -1909,9 +1919,9 @@ def pc_wait_for(text: str = "", window: str = "", seconds: int = 10, web_page: b
 # ---------- several safe steps in one call ----------
 MAX_BATCH = 20
 NAME_WAIT, NAME_POLL = 5.0, 0.2  # how long a step waits for its control to show up, and how often it looks
-_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|doubleclick|rightclick|scroll|wait|wait_for|wait_window|open|website|window|in)\b)"  # WHY the look-ahead: "type Search: a, b" keeps its comma
+_STEP_SPLIT = r"[,;\n]+\s*(?=(?:press|type|click|doubleclick|rightclick|scroll|wait|wait_for|wait_window|open|close|website|window|in)\b)"  # WHY the look-ahead: "type Search: a, b" keeps its comma
 _STEP_HELP = ("Steps look like: 'press ctrl+l', 'click Search', 'type Search: hello', 'scroll down 3', 'wait_for Inbox', "
-              "'wait_window Notepad', 'wait 2', 'open notepad', 'website https://youtube.com', 'window Notepad: text', 'in Notepad'.")
+              "'wait_window Notepad', 'wait 2', 'open notepad', 'close notepad', 'website https://youtube.com', 'window Notepad: text', 'in Notepad'.")
 
 
 def _parse_step(line) -> tuple:
@@ -1921,6 +1931,8 @@ def _parse_step(line) -> tuple:
     kind = kind.lower()
     if kind == "open" and rest.strip():
         return kind, {"app": rest.strip()}
+    if kind == "close" and rest.strip():
+        return kind, {"app": rest.strip().strip("'\"")}
     if kind == "in" and rest.strip():
         return kind, {"window": rest.strip()}
     if kind == "website" and rest.strip():
@@ -1960,7 +1972,7 @@ def _parse_step(line) -> tuple:
 
 
 def pc_steps(steps: list[str]) -> str:
-    """Run a whole job, up to 20 steps, in one call (much faster than one call each). Steps: 'open notepad', 'website https://youtube.com', 'in Notepad' (the steps after it are for that window), 'press ctrl+l', 'click Search' (or 'doubleclick', 'rightclick'), 'type Search: hello' (the control's NAME, as shown on it), 'window Notepad: hello', 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2'. Each named control is looked for when its turn comes. A step that sends, deletes or replaces the user's text asks the user yes/no by itself and then the job carries on. It stops at the first step that does not work and says which steps were done. The reply ends with the new screen.
+    """Run a whole job, up to 20 steps, in one call (much faster than one call each). Steps: 'open notepad', 'close notepad', 'website https://youtube.com', 'in Notepad' (the steps after it are for that window), 'press ctrl+l', 'click Search' (or 'doubleclick', 'rightclick'), 'type Search: hello' (the control's NAME, as shown on it), 'window Notepad: hello', 'scroll down 3', 'wait_for Inbox' (wait until that text shows), 'wait_window Notepad', 'wait 2'. Each named control is looked for when its turn comes. A step that sends, deletes or replaces the user's text asks the user yes/no by itself and then the job carries on. It stops at the first step that does not work and says which steps were done. The reply ends with the new screen.
 
     Args:
         steps: The steps, in order, as short text lines.
@@ -1989,6 +2001,8 @@ _THEN_CLOSE = re.compile(r"\bthen\s+(?:close|quit|exit|shut)(?:\s+down)?\s+(?:th
 
 
 def _closes(kind: str, a: dict) -> bool:
+    if kind == "close":
+        return True
     if kind == "press":
         return _norm_keys(a["keys"]) in _CLOSING_STEP_KEYS
     return kind == "click" and bool(re.fullmatch(r"(?:close|exit|quit)\b.*", a["name"], re.I))
@@ -2134,6 +2148,9 @@ def _step_other(kind: str, a: dict):
     from . import apps
     if kind == "window":
         return pc_type_window(a["window"], a["text"])
+    if kind == "close":  # the same closing as "close X" asked alone: saved first, asked when it must be, nothing typed into a game
+        from .system import system_action
+        return system_action("close_program", a["app"])
     return apps.open_app(a["app"]) if kind == "open" else apps.open_website(a["url"])
 
 

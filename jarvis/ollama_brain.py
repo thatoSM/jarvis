@@ -84,9 +84,9 @@ class OllamaBrain:
         threading.Thread(target=load, daemon=True).start()
         return True
 
-    def is_ending(self, words: str, history=()):
+    def is_ending(self, words: str, history=(), question=conversation.ENDING_QUESTION):
         """One short question to the model, with no tools: is the user ending the conversation? True, False or None."""
-        return self._one_word(conversation.ENDING_QUESTION, conversation.ending_input(words, history))
+        return self._one_word(question, conversation.ending_input(words, history))
 
     def answers_yes(self, question: str, words: str):
         return self._one_word(confirm.ANSWER_QUESTION, confirm.answer_input(question, words))
