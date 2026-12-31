@@ -76,6 +76,17 @@ class MadeUp(unittest.TestCase):
     def test_a_window_still_there_is_not_closed(self):
         self.assertEqual(self.why(res.ok("Closed.", "gone"), [APP]), "duolingo is still open.")
 
+    def test_a_job_of_steps_closed_what_its_close_step_names(self):
+        claims.forget()
+        req = request.Request("Open the calculator, work out seven times eight in it, then close Notepad.")
+        done = res.ok("All 4 steps done.", "done")
+        done.close_step = True
+        req.record("pc_steps", {"steps": "open calculator; wait_window Calculator; type Calculator: 7*8=; close notepad",
+                                "target": "calculator"}, done)
+        with mock.patch.object(claims.winfocus, "windows", return_value=[(1, "Calculator")]):
+            self.assertEqual(claims.honest(req, "Seven times eight is fifty-six, and Notepad is now closed."),
+                             "Seven times eight is fifty-six, and Notepad is now closed.")
+
     def test_a_close_that_worked_may_be_said(self):
         self.assertEqual(self.why(res.ok("Closed.", "gone"), []), self.SAID)
 

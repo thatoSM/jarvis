@@ -148,6 +148,16 @@ def _is_close(name: str, args: dict, result) -> bool:
             or name == "pc_use" and not args.get("text") and str(args.get("control", "")).strip().lower() == "close")
 
 
+def _closed_thing(name: str, args: dict) -> str:
+    """What that try was to close. WHY not a job of steps' "target": it is where the job starts ("calculator"), not what a later
+    step closes ("close notepad"), and "calculator is still open" was said for it (31 December, run 52968043279)."""
+    if name == "pc_steps":
+        steps = args.get("steps") or ""
+        found = re.findall(r"(?:^|;)\s*close\s+([^;]+)", steps if isinstance(steps, str) else "; ".join(map(str, steps)), re.I)
+        return found[-1] if found else ""
+    return args.get("target") or args.get("title_contains") or args.get("window") or ""
+
+
 def only_go_ahead(words: str) -> bool:
     """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
     return bool(_GO_AGAIN.match(words or ""))
@@ -284,8 +294,7 @@ class Request:
         if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):
             self.once[key] = result.status
         if _is_close(name, args, result):
-            claims.note_close(result.status, (args or {}).get("target") or (args or {}).get("title_contains")
-                              or (args or {}).get("window") or "")
+            claims.note_close(result.status, _closed_thing(name, args or {}))
         from . import testcleanup  # late: it is only needed here
         testcleanup.note(name, args, result.status)
         pagetext.seen(name, result)
