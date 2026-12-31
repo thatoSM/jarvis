@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter
 
-from . import confirm, checkpoint, config, request, stopflag
+from . import checkpoint, config, confirm, request, stopflag, winfocus
 from . import result as res
 from .browser import agent
 
@@ -42,6 +42,7 @@ proof is one of:
  {{"kind": "gone", "name": "<the window or app to close, as the user called it>"}}   it is closed
  {{"kind": "did", "action": "<one of {proving}>", "value": "<the control name, keys or text that action must carry>"}}
  {{"kind": "page", "text": "<words the title of the window in front will carry once it shows the result>"}}
+ {{"kind": "waited", "seconds": <number>}}   the user asked to wait that long before the next goal (its own goal)
  {{"kind": "answer"}}   the user asked to be told something
  {{"kind": "unchecked"}}   nothing on a screen can show it
 The user's name is {name}. The sentence: {words}
@@ -184,6 +185,7 @@ class Job:
         self.shut = [re.sub(r"(?i)\.exe$", "", s) for s in self.shut if s]
         self.typing = any(n.startswith("pc_type") or n in ("pc_steps", "pc_use") for n, _a, _r in self.fast)  # the fast way typed
         self.titles, self.front, self.home, self.goal = [], "", None, None
+        self.mark = None  # when the last thing before a wait was opened or proven
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
         self.first_front = None  # the title in front when the job began
         self.before = [f"- already tried: {c[0]} {json.dumps(c[1], ensure_ascii=False)}: {c[2]}" for c in req.calls[-6:]]
@@ -247,8 +249,15 @@ class Job:
             return None
         tab = str(args.get("title_contains", "")) if name == "pc_close_tab" else ""
         target = str(args.get("window") or args.get("target") or "")
-        hit = [t for t in self.titles if _matches(tab, t)] if tab else []
-        hit = hit or ([t for t in self.titles if _matches(target, t)] if target else [self.front])
+        if name == "pc_close_tab":  # the tab itself is what goes: it must be yours, and the goal in hand
+            proof = (self.goal or {}).get("proof", {})
+            if not tab or not self.grounded(tab):
+                return res.refused("Not theirs to touch: name a tab the user's words name. Nothing was closed.", "own_window", "")
+            if proof.get("kind") == "gone" and _matches(str(proof.get("name", "")), tab):
+                return None
+            with self.req.tool():
+                return confirm.permission(f"Close the tab {tab}?")
+        hit = [t for t in self.titles if _matches(target, t)] if target else [self.front]
         if not hit or not all(hit):
             return res.refused("No open window has that name. Nothing was pressed.", "own_window", "")
         closing = _closing(name, args)
@@ -256,12 +265,29 @@ class Job:
             return res.refused("Not theirs to touch: the user's words do not name that window and this request did not open it. "
                                "Nothing was pressed.", "own_window", "")
         proof = (self.goal or {}).get("proof", {})
+        # a browser holds other tabs too: only the one tab may go, never the window, without your yes
+        whole = closing and name != "pc_close_tab" and any(winfocus.is_browser(t) for t in hit) \
+            and str(args.get("keys", "")).replace(" ", "").lower() not in ("ctrl+w", "ctrl+f4")
+        if whole:
+            with self.req.tool():
+                return confirm.permission(f"Close all of {hit[0]}, with every tab?")
         if closing and not (proof.get("kind") == "gone" and all(_matches(str(proof.get("name", "")), t) for t in hit)):
             with self.req.tool():
                 return confirm.permission(f"Close {hit[0]}?")
         if (text := _typed(name, args)) and self.typing and text.lower() in str(self.look(target)[2]).lower():
             return res.refused("That text is already there: do not type it again.", "own_window", "")
         return None
+
+    def wait(self, seconds: float) -> str:
+        """A wait is a goal of its own: proven by the time that has passed, counted by the clock and never by the model."""
+        began = self.clock()
+        since = began if self.mark is None else self.mark
+        while self.clock() - since < seconds:
+            if self.stopped():
+                return ""
+            time.sleep(min(0.1, seconds - (self.clock() - since)))
+        self.started += self.clock() - began  # waiting you asked for is not the job taking too long
+        return f"I waited {seconds:g} seconds."
 
     def plan(self, titles) -> bool:
         if not self.job:  # one goal: the answer
@@ -351,6 +377,17 @@ class Job:
         self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind")} for g in self.goals]
         for number, goal in enumerate(self.goals):
             self.since, self.goal = len(self.done), goal
+            if goal["proof"].get("kind") == "waited":
+                if self.check:
+                    continue
+                seconds = goal["proof"].get("seconds")
+                if not isinstance(seconds, (int, float)) or not 0 < seconds <= 600:
+                    return self._short(number)
+                line = self.wait(float(seconds))
+                if not line:
+                    return ""
+                self.proven.append(line)
+                continue
             wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
             if self.check:
                 if not wanted or not self.windows(wanted, self.see()[1]):
@@ -364,6 +401,7 @@ class Job:
                 front, titles, screen = self.see(str(goal["proof"].get("name", "")))
                 if (line := self.proof(goal, titles, screen)) is not None:
                     self.proven.append(line)
+                    self.mark = self.clock()
                     break
                 if self.req.over is not None or self.over():
                     return self._short(number)

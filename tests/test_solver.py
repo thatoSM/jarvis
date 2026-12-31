@@ -383,7 +383,7 @@ class AfterTheFastWay(Base):
             for on, kind in ((False, "there"), (True, "")):
                 with mock.patch.object(config, "SOLVER", on):
                     req = request.Request("close Notepad")
-                    req.record("system_action", args, res.ok("Closed.", "gone"))
+                    req.record("system_action", {"action": "close_program", "target": "calculator"}, res.ok("Closed.", "gone"))
                     self.assertEqual(claims.unproven(req, "I closed Notepad."), kind)
 
 

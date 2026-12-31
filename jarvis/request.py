@@ -138,6 +138,16 @@ def closes_too_soon(words: str, name: str, args: dict, results) -> bool:
                for said, verb in (("type", "typ"), ("click", "click"), ("press", "press")))
 
 
+def _is_close(name: str, args: dict, result) -> bool:
+    """This call was a try to close something."""
+    args = args or {}
+    return (getattr(result, "close_step", False) or name == "pc_close_tab"
+            or name == "system_action" and str(args.get("action", "")).lower() == "close_program"
+            or name == "pc_tabs" and str(args.get("action", "")).lower().startswith("close")
+            or name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in _CLOSE_KEYS
+            or name == "pc_use" and not args.get("text") and str(args.get("control", "")).strip().lower() == "close")
+
+
 def only_go_ahead(words: str) -> bool:
     """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
     return bool(_GO_AGAIN.match(words or ""))
@@ -273,6 +283,9 @@ class Request:
         key = once_key(name, args) or (getattr(result, "once", False) and _key(name, args))
         if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):
             self.once[key] = result.status
+        if _is_close(name, args, result):
+            claims.note_close(result.status, (args or {}).get("target") or (args or {}).get("title_contains")
+                              or (args or {}).get("window") or "")
         from . import testcleanup  # late: it is only needed here
         testcleanup.note(name, args, result.status)
         pagetext.seen(name, result)

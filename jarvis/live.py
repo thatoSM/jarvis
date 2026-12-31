@@ -977,7 +977,7 @@ class LiveSession:
     def converse(self, mic, prefix=None, say=print):
         """Wake word heard: talk with Gemini until the follow-up window closes. Returns the number of exchanges.
         Raises LiveUnavailable when nothing worked (the caller then uses the Whisper path)."""
-        claims_check.done.clear()  # what he says he did is judged by this conversation only
+        claims_check.forget()  # what he says he did is judged by this conversation only
         try:
             return asyncio.run(self._converse(mic, prefix or [], say))
         except LiveUnavailable as err:

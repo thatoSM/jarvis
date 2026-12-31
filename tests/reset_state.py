@@ -26,6 +26,8 @@ def reset():
         pc._read = None
     if verify := loaded("jarvis.verify"):
         verify.reset()
+    if claims := loaded("jarvis.claims"):
+        claims.forget()
     if conversation := loaded("jarvis.conversation"):
         conversation._ended, conversation._judging = False, None
 

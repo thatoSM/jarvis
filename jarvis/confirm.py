@@ -51,8 +51,16 @@ def take_correction():
     return text
 
 
+_CUT = re.compile(r"[A-Za-z0-9']+[-\u2013\u2014]+(?=$|[\s.,!?\u2026])")
+
+
+def _whole(text) -> str:
+    """Without words cut off with a dash. WHY: "Close no-" is the start of "Notepad", not a no (31 December, 13:44)."""
+    return _CUT.sub(" ", text or "")
+
+
 def _plain(text):
-    words = re.findall(r"[a-z0-9']+", (text or "").lower())
+    words = re.findall(r"[a-z0-9']+", _whole(text).lower())
     return [NUMBER_WORDS.get(w, w) for w in words if w not in ("jarvis", "hey", "please")]
 
 
@@ -109,7 +117,7 @@ def insists(text: str) -> bool:
 def is_yes(text: str) -> bool:
     if insists(text):
         return True
-    found = re.findall(r"[a-z']+", text.lower())
+    found = re.findall(r"[a-z']+", _whole(text).lower())
     if len(found) > MAX_ANSWER_WORDS:
         return False  # a long ramble (TV, other people) is not an answer to "yes or no?"
     words = set(found)
@@ -165,7 +173,7 @@ def meaning(question: str, text: str):
 
 
 def says_no(text: str) -> bool:
-    return bool(set(re.findall(r"[a-z']+", (text or "").lower())) & NO)
+    return bool(set(re.findall(r"[a-z']+", _whole(text).lower())) & NO)
 
 
 def current():
