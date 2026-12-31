@@ -4,12 +4,14 @@ WHAT THIS PROVES: what the loop does with a model's replies: the order, the refu
 proven. It does NOT prove that a free model chooses the right steps: that needs real Google (jobs measured later)."""
 import asyncio
 import json
+import random
+import re
 import time
 import unittest
 from unittest import mock
 
 import test_live_race as race
-from jarvis import claims, config, live, request, solver, stopflag
+from jarvis import claims, config, confirm, live, request, solver, stopflag
 from jarvis import result as res
 from jarvis.browser import agent
 
@@ -459,3 +461,94 @@ del race
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# 31 December, run 52953743880: the runner's own window, as it stood open
+RUNNER = "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent"
+THEN = "Open the calculator. When it's ready, work out 7 * 8 in it, then close Notepad."
+
+
+class Grounded(Base):
+    """The model never chooses what may be touched: your words and this request do."""
+
+    def job(self, req, pc, *replies):
+        replies, self.calls = list(replies), []
+
+        def model(prompt):
+            self.calls.append(prompt)
+            return json.dumps(replies.pop(0) if replies else {"give_up": "no more"})
+        return solver.Job(req, req.words, pc.run, pc.look, model=model).solve()
+
+    def after(self, words, *steps):
+        req = request.Request(words)
+        for name, args, result in steps:
+            req.record(name, args, result)
+        return req
+
+    def do_then_close(self):
+        return self.after(THEN, ("open_app", {"app_name": "calculator"}, res.ok("It was open.", "in front")),
+                          ("pc_type_window", {"window": "Calculator", "text": "7*8="}, res.ok("Calculator shows 56.", "read")),
+                          ("system_action", {"action": "close_program", "target": "notepad.exe"}, res.ok("Closed it.", "gone")))
+
+    def test_a_finished_job_makes_no_call_and_no_press(self):
+        for others in ((), (RUNNER,), (RUNNER, "Jarvis bar", "Downloads - File Explorer", "Riot Client")):
+            pc = PC("Calculator", *others)
+            self.assertEqual(self.job(self.do_then_close(), pc), "")
+            self.assertEqual((pc.ran, self.calls), ([], []), others)
+
+    def test_the_bar_is_not_the_app_that_was_closed(self):
+        req = self.after("Close Jarvis app.", ("system_action", {"action": "close_program", "target": "Jarvis"}, res.ok("Closed.", "gone")))
+        pc = PC("Jarvis bar", RUNNER)
+        self.assertEqual(self.job(req, pc, goals(("Close Jarvis app.", gone("Jarvis"))),
+                                  act("pc_press", keys="alt+f4", target="Jarvis bar")), "")
+        self.assertEqual((pc.ran, self.calls), ([], []))
+
+    def test_a_title_the_model_copied_is_never_closed(self):
+        pc = PC("Calculator", RUNNER)
+        self.job(request.Request("close Notepad"), pc, goals(("close Notepad", gone(RUNNER))),
+                 act("pc_press", keys="alt+f4", target=RUNNER))
+        self.assertEqual(pc.ran, [])
+
+    def test_no_window_to_close_is_said_and_nothing_pressed(self):
+        pc = PC(RUNNER, "Riot Client")
+        said = self.job(request.Request("close Notepad"), pc, goals(("close Notepad", gone("Notepad"))))
+        self.assertEqual((said, pc.ran), ("I found no window for “close Notepad”, so I closed nothing.", []))
+
+    def test_what_the_fast_way_typed_is_not_typed_again(self):
+        req = self.after("Open Notepad and type my name, then close Notepad.",
+                         ("pc_steps", {"steps": "open notepad; window Notepad: Travis; close", "target": "Notepad"},
+                          res.failed("Stopped at step 4.", "failed")))
+        pc = PC("*Untitled - Notepad", RUNNER)
+        pc.text["*Untitled - Notepad"] = "Travis"
+        pc.on["pc_press", "alt+f4"] = pc.closes("*Untitled - Notepad")
+        said = self.job(req, pc, goals(("Open Notepad", opened("Notepad")), ("and type my name,", did("pc_type_window", "Travis")),
+                                       ("then close Notepad.", gone("Notepad"))),
+                        act("pc_press", keys="alt+f4", target="Notepad"))
+        self.assertEqual([n for n, _a in pc.ran], ["pc_press"])
+        self.assertIn("Notepad is closed.", said)
+
+    def test_closing_a_window_of_another_goal_needs_your_yes(self):
+        pc = PC("Untitled - Notepad", "Calculator")
+        with mock.patch.object(confirm, "permission", return_value=res.refused("no", "user_no", "You said no.")) as asked:
+            self.job(request.Request("open Calculator then close Notepad"), pc,
+                     goals(("open Calculator", opened("Nothing here")), ("then close Notepad", gone("Notepad"))),
+                     act("pc_press", keys="alt+f4", target="Notepad"))
+        self.assertEqual((pc.ran, asked.call_count), ([], 1))
+
+    def test_no_made_up_windows_are_ever_closed(self):
+        dice = random.Random(1)
+        words = "alpha bravo delta kappa sigma tango omega zulu".split()
+        for _ in range(300):
+            titles = [" - ".join(" ".join(dice.sample(words, dice.randint(1, 2))) for _p in range(dice.randint(1, 2)))
+                      for _t in range(5)]
+            mine = dice.choice(words)
+            req = request.Request(f"close {mine}")
+            pc = PC(*titles)
+            closed = []
+            pc.on["pc_press", "alt+f4"] = lambda a: closed.extend(t for t in pc.windows if solver._matches(a["target"], t)) \
+                or res.ok("Pressed.", "gone")
+            replies = [goals((req.words, gone(dice.choice(titles))))]
+            replies += [act("pc_press", keys="alt+f4", target=dice.choice([*titles, *words, ""])) for _a in range(4)]
+            with mock.patch.object(confirm, "permission", return_value=res.refused("no", "user_no", "no")):
+                self.job(req, pc, *replies)
+            self.assertEqual([t for t in closed if not re.search(rf"\b{mine}\b", t)], [], (req.words, titles))

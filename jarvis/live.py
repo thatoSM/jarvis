@@ -2885,10 +2885,6 @@ class LiveSession:
         req.sent_on, req.tries, req.final = True, req.tries + 1, True  # one request, one try; Google says nothing more about it
 
         def run(name, args):
-            if name == "pc_press" and str(args.get("keys", "")).lower() == "alt+f4" and args.get("target"):  # seen open: close it again
-                req.once.pop(request.once_key(name, args), None)
-            if (stop := req.gave_up(name, args)) is not None:
-                return stop
             result = res.of(self._run_tool(name, args, req))
             req.record(name, args, result)
             return result

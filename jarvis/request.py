@@ -169,6 +169,8 @@ class Request:
         self.model = ""  # which model is working on it
         self.dug = False  # the answer was dug out of a page (find, code, picture): its steps are not worth replaying
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
+        self.acts = []  # (name, args, Result) as run: the solver's targets come from these (never written to a log)
+        self.guard = None  # while the solver works: which windows its actions may touch (jarvis/solver.py Job.gate)
         self.once = {}  # closing, deleting and sending already done for it -> how it went: never run again
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
@@ -230,7 +232,9 @@ class Request:
         """Text to return instead of running `name`: after a refusal that ended the request, two failures for the same reason,
         or an order that came from a page and not from you."""
         # with the solver on, order is judged by its goals and a fresh look, not here (delete both when it is on for good)
-        if not config.SOLVER and closes_too_soon(self.words, name, args or {}, self.results):
+        if self.guard is not None and (stop := self.guard(name, args or {})) is not None:
+            return stop
+        if not config.SOLVER and self.guard is None and closes_too_soon(self.words, name, args or {}, self.results):
             return res.refused("NOT RUN: he asked to close it only after the rest. Do the part before 'then' first, then close.",
                                "own_window", "")
         if (before := self.once.get(once_key(name, args))) is not None:
@@ -265,6 +269,7 @@ class Request:
         if name == "stockfish":
             result.page = sight.foreground_title()  # an engine result belongs to the page it was read from
         self.results.append((name, result))
+        self.acts.append((name, dict(args or {}), result))
         key = once_key(name, args) or (getattr(result, "once", False) and _key(name, args))
         if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):
             self.once[key] = result.status

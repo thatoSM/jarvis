@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter
 
-from . import checkpoint, config, request, stopflag
+from . import confirm, checkpoint, config, request, stopflag
 from . import result as res
 from .browser import agent
 
@@ -39,7 +39,7 @@ Reply with JSON only: {{"goals": [{{"part": "<the user's exact words for this go
 Every word of the sentence is in exactly one "part" or one "skip". A "skip" is at most 3 words.
 proof is one of:
  {{"kind": "open", "name": "<window title>"}}   a window is open
- {{"kind": "gone", "name": "<window title>"}}   a window is closed: copy the title from the open windows
+ {{"kind": "gone", "name": "<the window or app to close, as the user called it>"}}   it is closed
  {{"kind": "did", "action": "<one of {proving}>", "value": "<the control name, keys or text that action must carry>"}}
  {{"kind": "page", "text": "<words the title of the window in front will carry once it shows the result>"}}
  {{"kind": "answer"}}   the user asked to be told something
@@ -99,6 +99,35 @@ def _json(text: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+_CLOSES = re.compile(r"\b(close|exit|quit)\b", re.I)
+_ON_A_WINDOW = ("pc_use", "pc_press", "pc_type_window", "pc_close_tab", "pc_scroll")
+
+
+def _tokens(text) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text).lower().replace(".exe", "")) if len(w) > 2 and not w.isdigit()}
+
+
+def _named(said: set, title: str) -> bool:
+    """The words name this window: a whole part of its title ("x - Notepad"), or the last word of a part ("Google Chrome")."""
+    for part in re.split(r"\s+[-\u2013\u2014]\s+", title.replace("\u200b", "")):
+        words = [w for w in re.findall(r"[a-z0-9]+", part.lower()) if len(w) > 2 and not w.isdigit()]
+        if words and (words[-1] in said or set(words) <= said):
+            return True
+    return False
+
+
+def _closing(name: str, args: dict) -> bool:
+    if name == "system_action":
+        return str(args.get("action", "")).lower() == "close_program"
+    return (name == "pc_close_tab"
+            or name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in request._CLOSE_KEYS
+            or name == "pc_use" and not args.get("text") and bool(_CLOSES.search(str(args.get("control", "")))))
+
+
+def _typed(name: str, args: dict) -> str:
+    return str(args.get("text", "")).strip() if name in ("pc_type_window", "pc_use") else ""
+
+
 def _matches(name: str, title: str) -> bool:
     name, title = name.lower().strip(), title.lower().replace("\u200b", "").strip()
     return bool(name and title) and (name in title or title in name)
@@ -147,6 +176,14 @@ class Job:
         self.proven, self.looked, self.since = [], False, 0  # since: the first step that may prove the goal in hand
         # the fast way closed something and reported nothing wrong: only look whether what was to be closed is gone
         self.check = bool(req.once) and not any(res.bad(res.of(r)) for _n, r in req.results)
+        # targets are grounded in code, never by the model: your words name the window, or this request worked in it
+        self.said, self.fast = _tokens(req.own_words() + " " + self.words), list(req.acts)
+        ok = [(n, a) for n, a, r in self.fast if r.status in (res.OK, res.UNCONFIRMED)]
+        self.worked = {str(a[k]) for n, a in ok if not _closing(n, a) for k in ("app_name", "window", "target") if a.get(k)}
+        self.shut = [str(a.get("target") or a.get("title_contains") or "") for n, a in ok if _closing(n, a)]
+        self.shut = [re.sub(r"(?i)\.exe$", "", s) for s in self.shut if s]
+        self.typing = any(n.startswith("pc_type") or n in ("pc_steps", "pc_use") for n, _a, _r in self.fast)  # the fast way typed
+        self.titles, self.front, self.home, self.goal = [], "", None, None
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
         self.first_front = None  # the title in front when the job began
         self.before = [f"- already tried: {c[0]} {json.dumps(c[1], ensure_ascii=False)}: {c[2]}" for c in req.calls[-6:]]
@@ -182,13 +219,49 @@ class Job:
 
     def see(self, window: str = ""):
         front, titles, text = self.look(window)
-        self.front = front
+        self.front, self.titles = front, titles
+        if self.home is None:
+            self.home = front  # what you were looking at when the job began
         if self.first_front is None:
             self.first_front = front
         self.seen.update(t for t in titles if t)
         self.looked = self.looked or bool(text) and not res.bad(res.of(text))
         self.record["looks"].append({"windows": len(titles), "read": bool(text)})
         return front, titles, str(text)
+
+    def grounded(self, title: str) -> bool:
+        return bool(title) and (_named(self.said, title) or any(_matches(w, title) for w in self.worked))
+
+    def windows(self, name: str, titles) -> list:
+        """The open windows a goal means: the model's name for it, narrowed to windows that are yours to touch."""
+        return [t for t in titles if _matches(name, t) and self.grounded(t)]
+
+    def closed_earlier(self, goal) -> str:
+        """What this request already closed for this goal, else ""."""
+        name, part = str(goal["proof"].get("name", "")), _tokens(goal.get("part", ""))
+        return next((s for s in self.shut if _matches(name, s) or _tokens(s) & part), "")
+
+    def gate(self, name: str, args: dict):
+        """Refusal for an action on a window that is not yours to touch, else None. Asked through Request.gave_up."""
+        if name not in _ON_A_WINDOW:
+            return None
+        tab = str(args.get("title_contains", "")) if name == "pc_close_tab" else ""
+        target = str(args.get("window") or args.get("target") or "")
+        hit = [t for t in self.titles if _matches(tab, t)] if tab else []
+        hit = hit or ([t for t in self.titles if _matches(target, t)] if target else [self.front])
+        if not hit or not all(hit):
+            return res.refused("No open window has that name. Nothing was pressed.", "own_window", "")
+        closing = _closing(name, args)
+        if not all(self.grounded(t) or not closing and t == self.home for t in hit):
+            return res.refused("Not theirs to touch: the user's words do not name that window and this request did not open it. "
+                               "Nothing was pressed.", "own_window", "")
+        proof = (self.goal or {}).get("proof", {})
+        if closing and not (proof.get("kind") == "gone" and all(_matches(str(proof.get("name", "")), t) for t in hit)):
+            with self.req.tool():
+                return confirm.permission(f"Close {hit[0]}?")
+        if (text := _typed(name, args)) and self.typing and text.lower() in str(self.look(target)[2]).lower():
+            return res.refused("That text is already there: do not type it again.", "own_window", "")
+        return None
 
     def plan(self, titles) -> bool:
         if not self.job:  # one goal: the answer
@@ -205,15 +278,15 @@ class Job:
             prompt += "\nThat left words out or added words. Use every word of the sentence exactly once."
         return False
 
-    def proof(self, goal, titles):
+    def proof(self, goal, titles, screen: str = ""):
         """The sentence that may be said for this goal, or None while it is not proven. Judged by code on a fresh look."""
         proof = goal["proof"]
         kind, name = proof.get("kind"), str(proof.get("name", "")).strip()
         if kind == "open" and any(_matches(name, t) for t in titles):
             return f"{name} is open."
-        if kind == "gone":
-            # WHY seen: a title the model made up is "gone" from the start
-            if any(_matches(name, t) for t in self.seen) and not any(_matches(name, t) for t in titles):
+        if kind == "gone" and not self.windows(name, titles):
+            # WHY seen or closed by this request: a name the model made up is "gone" from the start
+            if self.windows(name, self.seen) or self.closed_earlier(goal):
                 return f"{name} is closed."
         if kind == "page":
             text = str(proof.get("text", "")).strip().lower()
@@ -225,9 +298,11 @@ class Job:
             action, value = str(proof.get("action", "")), str(proof.get("value", "")).strip()
             if action not in _CAN_PROVE:
                 return None
-            for name_, args, result in self.done[self.since:]:
-                if name_ == action and result.status == res.OK and value.lower() in " ".join(map(str, args.values())).lower():
+            for name_, args, result in [*self.fast, *self.done[self.since:]]:  # what the fast way proved counts
+                if name_ == action and result.status == res.OK and value and value.lower() in " ".join(map(str, args.values())).lower():
                     return _said(name_, args, result)
+            if action in ("pc_type_window", "pc_use") and self.typing and value and value.lower() in screen.lower():
+                return f"{value} is typed in."  # the fast way typed it and it can be read there now
         return None
 
     def act(self, name: str, args: dict) -> None:
@@ -240,7 +315,10 @@ class Job:
             result = res.refused("Already tried exactly this. Take another way.", "tried")
         else:
             self.tried.add(key)
-            result = res.of(self.run(name, args))
+            if _closing(name, args) and args.get("target"):  # a fresh look showed it open: it may be closed again
+                self.req.once.pop(request.once_key(name, args), None)
+            stop = self.req.gave_up(name, args)  # the same gate as every tool call, with this job's windows
+            result = res.of(stop if stop is not None else self.run(name, args))
             self.looked = self.looked or name in request.LOOKS and not res.bad(result)
         self.done.append((name, args, result))
         self.record["steps"].append({"action": name, "args": request.safe_args(args), "status": result.status, "why": result.reason})
@@ -251,31 +329,40 @@ class Job:
 
     def solve(self) -> str:
         """The one sentence (or few) to say. "" when you stopped it."""
+        self.req.guard = self.gate
         try:
             line = self._solve()
         except Exception as err:
             print(f"(solver: {type(err).__name__}: {str(err)[:150]})")
             line = BUSY if agent._unusable(err) or agent._slow(err) or "no free model" in str(err) else "I could not do that."
             line = " ".join([*self.proven, line])
+        finally:
+            self.req.guard = None
         self._write(line)
         return "" if self.stopped() else line
 
     def _solve(self) -> str:
         front, titles, screen = self.see()
+        if self.check and not [t for t in titles if _named(self.said, t) and (
+                any(_matches(s, t) for s in self.shut) or not any(_matches(w, t) for w in self.worked))]:
+            return ""  # everything closed is closed, and every other window you named was worked in: no model, no press
         if not self.plan(titles):
             return NOT_UNDERSTOOD
         self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind")} for g in self.goals]
         for number, goal in enumerate(self.goals):
-            self.since = len(self.done)
+            self.since, self.goal = len(self.done), goal
+            wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
             if self.check:
-                wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
-                if not wanted or not any(_matches(wanted, t) for t in self.see()[1]):
+                if not wanted or not self.windows(wanted, self.see()[1]):
                     continue  # done by the fast way as far as a look can tell: nothing is said or pressed for it
+            elif wanted and not self.windows(wanted, self.see()[1]) and not self.windows(wanted, self.seen) \
+                    and not self.closed_earlier(goal):
+                return self._short(number)  # you named no open window: nothing is pressed
             while True:
                 if self.stopped():
                     return ""
                 front, titles, screen = self.see(str(goal["proof"].get("name", "")))
-                if (line := self.proof(goal, titles)) is not None:
+                if (line := self.proof(goal, titles, screen)) is not None:
                     self.proven.append(line)
                     break
                 if self.req.over is not None or self.over():
@@ -310,8 +397,8 @@ class Job:
         missing = self.goals[number]["part"].strip(" .,")
         if self.req.over is not None:
             return " ".join([*self.proven, self.req.over.say])
-        if self.goals[number]["proof"].get("kind") == "gone" and not any(
-                _matches(str(self.goals[number]["proof"].get("name", "")), t) for t in self.seen):
+        if self.goals[number]["proof"].get("kind") == "gone" and not self.windows(
+                str(self.goals[number]["proof"].get("name", "")), self.seen):
             return " ".join([*self.proven, f"I found no window for “{missing}”, so I closed nothing."])
         return " ".join([*self.proven, f"I could not finish this: {missing}."])
 
