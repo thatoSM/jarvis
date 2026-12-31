@@ -62,6 +62,25 @@ def lookup_job(words: str):
     return parse(words)
 
 
+_FRONT_PAGE = re.compile(r"(?i)\b(?:front|home|main|start)[ -]?page\b|\bhomepage\b")
+
+
+_ABOUT_THIS = re.compile(r"(?i)\babout\s+(?:the\s+)?([^,.?!]{3,60})")
+# "me the Wikipedia page about the ..." in front of the thing itself
+_ASKING = re.compile(r"(?i)^(?:me\s+)?(?:(?:the|a|an)\s+)?(?:\S+\s+)?(?:page|article|entry)\s+(?:about|on|for)\s+(?:the\s+)?")
+
+
+def wanted_page(words: str) -> str:
+    """The search your own words ask for, "" when they are about the site's front page or name nothing to find."""
+    if _FRONT_PAGE.search(words or ""):
+        return ""
+    found = parse(words)
+    wanted = found[1] if found else ""
+    if not wanted and found and (about := _ABOUT_THIS.search(words)):
+        wanted = about[1]
+    return _ASKING.sub("", wanted).strip(" ,.?!'\"")
+
+
 # ---------- picking the sentences ----------
 _STOP = frozenset("a an and are as at be browser by can could did do does find for from get give go google has have he her his how i "
                   "in is it its jarvis look me much many my of on open or please read said say search she site tell that the their them "
@@ -237,6 +256,8 @@ def web_lookup(site: str, search: str = "", question: str = "") -> str:
     if not (site or "").strip():
         return res.refused("Say which website.", "bad_arguments")
     question = " ".join((question or "").split()) or confirm.current().words or search
+    # WHY: with no search words a page that was asked for became the site's front page, and that came back "ok" (29 December)
+    search = search or wanted_page(confirm.current().words or question)
     name = guard.site(host if host.startswith("http") else f"https://{host}")
     began = time.monotonic()
     by = began + READ_SECONDS

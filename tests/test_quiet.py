@@ -70,7 +70,8 @@ class QuietTests(Base):
             self.assertIsNone(quiet.reason())
         localcmd.try_local("auto quiet on")
         with mock.patch.object(quiet, "in_game", return_value=True):
-            self.assertIn("game", quiet.reason())
+            self.assertIsNone(quiet.reason())  # you talk to him while you play: only what he says unasked is held
+            self.assertTrue(quiet.hold_unasked())
 
     def test_only_an_urgent_reminder_is_heard(self):
         quiet.set_dnd(True)

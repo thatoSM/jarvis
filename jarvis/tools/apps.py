@@ -343,9 +343,20 @@ def _dated_list(url: str, words: str) -> str:
     return f"{found[1]}/videos" if _NEWEST.search(words) and (found := _CHANNEL_FRONT.match(url)) else url
 
 
+_NOT_THE_FIRST = re.compile(r"(?i)\b(?:second|third|fourth|2nd|3rd|before|previous|next|oldest)\b")
+
+
+def first_is_the_newest(url, words) -> bool:
+    """WHY: asked for the newest on the channel's list by date, the model picked the 6th video and called it the newest."""
+    by_date = re.search(r"(?i)youtube\.com/(?:@|c/|channel/|user/)[^?#]*/videos\b", str(url or ""))
+    return bool(by_date and _NEWEST.search(words or "") and not _NOT_THE_FIRST.search(words or ""))
+
+
 def one_item_not_a_list(url, words: str) -> bool:
     """WHY: "the newest" counted on a video's own page was one of its suggestions."""
-    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com/(watch|shorts/)", str(url or "")))
+    url = str(url or "")
+    by_date = re.search(r"(?i)youtube\.com/(?:@|c/|channel/|user/)[^?#]*/(?:videos|streams|shorts)\b", url)
+    return bool(_NEWEST.search(words or "") and re.search(r"(?i)youtube\.com\b", url) and not by_date)  # a search or home page is not by date
 
 
 def open_website(url: str) -> str:

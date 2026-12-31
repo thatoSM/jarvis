@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import config, confirm, figures, look, request, sight
+from . import config, confirm, figures, intent, look, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -88,21 +88,66 @@ class _Later:
         return self._done.wait(max(0.0, seconds))
 
 
+SECOND_PATIENCE = 4.0  # the second strong model is not waited for alone longer than this
+_out_until = {}  # model -> time.time() until which Google refuses it for quota
+
+
+def quota_refused(err) -> bool:
+    return getattr(err, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(err)
+
+
+def _note_quota(model, err):
+    """A per-minute refusal is over in a minute; any other lasts until the daily reset, midnight in California (08:00 UTC)."""
+    now = time.time()
+    daily = "PerDay" in str(err) or "PerMinute" not in str(err)
+    _out_until[model] = now + (86400 - (now - 8 * 3600) % 86400 if daily else 65)
+
+
+def is_out(model) -> bool:
+    return time.time() < _out_until.get(model, 0)
+
+
+def picture_models(strong: bool = True):
+    """The order for one look. The second strong model (20 free a day) only stands in for a main one that is out of quota, and
+    only for a `strong` look: a hard question or a chess board. Every other look goes straight on to the light one."""
+    main, second, light = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL, config.GEMINI_FALLBACK_MODEL
+    return [m for m in dict.fromkeys([main, second if strong else "", light]) if m]
+
+
 def first_answer(call, models, slow_after, limit=None):
     """call(model) on the first model; when it fails or is slow, the next one as well. The first good answer wins."""
     began = time.monotonic()
     end = began + (ANSWER_BY if limit is None else limit)
-    running = [_Later(lambda: call(models[0]), "screen-model")]
-    running[0].wait(min(slow_after, end - time.monotonic()))
-    rest = list(models[1:])
+    main, second = config.GEMINI_MODEL, config.GEMINI_SECOND_MODEL
+
+    def asked(model):
+        def work():
+            try:
+                return call(model)
+            except Exception as err:
+                if quota_refused(err):
+                    _note_quota(model, err)
+                raise
+        return _Later(work, "screen-model")
+
+    def usable(model):
+        return not (is_out(model) or (model == second and not is_out(main)))
+    rest = list(models)
+    head = next((m for m in rest if usable(m)), rest[-1])
+    rest = rest[rest.index(head) + 1:]
+    running = [asked(head)]
+    started, wait = began, SECOND_PATIENCE if head == second else slow_after
+    running[0].wait(min(wait, end - time.monotonic()))
     while True:
         for one in running:
             if one._done.is_set() and one.error is None:
                 return one.value
         failed = all(one._done.is_set() for one in running)
-        if rest and (failed or time.monotonic() - began >= slow_after):
+        if rest and (failed or time.monotonic() - started >= wait):
             model = rest.pop(0)
-            running.append(_Later(lambda model=model: call(model), "screen-model"))
+            if usable(model) or not rest:
+                running.append(asked(model))
+                started, wait = time.monotonic(), SECOND_PATIENCE if model == second else slow_after
             continue
         if failed:
             raise running[-1].error
@@ -147,6 +192,31 @@ def backup(question: str, read=None, title=None, jpeg=None):
     if not text or text == offlinescreen.UNSURE:
         return None
     return BACKUP + (LESS_SURE if HARD_SCREEN.search(question or "") or re.search(r"\bdiagram\b", question or "", re.I) else "") + text
+
+
+_ASKS_TEXT = re.compile(r"\bread\b|\bsay(?:s|ing)?\b|\bwritten\b|\bwhat(?:'s| is) (?:on )?(?:the|my|this) (?:screen|page|window)\b", re.I)
+_ASKS_ANSWER = re.compile(r"\b(?:solve|answer|work (?:it |this )?out|calculate|correct|right|best|which|should|think|mean|explain)\b", re.I)
+
+
+def from_backup(question: str, spare: str):
+    """The backup reader only READS. Its words are a finished answer only when reading was all you asked for."""
+    asked = f"{intent.heard() or confirm.current().words or ''}".strip() or question or ""
+    both = f"{asked} {question}"
+    req = request.bound()
+    if _ASKS_TEXT.search(asked) and not _ASKS_ANSWER.search(asked) and not HARD_SCREEN.search(both):
+        return res.ok(spare, "read with the backup reader", say=spare)
+    if found := figures.transformed(spare):  # the same arithmetic the reader's own answer is checked with: no new Google wait
+        domain, values = (f"{figures.show(a)} to {figures.show(b)}" for a, b in found)
+        answer = f"domain from {domain}, range from {values}"
+        data = {"status": "ok", "answer": answer}
+        must_match(both, data, f"{spare} {answer}")
+        return res.ok(f"{spare}\nAnswer, worked out on this PC from the words read: {answer}. Answer from this, never from an earlier picture.",
+                      "worked out from the words read", say=f"The answer is {answer}.")
+    line = "I can read it, but I have not solved it yet."
+    if req is not None:  # no answer of his can pass the figures check: the line above is what you hear
+        req.figures, req.unsolved = ([float("nan")], figures.numbers(spare), line), True
+    return res.unconfirmed(f"{spare}\nREAD, NOT SOLVED. This is newer than every picture you were sent before: never answer from an earlier screen. "
+                           f"State no answer or result. Say: {line}", "not_solved", "only read, by the backup reader", say=line)
 
 
 # ---------- where the time goes ----------
@@ -389,14 +459,17 @@ def _model_call(images, prompt):
     level = getattr(_think, "level", "high")  # read here: the calls below run on their own threads
 
     def call(model):
+        # WHY: Google says to send no temperature to 3.8
+        cool = {} if model == config.GEMINI_SECOND_MODEL else {"temperature": 0.1}
         reply = client.models.generate_content(
             model=model, contents=parts,
-            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1,
+            config=types.GenerateContentConfig(response_mime_type="application/json", **cool,
                                                # WHY high: reading a screen and checking maths by substitution is a hard task (jarvis/thinking.py)
                                                thinking_config=types.ThinkingConfig(thinking_level=level)))
+        print(f"[google] picture read by {model}")
         return reply.text or ""
     try:
-        return first_answer(call, list(dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL])),
+        return first_answer(call, picture_models(level == "high" or getattr(_think, "strong", False)),
                             SLOW_AFTER_HARD if level == "high" else SLOW_AFTER)
     except Exception as err:
         last = err
@@ -509,6 +582,7 @@ def describe(data: dict, size, cropped: bool) -> str:
     opts = [str(o) for o in data.get("options") or []]
     where = f"{size[0]}x{size[1]} px{', front window only' if cropped else ', whole screen'}"
     lines = [f"(Sharp screenshot, {where}. Looked only; nothing was clicked.)",
+             "This is newer than every picture you were sent before: answer from it alone, never from an earlier screen.",
              f"Question as read: {data.get('transcript', '').strip() or '(none read)'}"]
     if opts:
         lines.append("Options as read: " + " | ".join(opts))
@@ -675,7 +749,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         if on_read is not None:
             on_read(data or {"answer": spare})
         if spare:
-            return res.ok(spare, "read with the backup reader", say=spare)
+            return from_backup(question, spare)
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
@@ -688,5 +762,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
             end_timing()
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
     told = describe(data, size, cropped)
+    if (now := request.bound()) is not None and getattr(now, "unsolved", False):
+        now.figures, now.unsolved = None, False  # it is answered properly now
     must_match(question, data, told)
     return told

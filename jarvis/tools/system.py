@@ -1,5 +1,7 @@
 """System dashboard tools. Two read-only tools and ONE action tool that only accepts names from a fixed list
 (jarvis/dashboard/actions.py). The action tool always asks yes/no first, through the same @destructive guard as open_app."""
+import time
+
 from .. import intent
 from .. import result as res
 from .. import keep, myrules, savecheck, winfocus
@@ -53,6 +55,7 @@ def _question(action: str, target: str = ""):
 
 _unsaved = {}  # target -> why closing it could lose work, as just looked up
 _saved, _stopped = {}, {}  # target -> what was saved before closing, or why it is not closed
+_copied = {}  # target -> the windows whose whole text is proven to be in a copy on disk
 
 
 def _needs_question(action: str, target: str = "") -> bool:
@@ -61,7 +64,7 @@ def _needs_question(action: str, target: str = "") -> bool:
         return False  # looking in a folder changes nothing
     if action.strip().lower() != "close_program":
         return True
-    for notes in (_unsaved, _saved, _stopped):
+    for notes in (_unsaved, _saved, _stopped, _copied):
         notes.pop(target, None)
     titles = dict(winfocus.windows())
     handles = actions._windows(HOST, actions._named(target))
@@ -78,6 +81,7 @@ def _needs_question(action: str, target: str = "") -> bool:
                 _stopped[target] = line
                 return False
             _saved[target] = f"{_saved.get(target, '')} {line}".strip()
+            _copied.setdefault(target, []).append(handle)
     return False
 
 
@@ -98,7 +102,12 @@ def system_action(action: str, target: str = "") -> str:
         done = res.of(done)
         if done.reason == "still open":  # Notepad asks about the original: the words are already in the copy
             from . import pc
-            pc.dont_save()
+            for handle in _copied.pop(target, ()):
+                if winfocus.exists(handle):
+                    pc.dont_save(handle)
+            until = time.monotonic() + 2.0  # the window goes a moment after its box does
+            while any(winfocus.exists(h) for h in actions._windows(HOST, actions._named(target))) and time.monotonic() < until:
+                time.sleep(0.1)
             if not any(winfocus.exists(h) for h in actions._windows(HOST, actions._named(target))):
                 done = res.ok("Closed it.", "the window is gone", say="Closed it.")
         return res.Result(f"{saved} {done}", done.status, done.reason, done.checked, f"{saved} {done._say or done}")

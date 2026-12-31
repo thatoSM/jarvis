@@ -110,7 +110,7 @@ class Setup(unittest.TestCase):
     def test_end_of_speech_and_thinking_settings(self):
         types = Types()
         detect = live.live_config(types, tools=[]).realtime_input_config.automatic_activity_detection
-        self.assertEqual((detect.silence_duration_ms, detect.end_of_speech_sensitivity), (400, "END_SENSITIVITY_HIGH"))
+        self.assertEqual((detect.silence_duration_ms, detect.end_of_speech_sensitivity), (1000, "END_SENSITIVITY_HIGH"))
         self.assertEqual(live.thinking_setting(types, "gemini-4-live").thinking_level, "MINIMAL")
         self.assertEqual(live.thinking_setting(types, "gemini-2.5-flash-native-audio").thinking_budget, 0)
         patch(self, config, "LIVE_SILENCE_MS", 0)

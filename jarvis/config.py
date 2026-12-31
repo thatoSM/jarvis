@@ -17,6 +17,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Gemini says 503 ("overloaded") now and then. Order: retry the main model, then this lighter one, and only then the local Ollama model.
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+# for pictures only, and only while the main model is out of free quota: every model has its own free limit. Off unless set:
+# gemini-3.8-flash did not answer a picture on 30 December (nothing in 24 s, then 504 after 90 s)
+GEMINI_SECOND_MODEL = os.getenv("GEMINI_SECOND_MODEL", "")
 GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "10"))  # seconds Gemini (text) may be silent before the next brain answers; twice that when it thinks hard. Google refuses less than 10
 GEMINI_FALLBACK_HOLD = float(os.getenv("GEMINI_FALLBACK_HOLD", "60"))  # seconds to keep using the lighter model before trying the main one again
@@ -32,7 +35,7 @@ LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live"
 LIVE_VOICE = os.getenv("LIVE_VOICE", "").strip()  # a Gemini Live voice name, e.g. Kore or Puck. Empty = Gemini's default voice (unchanged). Hear them: run.ps1 -Mode voices
 # Google decides when you have finished speaking. HIGH + a short silence = a faster answer, but a pause can end your turn.
 LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()  # HIGH, LOW, or empty = Google's default
-LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "400").strip() or 0)  # 0 = Google's default
+LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "1000").strip() or 0)  # 0 = Google's default
 LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is not started until you have been quiet this long (0 = off)
 LIVE_DONE_GRACE = float(os.getenv("LIVE_DONE_GRACE", "0.5"))  # ...and only this long after a sentence that is clearly finished
 LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting
@@ -114,6 +117,7 @@ WAKE_GAIN = None if _wake_gain in ("", "auto") else float(_wake_gain)
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.50"))  # real "hey jarvis" scores on the PC (10 tries): 0.33 0.37 0.38 0.39 0.45 0.50 0.55 0.58 0.83 0.94. 0.50 trades a few missed wakes for fewer false ones; lower it if he ignores you (see data/wake-triggers.csv)
 WAKE_FRAMES = int(os.getenv("WAKE_FRAMES", "2"))  # this many 80 ms blocks IN A ROW must score above the threshold (one loud click is not a wake)
 WAKE_STRONG = float(os.getenv("WAKE_STRONG", "0.60"))  # ...or one single block this sure is enough
+WAKE_NEAR = float(os.getenv("WAKE_NEAR", "0.35"))  # in a game: a score this close (under the threshold) makes Whisper listen for the name. 0 = off
 WAKE_WORDS = _flag("WAKE_WORDS", True)  # also wake when Whisper hears "jarvis" in a short phrase (backup for the wake model)
 WORD_STOP = _flag("WORD_STOP", True)  # while he thinks or talks, Whisper also listens for "stop" / "jarvis" (backup for the wake model at INTERRUPT_THRESHOLD)
 WAKE_DEBUG = _flag("WAKE_DEBUG", False)  # 1 = print near-miss wake scores, to paste when "hey jarvis" is ignored
@@ -336,6 +340,7 @@ LEARN_PROMPT = ("\nWhen the user's latest message sets you straight, in any word
 # not for the small offline model: one more line there pushed its first sentence from 1.6 s to 3.3 s
 CARRY_ON_PROMPT = (" 'Carry on' or 'go on' means: continue what you were last telling them, with more about it."
                    " A chess move or chess question is about the board on the screen, even while the camera is on: call stockfish."
+                   " 'Who is winning', 'matchup' or 'a good move' about anything else is not chess: look at the screen."
                    " On a web page use things by their name (web_find and web_click, or pc_use); a mouse position is the last resort."
                    " Never tell the user to click something you can click yourself."
                    " When they name an app to see something in ('show me my memory in Task Manager'), open that app with open_app first."

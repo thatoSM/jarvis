@@ -11,7 +11,7 @@ import threading
 import time
 from collections import deque
 
-from . import claims, config, verify
+from . import claims, config, sight, verify
 from . import pagetext
 from . import result as res
 
@@ -44,7 +44,7 @@ _DISMISSAL = re.compile(r"^\W*(?:(?:ok|okay|ight|aight|alright|right|cool|yeah|y
                         r"(?:\W+(?:now|then|jarvis|please|bro|man))*\W*$", re.I)
 _YOUR_CHOICE = ("user_no", "no_yes", "bad_name")  # these refusals are not safety rules: you may correct what led to them
 _refused = deque(maxlen=8)  # the newest requests that ended in a refusal
-NOT_A_FAILURE = ("own_window", "off", "game", "stopped", "cancelled", "user_no")
+NOT_A_FAILURE = ("own_window", "off", "game", "stopped", "cancelled", "user_no", "only_look")
 
 
 def refused_for_safety(words: str) -> bool:
@@ -121,6 +121,23 @@ _GO_AGAIN = re.compile(r"^\W*(?:(?:yes|yeah|yep|okay|ok|please|now|jarvis|hey)\W
 AGAIN_SECONDS = 120.0
 
 
+_CLOSE_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+f4", "ctrl+q"}
+_THEN_CLOSE_LAST = re.compile(r"\bthen\s+(?:close|quit|exit|shut)\b[^,;]*$", re.I)
+
+
+def closes_too_soon(words: str, name: str, args: dict, results) -> bool:
+    """"Type my name, then close Notepad": a close that comes before the typing (or the click or press) he asked for first."""
+    last = _THEN_CLOSE_LAST.search((words or "").strip())
+    closing = (name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in _CLOSE_KEYS) \
+        or (name == "system_action" and str(args.get("action", "")).lower() == "close_program")
+    if not last or not closing:
+        return False
+    worked = {n for n, r in results if r.status == res.OK}
+    first = words[:last.start()]
+    return any(re.search(rf"\b{said}\b", first, re.I) and not worked & claims._HOW[verb]
+               for said, verb in (("type", "typ"), ("click", "click"), ("press", "press")))
+
+
 def only_go_ahead(words: str) -> bool:
     """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
     return bool(_GO_AGAIN.match(words or ""))
@@ -162,6 +179,7 @@ class Request:
         self.problems = {}  # family -> what really happened, for actions that failed and were not made good
         self.spoken = []  # what has been said back for this request
         self.apart = False  # something was opened that cannot be shown to be next to the page you meant
+        self.still_open = ""  # the app he wrongly said was closed
         self.figures = None  # (answer's numbers, every number read, the answer as a sentence): his voice must match
         self._lock = threading.Lock()
 
@@ -211,6 +229,9 @@ class Request:
     def gave_up(self, name, args=None):
         """Text to return instead of running `name`: after a refusal that ended the request, two failures for the same reason,
         or an order that came from a page and not from you."""
+        if closes_too_soon(self.words, name, args or {}, self.results):
+            return res.refused("NOT RUN: he asked to close it only after the rest. Do the part before 'then' first, then close.",
+                               "own_window", "")
         if (before := self.once.get(once_key(name, args))) is not None:
             line = "Not run again: exactly this was already done for this request. Say once what was done."
             return res.ok(line, "already done") if before == res.OK else res.unconfirmed(line + " It was not confirmed: say so.", "already_done")
@@ -240,6 +261,8 @@ class Request:
         result = res.of(result)
         if claims.is_save(name, args, result):
             result.save_step = True
+        if name == "stockfish":
+            result.page = sight.foreground_title()  # an engine result belongs to the page it was read from
         self.results.append((name, result))
         key = once_key(name, args) or (getattr(result, "once", False) and _key(name, args))
         if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):

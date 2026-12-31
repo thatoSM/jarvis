@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       set:
-        description: "short or full"
+        description: "short, full, group names, or picture-check (one request)"
         default: "full"
       ref:
         description: "Take Jarvis itself from this commit (empty = this branch)"
@@ -46,20 +46,44 @@ jobs:
           fi
           set_name="${SET:-$(sed -n 's/^set=//p' .github/realuse.txt)}"
           ref="${REF:-$([ '${{ github.event_name }}' = workflow_dispatch ] || sed -n 's/^ref=//p' .github/realuse.txt)}"
-          if [ "$set_name" = full ]; then groups='["apps","notepad","risky","tabs","web","sight","talk","video","older","new"]'
+          # "today" is counted apart from the other ten groups, so their score stays comparable with earlier runs
+          if [ "$set_name" = picture-check ]; then groups='[]'
+          elif [ "$set_name" = full ]; then groups='["talk","older","sight","today","apps","notepad","risky","tabs","web","video","new"]'
           elif [ "$set_name" = short ]; then groups='["notepad","tabs","talk"]'
           else groups="$(printf '%s' "$set_name" | jq -Rc 'split(",")')"; fi  # group names, comma between: only those
           echo "groups=$groups" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
+  # One request: does the second picture model read a picture with our settings?
+  picture:
+    if: inputs.set == 'picture-check'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.8-flash
+          GEMINI_FALLBACK_MODEL: gemini-3.8-flash
+          PYTHONPATH: .
+        run: |
+          python -c "import io, time; from PIL import Image, ImageDraw; from google import genai; from google.genai import types; from jarvis import config; p=Image.new('RGB',(900,300),'white'); ImageDraw.Draw(p).text((40,80),'7 x 8 = ?',fill='black',font_size=96); b=io.BytesIO(); p.save(b,'JPEG'); c=genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=90000)); t=time.monotonic(); r=c.models.generate_content(model='gemini-3.8-flash', contents=[types.Part.from_bytes(data=b.getvalue(), mime_type='image/jpeg'), 'Answer the question in the picture as JSON with the key answer.'], config=types.GenerateContentConfig(response_mime_type='application/json', thinking_config=types.ThinkingConfig(thinking_level='low'))); print('3.8 answered in %.1f s: %s' % (time.monotonic()-t, r.text))"
+
   realuse:
+    if: needs.plan.outputs.groups != '[]'
     needs: plan
     name: real use (${{ matrix.group }})
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 3  # the free Gemini allowance does not stretch to more conversations at once
+      # the free Gemini allowance does not stretch to more conversations at once: two lanes
+      max-parallel: 2
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -97,8 +121,10 @@ jobs:
           powershell -ExecutionPolicy Bypass -File .\setup.ps1
           Remove-Item .env
       - name: Stockfish, as on his PC
-        if: matrix.group == 'sight' || matrix.group == 'older'
+        if: matrix.group == 'sight' || matrix.group == 'older' || matrix.group == 'today'
         shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           "yes" | .\venv\Scripts\python.exe -m jarvis.chess_setup
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

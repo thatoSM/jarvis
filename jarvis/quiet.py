@@ -1,7 +1,8 @@
 """Quiet time: Jarvis makes no sound; what he would say is still shown on screen.
 
-Four reasons, any one is enough: "do not disturb", your quiet hours, a call, a full-screen game. The only thing that
-is still heard is a reminder you marked urgent. Your choices are in data\\quiet.json (the tray is another program and
+Three reasons, any one is enough: "do not disturb", your quiet hours, a call. The only thing that is still heard is a
+reminder you marked urgent. A full-screen game is different: you talk to him while you play, so answers and results you
+asked for are heard, and only what he would say unasked is held back (hold_unasked). Your choices are in data\\quiet.json (the tray is another program and
 uses the same file). Written from scratch for Jarvis."""
 import json
 import re
@@ -109,15 +110,32 @@ def reason(now=None):
         return "do not disturb is on"
     if in_hours(now):
         return f"it is quiet hours ({settings()['from']} to {settings()['to']})"
-    if settings().get("auto", True):
+    if quiet_in_calls():
         try:
             if in_call():
                 return "you are in a call"
-            if in_game():
-                return "a full-screen game is running"
         except Exception:
             pass  # if Windows cannot be asked, he talks as usual
     return None
+
+
+def quiet_in_calls() -> bool:
+    kept = settings()
+    # WHY "games" not there: one switch did both then, and "turn off quiet in games" wrote it (29 December): calls stay quiet
+    return kept.get("auto", True) if "games" in kept else True
+
+
+def quiet_in_games() -> bool:
+    kept = settings()
+    return kept.get("games", kept.get("auto", True))
+
+
+def hold_unasked() -> bool:
+    """For news, tips and alerts only: a game is running and you did not ask for this, so it is shown, not said."""
+    try:
+        return quiet_in_games() and in_game()
+    except Exception:
+        return False
 
 
 def muted() -> bool:
@@ -204,9 +222,15 @@ def dnd(on, minutes=0):
     return _done(f"Do not disturb is on{how_long}. I will answer on screen without sound.")
 
 
-def auto(on):
-    _save(auto=None if on else False)
-    return _done(f"Going quiet by myself in calls and full-screen games is {'on' if on else 'off'}.")
+def auto(on, calls=True, games=True):
+    # WHY both always written: "games" being there is what says the two switches are now separate
+    _save(auto=None if (on if calls else quiet_in_calls()) else False, games=on if games else quiet_in_games())
+    if calls and games:
+        return _done(f"Going quiet by myself in calls and full-screen games is {'on' if on else 'off'}.")
+    if calls:
+        return _done(f"Going quiet by myself in calls is {'on' if on else 'off'}.")
+    return _done("During a game I answer you out loud and keep news and tips silent." if on else
+                 "During a game I will say news and tips out loud too.")
 
 
 def status():
@@ -251,9 +275,11 @@ def job(t: str):
         amount = {"a": 1, "an": 1, "half an": 0.5, **_WORDS}.get(m.group(1), m.group(1))
         minutes = float(amount) * (60 if m.group(2) == "hour" else 1) if m.group(1) else 0
         return lambda: dnd(True, minutes)
-    if m := re.fullmatch(r"(?:turn |switch )?(?:(on|off) )?(?:auto(?:matic)? quiet|quiet (?:in|during) (?:calls|games)(?: and (?:calls|games))?)(?: (on|off))?", t):
-        if state := m.group(1) or m.group(2):
-            return lambda: auto(state == "on")
+    if m := re.fullmatch(r"(?:turn |switch )?(?:(on|off) )?(auto(?:matic)? quiet|quiet (?:in|during) (?:calls|games)(?: and (?:calls|games))?)(?: (on|off))?", t):
+        if state := m.group(1) or m.group(3):
+            what = m.group(2)
+            both = "auto" in what
+            return lambda: auto(state == "on", calls=both or "calls" in what, games=both or "games" in what)
     if m := re.fullmatch(r"(?:make|mark) (?:it|that|(?:the |my )?(?:(.+?) )?(?:reminder|timer))(?: as)? urgent", t):
         from .tools import timers
         label = m.group(1) or ""

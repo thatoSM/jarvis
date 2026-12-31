@@ -27,7 +27,7 @@ from . import camera, camsight, chesspage, config, confirm, figures, geminilog, 
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
-from . import heardnames, hearing, identity, names
+from . import games, heardnames, hearing, identity, names
 from . import result as res
 from .checkpoint import NO_ANSWER, _COORDS, _PLAN, _PREAMBLE, _TOOL_NAMES
 from .request import Request, failed
@@ -126,7 +126,7 @@ def half_way(text: str, interrupted: bool, generated: bool) -> bool:
 # tools after which the answer is checked whole before you hear it, although they change nothing
 _CHECK_FIRST = ("get_time", "pc_look", "pc_wait_for")
 HOLD_FAILED = 8.0  # the same, when a sentence that must be checked whole stops in the middle
-OPEN_GRACE = 2.5  # seconds waited when your words stop on a word that cannot end them
+OPEN_GRACE = 5.0  # seconds waited when your words stop on a word that cannot end them
 _OPEN_END = re.compile(r"\b(?:the|a|an|my|your|to)\s*[.\u2026]*\s*$", re.I)
 TOOL_WAIT = 3.0  # "On it." and no tool call this long after: Gemini is prompted, once
 _PROMISE = re.compile(r"\b(on it|one moment|just a (?:moment|second|sec))\b", re.I)
@@ -138,6 +138,14 @@ _TRY = ("This is a message from the PC, not from the user. The job is not done, 
         "pc_use, windows_search). Never ask the user to do a step you can do. A risky action still asks yes or no through its own tool. "
         "Check the result, then say in one short sentence how it went and what you tried. Do not say anything before calling the tool.")
 NOT_DONE_EITHER = "I could not finish that, sorry."
+# another way to answer a question is only another look (_run_tool refuses everything else)
+_LOOK_AGAIN = ("This is a message from the PC, not from the user. The user asked a question and you have not answered it. Only look: do not "
+               "open, click, type or switch anything. Read once more with the tool that failed, or answer from the pictures of the screen "
+               "you have already been sent. If you still cannot see it, say in one short sentence why.")
+NOT_SEEN_EITHER = "I could not see that, sorry."
+BUSY_EYES = "Google was busy, so I could not read it."
+# what can bring a window forward or act: never for a question while a game is in front
+_OPENS = {"pc_steps", "pc_use", "open_app", "open_website", "web_open", "web_task", "windows_search", "system_action", "pc_tabs"}
 # judged by what ran, not by how he worded it: he looked or searched, then talked as if the job was over (29 December)
 _ACT = ("This is a message from the PC, not from the user. What the user asked for is NOT done: you have only looked or searched, or the "
         "action failed. Do it now with a tool that ACTS and that you have not tried for this (pc_use, pc_click, pc_open_link, open_website, "
@@ -151,16 +159,20 @@ def _not_done(req, words: str) -> bool:
     """You asked for an action, or one failed, and no action tool has worked. A time-out or a pending yes/no is not "not done"."""
     if myrules.asks_for(words) or _COMMANDS.search(words):  # WHY: never send him on towards a delete, a send, a buy or a command
         return False
+    if checkpoint.is_question(words):  # there is nothing to get done: another way would be acting on a question
+        return False
     acts = [(name, res.of(result)) for name, result in req.results if name not in request.LOOKS]
     if any(result.status in (res.OK, res.UNCONFIRMED, res.ASKED) for _name, result in acts):
         return False
     if _FIND_PAGE.search(words) and any(n in ("web_lookup", "web_research") and res.of(r).status == res.OK for n, r in req.results):
         return False
     return checkpoint.asks_to_do(words) or any(result.reason not in request.NOT_A_FAILURE for _name, result in acts)
+_PRESSES = ("pc_click", "pc_use", "web_click")
 _HANDED_BACK = re.compile(r"\b(?:please (?:select|click|choose|pick|play|press|search|open)|you(?:'ll| will) (?:need|have) to|"
                           r"(?:you (?:can|could)(?: now)?|for you to) (?:select|click|choose|pick|play|press|search))\b", re.I)
 _CANNOT = re.compile(r"\b(?:cannot|can't|could not|couldn't|unable|failed|not able|unavailable|not available)\b", re.I)
 _ONLY_YOURS = re.compile(r"password|sign(?:ing)? in|log(?:ging)? in|verification|captcha|\bpay", re.I)  # steps that are yours alone
+_GOOGLE_BUSY = re.compile(r"\b50[34]\b|UNAVAILABLE|overloaded|high demand", re.I)
 _HOW_TO = re.compile(r"\bhow\b|\bshow me\b|\bteach\b", re.I)
 
 
@@ -469,6 +481,9 @@ class _Convo:
         self.last_tool_end = float("-inf")  # LIVE_MAX_SECONDS only counts once no tool has run for LIVE_TASK_GRACE
         self.handled_stop = 0.0  # stopflag.stopped_at() of the last stop we acted on (cleared the audio for)
         self.drop_audio = False  # after a stop: Gemini's rest of the old answer is thrown away
+        self.bye_due = self.bye_said = False  # you said goodbye: one answer is coming; it has been given
+        self.bye_heard = False  # something was said after the ending began
+        self.game_refused = False  # chess help was swapped for the refusal: nothing more of that answer
         self.text_at_stop = 0  # len(user_text) when the stop came: what you say after it is the new instruction
         self.last_user_text_at = None
         self.first_audio_at = None
@@ -648,6 +663,9 @@ _PLAIN_BYE = re.compile(
     r"(?:\W+(?:thank you|thanks|for now|jarvis))*\W*$", re.I)
 
 
+_BYE_WORD = re.compile(r"\b(?:good ?bye|bye|good ?night|see you)\b", re.I)
+
+
 def plain_goodbye(words):
     """A whole sentence that is nothing but a goodbye. WHY: with no free model left to ask, "That will be all" left the line open."""
     return bool(_PLAIN_BYE.match(words or ""))
@@ -674,6 +692,7 @@ class LiveSession:
         self.interrupt_factory = interrupt_factory
         self.spoken_now = lambda: ""  # what he is saying right now (for the Whisper stop backup: his own words are not a stop)
         self.input_watcher_factory = input_watcher_factory  # main.py sets it: Esc twice + mouse pause (pynput, real desktop only)
+        self.sure = None  # main.py sets it: the stricter second question before hanging up on the side check's word alone
         self.stop_reactions = []  # seconds from the stop request to "audio cleared": TESTING.md target < 0.5 s
         self.retry_delays = (1.0, 2.0, 4.0)  # after the first try to resume a dropped connection
         self.vad_factory = None  # main.py sets it: the local voice detector, to notice that Google hears nothing
@@ -2081,6 +2100,7 @@ class LiveSession:
             it = None
         if it is not None and it.text:
             convo.mute = False
+            convo.bye_due = convo.bye_said = convo.bye_heard = False  # new words from you
             if identity.is_custom():
                 it.text = identity.heard(it.text)
             convo.got_anything = True
@@ -2108,6 +2128,12 @@ class LiveSession:
             elif convo.stage["call"] is None:
                 convo.stage["end"] = end
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
+            if not convo.user_text.strip():
+                convo.game_refused = False  # a new question
+            if not convo.user_text.strip() and convo.request is not None:
+                convo.request.heard_from = len(convo.request.results)  # a look made for earlier words is not a look for these
+                if getattr(convo.request, "unsolved", False):
+                    convo.request.figures, convo.request.unsolved = None, False
             convo.user_text += it.text
             self._look_now(convo, say)
             if convo.unchecked_since is None:
@@ -2149,6 +2175,16 @@ class LiveSession:
         text = ot.text if ot is not None and ot.text else ""
         if convo.mute and (text or audio) and convo.relay is None and not convo.tools_active:
             text, audio = "", []  # said to nobody, on a new connection
+        # WHY: after the goodbye tool Google sometimes answers the same words a second time (29 December, three times)
+        if convo.bye_said and (text or audio) and not (convo.relay or convo.truth or convo.owed or convo.tools_active):
+            if text:
+                say(f"(live: not saying a second goodbye: {text.strip()[:60]!r})")
+            text, audio = "", []
+        # WHY: the rest of a refused answer ("remains knight to g5") came after the refusal and went through
+        if convo.game_refused and (text or audio) and convo.relay is None:
+            if text:
+                say(f"(live: not saying the rest of a refused answer: {text.strip()[:60]!r})")
+            text, audio = "", []
         if text or audio:
             text, audio = convo.gate.feed(text, audio, self.clock())
             if convo.gate.sounded and _norm(text) == "on it" and not (convo.drop_audio or convo.local_handled or convo.claimed):
@@ -2222,6 +2258,10 @@ class LiveSession:
                     convo.model_text = convo.local_answer
                 convo.local_handled, convo.local_answer, convo.local_due = False, "", None
             self._ask_ending(convo, say)
+            if convo.ending and convo.model_text.strip() and not convo.tools_active:
+                convo.bye_heard = True
+            if convo.bye_due and convo.model_text.strip():
+                convo.bye_due, convo.bye_said = False, True
             self._finish_turn(convo, say)
             convo.camera_asked = convo.screen_asked = False
             convo.audio_seen = False
@@ -2306,9 +2346,20 @@ class LiveSession:
                     player.clear()
                     convo.drop_audio = True
                     self._have_said(convo, claims_check.line(convo.request, unproven))
+                if convo.relay is None and claims_check.unlooked(convo.request, convo.model_text + text) and self._skipped(convo, convo.model_text + text):
+                    say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing looked at the screen)")
+                    player.clear()
+                    convo.drop_audio = True
+                    convo.owed, convo.promise_due = (_READ_IT, NOT_LOOKED, "nothing looked at the screen"), self.clock()
                 claims = convo.relay is None and checkpoint.person_help(convo.model_text + text)
                 if claims and not checkpoint.person_help(convo.model_text):
                     self._have_said(convo, checkpoint.NO_CHESS)
+                    convo.game_refused = True
+                asked = self._asked_words(convo) or convo.user_text
+                if not claims and convo.relay is None and checkpoint.unproven_verdict(convo.request, asked, convo.model_text + text):
+                    claims = True
+                    if not checkpoint.unproven_verdict(convo.request, asked, convo.model_text):
+                        self._have_said(convo, checkpoint.NOT_CHECKED)
                 if claims or pattern.search(convo.model_text + text) or _COORDS.search(convo.model_text + text):  # streaming: cut it off
                     player.clear()
                     if convo.tools_active or convo.outbox:
@@ -2317,7 +2368,7 @@ class LiveSession:
                         convo.drop_audio = True
                 convo.model_text += text
                 convo.answer.text = convo.model_text
-                if convo.relay is None and not _PREAMBLE.match(convo.model_text):
+                if convo.relay is None and not claims and not _PREAMBLE.match(convo.model_text):
                     convo.truth = None  # his own answer got there first: the waiting line is not said as well
                 new_words = True
         for data in audio:
@@ -2528,6 +2579,8 @@ class LiveSession:
         req = convo.request
         if req is not None and req.final and not convo.tools_active and not convo.outbox:
             return "drop"  # one request, one answer: this one has had it
+        if not convo.releasing and checkpoint.asks_move(self._asked_words(convo) or convo.user_text):
+            return "hold"  # checked whole: the sound of a verdict can arrive before its words
         if self._blind(convo) and not convo.releasing:
             return "hold"  # checked whole: he may not describe what he cannot see
         if claims_check.asks_write(convo.user_text) and not convo.releasing:
@@ -2565,6 +2618,8 @@ class LiveSession:
         if ((req is None or not req.calls) and "pc_read_screen" in names and _THE_SCREEN.search(words)
                 and screenread.is_screen_question(words)):
             return _READ_IT, NOT_LOOKED, "the screen was not read"
+        if "pc_read_screen" in names and claims_check.unlooked(req, sentence or f"{convo.model_text} {convo.held_text}"):
+            return _READ_IT, NOT_LOOKED, "nothing looked at the screen"
         if "pc_click" in names and _CLICK_ASKED.search(words) and (req is None or not req.acted() and not req.stopped and not req.over):
             return _CLICK_IT, NOT_CLICKED, "nothing was clicked"
         said = sentence or f"{convo.model_text} {convo.held_text}".strip()
@@ -2594,6 +2649,9 @@ class LiveSession:
             say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
             convo.owed, convo.promise_due = owed, self.clock()
             return
+        if text and claims_check.unlooked(convo.request, text):  # WHY: 31 December this slipped through and no log said why
+            say(f"(live: 'not on the screen' goes unchecked: tools {convo.tools_active}, camera {convo.camera_asked}, "
+                f"relay {convo.relay is not None}, pc {config.PC_CONTROL}, can read {'pc_read_screen' in self.tools})")
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
             convo.repeat = True
@@ -2616,7 +2674,13 @@ class LiveSession:
         if convo.relay is None and checkpoint.person_help(text):
             say(f"(live: not saying {text.strip()[:60]!r}: that game is against a person)")
             convo.repeat = True
+            convo.game_refused = True
             self._have_said(convo, checkpoint.NO_CHESS)
+            return
+        if convo.relay is None and checkpoint.unproven_verdict(convo.request, self._asked_words(convo) or convo.user_text, text):
+            say(f"(live: not saying {text.strip()[:60]!r}: no engine result for that move)")
+            convo.repeat = True
+            self._have_said(convo, checkpoint.NOT_CHECKED)
             return
         clean = self._speakable(convo, text)
         if text and clean.split() != text.split():
@@ -2675,6 +2739,8 @@ class LiveSession:
         return not (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
                     or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
                     or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
+                    # WHY: something was pressed and no result seen; "nothing was done" would be wrong and invites a second press
+                    or any(n in _PRESSES and res.of(r).reason == "no_change" for n, r in req.results)
                     or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words))
 
     def _try_another(self, convo, said):
@@ -2684,6 +2750,10 @@ class LiveSession:
             return None
         if (_HANDED_BACK.search(said) and not _HOW_TO.search(req.words)) or (_broke(req) and _CANNOT.search(said)):
             req.tries += 1
+            if checkpoint.is_question(self._asked_words(convo)):
+                req.look_only = True
+                busy = any(res.of(r).status == res.FAILED and _GOOGLE_BUSY.search(str(r)) for _n, r in req.results)
+                return _LOOK_AGAIN, BUSY_EYES if busy else NOT_SEEN_EITHER, "the question is not answered: looking once more"
             return _TRY, NOT_DONE_EITHER, "the job is not done: trying another way"
         if not getattr(req, "sent_on", False) and not said.strip().endswith("?") and _not_done(req, self._asked_words(convo)):
             return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
@@ -2762,7 +2832,7 @@ class LiveSession:
 
     async def _look_for_him(self, convo, say):
         """He answered about the camera without looking: look now and have him say what is there."""
-        turn = convo.turn_no
+        began = self.clock()
         req = convo.request if convo.request is not None else self._request_for_call(convo)
         try:
             result = res.of(await asyncio.to_thread(self._run_tool, "camera_look", {"question": convo.user_text.strip()}, req))
@@ -2771,7 +2841,7 @@ class LiveSession:
         req.calls.append(("camera_look", {}, str(result), False))
         req.results.append(("camera_look", result))
         convo.camera_asked = False
-        if not req.stopped and convo.turn_no == turn:  # you have not moved on
+        if not req.stopped and (convo.last_user_text_at or 0) <= began:  # no new words from you: Google ending its turn is not that
             self._have_said(convo, str(result) if result.status == res.OK else result._say or NOT_SEEN)
 
     async def _answer_here(self, convo, say):
@@ -2873,18 +2943,38 @@ class LiveSession:
             return
         turn = convo.turn_no
         history = [pair for you, him in list(self._history)[-2:] for pair in (("user", you), ("model", him))]
+        sentence = checkpoint.last_sentence(words)  # judged on its own, the ones before it are context
+        if checkpoint.is_question(sentence) and not closing_words(words):
+            return
+        if sentence != words:
+            history.append(("user", words[:-len(sentence)].strip() if words.endswith(sentence) else words))
         convo.judging = True
 
         async def run():
             try:
-                ending = await asyncio.to_thread(self.judge, words, history)
+                ending = await asyncio.to_thread(self.judge, sentence, history)
             except Exception as err:
                 say(f"(live: could not ask whether you are done: {describe(err)})")
                 ending = None
             finally:
                 convo.judging = False
-            if ending is None and plain_goodbye(words):
+            # WHY: the side check alone once hung up on a complaint. When only it says "ending", it is asked again, strictly.
+            if ending and not convo.ending and self.sure is not None and not closing_words(words):
+                try:
+                    ending = await asyncio.to_thread(self.sure, sentence, history) is True
+                except Exception as err:
+                    say(f"(live: could not make sure you are done: {describe(err)})")
+                    ending = False
+                if not ending:
+                    say(f"[live] not clearly a goodbye, the conversation stays open: {words[:120]!r}")
+            if ending is None and plain_goodbye(sentence):
                 ending = True
+            # WHY: the model's "end" alone is a guess. Nobody to ask and no goodbye word in it: stay open for the usual wait.
+            if ending is None and convo.ending and convo.control_turn == turn and convo.turn_no == turn + 1 \
+                    and not convo.user_text.strip() and not (closing_words(words) or _BYE_WORD.search(words) or checkpoint.asks_to_end(words)):
+                say(f"[live] not clearly a goodbye, the conversation stays open: {words[:120]!r}")
+                convo.ending, convo.deadline, convo.quiet_since = False, None, None
+                return
             if ending is None or convo.turn_no != turn + 1 or convo.user_text.strip():
                 return  # you have said something since
             if ending and convo.job_said[1] == words:
@@ -2907,6 +2997,8 @@ class LiveSession:
             return True
         if closing_words(convo.user_text):  # WHY: he chose "end"; with the side check refused (429) nothing else can agree
             return True
+        if checkpoint.is_question(checkpoint.last_sentence(convo.user_text.strip() or convo.last_words)):
+            return False  # a question is never a goodbye
         turn, said = convo.job_said
         return not convo.local_handled and conversation.may_end(convo.user_text, said if turn == convo.turn_no else None)
 
@@ -2936,6 +3028,9 @@ class LiveSession:
         # WHY one back for a late "end": your next words, and the "not a goodbye" check, both belong to the turn that was finished
         late = action == "end" and not convo.user_text.strip() and bool(self._just_said(convo))
         convo.decision, convo.control_turn = action, convo.turn_no - late
+        if action == "end" and convo.ending and convo.bye_heard:  # the goodbye has been said: not a second one
+            convo.bye_said = convo.drop_audio = True
+            return "Done. The goodbye has been said: say nothing more."
         if action == "end":
             convo.ending, convo.ending_at = True, self.clock()
             reply = "Say ONE short goodbye, worded differently from earlier ones, and nothing else."
@@ -2951,6 +3046,8 @@ class LiveSession:
         if spoken and not owed:  # he has already answered in this turn: nothing is said twice
             convo.drop_audio = True
             reply = "Done. You have already spoken: say nothing more."
+        elif action == "end" and not owed:
+            convo.bye_due = True
         return reply
 
     def _replace_job(self, convo, say):
@@ -2979,6 +3076,7 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
+        convo.bye_due = convo.bye_said = convo.bye_heard = False
         convo.job_said = (convo.turn_no, convo.user_text.strip())
         convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye
         if self._turn is not None:
@@ -3168,6 +3266,8 @@ class LiveSession:
         fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
+        if why := self._question_only(name, req):
+            return why
         if name in NAMED_TOOLS:
             args = self._heard_name(NAMED_TOOLS[name], args, req)
         intent.set_user_text(req.words)  # thread-local, so it is set here, in the thread that runs the tool
@@ -3187,6 +3287,16 @@ class LiveSession:
             hud.step_end(step, ok)
             intent.set_user_text(None)
             confirm.set_second_opinion(None)
+
+    def _question_only(self, name, req):
+        """A question never acts when it is tried again, and never while a game is in front."""
+        if name in request.LOOKS or name == "camera_look":
+            return None
+        if getattr(req, "look_only", False):
+            return res.refused("Nothing was done: the user asked a question, so only look. Answer them now.", "only_look", "")
+        if name in _OPENS and games.input_refusal() and checkpoint.is_question(req.words):
+            return res.refused(f"Nothing was done: {games.REFUSAL}. The user asked a question: only look, then answer.", "game", "")
+        return None
 
     def _heard_name(self, key, args, req):
         """The model decided from Google's ears. Before anything is opened by name, this PC's ears have the last word on it."""

@@ -122,9 +122,9 @@ class GeminiBrain:
         self._use(main)
         raise error
 
-    def is_ending(self, words: str, history=()):
+    def is_ending(self, words: str, history=(), question=conversation.ENDING_QUESTION):
         """Is the user ending the conversation? Asked of the light model, outside the chat. True, False or None."""
-        return self._one_word(conversation.ENDING_QUESTION, conversation.ending_input(words, history))
+        return self._one_word(question, conversation.ending_input(words, history))
 
     def answers_yes(self, question: str, words: str):
         """Does this reply to a yes/no question mean yes? True, False or None (neither)."""
@@ -379,6 +379,10 @@ class Brain:
     def is_ending(self, words: str, history=(), first=None):
         """The yes/no question, put to the brain that is answering now (the others when it cannot). None: nobody could say."""
         return self._first_answer(lambda backend: backend.is_ending(words, history), first, "whether you are done")
+
+    def is_surely_ending(self, words: str, history=()):
+        """The stricter second question, before hanging up on the first one's word alone."""
+        return self._first_answer(lambda backend: backend.is_ending(words, history, conversation.SURE_QUESTION), None, "whether you are done")
 
     def answers_yes(self, question: str, words: str):
         return self._first_answer(lambda backend: backend.answers_yes(question, words), None, "whether that was a yes")

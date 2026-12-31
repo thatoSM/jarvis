@@ -2,8 +2,11 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -25,7 +28,17 @@ def pick(assets):
 
 
 def _get(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis-setup"}), timeout=60).read()
+    headers = {"User-Agent": "jarvis-setup"}
+    # WHY: GitHub allows few unsigned asks per machine; the token goes only to its API, never along to the download
+    if (token := os.getenv("GITHUB_TOKEN")) and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    for wait in (5, 20, 60, None):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60).read()
+        except urllib.error.URLError as err:
+            if wait is None or getattr(err, "code", 429) not in (403, 429, 500, 502, 503, 504):
+                raise
+            time.sleep(wait)
 
 
 def main(ask=input, get=_get, free=None) -> int:

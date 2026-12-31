@@ -43,7 +43,11 @@ class Result(str):
 
     def with_text(self, text):
         """The same outcome with more (or other) words for the model."""
-        return Result(text, self.status, self.reason, self.checked, self._say)
+        other = Result(text, self.status, self.reason, self.checked, self._say)
+        for mark in ("save_step", "close_step"):  # what the call proved goes with it
+            if getattr(self, mark, False):
+                setattr(other, mark, True)
+        return other
 
 
 def ok(text, checked, say=""):

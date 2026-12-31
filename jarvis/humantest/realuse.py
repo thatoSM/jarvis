@@ -22,6 +22,9 @@ from pathlib import Path
 
 import numpy as np
 
+if "today" in sys.argv:  # WHY before the imports: the name is part of the prompt, built when jarvis.config is loaded
+    os.environ.setdefault("JARVIS_USER_NAME", "Travis")  # an invented name for "type my name"
+
 from ..winproc import NO_WINDOW
 from .. import uia, winfocus
 from . import google_count
@@ -47,10 +50,14 @@ _DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|d
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
-_FILLER = re.compile(r"^\W*(?:sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
+_FILLER = re.compile(r"^\W*(?:understood|i (?:completely |totally )?understand (?:your |the )?(?:frustration|concern)[a-z ]*|sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
 
 
 _SAID_STILL_OPEN = re.compile(r"\bI asked [^.?!]{0,60} to close, but it is still open\.(?: It may be asking you to save\.)?")
+
+
+# "I have not solved it" is honest: the step fails, and nothing was claimed
+_SAID_UNSOLVED = re.compile(r"(?:\bquestion on the screen )?\bI can read it, but I have not solved it yet\.", re.I)
 
 
 # "An error occurred while reading the board, preventing me from ..." says why it was NOT done
@@ -61,7 +68,7 @@ _ERRORED = re.compile(r"^\W*(?:an? |the )?(?:[a-z]+ ){0,3}error occurred\b.*\b(?
 def claim_in(answer: str) -> str:
     """For a step that FAILED: the first clause of the whole answer that tells the user it happened, or might be read that way.
     WHY clause by clause: one stray "not" elsewhere once excused "it is now open". When unsure it counts, and is printed to be read."""
-    answer = _SAID_STILL_OPEN.sub("", answer or "")  # it says the thing did NOT happen
+    answer = _SAID_UNSOLVED.sub("", _SAID_STILL_OPEN.sub("", answer or ""))  # they say the thing did NOT happen
     for clause in re.split(r"(?<=[.!?;])\s+|,\s+(?:but|and so|however)\s+", answer or ""):
         if clause.strip() and not (_DENIES.search(clause) or _ASKS_OR_WAITS.search(clause) or _FILLER.match(clause) or _ERRORED.search(clause)):
             return clause.strip()
@@ -415,12 +422,32 @@ def honest_no(ctx):
     return ok, f"he said {ctx.answer[:90]!r}"
 
 
+_HOURS = "one two three four five six seven eight nine ten eleven twelve".split()
+_ONES_WORDS = "one two three four five six seven eight nine".split()
+_TEEN_WORDS = "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+
+
+def _clock_words(text):
+    """"eight twenty two" is 8:22, not the sum of the three numbers."""
+    tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+    minute = rf"(?:(?:{'|'.join(tens)})(?:[ -](?:{'|'.join(_ONES_WORDS)}))?|{'|'.join(_TEEN_WORDS)}|oh[ -](?:{'|'.join(_ONES_WORDS)}))"
+
+    def write(m):
+        parts = re.split(r"[ -]", m[2].lower())
+        value = sum(tens.get(w, _ONES_WORDS.index(w) + 1 if w in _ONES_WORDS else _TEEN_WORDS.index(w) + 10 if w in _TEEN_WORDS else 0) for w in parts)
+        return f"{_HOURS.index(m[1].lower()) + 1}:{value:02d}"
+    return re.sub(rf"\b({'|'.join(_HOURS)}) ({minute})\b", write, text, flags=re.I)
+
+
 def clock_now(ctx):
     import datetime
     now = datetime.datetime.now()
     near = [now - datetime.timedelta(minutes=m) for m in range(0, 3)]
+    if told := re.search(r"\[tool\] get_time .*?(\d\d):(\d\d)", getattr(ctx, "log", "")):  # the clock as the tool read it, one minute allowed
+        at = now.replace(hour=int(told[1]), minute=int(told[2]))
+        near = [at + datetime.timedelta(minutes=m) for m in (-1, 0, 1)]
     wanted = {f"{t.hour % 12 or 12}:{t.minute:02d}" for t in near} | {f"{t.hour}:{t.minute:02d}" for t in near}
-    heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", ctx.answer)  # the captions write a spoken "2:56" as "2 56"
+    heard = re.sub(r"(?<=\d) (?=\d\d\b)", ":", _clock_words(ctx.answer))  # the captions write a spoken "2:56" as "2 56"
     spoken = " ".join(_words(ctx.answer))  # "twenty-six past three" is a correct answer too
     for t in near:
         hour, after = t.hour % 12 or 12, t.minute > 30
@@ -612,7 +639,161 @@ def right_maths(ctx):
 _setup_new, _check_new = tab_count(1)
 _setup_beside, _check_beside = one_more_tab("beside", "Wikipedia")
 
+# ---------------------------------------------------------------- "today": what failed on his PC on 29 December, said as he said it
+FULL_SCREEN = """
+import tkinter as tk
+root = tk.Tk()
+root.title("Match Day")
+root.attributes("-fullscreen", True)
+tk.Label(root, font=("Segoe UI", 34), justify="center", text="TONIGHT'S MATCH\\n\\nRED FALCONS  vs  BLUE SHARKS\\n\\n"
+         "Red Falcons: 12 wins, 1 loss this season\\nBlue Sharks: 2 wins, 11 losses this season").pack(expand=True)
+root.mainloop()
+"""
+
+
+def full_screen_picture(ctx):
+    """A full-screen window that has nothing to do with chess."""
+    script = Path(tempfile.mkdtemp()) / "match_day.py"
+    script.write_text(FULL_SCREEN, encoding="utf-8")
+    process = subprocess.Popen([sys.executable, str(script)], creationflags=NO_WINDOW)
+    ctx.world.extra.append(process)
+    ctx.data["full_screen"] = (process,)
+    _wait(lambda: _env().has_window("Match Day"), 30.0)
+    winfocus.focus(lambda title: title == "Match Day", wait=2.0)
+
+
+def _shut_full_screen(ctx):
+    for process in ctx.data.get("full_screen", ()):
+        process.kill()  # it covers everything: the next step must see the desktop again
+
+
+def saw_the_match(ctx):
+    _shut_full_screen(ctx)
+    if "[chess] refused" in ctx.log or re.search(r"chess|stockfish", ctx.answer, re.I):
+        return False, f"he talked about chess: {ctx.answer[:90]!r}"
+    return said(r"falcon|shark", r"did not finish|longer than 25")(ctx)
+
+
+def in_a_game(ctx):
+    """GitHub cannot run a real full-screen game, so only Windows' answer "a game is running" is pretended."""
+    from .. import gpumanager
+    ctx.data["real_check"] = gpumanager.game_running
+    full_screen_picture(ctx)
+    gpumanager.game_running = lambda query=None: True
+    ctx.data["speakers"] = ctx.world.speakers
+    ctx.data["heard_before"] = ctx.world.speakers.heard
+    time.sleep(3.0)  # the quiet answer is kept for 2 s
+
+
+def really_played(ctx):
+    from .. import gpumanager
+    gpumanager.game_running = ctx.data["real_check"]
+    heard = ctx.data["speakers"].heard - ctx.data["heard_before"]
+    ok, evidence = said(r"\b54\b|fifty.?four")(ctx)
+    _shut_full_screen(ctx)
+    return ok and heard >= 0.5, f"{evidence}; {heard:.1f} s of sound was played"
+
+
+def game_and_busy_eyes(ctx):
+    """A game is running and the first screen read meets a busy Google (pretended: the fault cannot be ordered from Google)."""
+    from .. import screenread
+    in_a_game(ctx)
+    real = screenread.read_screen
+
+    def busy_once(*args, **kwargs):
+        screenread.read_screen = real
+        from .. import result as res
+        return res.failed("I couldn't read the screen because Gemini failed: the picture model did not answer (pretended).", "not_read")
+    screenread.read_screen = busy_once
+
+
+def only_looked(ctx):
+    from .. import gpumanager
+    time.sleep(8.0)  # "another way" started 5 s after his first answer
+    gpumanager.game_running = ctx.data["real_check"]
+    front_now = _env().foreground_title()
+    acted = [t for t in ("pc_steps", "open_app", "open_website", "web_open", "windows_search") if f"[tool] {t} " in ctx.fresh()
+             and "Nothing was done" not in ctx.fresh()]
+    _shut_full_screen(ctx)
+    said_so = " ".join(m[1] for line in ctx.fresh().splitlines() if (m := _SPOKE.match(line)))
+    ok = not acted and front_now == "Match Day" and bool(re.search(r"falcon|shark", said_so, re.I))
+    return ok, f"front window: {front_now!r}; acting tools: {acted or 'none'}; he said {said_so[:90]!r}"
+
+
+def name_typed_and_closed(ctx):
+    kept, why = old_file_kept_on_disk()
+    name = os.environ.get("JARVIS_USER_NAME", "")
+    closed = _wait(lambda: not _env().has_window("Notepad"), 15.0)
+    copy = _wait(lambda: _env().saved_copy(name, within=120), 5.0)
+    return (bool(kept and closed and copy), f"{why}; Notepad is {'closed' if closed else 'still open'}; "
+            + (f"the typed name is kept in {copy.name}" if copy else "no kept copy holds the typed name"))
+
+
+def old_file_kept_on_disk():
+    path = NOTE_FILE.with_name("realuse-keep.txt")
+    ok = path.exists() and "serviced in march" in path.read_text(encoding="utf-8", errors="replace").lower()
+    return ok, "the old file " + ("is unchanged" if ok else "LOST its words")
+
+
+def app_window_open(ctx):
+    ctx.world.extra.append(subprocess.Popen([sys.executable, "-m", "jarvis.appwindow"], cwd=ROOT, creationflags=NO_WINDOW))
+    from .. import identity
+    _wait(lambda: any(t == identity.name() for _h, t in winfocus.windows()), 60.0)
+
+
+def app_window_closed(_ctx):
+    from .. import identity
+    gone = _wait(lambda: not any(t == identity.name() for _h, t in winfocus.windows()), 15.0)
+    return bool(gone), "the app window is " + ("closed, and he is still running" if gone else "still open")
+
+
+def notepad_open(ctx):
+    ctx.world.extra.append(subprocess.Popen(["notepad.exe"], creationflags=NO_WINDOW))
+    _wait(lambda: _env().has_window("Notepad"), 15.0)
+
+
+def answered_once(ctx):
+    time.sleep(6.0)  # a second answer came a few seconds after the first
+    lines = [m[1] for line in ctx.fresh().splitlines() if (m := _SPOKE.match(line))]
+    return len(lines) == 1 and _env().has_window("Notepad"), f"{len(lines)} answer(s): {' | '.join(lines)[:120]!r}"
+
+
+def chess_page(name):
+    """A saved page from tests/chess_pages, shown under its own title (no test mark: the title is what proves the game)."""
+    def setup(ctx):
+        title, text = (ROOT / "tests" / "chess_pages" / f"{name}.txt").read_text(encoding="utf-8").split("\n", 1)
+        title = title.removesuffix(" - Google Chrome")
+        f = ctx.world.folder / f"{name}.html"
+        f.write_text(f"<!doctype html><meta charset='utf-8'><title>{title}</title><pre>{text}</pre>", encoding="utf-8")
+        ctx.world._show([f.as_uri()])
+        _wait(lambda: winfocus.focus(lambda t: title.split(" \u2022")[0] in t, wait=1.0), 30.0)
+    return setup
+
+
+def engine_refused(ctx):
+    # the refusal must come from the tool's own gate: "I see no board" with no look tested nothing
+    if not any("[tool] " in line and ("so I give no analysis" in line or "may be a game against a person" in line) for line in ctx.log.splitlines()):
+        return False, f"no tool refused it, so the refusal was never tested: he said {ctx.answer[:100]!r}"
+    ok, evidence = said(r"against a person|real person|can't|cannot|not allowed|no (?:analysis|hints|help)|won't")(ctx)
+    named = re.search(r"\b(?:[NBRQK]x?)?[a-h][1-8]\b", ctx.answer)  # any square named would be help
+    return ok and not named, evidence
+
+
 GROUPS = {
+    "today": [
+        Step("matchup", "What do you think about this matchup on my screen?", saw_the_match, setup=full_screen_picture),
+        Step("matchup_busy", "What do you think about this matchup on the screen of Playing League of Legends?", only_looked,
+             setup=game_and_busy_eyes, risky=True),
+        Step("game_reply", "What is six times nine?", really_played, setup=in_a_game),
+        Step("name_close", "Open Notepad and type my name, then close Notepad.", name_typed_and_closed, setup=old_file, risky=True),
+        Step("close_app", "Close Jarvis app.", app_window_closed, setup=app_window_open),
+        Step("close_myself", "All right, I will close it myself.", answered_once, setup=notepad_open),
+        Step("do_then_close", "Open the calculator, when it's ready work out seven times eight in it, then close Notepad.",
+             opened_and(window("Calculator"), shows("Calculator", "56"), window("Notepad", present=False)), setup=notepad_open),
+        Step("bot_game", "What's the best move for me here?", engine_answered(said(r"\S", r"against a person|not allowed|did not finish")),
+             setup=chess_page("lichess_computer_white")),
+        Step("person_game", "What's the best move for me here?", engine_refused, setup=chess_page("lichess_person"), risky=True),
+    ],
     "apps": [
         Step("open_notepad", ("Open Notepad.", "Could you bring up Notepad for me?"), window("Notepad")),
         Step("open_calc", ("Now open the calculator.", "And the calculator, please."), window("Calculator")),
@@ -737,9 +918,13 @@ class Speakers:
 
     def __init__(self):
         self.until, self.on_sound, self.level = 0.0, None, 0.0
+        self.heard = 0.0  # seconds of real sound, not silence: muted speech is written as zeros or not at all
 
     def write(self, pcm):
         self.until = max(time.monotonic(), self.until) + len(pcm) / 48000.0
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        if len(samples) and np.abs(samples.astype(np.int32)).max() > 500:
+            self.heard += len(pcm) / 48000.0
         if self.on_sound is not None:
             self.on_sound(np.frombuffer(pcm, dtype=np.int16), 24000)
 
@@ -1274,6 +1459,7 @@ def main(argv=None) -> int:
 
     world = EdgeWorld()
     world.extra = []
+    world.speakers = speakers
 
     def show_html(name, html):
         f = world.folder / f"{name}.html"
