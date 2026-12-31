@@ -162,13 +162,15 @@ def _misnamed(req, sentence: str) -> bool:
 
 # "I don't see a chessboard on your screen": a claim about the screen like any other
 _UNSEEN = re.compile(r"(?:\bI(?:'m| am)?(?:\s+\w+){0,2}?\s+(?:(?:do|can|could|did)(?:\s*not|n't)|can't|not)(?:\s+\w+){0,2}?\s+(?:see|seeing|find)\b"
-                     r"|\bthere(?:'s| is| are|'re)?\s+(?:no|nothing|not (?:a|an|any))\b)[^.!?]{0,60}\bon (?:your|the|this) (?:screen|page|window|monitor)\b", re.I)
+                     r"|\bthere(?:'s| is| are|'re)?\s+(?:no|nothing|not (?:a|an|any))\b)[^.!?]{0,60}\bon (?:your|the|this) (?:screen|page|window|monitor)\b"
+                     r"|\b(?:that|the|this) (?:image|picture|screenshot|screen|page|window) (?:does(?: not|n't) (?:show|have|contain)|shows no|has no)\b", re.I)
 _EYES = {"pc_look", "pc_read_screen", "pc_use", "pc_open_link", "pc_wait_for", "pc_click", "stockfish", "camera_look"}
 
 
 def unlooked(req, text: str) -> bool:
-    """True when he says something is not on the screen and nothing has looked at it for this request."""
-    return bool(_UNSEEN.search(text or "")) and not any(name in _EYES for name, _result in (req.results if req is not None else ()))
+    """True when he says something is not on the screen and nothing has looked at it for these words."""
+    results = req.results[getattr(req, "heard_from", 0):] if req is not None else ()
+    return bool(_UNSEEN.search(text or "")) and not any(name in _EYES for name, _result in results)
 
 
 def unproven(req, text: str, words: str = "") -> str:

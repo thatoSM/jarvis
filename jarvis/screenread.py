@@ -557,6 +557,7 @@ def describe(data: dict, size, cropped: bool) -> str:
     opts = [str(o) for o in data.get("options") or []]
     where = f"{size[0]}x{size[1]} px{', front window only' if cropped else ', whole screen'}"
     lines = [f"(Sharp screenshot, {where}. Looked only; nothing was clicked.)",
+             "This is newer than every picture you were sent before: answer from it alone, never from an earlier screen.",
              f"Question as read: {data.get('transcript', '').strip() or '(none read)'}"]
     if opts:
         lines.append("Options as read: " + " | ".join(opts))

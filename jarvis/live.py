@@ -2125,6 +2125,8 @@ class LiveSession:
             elif convo.stage["call"] is None:
                 convo.stage["end"] = end
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
+            if not convo.user_text.strip() and convo.request is not None:
+                convo.request.heard_from = len(convo.request.results)  # a look made for earlier words is not a look for these
             convo.user_text += it.text
             self._look_now(convo, say)
             if convo.unchecked_since is None:

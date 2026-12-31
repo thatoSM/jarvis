@@ -12,7 +12,7 @@ from unittest import mock
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))
 import test_live_race as race
 from test_pc_control import PcBase
-from jarvis import chess_setup, claims, config, fastpc, intent, request, result as res, screenread, sight, stopflag, winfocus
+from jarvis import chess_setup, chesspage, claims, config, fastpc, intent, request, result as res, screenread, sight, stopflag, winfocus
 from jarvis.humantest import realuse
 from jarvis.tools import pc
 
@@ -129,6 +129,31 @@ class NothingLooked(race.Race):
             req = request.Request("Is my order in yet?")
             req.record("pc_read_screen", {}, res.ok("Nothing.", "read"))
             self.assertFalse(claims.unlooked(req, self.SAID))
+
+
+class TheMorningRun(race.Race):
+    """31 December, run 52928384053."""
+
+    def test_a_look_for_earlier_words_is_not_a_look_for_these(self):
+        req = self.c.request = request.Request("What is this matchup?")
+        req.record("pc_read_screen", {}, res.ok("A match.", "read"))
+        self.hear("What's the best move for me here?")
+        self.assertTrue(claims.unlooked(self.c.request, NothingLooked.SAID))
+        self.c.request.record("stockfish", {}, res.ok("Looked.", "checked"))
+        self.assertFalse(claims.unlooked(self.c.request, NothingLooked.SAID))
+
+    def test_a_picture_that_does_not_show_it_is_the_same_claim(self):
+        self.assertTrue(claims.unlooked(None, "That image does not show a chess board, so I cannot determine a move for you."))
+
+    def test_a_persons_game_is_refused_when_read_for_a_move(self):
+        title = "Your turn - Play Somebody (1500) \u2022 lichess.org - Google Chrome"
+        self.addCleanup(setattr, chesspage, "_person_page", ("", None))
+        with mock.patch.object(sight, "foreground_title", lambda: title), \
+                mock.patch.object(intent, "heard", lambda: "What's the best move for me here?"), \
+                mock.patch.object(screenread, "read_screen", lambda *a: res.ok("A board.", "read")):
+            done = pc.pc_read_screen("What is the best move?")
+        self.assertEqual(done.reason, "person_game")
+        self.assertIn("so I give no analysis", done)
 
 
 class TheStepNeedsTheToolsRefusal(unittest.TestCase):

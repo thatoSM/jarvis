@@ -1808,8 +1808,12 @@ def pc_read_screen(question: str = "What is on the screen?") -> str:
     """
     if (stopped := stopflag.refusal()) is not None:
         return stopped
-    from .. import screenread
+    from .. import checkpoint, chesspage, screenread
     front = sight.foreground_title()
+    # a person's game is not read for a move either: the same gate, and the same words, as the engine's
+    if checkpoint.asks_move(intent.heard() or question) and chesspage.engine_refusal(front, url=chesspage.front_address(winfocus.front())) == chesspage.PERSON:
+        print("[chess] refused: the screen was not read for a move")
+        return res.refused(chesspage.PERSON, "person_game", chesspage.PERSON)
     answer = screenread.read_screen(question)
     if res.of(answer).status == res.OK:
         global _read
