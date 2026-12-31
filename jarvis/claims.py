@@ -2,7 +2,7 @@
 The model's words are checked here against the tool record, never against what it says it did."""
 import re
 
-from . import config, winapi
+from . import config, winapi, winfocus
 
 _KINDS = {"save": r"saved", "note": r"noted|stored|recorded|remembered|added|updated", "remove": r"removed|deleted|erased|forgot(?:ten)?", "send": r"sent|emailed|messaged"}
 # tools that can really do it; keyboard and mouse tools count because "save the file" is done with them
@@ -145,6 +145,55 @@ def _kind(verb):
     return next(k for k, v in _KINDS.items() if re.fullmatch(v, verb, re.I))
 
 
+# what he says he clicked: the words after the verb, up to where the sentence turns to something else
+_WHAT = re.compile(r"\b(?:[Cc]licked|[Pp]ressed|[Tt]apped|[Ss]elected|[Cc]hosen|[Pp]icked)(?:\s+on)?\s+(?P<what>[^.!?,;]*?)(?=\s+(?:on|in|at|for|to|and|so|with|from|of)\b|[.!?,;]|$)")
+
+
+def _misnamed(req, sentence: str) -> bool:
+    """He names (with a capital) a thing as clicked, and the only clicks that worked were by numbers on a differently named spot."""
+    worked = [(name, r) for name, r in (req.results if req is not None else ()) if name in _HOW["click"] and r.status in ("ok", "unconfirmed")]
+    if not worked or any(name != "pc_click" or getattr(r, "named", None) is None for name, r in worked):
+        return False
+    found = _WHAT.search(sentence)
+    named = [w.lower() for w in re.findall(r"\b[A-Z][\w+#-]*", found["what"]) if w not in ("I", "The", "A", "An")] if found else []
+    seen = " ".join(r.named for _name, r in worked).lower()
+    return any(not re.search(rf"(?<!\w){re.escape(w)}(?!\w)", seen) for w in named)
+
+
+# "I don't see a chessboard on your screen": a claim about the screen like any other
+_UNSEEN = re.compile(r"(?:\bI(?:'m| am)?(?:\s+\w+){0,2}?\s+(?:(?:do|can|could|did)(?:\s*not|n't)|can't|not)(?:\s+\w+){0,2}?\s+(?:see|seeing|find)\b"
+                     r"|\bthere(?:'s| is| are|'re)?\s+(?:no|nothing|not (?:a|an|any))\b)[^.!?]{0,60}\bon (?:your|the|this) (?:screen|page|window|monitor)\b"
+                     r"|\b(?:that|the|this) (?:image|picture|screenshot|screen|page|window) (?:does(?: not|n't) (?:show|have|contain)|shows no|has no)\b", re.I)
+_EYES = {"pc_look", "pc_read_screen", "pc_use", "pc_open_link", "pc_wait_for", "pc_click", "stockfish", "camera_look"}
+
+
+def unlooked(req, text: str) -> bool:
+    """True when he says something is not on the screen and nothing has looked at it for these words."""
+    results = req.results[getattr(req, "heard_from", 0):] if req is not None else ()
+    return bool(_UNSEEN.search(text or "")) and not any(name in _EYES for name, _result in results)
+
+
+_CLOSED = re.compile(r"\bclosed\b(?! (?:on|for)\b)", re.I)
+
+
+def _still_there(sentence: str) -> str:
+    """The app he says is closed while its window can be seen right now, else "". WHY: a close made before the typing, then a new
+    window, was reported as "typed in, and then closed"."""
+    found = _CLOSED.search(sentence)
+    if not found or sentence.rstrip().endswith("?") or _NOT.search(sentence[:found.end()]):
+        return ""
+    apps = {re.split(r"\s+[-\u2013\u2014]\s+", title.replace("\u200b", "").strip())[-1].strip("* ")  # "x - Notepad" -> "Notepad"
+            for _handle, title in winfocus.windows()}
+    apps = {a for a in apps if len(a) > 2}
+    named = lambda text: [(m.start(), a) for a in apps for m in re.finditer(rf"(?<!\w){re.escape(a)}(?!\w)", text, re.I)]
+    after = sentence[found.end():]
+    if direct := [a for at, a in named(after) if at <= 8]:  # "closed Notepad", "closed the Calculator"
+        return direct[0]
+    if re.match(r"\W*(?:$|it\b|again\b|now\b|too\b|as well\b)", after):  # "... and then closed": the thing named before it
+        return max(named(sentence[:found.start()]), default=(0, ""))[1]
+    return ""
+
+
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
@@ -156,6 +205,10 @@ def unproven(req, text: str, words: str = "") -> str:
     for sentence in _SENTENCES.split((text or "").strip()):
         if _later(sentence, here):
             return "later"
+        if not config.SOLVER and (app := _still_there(sentence)):  # solver on: its fresh look judges "closed"
+            if req is not None:
+                req.still_open = app
+            return "there"
         playing = _PLAYING.search(sentence)
         if playing and not (sentence.rstrip().endswith("?") or _NOT.search(sentence[:playing.end()])):
             if not winapi.sound_playing():
@@ -186,7 +239,7 @@ def unproven(req, text: str, words: str = "") -> str:
             backed = bool(acts) and acts[-1][1] == "ok"
         else:
             backed = _backed(next((tools for verb, tools in _HOW.items() if verb in match[0].lower()), None), acts, past, asked_past, bool(_BUT_FAILED.search(sentence)))
-        if not backed:
+        if not backed or (kind == "act" and _misnamed(req, sentence)):
             return kind
         # WHY a second look: "your name is typed, and it has been closed" is two claims, and only the first was checked
         if kind != "shut" and (shut := _SHUT.search(sentence)) and not _NOT.search(sentence[:shut.end()]) \
@@ -197,6 +250,8 @@ def unproven(req, text: str, words: str = "") -> str:
 
 def line(req, kind: str) -> str:
     """What is said instead of an unbacked claim: what failed, when something did."""
+    if kind == "there":
+        return f"{req.still_open} is still open." if req is not None and req.still_open else UNSURE
     if kind not in ("later", "play") and req is not None:
         for name, result in reversed(req.results):
             if name not in _LOOKING and result.status in ("failed", "partial", "refused", "unconfirmed"):

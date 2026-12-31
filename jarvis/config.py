@@ -35,7 +35,7 @@ LIVE_MODELS = [m.strip() for m in os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live"
 LIVE_VOICE = os.getenv("LIVE_VOICE", "").strip()  # a Gemini Live voice name, e.g. Kore or Puck. Empty = Gemini's default voice (unchanged). Hear them: run.ps1 -Mode voices
 # Google decides when you have finished speaking. HIGH + a short silence = a faster answer, but a pause can end your turn.
 LIVE_END_SENSITIVITY = os.getenv("LIVE_END_SENSITIVITY", "HIGH").strip().upper()  # HIGH, LOW, or empty = Google's default
-LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "400").strip() or 0)  # 0 = Google's default
+LIVE_SILENCE_MS = int(os.getenv("LIVE_SILENCE_MS", "1000").strip() or 0)  # 0 = Google's default
 LIVE_PAUSE_GRACE = float(os.getenv("LIVE_PAUSE_GRACE", "1.1"))  # his answer is not started until you have been quiet this long (0 = off)
 LIVE_DONE_GRACE = float(os.getenv("LIVE_DONE_GRACE", "0.5"))  # ...and only this long after a sentence that is clearly finished
 LIVE_THINKING = os.getenv("LIVE_THINKING", "minimal").strip().lower()  # empty = send no thinking setting

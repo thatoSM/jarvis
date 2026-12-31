@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_live_race as race
-from jarvis import config, live, request, solver, stopflag
+from jarvis import claims, config, live, request, solver, stopflag
 from jarvis import result as res
 from jarvis.browser import agent
 
@@ -343,6 +343,46 @@ class SamePage(Base):
         said = self.solve("search about GTA", pc, goals(("search about GTA", {"kind": "page", "text": "Wikipedia"})),
                           {"give_up": "no box"})
         self.assertEqual(said, "I could not finish this: search about GTA.")
+
+
+class AfterTheFastWay(Base):
+    """31 December: closed before the rest, or "closed" said while it stands. No rule: the loop looks again."""
+
+    def closed_once(self, words):
+        req = request.Request(words)
+        req.record("system_action", {"action": "close_program", "target": "Notepad"}, res.ok("Closed.", "gone"))
+        return req
+
+    def job(self, req, pc, *replies):
+        replies = list(replies)
+        return solver.Job(req, req.words, pc.run, pc.look, model=lambda p: json.dumps(replies.pop(0))).solve()
+
+    def test_gone_means_gone_now_and_then_nothing_is_said(self):
+        pc = PC("Calculator")
+        req = self.closed_once("close Notepad")
+        self.assertTrue(solver.not_proven(req, req.words, "Closed.", False, False))
+        self.assertEqual(self.job(req, pc, goals(("close Notepad", {"kind": "gone", "name": "Notepad"}))), "")
+        self.assertEqual(pc.ran, [])
+
+    def test_a_window_back_after_the_close_is_closed(self):
+        pc = PC("Untitled - Notepad")
+        pc.on["pc_press", "alt+f4"] = pc.closes("Untitled - Notepad")
+        said = self.job(self.closed_once("close Notepad"), pc, goals(("close Notepad", {"kind": "gone", "name": "Notepad"})),
+                        act("pc_press", keys="alt+f4", target="Notepad"))
+        self.assertEqual(said, "Notepad is closed.")
+
+    def test_the_two_old_checks_are_off_with_the_solver(self):
+        words = "Open Notepad and type my name, then close Notepad."
+        args = {"action": "close_program", "target": "notepad"}
+        for on, blocked in ((False, True), (True, False)):
+            with mock.patch.object(config, "SOLVER", on):
+                self.assertEqual(request.Request(words).gave_up("system_action", args) is not None, blocked)
+        with mock.patch.object(claims.winfocus, "windows", return_value=[(1, "Untitled - Notepad")]):
+            for on, kind in ((False, "there"), (True, "")):
+                with mock.patch.object(config, "SOLVER", on):
+                    req = request.Request("close Notepad")
+                    req.record("system_action", args, res.ok("Closed.", "gone"))
+                    self.assertEqual(claims.unproven(req, "I closed Notepad."), kind)
 
 
 class Models(unittest.TestCase):

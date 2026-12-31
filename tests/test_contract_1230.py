@@ -1,10 +1,13 @@
 """30 December, his words are the contract: what you said is checked before a tool runs, before a sentence is spoken and before
 the line closes. Each case failed in a real run or on the PC."""
 import asyncio
+import os
+import subprocess
 import time
 import sys
 import types
 import unittest
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -12,9 +15,9 @@ import chess
 
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))
 import test_live_race as race
-from jarvis import checkpoint, chesspage, request, result as res
+from jarvis import checkpoint, chesspage, request, result as res, sight, stockfish as engine
 from jarvis.humantest import realuse
-from jarvis.tools import apps, chess_tool, pc
+from jarvis.tools import apps, chess_tool, links, pc
 
 MOVE = "I just checked, and the recommended move remains advancing your pawn to d3."
 
@@ -85,6 +88,30 @@ class AVerdict(unittest.TestCase):
         self.assertFalse(checkpoint.is_question("I want you to open it, is that good?"))
 
 
+class NothingIsHeardOverAPersonsGame(race.Race):
+    TITLE = "Your turn - Play Somebody (1500) \u2022 lichess.org - Google Chrome"
+    VERDICT = "Still holding with Stockfish's analysis, pushing your pawn to d3 remains the recommended best move."
+
+    def ask(self, words):
+        self.hear(words)
+        with mock.patch.object(sight, "foreground_title", lambda: self.TITLE):
+            self.gemini(data=b"\0\0" * 100)  # his voice comes before its words
+            self.gemini(text=self.VERDICT)
+            self.gemini(turn_complete=True)
+
+    def test_not_one_sound_and_the_refusal_is_kept(self):
+        played = []
+        self.s._play = lambda data, *a, **k: played.append(data)
+        self.c.last_voice_at = self.t - 30
+        self.ask("What's the best move for me here?")
+        self.assertEqual(played, [])
+        self.assertEqual(self.c.truth, checkpoint.NO_CHESS)
+
+    def test_the_refusal_is_kept_when_the_verdict_was_already_streaming(self):
+        self.ask("Anything good here?")
+        self.assertEqual(self.c.truth, checkpoint.NO_CHESS)
+
+
 class AGameAgainstAPerson(unittest.TestCase):
     def test_it_stays_one_until_the_page_changes(self):
         url = "https://www.chess.com/game/live/123456"
@@ -114,6 +141,29 @@ class Newest(unittest.TestCase):
             self.assertTrue(apps.one_item_not_a_list(url, words), url)
         self.assertFalse(apps.one_item_not_a_list("https://www.youtube.com/@Sidemen/videos", words))
         self.assertFalse(apps.one_item_not_a_list("https://www.youtube.com/results?search_query=x", "Play the first result."))
+
+
+class TheFirstVideoIsTheNewest(unittest.TestCase):
+    def test_the_sixth_on_the_list_is_not_taken_for_it(self):
+        url, words = "https://www.youtube.com/@Sidemen/videos", "Play the most recent Sidemen video."
+        rows = [{"i": i, "name": f"Video {i}", "url": f"https://www.youtube.com/watch?v={i}"} for i in range(1, 8)]
+        opened = []
+        with mock.patch.object(links.sight, "foreground_title", lambda: "Sidemen - YouTube"), \
+                mock.patch.object(links.winfocus, "is_browser", lambda t: True), mock.patch.object(links.winfocus, "front", lambda: 1), \
+                mock.patch.object(links.uia, "links", lambda h: {"url": url}), mock.patch.object(links, "_page_links", lambda h: rows), \
+                mock.patch.object(links.uia, "follow", lambda h, i: opened.append(i) or True), \
+                mock.patch.object(links, "_there", lambda link, before: "A video"), \
+                mock.patch.object(links.intent, "heard", lambda: words):
+            links.pc_open_link(number=6, address_has="/watch")
+        self.assertEqual(opened, [1])
+        self.assertFalse(apps.first_is_the_newest(url, "Play the second newest video."))
+
+
+class WhyHasAnAnswer(unittest.TestCase):
+    def test_the_facts_say_what_the_move_does(self):
+        said = engine.reason(chess.Board(), chess.Move.from_uci("d2d4"))
+        self.assertIn("pawn on d4 then covers", said)
+        self.assertIn("e5", said)
 
 
 class OnePictureIsNotTheLastWord(unittest.TestCase):
@@ -166,6 +216,13 @@ class HalfASentence(race.Race):
 
 
 class TheTestItself(unittest.TestCase):
+    def test_the_name_is_in_the_prompt_of_group_today(self):
+        code = ("import sys, types; sys.modules.setdefault('sounddevice', types.ModuleType('sounddevice')); "
+                "sys.argv = ['x', '--group', 'today']; import jarvis.humantest.realuse; from jarvis import config; "
+                "sys.exit(0 if 'Travis' in config.SYSTEM_PROMPT else 1)")
+        env = {k: v for k, v in os.environ.items() if k != "JARVIS_USER_NAME"}
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], env=env, cwd=Path(__file__).parents[1], timeout=120).returncode, 0)
+
     def test_a_spoken_time_is_read_as_a_time(self):
         said = "It is eight twenty two in the morning."
         ctx = NS(answer=said, log="[tool] get_time {} -> Wednesday 30 December 2026, 08:22.")
@@ -178,7 +235,7 @@ class TheTestItself(unittest.TestCase):
         self.assertTrue(realuse.claim_in("Understood, I closed it."))
 
 
-for case in (TheLine, TheCamera, HalfASentence):
+for case in (TheLine, TheCamera, HalfASentence, NothingIsHeardOverAPersonsGame):
     for name in [n for n in dir(race.Race) if n.startswith("test_") and n not in case.__dict__]:
         setattr(case, name, None)  # those run in their own file
 del race, case

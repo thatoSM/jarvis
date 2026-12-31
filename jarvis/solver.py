@@ -73,8 +73,8 @@ def not_proven(req, words: str, said: str, asked_click: bool, about_screen: bool
         return True
     if on_a_page and is_job(words) and done and all(name in request.LOOKS for name, _r in done):
         return True  # a job, a page in front of you, and it was only looked up somewhere else: your page does not show it
-    if is_job(words) and request._ONCE_WORDS.search(words) and done and not req.once:
-        return True  # asked to close (or delete, send) and nothing that closes anything has run
+    if is_job(words) and request._ONCE_WORDS.search(words) and done:
+        return True  # asked to close (or delete, send): only a fresh look says whether it is gone
     return not done and about_screen and checkpoint.is_question(words) and req.admits(said)  # "there is no board", never looked
 
 
@@ -145,6 +145,8 @@ class Job:
         self.started, self.calls = clock(), 0
         self.goals, self.done, self.tried, self.seen = [], [], set(), set()
         self.proven, self.looked, self.since = [], False, 0  # since: the first step that may prove the goal in hand
+        # the fast way closed something and reported nothing wrong: only look whether what was to be closed is gone
+        self.check = bool(req.once) and not any(res.bad(res.of(r)) for _n, r in req.results)
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
         self.first_front = None  # the title in front when the job began
         self.before = [f"- already tried: {c[0]} {json.dumps(c[1], ensure_ascii=False)}: {c[2]}" for c in req.calls[-6:]]
@@ -265,6 +267,10 @@ class Job:
         self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind")} for g in self.goals]
         for number, goal in enumerate(self.goals):
             self.since = len(self.done)
+            if self.check:
+                wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
+                if not wanted or not any(_matches(wanted, t) for t in self.see()[1]):
+                    continue  # done by the fast way as far as a look can tell: nothing is said or pressed for it
             while True:
                 if self.stopped():
                     return ""

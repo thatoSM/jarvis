@@ -226,12 +226,18 @@ def click_before(x=None, y=None):
         from ctypes.wintypes import POINT
         comtypes.CoInitialize()
         target = switches = None
+        name = ""
         if x is not None:
             _ui, automation = _automation()
             target = automation.ElementFromPoint(POINT(int(x), int(y)))
             switches = _switches(target) if target else None
+            try:
+                if target and _KINDS.get(target.CurrentControlType) not in (None, "document"):  # a whole page is not what was clicked
+                    name = str(target.CurrentName or "")
+            except Exception:
+                name = ""
         return {"front": (winfocus.front(), sight.foreground_title()), "point": None if x is None else (int(x), int(y)),
-                "target": target, "switches": switches}
+                "target": target, "switches": switches, "name": name}
     except Exception as err:
         print(f"(quick check before the step failed: {type(err).__name__}: {str(err)[:100]})")
         return None

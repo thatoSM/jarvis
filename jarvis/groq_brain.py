@@ -68,8 +68,8 @@ class GroqBrain:
         prompt = config.system_prompt(local=True, asked=asked).replace(config.LOCAL_PC_PROMPT, "")
         return prompt + (PC_RULES if config.PC_CONTROL else "")
 
-    def is_ending(self, words: str, history=()):
-        reply = self._call([{"role": "system", "content": conversation.ENDING_QUESTION},
+    def is_ending(self, words: str, history=(), question=conversation.ENDING_QUESTION):
+        reply = self._call([{"role": "system", "content": question},
                             {"role": "user", "content": conversation.ending_input(words, history)}], tools=False)
         return conversation.yes_or_no(reply.get("content"))
 

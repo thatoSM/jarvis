@@ -131,6 +131,10 @@ _ASKS_MOVE = re.compile(r"\b(?:best|good|my|a|next) move\b|\bwhat (?:do|can|shou
 NOT_CHECKED = "I could not check that move, so I give no verdict on it."
 
 
+def asks_move(words: str) -> bool:
+    return bool(_ASKS_MOVE.search(words or ""))
+
+
 def unproven_verdict(req, words: str, text: str) -> bool:
     """A verdict on a move with no successful Stockfish result for that move in this request."""
     if not chesstalk.model_claims(text):
@@ -139,6 +143,8 @@ def unproven_verdict(req, words: str, text: str) -> bool:
     named = re.findall(r"[a-h][1-8]", (words or "").lower())
     for args, result in calls:
         move = str((args or {}).get("move") or "").lower()
+        if getattr(result, "page", None) not in (None, "", sight.foreground_title()):
+            continue  # read from another page
         if result.status == res.OK and (not named or not move or named[-1] in move):
             return False
     return bool(calls or _ASKS_MOVE.search(words or "") or chesstalk.names_a_move(words or ""))
@@ -200,6 +206,8 @@ def _checked(req, text: str, whole: bool) -> str:
     if req is not None and req.false_claim(out):
         out = req.problem()  # it sounded like it worked and the tool says otherwise
     out = claims.honest(req, no_denial(req, out))
+    if claims.unlooked(req, out):
+        out = "I did not get a look at your screen. Please ask me again."
     if req is not None and req.admits(out):
         req.admitted = True
     return unrepeated(out)

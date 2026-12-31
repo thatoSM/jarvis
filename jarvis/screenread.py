@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import config, confirm, figures, look, request, sight
+from . import config, confirm, figures, intent, look, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -192,6 +192,31 @@ def backup(question: str, read=None, title=None, jpeg=None):
     if not text or text == offlinescreen.UNSURE:
         return None
     return BACKUP + (LESS_SURE if HARD_SCREEN.search(question or "") or re.search(r"\bdiagram\b", question or "", re.I) else "") + text
+
+
+_ASKS_TEXT = re.compile(r"\bread\b|\bsay(?:s|ing)?\b|\bwritten\b|\bwhat(?:'s| is) (?:on )?(?:the|my|this) (?:screen|page|window)\b", re.I)
+_ASKS_ANSWER = re.compile(r"\b(?:solve|answer|work (?:it |this )?out|calculate|correct|right|best|which|should|think|mean|explain)\b", re.I)
+
+
+def from_backup(question: str, spare: str):
+    """The backup reader only READS. Its words are a finished answer only when reading was all you asked for."""
+    asked = f"{intent.heard() or confirm.current().words or ''}".strip() or question or ""
+    both = f"{asked} {question}"
+    req = request.bound()
+    if _ASKS_TEXT.search(asked) and not _ASKS_ANSWER.search(asked) and not HARD_SCREEN.search(both):
+        return res.ok(spare, "read with the backup reader", say=spare)
+    if found := figures.transformed(spare):  # the same arithmetic the reader's own answer is checked with: no new Google wait
+        domain, values = (f"{figures.show(a)} to {figures.show(b)}" for a, b in found)
+        answer = f"domain from {domain}, range from {values}"
+        data = {"status": "ok", "answer": answer}
+        must_match(both, data, f"{spare} {answer}")
+        return res.ok(f"{spare}\nAnswer, worked out on this PC from the words read: {answer}. Answer from this, never from an earlier picture.",
+                      "worked out from the words read", say=f"The answer is {answer}.")
+    line = "I can read it, but I have not solved it yet."
+    if req is not None:  # no answer of his can pass the figures check: the line above is what you hear
+        req.figures, req.unsolved = ([float("nan")], figures.numbers(spare), line), True
+    return res.unconfirmed(f"{spare}\nREAD, NOT SOLVED. This is newer than every picture you were sent before: never answer from an earlier screen. "
+                           f"State no answer or result. Say: {line}", "not_solved", "only read, by the backup reader", say=line)
 
 
 # ---------- where the time goes ----------
@@ -557,6 +582,7 @@ def describe(data: dict, size, cropped: bool) -> str:
     opts = [str(o) for o in data.get("options") or []]
     where = f"{size[0]}x{size[1]} px{', front window only' if cropped else ', whole screen'}"
     lines = [f"(Sharp screenshot, {where}. Looked only; nothing was clicked.)",
+             "This is newer than every picture you were sent before: answer from it alone, never from an earlier screen.",
              f"Question as read: {data.get('transcript', '').strip() or '(none read)'}"]
     if opts:
         lines.append("Options as read: " + " | ".join(opts))
@@ -723,7 +749,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
         if on_read is not None:
             on_read(data or {"answer": spare})
         if spare:
-            return res.ok(spare, "read with the backup reader", say=spare)
+            return from_backup(question, spare)
     except ScreenReadError as err:
         from . import geminilog
         geminilog.record("read_screen", str(err))
@@ -736,5 +762,7 @@ def read_screen(question: str, grab=None, ask=_model_call, title=None) -> str:
             end_timing()
     print(f"[screen] read in {time.perf_counter() - began:.1f} s, {size[0]}x{size[1]}, status {data['status']}")
     told = describe(data, size, cropped)
+    if (now := request.bound()) is not None and getattr(now, "unsolved", False):
+        now.figures, now.unsolved = None, False  # it is answered properly now
     must_match(question, data, told)
     return told
