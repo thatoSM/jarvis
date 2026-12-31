@@ -2127,6 +2127,8 @@ class LiveSession:
             convo.block_all = False  # you have spoken since the reconnect: what he does now is for these words
             if not convo.user_text.strip() and convo.request is not None:
                 convo.request.heard_from = len(convo.request.results)  # a look made for earlier words is not a look for these
+                if getattr(convo.request, "unsolved", False):
+                    convo.request.figures, convo.request.unsolved = None, False
             convo.user_text += it.text
             self._look_now(convo, say)
             if convo.unchecked_since is None:
@@ -2634,6 +2636,9 @@ class LiveSession:
             say(f"(live: not saying {text.strip()[:60]!r}: {owed[2]})")
             convo.owed, convo.promise_due = owed, self.clock()
             return
+        if text and claims_check.unlooked(convo.request, text):  # WHY: 31 December this slipped through and no log said why
+            say(f"(live: 'not on the screen' goes unchecked: tools {convo.tools_active}, camera {convo.camera_asked}, "
+                f"relay {convo.relay is not None}, pc {config.PC_CONTROL}, can read {'pc_read_screen' in self.tools})")
         if convo.request is not None and text and convo.request.already_said(text):
             say(f"(live: not saying that again: {text.strip()[:60]!r})")
             convo.repeat = True

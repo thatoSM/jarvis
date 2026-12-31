@@ -2,6 +2,7 @@
 limit stopping the Stockfish download."""
 import io
 import sys
+import time
 import types
 import unittest
 import urllib.error
@@ -12,7 +13,7 @@ from unittest import mock
 sys.modules.setdefault("sounddevice", types.ModuleType("sounddevice"))
 import test_live_race as race
 from test_pc_control import PcBase
-from jarvis import chess_setup, chesspage, claims, config, fastpc, intent, request, result as res, screenread, sight, stopflag, winfocus
+from jarvis import checkpoint, chess_setup, chesspage, claims, config, geminilog, fastpc, intent, request, result as res, screenread, sight, stopflag, winfocus
 from jarvis.humantest import realuse
 from jarvis.tools import pc
 
@@ -154,6 +155,40 @@ class TheMorningRun(race.Race):
             done = pc.pc_read_screen("What is the best move?")
         self.assertEqual(done.reason, "person_game")
         self.assertIn("so I give no analysis", done)
+
+
+class GoogleTooLate(unittest.TestCase):
+    """31 December: Google missed ANSWER_BY, the backup's raw page text went out as an answer, and he mixed in an earlier screen."""
+    PAGE = "Maths question. The function f has domain [-4, 0] and range [1, 6].\ng(x) = -3 f(x + 3) + 3\nFind the domain and the range of g."
+    PROSE = "Maths question. A train leaves at noon. Work out when it arrives from the diagram."
+
+    def read(self, words, page):
+        req = request.Request(words)
+        late = lambda *a: time.sleep(0.5)
+        with mock.patch.object(screenread, "ANSWER_BY", 0.1), mock.patch.object(screenread, "PREPARE_BACKUP_AT", 0.05), \
+                mock.patch.object(screenread, "solve", late), mock.patch.object(screenread, "backup", lambda *a, **k: screenread.BACKUP + page), \
+                mock.patch.object(screenread, "prepare", lambda raw: (b"jpeg", (10, 10), False)), \
+                mock.patch.object(screenread, "from_text", lambda q: None), mock.patch.object(sight, "picture_block", lambda t: ""), \
+                mock.patch.object(intent, "heard", lambda: words), mock.patch.object(request, "bound", lambda: req), \
+                mock.patch.object(geminilog, "record", lambda *a: None):
+            done = screenread.read_screen(words, grab=lambda: b"raw", title=lambda: "Maths - Edge")
+        return req, done
+
+    def test_what_figures_can_work_out_is_answered_right(self):
+        req, done = self.read("Solve the question on my screen.", self.PAGE)
+        self.assertEqual(done.status, res.OK)
+        self.assertEqual(done.say, "The answer is domain from -7 to -3, range from -15 to 0.")
+        self.assertEqual(checkpoint.clean(req, "The domain is negative four to zero."), done.say)
+
+    def test_what_nothing_can_work_out_is_said_to_be_unsolved(self):
+        req, done = self.read("Solve the question on my screen.", self.PROSE)
+        self.assertNotEqual(done.status, res.OK)
+        self.assertEqual(checkpoint.clean(req, "Between those options, Jupiter is the largest planet."),
+                         "I can read it, but I have not solved it yet.")
+
+    def test_reading_it_out_is_all_that_was_asked(self):
+        _req, done = self.read("Read this to me.", self.PROSE)
+        self.assertEqual(done.status, res.OK)
 
 
 class TheStepNeedsTheToolsRefusal(unittest.TestCase):
