@@ -45,6 +45,25 @@ def main():
         stopped = fired is not None or reason is not None
         if stopped != (level > 0):
             failed.append(label)
+    # what can hear you at all: quieter video, and Whisper told which words matter
+    you = audio.set_rms(people.say("Hey Jarvis, stop.", people.names[0]), 0.03)
+    for level in (0.02, 0.014, 0.01, 0.005):
+        clip = realuse.under_video(you, audio.set_rms(video, level))
+        wake.reset()
+        pcm = (np.clip(clip, -1, 1) * 32767).astype(np.int16)
+        best = max(float(wake.predict(pcm[at:at + 1280])["hey_jarvis"]) for at in range(0, len(pcm) - 1279, 1280))
+        print(f"level {level}: best score {best:.2f}")
+        for tail in (0.2, 0.8):
+            end = 24000 + len(you) + int(tail * 16000)
+            for seconds in (1.5, 2.4):
+                window = clip[max(0, end - int(seconds * 16000)):end]
+                for kind, extra in (("plain", {}), ("told", {"hotwords": "Hey Jarvis, stop."})):
+                    segments, _info = whisper.transcribe(window, language="en", beam_size=5, **extra)
+                    print(f"level {level}: Whisper wrote ({kind}, {seconds} s, +{tail}) {' '.join(x.text.strip() for x in segments)!r}")
+    for kind, extra in (("told, video alone", {"hotwords": "Hey Jarvis, stop."}),):
+        for at in range(0, len(video) - 24000, 24000):
+            segments, _info = whisper.transcribe(video[at:at + 38400], language="en", beam_size=5, **extra)
+            print(f"Whisper wrote ({kind}, at {at / 16000:.1f} s) {' '.join(x.text.strip() for x in segments)!r}")
     print("FAILED: " + ", ".join(failed) if failed else "all passed")
     return 1 if failed else 0
 
