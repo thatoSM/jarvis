@@ -156,3 +156,19 @@ class OneOwnerOneAnswer(ts.InTheLiveConversation):
         with mock.patch.object(config, "SOLVER", True):
             self.s._control(self.c, {"action": "end"}, lambda *_a: None)
         self.assertTrue(self.c.bye_said)
+
+
+class FromTheSecondRun(unittest.TestCase):
+    def test_our_last_line_is_not_said_a_second_time(self):
+        told = "Seven times eight is fifty-six, and I've closed Notepad."
+        self.assertTrue(live._said_again("Seven times eight is fifty-six,", told))
+        self.assertFalse(live._said_again("I could not check that move.", told))
+
+    def test_typing_goes_into_the_window_the_request_opened(self):
+        req = request.Request("Open Notepad and type my name.")
+        req.had = {"old.txt - Notepad"}
+        job = solver.Job(req, req.words, None, None)
+        job.titles = ["old.txt - Notepad", "*Untitled - Notepad"]
+        self.assertIsNotNone(job.gate("pc_type_window", {"window": "old.txt - Notepad", "text": "Travis"}))
+        job.worked = {"notepad"}
+        self.assertIsNone(job.gate("pc_type_window", {"window": "*Untitled - Notepad", "text": "Travis"}))

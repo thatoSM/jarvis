@@ -45,4 +45,4 @@ jobs:
           pip install --no-deps openwakeword==0.6.0  # its tflite dependency has no wheel for 3.12
           pip install onnxruntime tqdm requests scipy scikit-learn
           python -m piper.download_voices en_US-lessac-medium --download-dir voices
-          python tests/noisy_stop.py
+          OMP_NUM_THREADS=1 python tests/noisy_stop.py  # one processor, like the Windows test machine

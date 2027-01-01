@@ -2,6 +2,7 @@
 
 Prints the wake model's scores and what Whisper writes, clean and over the video. Needs the voices in voices/."""
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +37,19 @@ def watch(stt, clip, verbose=False):
     mic, hits = Mic(clip), []
     watcher = wordstop.WordStopWatcher(mic, stt.transcribe_plain, lambda _reason: hits.append(mic.at / 16000),
                                        enabled=True, long_talk=True, told=stt.transcribe_told)
-    watcher.check_async = watcher.check
+    busy_until = [0.0]
+
+    def check_async(frames, score=None, need_stop=False):
+        # as live: nothing else is checked while one runs, and for as long again after it
+        if mic.at / 16000 >= busy_until[0]:
+            began = time.perf_counter()
+            watcher.check(frames, score, need_stop)
+            took = time.perf_counter() - began
+            busy_until[0] = mic.at / 16000 + 2 * took
+            if hits and len(hits) == 1:
+                hits[0] += took  # he goes quiet when the check is done, not when it began
+                hits.append(None)
+    watcher.check_async = check_async
     if verbose:
         def told(piece):
             text = stt.transcribe_told(piece)

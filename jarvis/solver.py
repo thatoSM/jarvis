@@ -280,6 +280,11 @@ class Job:
         if (text := _typed(name, args).lower()) and any(
                 _typed(n, a).lower() == text and not res.bad(res.of(r)) for n, a, r in [*self.fast, *self.done[self.since:]]):
             return res.refused("That text was typed already: do not type it again.", "own_window", "")
+        if _typed(name, args) and (had := getattr(self.req, "had", None)):
+            apps = {t.rsplit(" - ", 1)[-1].lower() for t in hit}
+            new = [t for t in self.titles if t not in had and t.rsplit(" - ", 1)[-1].lower() in apps]
+            if new and all(t in had and not _tokens(t.rsplit(" - ", 1)[0]) <= self.said for t in hit):
+                return res.refused(f"Type into the window this request opened, {new[0]}.", "own_window", "")
         return None
 
     def wait(self, seconds: float) -> str:

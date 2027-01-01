@@ -189,7 +189,10 @@ class WordStopWatcher:
         def run():
             try:
                 if not self._stop.is_set():
+                    began = time.monotonic()
                     self.check(frames, score, need_stop)
+                    if need_stop:  # the rolling look may take at most half of the processor's time
+                        self._stop.wait(time.monotonic() - began)
             except Exception as err:
                 print(f"(voice stop check failed: {err})")
             finally:

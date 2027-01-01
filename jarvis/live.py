@@ -248,6 +248,12 @@ NAMED_TOOLS = {"open_app": "app_name", "windows_search": "query"}  # tools that 
 PC_TOOL_NAMES = {"open_app", "open_website"}  # plus everything that starts with pc_: these are "a PC task"
 
 
+def _said_again(new: str, told: str) -> bool:
+    """`new` is the start of the line we already had said (four words or more)."""
+    words = re.findall(r"[a-z0-9']+", new.lower())
+    return len(words) >= 4 and " ".join(re.findall(r"[a-z0-9']+", told.lower())).startswith(" ".join(words))
+
+
 def is_pc_tool(name):
     return name.startswith("pc_") or name in PC_TOOL_NAMES
 
@@ -439,6 +445,7 @@ class _Convo:
         self.owed_since = None  # when your last words came, until something is heard
         self.truth = None  # a line waiting to be handed to Gemini to say (e.g. what really happened)
         self.truth_at = None
+        self.told = ""  # the last line of ours that was said: Google saying it again is a second answer
         self.relay = None  # the line Gemini has been asked to say: {"line", "at", "started", "recorded"}
         self.truth_recorded = False  # the line is already in the log and history: saying it must not record it twice
         self.gate = _AckGate()  # half an "On it." waits here for its other half
@@ -2251,7 +2258,7 @@ class LiveSession:
             if convo.relay is not None and convo.relay["started"]:
                 if convo.relay["recorded"]:
                     convo.model_text = ""  # already in the log: this was only the voice
-                convo.relay = None
+                convo.told, convo.relay = convo.relay["line"], None
             if not convo.local_handled and not convo.claimed and convo.relay is None:
                 if convo.asked_himself:
                     convo.promise_due = self.clock()  # prompt for the tool now
@@ -2328,6 +2335,11 @@ class LiveSession:
     def _on_voice(self, text, audio, player, convo, say):
         """His words and sound, as they may go on: play them, hold them to be checked whole, or drop them."""
         if (not text and not audio) or (convo.claimed and convo.relay is None):
+            return
+        if text and convo.relay is None and _said_again(convo.model_text + text, convo.told):
+            say(f"(live: not saying our last line a second time: {convo.told[:60]!r})")
+            player.clear()
+            convo.held, convo.held_text, convo.held_since, convo.drop_audio = [], "", None, True
             return
         new_words = False
         if convo.pc_hold and not self._maybe_pc(convo):
@@ -2782,10 +2794,10 @@ class LiveSession:
     def _unanswered(self, convo) -> bool:
         """Your words, and nothing heard or being worked on since."""
         words = convo.user_text.strip() or convo.last_words
-        if convo.owed_since is None or len(words.split()) < 2 or is_end_phrase(words) or stopflag.is_stop_phrase(words):
+        if convo.owed_since is None or len(words.split()) < 2 or stopflag.is_stop_phrase(words):
             return False
         return not (convo.tools_active or convo.outbox or convo.looking or convo.answering_here or convo.truth or convo.relay
-                    or convo.held or convo.held_text or convo.waiting or convo.ending or convo.local_handled or convo.claimed
+                    or convo.held or convo.held_text or convo.waiting or convo.local_handled or convo.claimed
                     or convo.promise_due is not None or convo.answer_due is not None or convo.model_text.strip())
 
     def _no_answer_yet(self, convo, player, now) -> bool:
@@ -3032,6 +3044,7 @@ class LiveSession:
 
     async def _local_instead(self, convo, say):
         relay, convo.relay = convo.relay, None
+        convo.told = relay["line"]
         if convo.request is not None:
             convo.request.spoken.append(relay["line"])
             convo.request.final = True  # whatever Gemini sends about it later is dropped
@@ -3052,6 +3065,7 @@ class LiveSession:
             trace.finish(req, "live")
             req = convo.request = Request(convo.user_text.strip() or convo.last_words)
             req.model = self.model or ""
+            req.had = {title for _h, title in winfocus.windows()}  # what was open before: typing goes into what this opens
             req.strict = True
             confirm.new_request_reset()
             if request.only_go_ahead(req.words):
