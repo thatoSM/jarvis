@@ -664,7 +664,8 @@ def word_stop_watcher(mic, listener, stt, on_stop, spoken, long_talk=False):
         pcm = np.clip(np.asarray(audio, dtype=np.float32) * 32768.0, -32768, 32767).astype(np.int16)
         return listener._boost(pcm, speech=False).astype(np.float32) / 32768.0
     return WordStopWatcher(mic, getattr(stt, "transcribe_plain", stt.transcribe), on_stop, spoken=spoken, boost=boost,
-                           long_talk=long_talk, told=getattr(stt, "transcribe_told", None))
+                           long_talk=long_talk, # WHY not on the processor alone: this look never stops running, and there it starved the microphone and the line
+                           told=None if getattr(stt, "device", "CPU") == "CPU" else getattr(stt, "transcribe_told", None))
 
 
 def start_captions(speaker, argv):

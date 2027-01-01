@@ -139,7 +139,6 @@ LOOK = os.getenv("LOOK", "new").strip().lower()  # "classic" = the old subtitle 
 # Live subtitles (a click-through bar at the bottom of the screen; CPU only). The tray menu "Show captions" overrides CAPTIONS.
 CAPTIONS = _flag("CAPTIONS", True)
 CAPTION_PARTIALS = _flag("CAPTION_PARTIALS", True)  # show your words while you are still talking (tiny Whisper on the CPU); 0 = only when you finish
-STOP_MODEL = os.getenv("STOP_MODEL", "base.en")  # listens for "<name>, stop" under other talk, on the processor
 CAPTION_MODEL = os.getenv("CAPTION_MODEL", "tiny.en")  # about 75 MB, downloaded the first time
 CAPTION_EVERY = float(os.getenv("CAPTION_EVERY", "1.2"))  # seconds between live updates
 CAPTION_FADE = float(os.getenv("CAPTION_FADE", "4"))  # seconds after the last words before the bar fades out

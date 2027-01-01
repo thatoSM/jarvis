@@ -30,7 +30,6 @@ class Transcriber:
     model_name = ""
     beam = None  # None = WHISPER_BEAM
     _cpu_model = None  # the CPU safety-net model, loaded the first time it is needed
-    _spotter = None  # the small model that only listens for a stop
     _gpu_model = None  # kept while the GPU is too hot, so it can come back without reloading
     _checked_at = 0.0
     HEAT_CHECK_SECONDS = 20  # nvidia-smi takes ~50 ms: ask at most this often, not on every sentence
@@ -171,13 +170,9 @@ class Transcriber:
         return heard.text if heard.ok else ""
 
     def transcribe_told(self, audio: np.ndarray) -> str:
-        """Only for "<name>, stop" under other talk (jarvis/wordstop.py): the caller still needs both words to act.
-        WHY its own small model on the processor: this runs all the time, and the big one starved everything else."""
-        if self._spotter is None:
-            self._spotter = self._WhisperModel(config.STOP_MODEL, device="cpu", compute_type="int8", cpu_threads=2)
-        segments, _info = self._spotter.transcribe(audio, language="en", beam_size=1, without_timestamps=True,
-                                                   condition_on_previous_text=False, hotwords=f"Hey {identity.name()}, stop.")
-        return " ".join(s.text.strip() for s in segments)
+        """Only for "<name>, stop" under other talk (jarvis/wordstop.py): the caller still needs both words to act."""
+        heard = self._hear(audio, f"Hey {identity.name()}, stop.", quiet=True)
+        return heard.text if heard.ok else ""
 
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /

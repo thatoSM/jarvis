@@ -213,7 +213,7 @@ class WordStopWatcher:
                     is_voice = float(vad.process(frame)) >= SPEECH_PROB
                     recent.append(frame)
                     unlooked, talk = unlooked + 1, talk or is_voice
-                    if self.long_talk and talk and unlooked >= LONG_EVERY:
+                    if self.long_talk and talk and unlooked >= (LONG_EVERY if self.told else 3 * LONG_EVERY):
                         unlooked, talk = 0, False
                         self.check_async(list(recent), need_stop=True)
                     if skipping:
