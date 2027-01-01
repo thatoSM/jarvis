@@ -174,7 +174,7 @@ class Transcriber:
         """Only for "<name>, stop" under other talk (jarvis/wordstop.py): the caller still needs both words to act.
         WHY its own small model on the processor: this runs all the time, and the big one starved everything else."""
         if self._spotter is None:
-            self._spotter = self._WhisperModel(config.CAPTION_MODEL, device="cpu", compute_type="int8", cpu_threads=1)
+            self._spotter = self._WhisperModel(config.STOP_MODEL, device="cpu", compute_type="int8", cpu_threads=2)
         segments, _info = self._spotter.transcribe(audio, language="en", beam_size=1, without_timestamps=True,
                                                    condition_on_previous_text=False, hotwords=f"Hey {identity.name()}, stop.")
         return " ".join(s.text.strip() for s in segments)

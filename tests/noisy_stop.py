@@ -45,6 +45,8 @@ def watch(stt, clip, verbose=False):
             began = time.perf_counter()
             watcher.check(frames, score, need_stop)
             took = time.perf_counter() - began
+            if verbose:
+                print(f"  one check took {took:.2f} s")
             busy_until[0] = mic.at / 16000 + 2 * took
             if hits and len(hits) == 1:
                 hits[0] += took  # he goes quiet when the check is done, not when it began
