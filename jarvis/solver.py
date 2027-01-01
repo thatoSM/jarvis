@@ -149,7 +149,7 @@ def ask(prompt: str) -> str:
     """One text step from the first free model that answers: Gemini, then Groq. Raises when none does."""
     last = None
     for model in config.SOLVER_MODELS:
-        if agent._dead.get(model, 0) > time.monotonic():
+        if agent._dead.get(model, 0) > time.monotonic() and (len(config.SOLVER_MODELS) > 1 or config.GROQ_API_KEY):
             continue
         began = time.monotonic()
         try:
@@ -361,6 +361,8 @@ class Job:
         except Exception as err:
             print(f"(solver: {type(err).__name__}: {str(err)[:150]})")
             line = BUSY if agent._unusable(err) or agent._slow(err) or "no free model" in str(err) else "I could not do that."
+            if self.check:  # the job may well be done: what is not known is not called a failure
+                line = "I could not check that, sorry."
             line = " ".join([*self.proven, line])
         finally:
             self.req.guard = None

@@ -2643,7 +2643,8 @@ class LiveSession:
         if convo.looking is req:
             return True
         words = self._asked_words(convo)
-        return bool(words and req.results and not convo.nudged and not convo.tools_active and not convo.outbox
+        # WHY acted: after a mere look-up Google may still be about to do the job, and two then worked it at once
+        return bool(words and req.acted() and not convo.nudged and not convo.tools_active and not convo.outbox
                     and not _COMMANDS.search(words) and solver.is_job(words) and self._may_send_on(convo, ""))
 
     async def _judge(self, player, convo, say):
@@ -2739,7 +2740,7 @@ class LiveSession:
                 self._have_said(convo, clean)
             return
         if config.SOLVER and text and convo.relay is None and not (convo.request is not None and convo.request.calls) \
-                and (owed := self._unproven_way(convo, text)):
+                and (owed := self._unproven_way(convo, text, unheard=True)):
             say(f"(live: not saying {text.strip()[:60]!r}: nothing has looked yet)")
             convo.owed, convo.promise_due = owed, self.clock()
             return
@@ -2812,14 +2813,15 @@ class LiveSession:
             return _ACT, NOT_DONE_EITHER, "the job is not done: only looked, or it failed"
         return None
 
-    def _unproven_way(self, convo, said):
+    def _unproven_way(self, convo, said, unheard=False):
         """The solver's own cases: nothing is reported wrong, but no result shows what you asked for."""
         words = self._asked_words(convo)
         if not words or convo.tools_active or _COMMANDS.search(words):
             return None
         req = convo.request
         if req is None or not req.calls:  # nothing was tried: a question about the screen, answered without looking
-            if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))):
+            if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))
+                    and (unheard or request.Request.admits(said))):  # heard already: a good answer is not given twice
                 return None
         elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, False)):
             if req.calls:  # so a real run says why the solver did not start
@@ -3182,6 +3184,7 @@ class LiveSession:
         owed = action == "end" and (convo.tools_active or convo.outbox or self._owes_answer(convo))
         if config.SOLVER and action == "end" and spoken and not (convo.tools_active or convo.outbox):
             reply = "Done. You have already spoken: say nothing more."  # what is held still goes out, once
+            convo.bye_said = True  # and whatever Google still writes after it is not played
         elif spoken and not owed:  # he has already answered in this turn: nothing is said twice
             convo.drop_audio = True
             reply = "Done. You have already spoken: say nothing more."

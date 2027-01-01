@@ -46,6 +46,17 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Busy(ts.Base):
+    def test_a_job_that_could_not_be_checked_is_not_called_failed(self):
+        req = request.Request(SUM)
+        req.record("pc_type_window", {"window": "Calculator", "text": "7*8="}, res.ok("Calculator shows 56.", "read"))
+
+        def busy(_prompt):
+            raise RuntimeError("no free model answered: 503 UNAVAILABLE")
+        pc = ts.PC("Calculator")
+        self.assertEqual(solver.Job(req, req.words, pc.run, pc.look, model=busy).solve(), "I could not check that, sorry.")
+
+
 class OneMouth(ts.InTheLiveConversation):
     def job(self, line):
         req = self.turn("open Notepad", ("open_app", {"app_name": "notepad"}, res.ok("Opened.", "in front")))
@@ -74,6 +85,17 @@ class OneMouth(ts.InTheLiveConversation):
         self.assertEqual(self.job("I could not finish this: open Notepad."), ["I could not finish this: open Notepad."])
         self.assertFalse(self.p.written)
         self.assertEqual(self.c.held_text, "")
+
+    def test_a_look_up_alone_does_not_start_the_loop(self):
+        req = self.turn("open Notepad", ("recall_facts", {"query": "name"}, res.ok("Travis", "read")))
+        req.calls = [("recall_facts", {}, "ok", False)]
+        with mock.patch.object(config, "SOLVER", True):
+            self.assertFalse(self.s._to_judge(self.c))
+
+    def test_an_answer_already_heard_is_not_given_twice(self):
+        self.c.user_text = "What do you think about this matchup on my screen?"
+        with mock.patch.object(config, "SOLVER", True):
+            self.assertIsNone(self.s._unproven_way(self.c, "The Falcons are clearly winning."))
 
     def test_no_board_is_never_said_before_looking(self):
         self.c.user_text = "What's the best move for me here?"
