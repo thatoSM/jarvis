@@ -86,6 +86,15 @@ class LongTalk(unittest.TestCase):
     def test_outside_live_long_talk_is_still_dropped(self):
         self.assertEqual(self.heard("hey jarvis stop", long_talk=False), ([], 0))
 
+    def test_inside_other_talk_whisper_is_told_what_to_listen_for(self):
+        hits = []
+        words = wordstop.WordStopWatcher(FakeMic(voiced(200) + quiet(14)), lambda audio: "today we open the settings", hits.append,
+                                         vad=FakeVad(), enabled=True, long_talk=True, told=lambda audio: "hey jarvis stop")
+        words.start()
+        time.sleep(0.4)
+        words.stop()
+        self.assertEqual(hits, ["voice (Whisper heard stop): 'stop'"])
+
     def test_live_is_wired_to_it(self):
         listener = type("L", (), {"wake": type("W", (), {"reset": None})()})()
         stt = type("S", (), {"transcribe": str})()

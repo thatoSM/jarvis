@@ -11,6 +11,66 @@ from jarvis import bargein, config, wordstop  # noqa: E402
 from jarvis.humantest import audio, realuse  # noqa: E402
 
 
+class Mic:
+    def __init__(self, clip):
+        self.clip, self.at, self.watcher = clip, 0, None
+
+    def listen(self, _dtype):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, n):
+        block, self.at = self.clip[self.at:self.at + n], self.at + n
+        if self.at >= len(self.clip):
+            self.watcher._stop.set()
+        return np.pad(block, (0, n - len(block))).astype(np.float32), False
+
+
+def watch(stt, clip):
+    """The live watcher itself over a clip, its checks run in line: seconds into the clip when it stopped him, else None."""
+    mic, hits = Mic(clip), []
+    watcher = wordstop.WordStopWatcher(mic, stt.transcribe_plain, lambda _reason: hits.append(mic.at / 16000),
+                                       enabled=True, long_talk=True, told=stt.transcribe_told)
+    watcher.check_async = watcher.check
+    mic.watcher = watcher
+    watcher._run()
+    return hits[0] if hits else None
+
+
+def watcher_replay(people, video):
+    from jarvis import stt as speech
+    stt, failed = speech.Transcriber(), []
+    quiet = np.zeros(16000, np.float32)
+    say = lambda words, who, level: audio.set_rms(people.say(words, people.names[who]), level)
+    you = say("Hey Jarvis, stop.", 0, 0.03)
+    for level in (0.02, 0.014, 0.01):
+        for shift in (0.0, 0.25, 0.5):
+            clip = np.concatenate([realuse.under_video(np.concatenate([np.zeros(int(shift * 16000), np.float32), you]),
+                                                       audio.set_rms(video, level)), quiet])
+            at = watch(stt, clip)
+            after = None if at is None else at - realuse.NOISY_LEAD - shift
+            print(f"watcher, video {level}, your words {shift} s later: stopped {after if after is None else round(after, 2)} s after you began")
+            if after is None or not 0 <= after <= 3.0:
+                failed.append(f"watcher {level}/{shift}")
+    noise = (np.random.default_rng(1).standard_normal(16000 * 8) * 0.01).astype(np.float32)
+    travis = say("Hey Travis, stop by the shop tonight.", 0, 0.03)
+    story = say("For forty years Thomas kept the light burning, and nobody could stop him. Jarvis never came up.", 0, 0.02)
+    never = {"the video": video, "the other video": say(realuse.VIDEO_ALONE, 1, 0.03), "noise": noise, "silence": np.zeros(64000, np.float32),
+             "stop by the shop": np.concatenate([quiet, travis, quiet]), "stop by the shop over the video": realuse.under_video(travis, video),
+             "a story": story}
+    for label, clip in never.items():
+        at = watch(stt, np.concatenate([clip, quiet]))
+        print(f"watcher, {label}: {'quiet' if at is None else f'STOPPED at {at:.2f} s'}")
+        if at is not None:
+            failed.append(f"watcher false stop: {label}")
+    return failed
+
+
 def main():
     import openwakeword.utils
     from openwakeword.model import Model
@@ -43,27 +103,8 @@ def main():
         reason = wordstop.decide_mixed(text, "", strong=False)
         print(f"{label}: Whisper wrote {text!r} -> {reason}")
         stopped = fired is not None or reason is not None
-        if stopped != (level > 0):
-            failed.append(label)
-    # what can hear you at all: quieter video, and Whisper told which words matter
-    you = audio.set_rms(people.say("Hey Jarvis, stop.", people.names[0]), 0.03)
-    for level in (0.02, 0.014, 0.01, 0.005):
-        clip = realuse.under_video(you, audio.set_rms(video, level))
-        wake.reset()
-        pcm = (np.clip(clip, -1, 1) * 32767).astype(np.int16)
-        best = max(float(wake.predict(pcm[at:at + 1280])["hey_jarvis"]) for at in range(0, len(pcm) - 1279, 1280))
-        print(f"level {level}: best score {best:.2f}")
-        for tail in (0.2, 0.8):
-            end = 24000 + len(you) + int(tail * 16000)
-            for seconds in (1.5, 2.4):
-                window = clip[max(0, end - int(seconds * 16000)):end]
-                for kind, extra in (("plain", {}), ("told", {"hotwords": "Hey Jarvis, stop."})):
-                    segments, _info = whisper.transcribe(window, language="en", beam_size=5, **extra)
-                    print(f"level {level}: Whisper wrote ({kind}, {seconds} s, +{tail}) {' '.join(x.text.strip() for x in segments)!r}")
-    for kind, extra in (("told, video alone", {"hotwords": "Hey Jarvis, stop."}),):
-        for at in range(0, len(video) - 24000, 24000):
-            segments, _info = whisper.transcribe(video[at:at + 38400], language="en", beam_size=5, **extra)
-            print(f"Whisper wrote ({kind}, at {at / 16000:.1f} s) {' '.join(x.text.strip() for x in segments)!r}")
+        print(f"{label}: wake model or plain Whisper alone would stop: {stopped}")
+    failed += watcher_replay(people, video)
     print("FAILED: " + ", ".join(failed) if failed else "all passed")
     return 1 if failed else 0
 

@@ -169,6 +169,11 @@ class Transcriber:
         heard = self._hear(audio, others, quiet=True)  # not yet meant for him: never printed or logged
         return heard.text if heard.ok else ""
 
+    def transcribe_told(self, audio: np.ndarray) -> str:
+        """Only for "<name>, stop" under other talk (jarvis/wordstop.py): the caller still needs both words to act."""
+        heard = self._hear(audio, f"Hey {identity.name()}, stop.", quiet=True)
+        return heard.text if heard.ok else ""
+
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /
         compression numbers Whisper gives each segment decide whether to believe it."""

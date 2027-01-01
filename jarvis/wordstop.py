@@ -29,7 +29,8 @@ MAX_BLOCKS = 80  # ~2.5 s: longer is talk (his voice, the TV), dropped without a
 PRE_ROLL = 3
 MAX_WORDS = 8
 RECENT_BLOCKS = 75  # ~2.4 s given to Whisper when a short phrase cannot be cut out
-LONG_EVERY = 47  # ~1.5 s: how often talk that never pauses (a video, his voice) is looked at, for the name AND "stop"
+LONG_EVERY = 23  # ~0.75 s: how often the last stretch of any talk is looked at, for the name AND "stop"
+TOLD_TAIL = 24000  # 1.5 s: over another voice Whisper only writes your words when they fill the clip
 OWN_TAIL_WORDS = 15  # how much of his latest speech "what he is saying right now" means
 _CALLING = {"hey", "hi", "yo", "ok", "okay", "please", "wait", "no", "excuse", "me"}  # words that only call him
 
@@ -105,8 +106,9 @@ class WordStopWatcher:
     COOLDOWN = 1.0
 
     def __init__(self, mic, transcribe, on_stop, spoken=lambda: "", vad=None, boost=None, clock=time.monotonic, enabled=None,
-                 long_talk=False):
-        self.long_talk = long_talk  # Live: also look inside talk that never pauses
+                 long_talk=False, told=None):
+        self.long_talk = long_talk  # Live: also look inside any talk, not only phrases cut out at a pause
+        self.told = told  # Whisper told to expect the name and "stop": over a video it writes only the video otherwise
         self.mic, self.transcribe, self.on_stop, self.spoken = mic, transcribe, on_stop, spoken
         self._vad, self.boost, self.clock = vad, boost, clock
         self.enabled = config.WORD_STOP if enabled is None else enabled
@@ -155,9 +157,13 @@ class WordStopWatcher:
         audio = np.concatenate(frames)
         if self.boost is not None:
             audio = self.boost(audio)
-        self.asked += 1
-        text = self.transcribe(audio) or ""
-        reason = decide_mixed(text, self.spoken() or "", strong=score is not None and score >= config.WAKE_STRONG, need_stop=need_stop)
+        strong = score is not None and score >= config.WAKE_STRONG
+        hear = self.told if need_stop and self.told else self.transcribe
+        for clip in [audio, audio[-TOLD_TAIL:]] if hear is self.told else [audio]:
+            self.asked += 1
+            text = hear(clip) or ""
+            if reason := decide_mixed(text, self.spoken() or "", strong=strong, need_stop=need_stop):
+                break
         if reason is None:
             if score is not None or followup.mentions_wake(text):  # a near miss is written down; a video's talk is not
                 why = ("no name heard" if not followup.mentions_wake(text)
@@ -196,18 +202,18 @@ class WordStopWatcher:
             vad.reset()
             before, phrase, voiced, quiet = [], [], 0, 0
             skipping = False  # inside talk that was already too long: no short phrase until a real pause
-            recent, unlooked = deque(maxlen=RECENT_BLOCKS), 0
+            recent, unlooked, talk = deque(maxlen=RECENT_BLOCKS), 0, False
             with self.mic.listen("float32") as stream:
                 while not self._stop.is_set():
                     block, _ = stream.read(BLOCK)
                     frame = np.asarray(block, dtype=np.float32).reshape(-1)
                     is_voice = float(vad.process(frame)) >= SPEECH_PROB
                     recent.append(frame)
+                    unlooked, talk = unlooked + 1, talk or is_voice
+                    if self.long_talk and talk and unlooked >= LONG_EVERY:
+                        unlooked, talk = 0, False
+                        self.check_async(list(recent), need_stop=True)
                     if skipping:
-                        unlooked += 1
-                        if self.long_talk and unlooked >= LONG_EVERY:
-                            unlooked = 0
-                            self.check_async(list(recent), need_stop=True)
                         if not is_voice:
                             quiet += 1
                             skipping = quiet < PAUSE_BLOCKS
@@ -229,9 +235,6 @@ class WordStopWatcher:
                         if short and voiced >= MIN_VOICED:
                             self.handle_phrase(np.concatenate(phrase))
                         skipping = not short and quiet < PAUSE_BLOCKS  # too long: its rest is talk too
-                        if not short and self.long_talk:
-                            unlooked = 0
-                            self.check_async(list(recent), need_stop=True)
                         phrase, voiced, quiet, before = [], 0, 0, []
         except Exception as err:
             if not self._stop.is_set():
