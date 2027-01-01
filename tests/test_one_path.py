@@ -1,9 +1,11 @@
 """1 January, run 53110903824: the four failures that stand for "one proof, one mouth", and the test's own two faults."""
+import asyncio
 import json
 import unittest
+from unittest import mock
 
 import test_solver as ts
-from jarvis import request, solver
+from jarvis import config, live, request, solver
 from jarvis import result as res
 from jarvis.humantest import realuse
 
@@ -38,6 +40,56 @@ class TheTestItself(unittest.TestCase):
         for words in ("Speak soon.", "Goodbye.", "Take care.", "Have a good one."):
             self.assertEqual(realuse.claim_in(words), "", words)
         self.assertEqual(realuse.claim_in("I closed it. Bye."), "I closed it.")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class OneMouth(ts.InTheLiveConversation):
+    def job(self, line):
+        req = self.turn("open Notepad", ("open_app", {"app_name": "notepad"}, res.ok("Opened.", "in front")))
+        req.calls = [("open_app", {}, "Opened.", False)]
+
+        async def work(*_a):
+            return line
+        said = []
+        self.s._work_job = work
+        self.s._have_said = lambda convo, text, recorded=False: said.append(text)
+
+        async def go():
+            with mock.patch.object(config, "SOLVER", True):
+                self.c.held, self.c.held_text = [b"x" * 320], "I opened Notepad."
+                self.s._release(self.p, self.c, lambda *_: None)
+                self.assertEqual(len(self.p.written), 0)  # not one sound before the look
+                await asyncio.gather(*self.c.checks)
+        asyncio.run(go())
+        return said
+
+    def test_the_words_go_out_when_the_look_agrees(self):
+        self.assertEqual(self.job(""), [])
+        self.assertTrue(self.p.written)
+
+    def test_else_only_the_loops_line_is_said(self):
+        self.assertEqual(self.job("I could not finish this: open Notepad."), ["I could not finish this: open Notepad."])
+        self.assertFalse(self.p.written)
+        self.assertEqual(self.c.held_text, "")
+
+    def test_no_board_is_never_said_before_looking(self):
+        self.c.user_text = "What's the best move for me here?"
+        self.c.held, self.c.held_text = [b"x" * 320], "I would need to see a chess board on your screen."
+        with mock.patch.object(config, "SOLVER", True):
+            self.s._release(self.p, self.c, lambda *_: None)
+        self.assertEqual((len(self.p.written), self.c.owed[0]), (0, live._SOLVE))
+
+    def test_no_second_goodbye(self):
+        self.c.user_text, self.c.held_text = "All right, I will close it myself.", "Understood."
+        with mock.patch.object(config, "SOLVER", True), mock.patch.object(self.s, "_may_end", return_value=True):
+            self.assertIn("say nothing more", self.s._control(self.c, {"action": "end"}, lambda *_: None))
+
+
+for name in [n for n in dir(ts.race.Race) if n.startswith("test_")] + [n for n in dir(ts.InTheLiveConversation) if n.startswith("test_")]:
+    setattr(OneMouth, name, OneMouth.__dict__.get(name))
 
 
 if __name__ == "__main__":

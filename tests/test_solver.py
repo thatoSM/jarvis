@@ -458,7 +458,6 @@ class InTheLiveConversation(race.Race):
 
 for name in [n for n in dir(race.Race) if n.startswith("test_")]:
     setattr(InTheLiveConversation, name, None)  # those run in their own file
-del race
 
 
 if __name__ == "__main__":
