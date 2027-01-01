@@ -2973,6 +2973,7 @@ class LiveSession:
             convo.answering_here = False
         req.calls.append((name, args, str(result), False))
         req.results.append((name, result))
+        request.log_call(name, args, str(result.status), res.bad(result))  # a tool the PC ran itself is in the log too
         convo.camera_asked = False
         if not req.stopped and (convo.last_user_text_at or 0) <= began:  # no new words from you: Google ending its turn is not that
             self._have_said(convo, str(result) if result.status == res.OK and name == "camera_look" else result._say or NOT_SEEN)
