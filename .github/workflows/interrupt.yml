@@ -41,6 +41,7 @@ jobs:
       - run: python tests/audio_interrupt.py
       - name: noisy talk_over replay (wake scores)
         run: |
-          pip install openwakeword onnxruntime
+          pip install --no-deps openwakeword==0.6.0  # its tflite dependency has no wheel for 3.12
+          pip install onnxruntime tqdm requests scipy scikit-learn
           python -m piper.download_voices en_US-lessac-medium --download-dir voices
           python tests/noisy_stop.py
