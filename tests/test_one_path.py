@@ -172,3 +172,17 @@ class FromTheSecondRun(unittest.TestCase):
         self.assertIsNotNone(job.gate("pc_type_window", {"window": "old.txt - Notepad", "text": "Travis"}))
         job.worked = {"notepad"}
         self.assertIsNone(job.gate("pc_type_window", {"window": "*Untitled - Notepad", "text": "Travis"}))
+
+
+class FromTheThirdRun(ts.InTheLiveConversation):
+    def test_a_move_google_never_asked_the_engine_about_is_asked_by_the_pc(self):
+        self.c.user_text = "What's the best move for me here?"
+        self.s.tools = {"stockfish": lambda **_kw: res.ok("facts", "checked", say="Stockfish says knight to f3.")}
+        self.s._run_tool = lambda name, args, req: self.s.tools[name](**args)
+
+        async def go():
+            self.assertTrue(self.s._ask_engine(self.c, lambda *_: None))
+            await asyncio.gather(*self.c.checks)
+        asyncio.run(go())
+        self.assertEqual(self.c.truth, "Stockfish says knight to f3.")
+        self.assertFalse(self.s._ask_engine(self.c, lambda *_: None))

@@ -1240,6 +1240,7 @@ class LiveSession:
                     self._say_outcome(player, convo, say)
                 if self._no_answer_yet(convo, player, now):
                     convo.owed_since = None
+                    convo.claimed = True  # this line is the answer: a late one from Google is not a second
                     self._have_said(convo, NO_ANSWER)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
@@ -2743,7 +2744,8 @@ class LiveSession:
         if convo.relay is None and checkpoint.unproven_verdict(convo.request, self._asked_words(convo) or convo.user_text, text):
             say(f"(live: not saying {text.strip()[:60]!r}: no engine result for that move)")
             convo.repeat = True
-            self._have_said(convo, checkpoint.NOT_CHECKED)
+            if not self._ask_engine(convo, say):
+                self._have_said(convo, checkpoint.NOT_CHECKED)
             return
         clean = self._speakable(convo, text)
         if text and clean.split() != text.split():
@@ -2843,8 +2845,8 @@ class LiveSession:
             return None
         req = convo.request
         if req is None or not req.calls:  # nothing was tried: a question about the screen, answered without looking
-            if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))
-                    and (unheard or request.Request.admits(said))):  # heard already: a good answer is not given twice
+            if not (unheard and checkpoint.is_question(words)  # heard already: the loop adds no second answer
+                    and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))):
                 return None
         elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, False)):
             if req.calls:  # so a real run says why the solver did not start
@@ -2918,7 +2920,20 @@ class LiveSession:
         convo.owed = None
         if config.SOLVER and (convo.model_text.strip() or convo.request is not None and convo.request.spoken):
             return  # one mouth: an answer has been given, no canned line is added after it
-        self._have_said(convo, owed[1] if owed else ONLY_ASKED if convo.prompted else DID_NOTHING)
+        if not self._ask_engine(convo, say):
+            self._have_said(convo, owed[1] if owed else ONLY_ASKED if convo.prompted else DID_NOTHING)
+
+    def _ask_engine(self, convo, say) -> bool:
+        """You asked for a move and the engine was never asked: the PC asks it and says what it says."""
+        req = convo.request
+        if (not checkpoint.asks_move(self._asked_words(convo) or convo.last_words) or "stockfish" not in self.tools
+                or req is not None and any(n == "stockfish" for n, _r in req.results)):
+            return False
+        convo.answering_here = True
+        task = asyncio.get_running_loop().create_task(self._look_for_him(convo, say, "stockfish", {}))
+        convo.checks.add(task)
+        task.add_done_callback(convo.checks.discard)
+        return True
 
     def _say_outcome(self, player, convo, say):
         """A tool gave a result and he said nothing about it: have it said, never leave you guessing."""
@@ -2947,19 +2962,20 @@ class LiveSession:
         say(f"(live: no answer from Google, having the result said: {line})")
         self._have_said(convo, line)
 
-    async def _look_for_him(self, convo, say):
+    async def _look_for_him(self, convo, say, name="camera_look", args=None):
         """He answered about the camera without looking: look now and have him say what is there."""
         began = self.clock()
         req = convo.request if convo.request is not None else self._request_for_call(convo)
+        args = {"question": convo.user_text.strip()} if args is None else args
         try:
-            result = res.of(await asyncio.to_thread(self._run_tool, "camera_look", {"question": convo.user_text.strip()}, req))
+            result = res.of(await asyncio.to_thread(self._run_tool, name, args, req))
         finally:
             convo.answering_here = False
-        req.calls.append(("camera_look", {}, str(result), False))
-        req.results.append(("camera_look", result))
+        req.calls.append((name, args, str(result), False))
+        req.results.append((name, result))
         convo.camera_asked = False
         if not req.stopped and (convo.last_user_text_at or 0) <= began:  # no new words from you: Google ending its turn is not that
-            self._have_said(convo, str(result) if result.status == res.OK else result._say or NOT_SEEN)
+            self._have_said(convo, str(result) if result.status == res.OK and name == "camera_look" else result._say or NOT_SEEN)
 
     async def _solve_for_him(self, player, convo, words, say):
         """The fast way failed or was not proven: one loop works the job with the same tools and their yes/no."""
