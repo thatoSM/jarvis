@@ -30,7 +30,7 @@ PRE_ROLL = 3
 MAX_WORDS = 8
 RECENT_BLOCKS = 75  # ~2.4 s given to Whisper when a short phrase cannot be cut out
 LONG_EVERY = 16  # ~0.5 s: how often the last stretch of any talk is looked at, for the name AND "stop"
-TOLD_TAIL = 24000  # 1.5 s: over another voice Whisper only writes your words when they fill the clip
+TOLD_TAILS = (30400, 24000)  # 1.9 and 1.5 s: over another voice, which length lets Whisper write your words varies
 OWN_TAIL_WORDS = 15  # how much of his latest speech "what he is saying right now" means
 _CALLING = {"hey", "hi", "yo", "ok", "okay", "please", "wait", "no", "excuse", "me"}  # words that only call him
 
@@ -159,7 +159,7 @@ class WordStopWatcher:
             audio = self.boost(audio)
         strong = score is not None and score >= config.WAKE_STRONG
         hear = self.told if need_stop and self.told else self.transcribe
-        for clip in [audio, audio[-TOLD_TAIL:]] if hear is self.told else [audio]:
+        for clip in [audio, *(audio[-n:] for n in TOLD_TAILS)] if hear is self.told else [audio]:
             self.asked += 1
             text = hear(clip) or ""
             if reason := decide_mixed(text, self.spoken() or "", strong=strong, need_stop=need_stop):

@@ -31,12 +31,18 @@ class Mic:
         return np.pad(block, (0, n - len(block))).astype(np.float32), False
 
 
-def watch(stt, clip):
+def watch(stt, clip, verbose=False):
     """The live watcher itself over a clip, its checks run in line: seconds into the clip when it stopped him, else None."""
     mic, hits = Mic(clip), []
     watcher = wordstop.WordStopWatcher(mic, stt.transcribe_plain, lambda _reason: hits.append(mic.at / 16000),
                                        enabled=True, long_talk=True, told=stt.transcribe_told)
     watcher.check_async = watcher.check
+    if verbose:
+        def told(piece):
+            text = stt.transcribe_told(piece)
+            print(f"  at {mic.at / 16000:.2f} s, {len(piece) / 16000:.1f} s given: {text!r}")
+            return text
+        watcher.told = told
     mic.watcher = watcher
     watcher._run()
     return hits[0] if hits else None
@@ -52,7 +58,7 @@ def watcher_replay(people, video):
         for shift in (0.0, 0.25, 0.5):
             clip = np.concatenate([realuse.under_video(np.concatenate([np.zeros(int(shift * 16000), np.float32), you]),
                                                        audio.set_rms(video, level)), quiet])
-            at = watch(stt, clip)
+            at = watch(stt, clip, verbose=level == 0.02 and not shift)
             after = None if at is None else at - realuse.NOISY_LEAD - shift
             print(f"watcher, video {level}, your words {shift} s later: stopped {after if after is None else round(after, 2)} s after you began")
             if after is None or not 0 <= after <= 3.0:
@@ -72,19 +78,6 @@ def watcher_replay(people, video):
 
 
 def main():
-    from jarvis import stt as speech
-    stt, people = speech.Transcriber(), audio.People("voices")
-    you = audio.set_rms(people.say("Hey Jarvis, stop.", people.names[0]), 0.03)
-    video = audio.set_rms(people.say(realuse.VIDEO_OVER, people.names[1]), 0.02)
-    clip = np.concatenate([realuse.under_video(you, video), np.zeros(16000, np.float32)])
-    print(f"your words 1.5 to {1.5 + len(you) / 16000:.2f} s")
-    for end in np.arange(2.4, 4.8, 0.2):
-        for seconds in (1.3, 1.5, 1.9, 2.4):
-            window = clip[int(max(0, end - seconds) * 16000):int(end * 16000)]
-            for told in ("Hey Jarvis, stop.", "Jarvis, stop."):
-                heard = stt._hear(window, told, quiet=True)
-                print(f"watcher end {end:.1f} len {seconds} {told!r}: ok={heard.ok} {heard.text!r} -> {bool(wordstop.decide_mixed(heard.text, '', need_stop=True))}")
-    return 0
     import openwakeword.utils
     from openwakeword.model import Model
     from faster_whisper import WhisperModel
