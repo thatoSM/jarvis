@@ -178,7 +178,8 @@ class Transcriber:
             self._spotter = self._WhisperModel("small.en", device="cuda" if gpu else "cpu",
                                                compute_type=config.WHISPER_COMPUTE if gpu else "int8")
         segments, _info = self._spotter.transcribe(audio, language="en", beam_size=1, vad_filter=True, without_timestamps=True,
-                                                   condition_on_previous_text=False, hotwords=f"Hey {identity.name()}, stop.")
+                                                   condition_on_previous_text=False, hotwords=f"Hey {identity.name()}, stop.",
+                                                   temperature=0.0)  # no second tries: on doubtful sound they cost seconds, and the next look is due anyway
         return " ".join(s.text.strip() for s in segments)
 
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
