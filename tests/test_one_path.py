@@ -2,6 +2,7 @@
 import asyncio
 import json
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import test_solver as ts
@@ -116,3 +117,40 @@ for name in [n for n in dir(ts.race.Race) if n.startswith("test_")] + [n for n i
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneOwnerOneAnswer(ts.InTheLiveConversation):
+    def test_googles_tools_do_not_run_once_the_loop_has_the_request(self):
+        req = self.turn("open Notepad and type my name")
+        req.taken, sent, ran = True, [], []
+
+        class Session:
+            async def send_tool_response(self, function_responses):
+                sent.extend(function_responses)
+        types = SimpleNamespace(FunctionResponse=lambda **kw: SimpleNamespace(**kw))
+        call = SimpleNamespace(function_calls=[SimpleNamespace(name="pc_steps", id="1", args={})])
+        self.c.session = None
+        self.s._run_tool = lambda *a: ran.append(a)
+        asyncio.run(self.s._on_tool_call(Session(), types, call, self.c))
+        self.assertEqual((ran, len(sent)), ([], 1))
+        self.assertEqual(self.s._voice_mode(self.c), "drop")
+
+    def test_the_same_text_is_not_typed_into_a_second_window(self):
+        req = request.Request("Open Notepad and type my name.")
+        job = solver.Job(req, req.words, None, None)
+        job.done = [("pc_type_window", {"window": "a - Notepad", "text": "Travis"}, res.ok("typed", "read"))]
+        job.titles = ["*Untitled - Notepad"]
+        self.assertIsNotNone(job.gate("pc_type_window", {"window": "*Untitled - Notepad", "text": "Travis"}))
+
+    def test_words_that_got_nothing_back_are_answered(self):
+        self.c.user_text, self.c.owed_since = "What is six times nine?", 100.0
+        player = SimpleNamespace(busy=lambda: False)
+        self.assertFalse(self.s._no_answer_yet(self.c, player, 101.0))
+        self.assertTrue(self.s._no_answer_yet(self.c, player, 100.0 + 2 * self.s.no_answer_seconds))
+
+    def test_nothing_written_after_goodbye_is_played(self):
+        self.c.user_text, self.c.model_text = "All right, I will close it myself.", "Understood."
+        self.s._may_end = lambda convo: True
+        with mock.patch.object(config, "SOLVER", True):
+            self.s._control(self.c, {"action": "end"}, lambda *_a: None)
+        self.assertTrue(self.c.bye_said)

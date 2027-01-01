@@ -189,6 +189,7 @@ class Request:
         self.model = ""  # which model is working on it
         self.dug = False  # the answer was dug out of a page (find, code, picture): its steps are not worth replaying
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
+        self.taken = False  # the solver owns it: Google's tools do not run and its words are not played
         self.judged = False  # the solver has looked at it against its goals: what is said about it may go out
         self.acts = []  # (name, args, Result) as run: the solver's targets come from these (never written to a log)
         self.guard = None  # while the solver works: which windows its actions may touch (jarvis/solver.py Job.gate)

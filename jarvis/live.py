@@ -436,7 +436,7 @@ class _Convo:
         self.releasing = False  # the held answer was let through: the rest of it plays as it comes
         self.repeat = False  # this answer repeats one already given: drop the rest of it
         self.answer_due = None  # when to say the outcome ourselves if he says nothing
-        self.silent_due = None  # your words got a finished turn with no sound at all: say so after this
+        self.owed_since = None  # when your last words came, until something is heard
         self.truth = None  # a line waiting to be handed to Gemini to say (e.g. what really happened)
         self.truth_at = None
         self.relay = None  # the line Gemini has been asked to say: {"line", "at", "started", "recorded"}
@@ -1231,8 +1231,8 @@ class LiveSession:
                     convo.turn_done = True  # Google may never close this turn: without this the line would stay open
                 if convo.answer_due is not None and now >= convo.answer_due:
                     self._say_outcome(player, convo, say)
-                if convo.silent_due is not None and now >= convo.silent_due and not player.busy() and not convo.tools_active:
-                    convo.silent_due = None
+                if self._no_answer_yet(convo, player, now):
+                    convo.owed_since = None
                     self._have_said(convo, NO_ANSWER)
                 self._local_due(convo, player, now, say)
                 waiting_for_google = convo.phrase_at is not None and self._may_reconnect_silent(convo)
@@ -1288,7 +1288,7 @@ class LiveSession:
             while player.busy() and not stopflag.is_stopped() and self.clock() < deadline:  # let the last words finish
                 await asyncio.sleep(0.05)
             if convo.truth and convo.error is None and not stopflag.is_stopped():
-                line, convo.truth = convo.truth, None
+                line, convo.truth, convo.owed_since = convo.truth, None, None
                 await asyncio.to_thread(self.say_local, line)
             if self._reader is not None:
                 await self._reader.close()
@@ -1666,7 +1666,7 @@ class LiveSession:
         convo.local_from = len(convo.user_text)
         convo.held, convo.held_text, convo.held_since, convo.caption_queue = [], "", None, []
         convo.pc_hold = False
-        convo.promise_due, convo.nudged, convo.silent_due, convo.asked_himself = None, False, None, False
+        convo.promise_due, convo.nudged, convo.owed_since, convo.asked_himself = None, False, None, False
         convo.owed = None
         if self.local_matcher is not None and convo.answer.started is not None:
             player.clear()  # his "On it." stops here: the PC's answer is the only one
@@ -2113,7 +2113,6 @@ class LiveSession:
             self._not_finished(convo, say)
             self._meter(convo, say)
             convo.finished_for_you = False  # new words from you: the next half answer may be finished once too
-            convo.silent_due = None
             convo.truth = convo.relay = None  # you are talking: that line is over
             convo.promise_due, convo.nudged = None, False
             convo.owed = None
@@ -2139,6 +2138,8 @@ class LiveSession:
                 if getattr(convo.request, "unsolved", False):
                     convo.request.figures, convo.request.unsolved = None, False
             convo.user_text += it.text
+            if re.search(r"[a-z0-9]", it.text, re.I):
+                convo.owed_since = now
             self._look_now(convo, say)
             if convo.unchecked_since is None:
                 convo.unchecked_since = now
@@ -2154,7 +2155,7 @@ class LiveSession:
                 trace.finish(convo.request, "live")  # words said while the job runs are not the job's words
                 convo.request, convo.answer_due = None, None
             if convo.request is not None:
-                if convo.answered:  # new words after that request: it keeps its own tools, but it is no longer "the" request
+                if convo.answered or getattr(convo.request, "taken", False) and convo.request.judged:  # new words after that request: it keeps its own tools, but it is no longer "the" request
                     self._release(player, convo, say)
                     trace.finish(convo.request, "live")
                     convo.request, convo.answer_due = None, None
@@ -2256,7 +2257,6 @@ class LiveSession:
                     convo.promise_due = self.clock()  # prompt for the tool now
                 else:
                     self._check_promise(convo)
-                    self._check_silent(convo)
             if convo.local_handled:
                 if convo.local_answer:
                     convo.model_text = convo.local_answer
@@ -2410,6 +2410,8 @@ class LiveSession:
         self._sent.clear()
         convo.turn_from = self.clock()
         user, model = convo.user_text.strip(), convo.model_text.strip()
+        if model:
+            convo.owed_since = None  # answered
         model = claims_check.honest(convo.request, model, user)  # history must not remember a claim that was not said
         if user:
             hearing.note(user)  # "no, I said X" teaches what the sentence before it meant
@@ -2540,14 +2542,14 @@ class LiveSession:
             if not convo.waiting:
                 convo.waiting_since, convo.waiting_turn = self.clock(), convo.turn_no
             convo.waiting.append(data)
-            convo.deadline, convo.silent_due = None, None
+            convo.deadline = None
             return
         if not convo.audio_seen:
             convo.audio_seen = convo.got_anything = True
             convo.first_audio_at = self.clock()
         convo.deadline = None
         convo.turn_done = False
-        convo.silent_due = None
+        convo.owed_since = None
         stage = convo.stage
         if stage is not None and stage["spoken"] is None and (stage["call"] is None or stage["done"] is not None):
             stage["spoken"] = self.clock()  # "On it." before the tool is done is not the answer
@@ -2575,6 +2577,8 @@ class LiveSession:
             return "hold"  # the line we asked him to say: checked whole before it is played
         if convo.nudged:
             return "drop"  # prompted for a tool: words instead of one are not an answer
+        if getattr(convo.request, "taken", False) and convo.looking is not convo.request:
+            return "drop"  # one answer: the loop gives it
         if self._to_judge(convo):
             return "hold"  # one mouth: nothing about a job is played before a fresh look has agreed
         if self._maybe_pc(convo):
@@ -2758,7 +2762,7 @@ class LiveSession:
         """True while something you asked for has not been said yet: the line must not close."""
         req = convo.request
         waiting = (convo.truth or convo.relay or convo.held or convo.held_text or convo.gate.audio or convo.promise_due is not None
-                   or convo.silent_due is not None or convo.answering_here or convo.looking)
+                   or convo.answering_here or convo.looking or (convo.turn_done and self._unanswered(convo)))
         return bool(waiting or (convo.answer_due is not None and req is not None and not req.stopped))
 
     def _catch_own_question(self, convo, say):
@@ -2775,14 +2779,19 @@ class LiveSession:
         say(f"(live: not saying {text[:60]!r}: the tool asks for permission, not he)")
         convo.held, convo.held_text, convo.held_since, convo.answer_due = [], "", None, None
 
-    def _check_silent(self, convo):
-        """A turn with your words ended and nothing at all came back: never leave you with silence."""
-        words = convo.user_text.strip()
-        if (len(words.split()) < 2 or convo.model_text.strip() or convo.audio_seen or convo.held or convo.waiting or convo.ending or convo.drop_audio
-                or convo.request is not None or convo.truth or convo.keep_local or convo.tools_active
-                or is_end_phrase(words) or stopflag.is_stop_phrase(words)):
-            return
-        convo.silent_due = self.clock() + self.no_answer_seconds
+    def _unanswered(self, convo) -> bool:
+        """Your words, and nothing heard or being worked on since."""
+        words = convo.user_text.strip() or convo.last_words
+        if convo.owed_since is None or len(words.split()) < 2 or is_end_phrase(words) or stopflag.is_stop_phrase(words):
+            return False
+        return not (convo.tools_active or convo.outbox or convo.looking or convo.answering_here or convo.truth or convo.relay
+                    or convo.held or convo.held_text or convo.waiting or convo.ending or convo.local_handled or convo.claimed
+                    or convo.promise_due is not None or convo.answer_due is not None or convo.model_text.strip())
+
+    def _no_answer_yet(self, convo, player, now) -> bool:
+        """Never silence, whatever Google does or does not send."""
+        return (self._unanswered(convo) and now - convo.owed_since >= 2 * self.no_answer_seconds
+                and not player.busy() and not confirm.is_asking())
 
     def _may_send_on(self, convo, said) -> bool:
         """The limits on another try: never after a refusal or your "no", never a password or payment step, at most TRY_WAYS
@@ -2798,6 +2807,8 @@ class LiveSession:
     def _try_another(self, convo, said):
         """(prompt, honest line, why) when the job is left undone and another way may be tried, else None."""
         req = convo.request
+        if req is not None and getattr(req, "taken", False):
+            return None
         if config.SOLVER and (owed := self._unproven_way(convo, said)):
             return owed
         if not self._may_send_on(convo, said):
@@ -2816,7 +2827,7 @@ class LiveSession:
     def _unproven_way(self, convo, said, unheard=False):
         """The solver's own cases: nothing is reported wrong, but no result shows what you asked for."""
         words = self._asked_words(convo)
-        if not words or convo.tools_active or _COMMANDS.search(words):
+        if not words or convo.tools_active or _COMMANDS.search(words) or (getattr(convo.request, "taken", False)):
             return None
         req = convo.request
         if req is None or not req.calls:  # nothing was tried: a question about the screen, answered without looking
@@ -2902,6 +2913,8 @@ class LiveSession:
         if player.busy() or convo.tools_active or convo.held or confirm.is_asking():
             return
         convo.answer_due = None
+        if getattr(convo.request, "taken", False):
+            return
         if convo.request is not None and web_lookup.in_request(convo.request) is not None and not convo.request.spoken:
             convo.answering_here = True
             task = asyncio.get_running_loop().create_task(self._answer_here(convo, say))
@@ -2949,6 +2962,7 @@ class LiveSession:
         """The loop itself: its one line, "" when there is nothing to add."""
         req = convo.request if convo.request is not None else self._request_for_call(convo)
         req.sent_on, req.tries, req.final = True, req.tries + 1, True  # one request, one try; Google says nothing more about it
+        req.taken = True
 
         def run(name, args):
             result = res.of(self._run_tool(name, args, req))
@@ -2996,7 +3010,7 @@ class LiveSession:
         """Hand a waiting line to Gemini, in his normal voice. The local voice only when the line is down or he stays silent."""
         reads = self.one_voice and self._reader is not None  # a line of its own: nothing to wait for
         if convo.truth and not convo.tools_active and not player.busy() and (reads or convo.turn_done or now - convo.truth_at >= RELAY_WAIT):
-            line, convo.truth = convo.truth, None
+            line, convo.truth, convo.owed_since = convo.truth, None, None
             if reads:
                 if convo.request is not None:
                     convo.request.spoken.append(line)
@@ -3029,7 +3043,7 @@ class LiveSession:
         if convo.request is not None:
             convo.request.stop()
         convo.held, convo.held_text, convo.held_since, convo.answer_due, convo.truth, convo.relay = [], "", None, None, None, None
-        convo.promise_due, convo.nudged, convo.silent_due = None, False, None
+        convo.promise_due, convo.nudged, convo.owed_since = None, False, None
         convo.owed = None
 
     def _request_for_call(self, convo):
@@ -3055,7 +3069,7 @@ class LiveSession:
         req.final, convo.truth, convo.relay = False, None, None
         convo.promise_due, convo.nudged = None, False
         convo.owed = None
-        convo.answer_due = convo.silent_due = None
+        convo.answer_due = None
         return req
 
     # --- the conversation itself ---
@@ -3148,6 +3162,7 @@ class LiveSession:
             # WHY ending, not a timer: a video woke him and every sentence of it was answered for 90 s (30 December).
             # Words of yours that follow open the line again, exactly as after a goodbye.
             convo.stray = convo.ending = convo.drop_audio = True
+            convo.owed_since = None
             convo.ending_at, convo.control_turn = self.clock(), convo.turn_no
             convo.held, convo.held_text, convo.held_since = [], "", None
             conversation.log(convo.user_text.strip() or convo.last_words, "not for me")
@@ -3180,6 +3195,8 @@ class LiveSession:
             usual = 60 if action == "hold" else conversation.AFTER_TALK
             convo.window = max(5.0, min(seconds or usual, 180.0))
             reply = "Noted. Say nothing about it beyond what you are already saying."
+        if action != "end":
+            convo.owed_since = None  # you asked for quiet: nothing is owed
         say(f"[live] conversation: {action}{f' ({convo.window:.0f} s)' if convo.window else ''}")
         owed = action == "end" and (convo.tools_active or convo.outbox or self._owes_answer(convo))
         if config.SOLVER and action == "end" and spoken and not (convo.tools_active or convo.outbox):
@@ -3218,6 +3235,11 @@ class LiveSession:
             if not others:
                 return
             call = SimpleNamespace(function_calls=others)
+        if getattr(req := convo.request, "taken", False) and not req.stopped:  # one owner: the PC has it, nothing runs twice
+            await (convo.session or session).send_tool_response(function_responses=[
+                types.FunctionResponse(name=fc.name, id=fc.id, response={"result": "This PC is doing it itself. Call no tool and say nothing."})
+                for fc in call.function_calls])
+            return
         convo.bye_due = convo.bye_said = convo.bye_heard = False
         convo.job_said = (convo.turn_no, convo.user_text.strip())
         convo.finished = ("", 0.0, -1)  # he is working now: earlier words are no goodbye

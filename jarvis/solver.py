@@ -181,7 +181,6 @@ class Job:
         self.worked = {str(a[k]) for n, a in ok if not _closing(n, a) for k in ("app_name", "window", "target") if a.get(k)}
         self.shut = [str(a.get("target") or a.get("title_contains") or "") for n, a in ok if _closing(n, a)]
         self.shut = [re.sub(r"(?i)\.exe$", "", s) for s in self.shut if s]
-        self.typing = any(n.startswith("pc_type") or n in ("pc_steps", "pc_use") for n, _a, _r in self.fast)  # the fast way typed
         self.titles, self.front, self.home, self.goal = [], "", None, None
         self.mark = None  # when the last thing before a wait was opened or proven
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
@@ -278,8 +277,9 @@ class Job:
         if closing and not (proof.get("kind") == "gone" and all(_matches(str(proof.get("name", "")), t) for t in hit)):
             with self.req.tool():
                 return confirm.permission(f"Close {hit[0]}?")
-        if (text := _typed(name, args)) and self.typing and text.lower() in str(self.look(target)[2]).lower():
-            return res.refused("That text is already there: do not type it again.", "own_window", "")
+        if (text := _typed(name, args).lower()) and any(
+                _typed(n, a).lower() == text and not res.bad(res.of(r)) for n, a, r in [*self.fast, *self.done[self.since:]]):
+            return res.refused("That text was typed already: do not type it again.", "own_window", "")
         return None
 
     def wait(self, seconds: float) -> str:
@@ -361,8 +361,8 @@ class Job:
         except Exception as err:
             print(f"(solver: {type(err).__name__}: {str(err)[:150]})")
             line = BUSY if agent._unusable(err) or agent._slow(err) or "no free model" in str(err) else "I could not do that."
-            if self.check:  # the job may well be done: what is not known is not called a failure
-                line = "I could not check that, sorry."
+            if any(n not in request.LOOKS and not res.bad(res.of(r)) for n, r in self.req.results):
+                line = "I could not check that, sorry."  # something was done: what is not known is not called a failure
             line = " ".join([*self.proven, line])
         finally:
             self.req.guard = None
