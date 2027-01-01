@@ -50,7 +50,9 @@ _DENIES = re.compile(r"\b(?:not|never|couldn't|can't|cannot|won't|didn't|don't|d
                      r"\bno (?:such|app|file|window|camera|chess|maths?|question|output|installed|video|sound)\b", re.I)
 _ASKS_OR_WAITS = re.compile(r"\?\s*$|^\W*(?:shall i|do you|did you|which|please)\b|\b(?:let me know|would you like|please (?:go ahead|enter|say|clarify)|"
                             r"i(?: a|')m (?:listening|ready)|i stopped|(?:requires|needs) your confirmation)\b", re.I)
-_FILLER = re.compile(r"^\W*(?:understood|i (?:completely |totally )?understand (?:your |the )?(?:frustration|concern)[a-z ]*|sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have)\W*$", re.I)
+_FILLER = re.compile(r"^\W*(?:understood|i (?:completely |totally )?understand (?:your |the )?(?:frustration|concern)[a-z ]*|sorry(?: about that| for [a-z ]+)?|okay|ok|sure|of course|alright|very well|right|actually|so it may not have|"
+                     r"(?:good)?bye(?: for now)?|(?:speak|talk|chat) (?:to you )?(?:soon|later)|see you(?: later| soon)?|take care|cheers|"
+                     r"have a (?:good|great|nice|lovely) (?:one|day|evening|night|weekend))\W*$", re.I)
 
 
 _SAID_STILL_OPEN = re.compile(r"\bI asked [^.?!]{0,60} to close, but it is still open\.(?: It may be asking you to save\.)?")
@@ -1508,6 +1510,8 @@ def main(argv=None) -> int:
                 for sentence in filter(None, (words, step.rest, step.interrupt)):
                     tv = step.tv and sentence == (step.interrupt or words)
                     people.say(sentence, people.names[1 if tv else 0])
+                if step.noisy:  # the video's words too: fetching them inside the 8 s wait meant nothing was ever tested
+                    people.say(VIDEO_OVER, people.names[1])
             for step in GROUPS[args.group]:
                 rows.append(director.run(step))
                 (out / f"{args.group}.md").write_text(report(rows, args.group), encoding="utf-8")
