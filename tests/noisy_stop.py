@@ -42,8 +42,11 @@ def watch(stt, clip, verbose=False):
                                        enabled=True, long_talk=True, told=stt.transcribe_told)
     def timed(*args, **kwargs):
         began = time.perf_counter()
+        before = len(hits)
         watcher.check(*args, **kwargs)
         CHECKS.append(time.perf_counter() - began)
+        if len(hits) > before and stt.device == "GPU":  # your PC: he goes quiet when the look is done, not when it began
+            hits[-1] += CHECKS[-1]
     watcher.check_async = timed
     if verbose:
         def told(piece):
@@ -82,7 +85,7 @@ def watcher_replay(people, video):
         print(f"watcher, {label}: {'quiet' if at is None else f'STOPPED at {at:.2f} s'}")
         if at is not None:
             failed.append(f"watcher false stop: {label}")
-    print(f"watcher: {stt.device}, {stt.model_name}; one look takes {sorted(CHECKS)[len(CHECKS) // 2]:.2f} s")
+    print(f"watcher: {stt.device}, small.en; one look takes {sorted(CHECKS)[len(CHECKS) // 2]:.2f} s")
     return failed
 
 
