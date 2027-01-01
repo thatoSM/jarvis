@@ -72,6 +72,19 @@ def watcher_replay(people, video):
 
 
 def main():
+    from jarvis import stt as speech
+    stt, people = speech.Transcriber(), audio.People("voices")
+    you = audio.set_rms(people.say("Hey Jarvis, stop.", people.names[0]), 0.03)
+    video = audio.set_rms(people.say(realuse.VIDEO_OVER, people.names[1]), 0.02)
+    clip = np.concatenate([realuse.under_video(you, video), np.zeros(16000, np.float32)])
+    print(f"your words 1.5 to {1.5 + len(you) / 16000:.2f} s")
+    for end in np.arange(2.4, 4.8, 0.2):
+        for seconds in (1.3, 1.5, 1.9, 2.4):
+            window = clip[int(max(0, end - seconds) * 16000):int(end * 16000)]
+            for told in ("Hey Jarvis, stop.", "Jarvis, stop."):
+                heard = stt._hear(window, told, quiet=True)
+                print(f"watcher end {end:.1f} len {seconds} {told!r}: ok={heard.ok} {heard.text!r} -> {bool(wordstop.decide_mixed(heard.text, '', need_stop=True))}")
+    return 0
     import openwakeword.utils
     from openwakeword.model import Model
     from faster_whisper import WhisperModel
