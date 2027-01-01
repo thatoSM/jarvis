@@ -31,7 +31,10 @@ class PC:
     def run(self, name, args):
         self.ran.append((name, args))
         handler = self.on.get((name, str(next(iter(args.values()), "")))) or self.on.get((name, "*"))
-        return handler(args) if handler else res.failed("nothing happened", "no_change")
+        result = handler(args) if handler else res.failed("nothing happened", "no_change")
+        if res.of(result).status == res.OK and name != "open_app" and self.front:  # the screen shows what was done
+            self.text[self.front] = self.text.get(self.front, "") + " " + " ".join(map(str, args.values()))
+        return result
 
     def opens(self, title, *controls):
         def done(args):
@@ -67,7 +70,7 @@ def gone(name):
 
 
 def did(action, value):
-    return {"kind": "did", "action": action, "value": value}
+    return {"kind": "shows", "text": value}
 
 
 ANSWER = {"kind": "answer"}
@@ -109,14 +112,14 @@ class ReportedJobs(Base):
                                 ("then close Notepad", gone("Notepad"))),
                           act("open_app", app_name="notepad"), act("pc_type_window", window="Notepad", text="Sam"),
                           act("pc_press", keys="alt+f4", target="Notepad"))
-        self.assertEqual(said, "Notepad is open. I typed Sam into Notepad. Notepad is closed.")
+        self.assertEqual(said, "Notepad is open. Untitled - Notepad shows Sam. Notepad is closed.")
 
     def test_a_button_in_an_app_with_no_readable_controls(self):
         pc = PC("Canvas Game Maker")
         pc.on["pc_use", "Start"] = pc.works()
         said = self.solve("click Start", pc, goals(("click Start", did("pc_use", "Start"))),
                           act("pc_use", control="Start", text="", target="Canvas Game Maker"))
-        self.assertEqual(said, "I pressed Start and saw it respond.")
+        self.assertEqual(said, "Canvas Game Maker shows Start.")
         self.assertNotIn("open_website", [n for n, _a in pc.ran])
 
     def test_best_move_is_not_answered_without_looking(self):
@@ -160,7 +163,7 @@ class NewJobs(Base):
         pc.on["pc_press", "ctrl+e"] = pc.works()
         said = self.solve("click Export", pc, goals(("click Export", did("pc_press", "ctrl+e"))),
                           act("pc_use", control="Export", target="Zorp Studio"), act("pc_press", keys="ctrl+e", target="Zorp Studio"))
-        self.assertEqual(said, "I pressed ctrl+e and saw it work.")
+        self.assertEqual(said, "Zorp Studio shows ctrl+e.")
 
     def test_the_same_press_is_never_made_twice(self):
         pc = PC("Zorp Studio")
@@ -214,7 +217,7 @@ class NewJobs(Base):
                           goals(("look up the newest version", did("web_lookup", "version")),
                                 ("and write it in Notes", did("pc_type_window", "4.2"))),
                           act("web_lookup", question="newest version"), act("pc_type_window", window="Notes", text="4.2"))
-        self.assertEqual(said, "The newest is 4.2. I typed 4.2 into Notes.")
+        self.assertEqual(said, "Settings shows version. Settings shows 4.2.")
 
     def test_half_done_says_which_half(self):
         pc = PC("Desktop")
@@ -320,8 +323,7 @@ class SamePage(Base):
 
     def test_a_lookup_somewhere_else_is_not_proof_when_a_page_is_in_front(self):
         req = self.looked_up_elsewhere()
-        self.assertTrue(solver.not_proven(req, req.words, "Grand Theft Auto is ...", False, False, on_a_page=True))
-        self.assertFalse(solver.not_proven(req, req.words, "Grand Theft Auto is ...", False, False, on_a_page=False))
+        self.assertTrue(solver.not_proven(req, req.words, "Grand Theft Auto is ...", False))
 
     def test_the_search_is_done_in_the_page_in_front(self):
         pc = PC(PAGE)
@@ -362,7 +364,7 @@ class AfterTheFastWay(Base):
     def test_gone_means_gone_now_and_then_nothing_is_said(self):
         pc = PC("Calculator")
         req = self.closed_once("close Notepad")
-        self.assertTrue(solver.not_proven(req, req.words, "Closed.", False, False))
+        self.assertTrue(solver.not_proven(req, req.words, "Closed.", False))
         self.assertEqual(self.job(req, pc, goals(("close Notepad", {"kind": "gone", "name": "Notepad"}))), "")
         self.assertEqual(pc.ran, [])
 
@@ -424,10 +426,10 @@ class InTheLiveConversation(race.Race):
         with mock.patch.object(config, "SOLVER", True):
             self.assertEqual(self.s._try_another(self.c, "It is in focus.")[0], live._SOLVE)
 
-    def test_on_a_job_that_worked_is_left_alone(self):
+    def test_on_even_a_job_that_reported_ok_is_looked_at(self):
         self.turn("open Notepad", ("open_app", {"app_name": "notepad"}, res.ok("Opened.", "in front")))
         with mock.patch.object(config, "SOLVER", True):
-            self.assertIsNone(self.s._try_another(self.c, "Opened."))
+            self.assertEqual(self.s._try_another(self.c, "Opened.")[0], live._SOLVE)
 
     def test_on_a_failed_close_is_taken_over_even_when_he_ends_with_a_question(self):
         self.turn("Close Duolingo.", ("system_action", {"action": "close_program", "target": "Duolingo"}, BY_PROGRAM))
@@ -490,11 +492,15 @@ class Grounded(Base):
                           ("pc_type_window", {"window": "Calculator", "text": "7*8="}, res.ok("Calculator shows 56.", "read")),
                           ("system_action", {"action": "close_program", "target": "notepad.exe"}, res.ok("Closed it.", "gone")))
 
-    def test_a_finished_job_makes_no_call_and_no_press(self):
+    def test_a_finished_job_is_looked_at_and_nothing_is_pressed(self):
         for others in ((), (RUNNER,), (RUNNER, "Jarvis bar", "Downloads - File Explorer", "Riot Client")):
             pc = PC("Calculator", *others)
-            self.assertEqual(self.job(self.do_then_close(), pc), "")
-            self.assertEqual((pc.ran, self.calls), ([], []), others)
+            pc.text["Calculator"] = "Display is 56"
+            plan = goals(("Open the calculator.", opened("Calculator")),
+                         ("When it's ready, work out 7 * 8 in it,", {"kind": "shows", "window": "Calculator", "text": "56"}),
+                         ("then close Notepad.", gone("Notepad")))
+            self.assertEqual(self.job(self.do_then_close(), pc, plan), "")
+            self.assertEqual((pc.ran, len(self.calls)), ([], 1), others)
 
     def test_the_bar_is_not_the_app_that_was_closed(self):
         req = self.after("Close Jarvis app.", ("system_action", {"action": "close_program", "target": "Jarvis"}, res.ok("Closed.", "gone")))

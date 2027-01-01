@@ -2774,8 +2774,7 @@ class LiveSession:
             if not (checkpoint.is_question(words) and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))
                     and request.Request.admits(said)):
                 return None
-        elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, bool(_CLICK_ASKED.search(words)), False,
-                                                                       winfocus.is_browser(sight.foreground_title()))):
+        elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, False)):
             if req.calls:  # so a real run says why the solver did not start
                 print(f"(solver: not started for this turn: {'proven or nothing to check' if self._may_send_on(convo, said) else 'a limit, a refusal or a no'}, "
                       f"tools {[n for n, _r in req.results]})")
