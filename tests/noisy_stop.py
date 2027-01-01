@@ -12,7 +12,7 @@ from jarvis.humantest import audio, realuse  # noqa: E402
 
 
 def main():
-    import openwakeword
+    import openwakeword.utils
     from openwakeword.model import Model
     from faster_whisper import WhisperModel
     openwakeword.utils.download_models(model_names=["hey_jarvis"])
