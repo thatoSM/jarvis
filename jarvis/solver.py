@@ -361,8 +361,9 @@ class Job:
         except Exception as err:
             print(f"(solver: {type(err).__name__}: {str(err)[:150]})")
             line = BUSY if agent._unusable(err) or agent._slow(err) or "no free model" in str(err) else "I could not do that."
-            if any(n not in request.LOOKS and not res.bad(res.of(r)) for n, r in self.req.results):
-                line = "I could not check that, sorry."  # something was done: what is not known is not called a failure
+            shown = [res.of(r).say for n, r in self.req.results if n not in request.LOOKS and not res.bad(res.of(r))]
+            if shown:  # something was done: say what the tools showed, and never call what is not known a failure
+                line = f"I could not check the rest. {'' if self.proven else shown[-1]}".strip()
             line = " ".join([*self.proven, line])
         finally:
             self.req.guard = None

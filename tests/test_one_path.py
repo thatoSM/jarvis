@@ -55,7 +55,9 @@ class Busy(ts.Base):
         def busy(_prompt):
             raise RuntimeError("no free model answered: 503 UNAVAILABLE")
         pc = ts.PC("Calculator")
-        self.assertEqual(solver.Job(req, req.words, pc.run, pc.look, model=busy).solve(), "I could not check that, sorry.")
+        line = solver.Job(req, req.words, pc.run, pc.look, model=busy).solve()
+        self.assertIn("Calculator shows 56.", line)  # what the tool showed, and no "could not do it"
+        self.assertNotIn("could not do", line)
 
 
 class OneMouth(ts.InTheLiveConversation):
