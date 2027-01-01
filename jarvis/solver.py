@@ -383,7 +383,8 @@ class Job:
             return ""  # everything closed is closed, and every other window you named was worked in: no model, no press
         if not self.plan(titles):
             return NOT_UNDERSTOOD
-        self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind")} for g in self.goals]
+        self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind"), "text": str(g["proof"].get("text", ""))[:40]}
+                                for g in self.goals]  # what was looked for: a real run says why it was not found
         for number, goal in enumerate(self.goals):
             self.since, self.goal = len(self.done), goal
             if goal["proof"].get("kind") == "waited":

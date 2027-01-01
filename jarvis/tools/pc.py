@@ -1801,7 +1801,12 @@ def look_named(window: str = ""):
             return front, titles, res.refused("That page looks private, so it is not read.", "sensitive")
         if not (window and any(_named(window)(t) for t in titles)):
             _aim.name = ""  # no such window: read what is in front
-        return front, titles, _read_screen(winfocus.is_browser(_aim.name or front), LOOK_CHARS)
+        screen = _read_screen(winfocus.is_browser(_aim.name or front), LOOK_CHARS)
+        wanted = _aim.name or front
+        box = next((uia._edit_text(h)[1] for h, t in winfocus.windows() if wanted and _named(wanted)(t)), None)
+        if box and not res.bad(screen):  # WHY: the list of controls leaves out what is written in an editor
+            screen = res.ok(f"{screen}\nText in {wanted}: {box[:LOOK_CHARS]}", "the screen was read")
+        return front, titles, screen
     finally:
         _aim.name = before
 
