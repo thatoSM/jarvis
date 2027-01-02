@@ -264,7 +264,7 @@ PC_PROMPT = (
     "Never say a web address or a note meant for you. One job uses one tab: do not open a second one for it. "
     "For browser tabs call pc_tabs ONCE with every tab name in the list (close, switch, close_right, close_duplicates, reopen); it works on tabs that are not in front. "
     "If open_app cannot open something, call windows_search. If a window that runs as administrator blocks a step, say to minimise it; never tell the user to close it. "
-    "Do all the tool calls for one request first and then answer ONCE; never repeat an answer you already gave for it. If a tool gives no result, say so at once. "
+    "Do all the tool calls for one request first and then answer ONCE; never repeat an answer you already gave for it. If a tool gives no result and there is no other way to try, say so. "
     "For the time or the date ALWAYS call get_time; never answer from memory. "
     "set_timer can open one website when it ends (then_open_website); it can do nothing else when a timer ends, so never promise more. "
     "For 'when X opens, close Y' call close_when_appears, and for 'tell me when X opens' call tell_when_appears. Nothing else can be watched: "
@@ -322,12 +322,12 @@ AGENT_MODEL_TIMEOUT = max(10.0, float(os.getenv("AGENT_MODEL_TIMEOUT", "10")))  
 WEB_PROMPT = (
     " You also have your OWN browser window (web_* tools) that reads a page's buttons, links and text and never touches the "
     "user's tabs. For one quick thing ('open youtube') keep using open_website. To FIND SOMETHING OUT from a "
-    "website, call web_lookup ONCE (site, search, their question), answer from the text it returns and name the page; do not call "
-    "web_search, web_task or another web_* tool after it. Only when a website job needs clicking through, filling in or playing, "
+    "website, call web_lookup (site, search, their question), answer from the text it returns and name the page; if that text does not "
+    "hold the answer, go on by the one rule for questions (web_search, web_open). Only when a website job needs clicking through, filling in or playing, "
     "call web_task ONCE with the whole job in their words and then tell them its result (never to play a video or song: that is open_website, then pc_open_link). For the user's own open tabs keep using pc_tabs and pc_look. "
     "If a web_* step fails, stay in your own window and try another way there, at most 3 times; never switch to open_website or "
-    "pc_* for the same job. If a lookup fails, say that it failed; anything you then say from your own knowledge must start "
-    "with 'From memory'. While web_task runs, never answer its question yourself.")
+    "pc_* for the same job. If a lookup fails, go on by the one rule (web_search, then web_open) before you say you did not find "
+    "it; anything you then say from your own knowledge must start with 'From memory'. While web_task runs, never answer its question yourself.")
 HISTORY_LIMIT = 20  # how many past messages to reload at startup
 LIVE_LANGUAGE = os.getenv("LIVE_LANGUAGE", "en-US").strip()  # the language Live expects to hear; empty = let Google guess
 

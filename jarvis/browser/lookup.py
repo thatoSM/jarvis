@@ -244,7 +244,7 @@ def read_site(host: str, search: str, by: float):
 @tools.browser_tool
 def web_lookup(site: str, search: str = "", question: str = "") -> str:
     """Find something out from a website: it opens the site, searches, opens the best result and returns the matching text and
-    table rows with the page's address. Call it ONCE, then answer from that text in one or two sentences and name the page.
+    table rows with the page's address. Answer from that text in one or two sentences and name the page; if the answer is not in it, web_search or web_open a result.
     Use this, not web_task, whenever nothing has to be clicked through or filled in.
 
     Args:
@@ -266,10 +266,10 @@ def web_lookup(site: str, search: str = "", question: str = "") -> str:
     except Exception:
         if time.monotonic() < by - 0.2:
             raise
-        return res.failed(f"{name} did not load within {READ_SECONDS:.0f} seconds. Say that now, in one sentence; do not try another way.",
+        return res.failed(f"{name} did not load within {READ_SECONDS:.0f} seconds. Try web_search once instead; if that has no answer either, say so.",
                           "timeout", "the page", f"{name} is too slow right now, so I did not get the answer. Ask me again in a moment.")
     if page is None:
-        return res.failed(f"I could not read {host}: {problem}. Do not try another way; tell the user.", "not_found", "the page",
+        return res.failed(f"I could not read {host}: {problem}. Try web_search once instead; if that has no answer either, say so.", "not_found", "the page",
                           f"I could not read {name}.")
     title = re.split(r"\s+[|–—]\s+|\s+-\s+", page["title"].strip())[0] or host
     ranked = rank(question, search, page["rows"], page["lines"])
