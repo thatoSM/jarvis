@@ -135,20 +135,58 @@ function paint(f){feed_=f;calm=still||!!f.calm;paused=!!f.paused;hud.classList.t
  labels(f);setAnswer(f.answer||'');steps(f);research(f.research);news(f.news||[]);reminders(f.reminders||[]);quietly(f.quiet||'');system(f);camera(f.camera);
  if(!reactor)hud.dataset.s=state}
 
-// ---------- the Earth (HoloLab Earth Watch's globe picture, drawn here without React) ----------
-let earth=null;
-function buildEarth(){if(earth||!window.THREE)return;try{
- const R=new THREE.WebGLRenderer({canvas:$('earth'),antialias:true,alpha:true,powerPreference:'low-power'}),sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,.1,10);cam.position.z=4.5;
- R.setPixelRatio(Math.min(devicePixelRatio,1.5));
- const map=new THREE.TextureLoader().load('/*EARTH*/',()=>earth&&earth.draw(0)),ball=new THREE.Mesh(new THREE.SphereGeometry(1,48,32),new THREE.MeshBasicMaterial({map,color:0x7fc8ff}));
- const air=new THREE.Mesh(new THREE.SphereGeometry(1.07,48,32),new THREE.MeshBasicMaterial({color:0x5fe0ff,transparent:true,opacity:.16,side:THREE.BackSide}));
- const wire=new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(1.012,24,16)),new THREE.LineBasicMaterial({color:0x5fe0ff,transparent:true,opacity:.09}));
- const ring=(r,o)=>new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:97},(_,i)=>new THREE.Vector3(Math.cos(i/96*6.2832)*r,0,Math.sin(i/96*6.2832)*r))),new THREE.LineBasicMaterial({color:0x5fe0ff,transparent:true,opacity:o}));
- const tilt=new THREE.Group();tilt.rotation.z=.4;ball.add(wire);tilt.add(ball);const orbits=[ring(1.28,.45),ring(1.4,.22)];orbits[0].rotation.set(.5,0,.25);orbits[1].rotation.set(-.32,0,-.5);
- const sats=orbits.map((o,i)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.028,8,8),new THREE.MeshBasicMaterial({color:0xffffff}));o.add(m);return m});
- sc.add(tilt,air,...orbits);ball.rotation.y=-2;let t=0,size=0;
- earth={draw(dt){const w=$('earth').clientWidth;if(!w)return;if(w!==size){size=w;R.setSize(w,w,false)}t+=dt;ball.rotation.y+=dt*(calm?.02:.07);
-  sats.forEach((m,i)=>{const r=i?1.4:1.28,a=t*(i?-.5:.7)+i*2;m.position.set(Math.cos(a)*r,0,Math.sin(a)*r)});R.render(sc,cam)}};earth.draw(0);
+// ---------- the Earth (HoloLab Earth Watch's look: real sunlight on the day, night and cloud pictures), drawn without React ----------
+const EARTH_VERT='varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}';
+const EARTH_FRAG=`uniform sampler2D day,night,brc,wat;uniform vec3 sun,eye;varying vec2 vUv;varying vec3 vP;
+vec3 film(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+void main(){
+ vec3 N=normalize(vP),V=normalize(eye-vP),E=normalize(cross(vec3(0,1,0),N)),No=cross(N,E);
+ vec2 px=vec2(1./2048.,1./1024.);
+ float hx=texture2D(brc,vUv+vec2(px.x,0)).r-texture2D(brc,vUv-vec2(px.x,0)).r,hy=texture2D(brc,vUv+vec2(0,px.y)).r-texture2D(brc,vUv-vec2(0,px.y)).r;
+ vec3 d=lin(texture2D(day,vUv).rgb);
+ float sea=smoothstep(.35,.65,texture2D(wat,vUv).r)*(1.-smoothstep(.45,.7,d.r));
+ vec3 n=normalize(N-(E*hx+No*hy)*2.6*(1.-sea));
+ float g=dot(N,sun),dl=max(dot(n,sun),0.),term=smoothstep(-.12,.16,g);
+ vec3 tan_=normalize(sun-N*g);
+ vec2 so=vec2(dot(tan_,E)/max(.25,cos(asin(clamp(N.y,-1.,1.)))),dot(tan_,No))*.0022;
+ float cl=smoothstep(.22,.95,texture2D(brc,vUv).b),sh=smoothstep(.22,.95,texture2D(brc,vUv+so).b);
+ vec3 land=pow(d,vec3(1.05))*vec3(1.08,1.02,.94);
+ vec3 al=mix(land,mix(vec3(.006,.022,.062),vec3(.012,.085,.13),smoothstep(.10,.45,d.g)),sea);
+ vec3 warm=mix(vec3(1.,.42,.18),vec3(1.,.97,.92),smoothstep(0.,.35,g));
+ vec3 c=al*dl*warm*2.5*(1.-.62*sh)*term+al*.03*term;
+ float nh=max(dot(N,normalize(sun+V)),0.),fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);
+ c+=sea*warm*(pow(nh,14.)*.055+pow(nh,60.)*.10)*term*(1.-cl);
+ c+=sea*vec3(.10,.22,.45)*fr*term*.6;
+ c=mix(c,warm*(max(g,0.)*2.05+.03)*(.72+.28*cl)*term,cl*.93);
+ c+=pow(lin(texture2D(night,vUv).rgb),vec3(1.35))*vec3(1.5,1.02,.55)*2.6*(1.-smoothstep(-.16,.03,g))*(1.-.75*cl);
+ float rim=pow(1.-max(dot(N,V),0.),2.6);
+ c=mix(c,vec3(.17,.42,1.)*1.15*smoothstep(-.18,.35,g),rim*.55*smoothstep(-.25,.1,g));
+ gl_FragColor=vec4(pow(film(c),vec3(1./2.2)),1.);}`;
+const EARTH_AIR=`uniform vec3 sun,eye;varying vec3 vP;varying vec2 vUv;
+void main(){vec3 D=normalize(vP-eye);float h=max(length(cross(eye,D))-1.,0.),g=dot(normalize(eye-D*dot(eye,D)),sun);
+ float a=(exp(-h/.0095)*.95+exp(-h/.024)*.12)*smoothstep(-.28,.32,g)*(1.-smoothstep(.06,.11,h));
+ gl_FragColor=vec4(pow(mix(vec3(1.,.38,.12),vec3(.22,.50,1.),smoothstep(-.12,.28,g))*a*1.25,vec3(1./1.6)),1.);}`;
+// where the sun stands overhead (Astronomical Almanac, low precision), as a direction from the Earth's centre
+const onGlobe=(lat,lon)=>{const a=lat*Math.PI/180,o=lon*Math.PI/180;return[Math.cos(a)*Math.cos(o),Math.sin(a),-Math.cos(a)*Math.sin(o)]};
+function sunDirection(ms){const D=Math.PI/180,n=ms/86400000+2440587.5-2451545,L=(280.46+.9856474*n)%360,g=((357.528+.9856003*n)%360)*D,
+ l=(L+1.915*Math.sin(g)+.02*Math.sin(2*g))*D,e=(23.439-4e-7*n)*D,ra=Math.atan2(Math.cos(e)*Math.sin(l),Math.cos(l))/D,dec=Math.asin(Math.sin(e)*Math.sin(l))/D;
+ return onGlobe(dec,ra-(280.46061837+360.98564736629*n)%360)}
+
+let earth=null,earthAsked=false;
+async function buildEarth(){if(earth||earthAsked||!window.THREE)return;earthAsked=true;try{
+ const maps=await api().earth_maps(),load=new THREE.TextureLoader();if(!maps||!maps.day){earthAsked=false;return}
+ const tex={};await Promise.all(['day','night','brc','wat'].map(k=>new Promise((ok,no)=>{tex[k]=load.load(maps[k],ok,undefined,no)})));
+ const R=new THREE.WebGLRenderer({canvas:$('earth'),antialias:true,powerPreference:'low-power'}),sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,.1,10);
+ R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setClearColor(0x101214);  // the panel's own colour
+ for(const t of Object.values(tex)){t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.wrapS=THREE.RepeatWrapping}
+ const u={sun:{value:new THREE.Vector3()},eye:{value:cam.position}};for(const k in tex)u[k]={value:tex[k]};
+ sc.add(new THREE.Mesh(new THREE.SphereGeometry(1,96,64),new THREE.ShaderMaterial({vertexShader:EARTH_VERT,fragmentShader:EARTH_FRAG,uniforms:u})),
+  new THREE.Mesh(new THREE.SphereGeometry(1.14,64,48),new THREE.ShaderMaterial({vertexShader:EARTH_VERT,fragmentShader:EARTH_AIR,uniforms:u,transparent:true,side:THREE.BackSide,depthWrite:false,blending:THREE.AdditiveBlending})));
+ // the Earth keeps still so the sunlight stays true; you are what goes round it, starting over Africa
+ let lon=25,size=0;
+ earth={draw(dt){const w=$('earth').clientWidth;if(!w)return;if(w!==size){size=w;R.setSize(w,w,false)}lon+=Math.min(dt,.5)*(calm?1:4);  // the first picture after a long rest must not jump
+  u.sun.value.set(...sunDirection(clockNow()));cam.position.set(...onGlobe(8,lon)).multiplyScalar(4.4);cam.lookAt(0,0,0);R.render(sc,cam)}};earth.draw(0);
 }catch(e){console.error(e)}}
 const globe=()=>api().set_earth(!feed_.earth);
 const cameraButton=()=>api().camera(!(feed_.camera&&feed_.camera.on)).then(t=>{if(t)setAnswer(t)});
