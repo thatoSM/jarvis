@@ -292,6 +292,9 @@ def _only_my_name(words: str) -> bool:
                                   for name in ("jarvis", identity.name().lower()))
 
 
+_ENDS_A_JOB = request.FINAL_REFUSALS | {"page_order", "secret", "safety_rule", "cancelled", "paused", "only_look", "game"}
+
+
 def _foreign(text: str) -> bool:
     """Letters from another alphabet than yours (Japanese, Arabic, Cyrillic...)."""
     return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in text or "")
@@ -2951,7 +2954,8 @@ class LiveSession:
         req = convo.request
         return not (req is None or not req.calls or req.stopped or req.over or request.no_stands() or convo.tools_active or confirm.is_asking()
                     or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
-                    or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
+                    # only your "no", a password or payment step and the safety refusals end a job; others say: another way
+                    or any(res.of(r).status == res.REFUSED and res.of(r).reason in _ENDS_A_JOB for _n, r in req.results)
                     # WHY: something was pressed and no result seen; "nothing was done" would be wrong and invites a second press
                     or any(n in _PRESSES and res.of(r).reason == "no_change" for n, r in req.results)
                     or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words))

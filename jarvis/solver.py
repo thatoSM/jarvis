@@ -35,7 +35,8 @@ NO_PICTURE = "I could not see that, sorry."
 
 PLAN = """Split the user's sentence into goals: what must be true at the end, in order. Every action word and every "then" part is its own goal.
 Reply with JSON only: {{"goals": [{{"part": "<the user's exact words for this goal>", "proof": {{...}}}}], "skip": ["<exact words that ask for nothing>"]}}
-Every word of the sentence is in exactly one "part" or one "skip". A "skip" is at most 3 words.
+Every action asked for has a goal. A remark or an explanation asks for nothing: it gets no goal. A correction ("no, make it Tuesday")
+replaces what it corrects. Earlier words, only for what "it" or "that" means: {before}
 proof is one of:
  {{"kind": "open", "name": "<window title>"}}   a window is open
  {{"kind": "gone", "name": "<the window or app to close, as the user called it>"}}   it is closed
@@ -77,12 +78,23 @@ def _words(text) -> Counter:
     return Counter(re.findall(r"\w+", str(text).lower()))
 
 
-def _covers(plan, words: str) -> bool:
-    goals, skip = plan.get("goals") or [], plan.get("skip") or []
-    if not goals or any(len(_words(s)) > 3 for s in skip):
+# verbs that ask for something to be done: each one you said must be in some goal. "wait" and "make" are left out, because
+# "no wait, make it Tuesday" is a correction and not two more jobs
+_ASKED = {"open", "close", "type", "write", "press", "click", "play", "search", "delete", "send", "save", "put"}
+_SMALL = {"the", "a", "an", "it", "to", "and", "then", "in", "on", "of", "that", "this", "button", "please"}
+
+
+def _covers(plan, words: str, before: str = "") -> bool:
+    """Every planned action comes from something you asked for, and no action you asked for is left without a goal. The other
+    words (an explanation, a remark) need no goal: counting them all made planning fail on a long sentence (2 January)."""
+    goals = plan.get("goals") or []
+    if not goals:
         return False
-    used = sum((_words(g.get("part", "")) for g in goals), Counter())
-    return used + sum((_words(s) for s in skip), Counter()) == _words(words)
+    said = set(_words(words)) | set(_words(before))
+    parts = [set(_words(g.get("part", ""))) for g in goals]
+    if any(not part or part - said - _SMALL for part in parts):
+        return False
+    return not (set(_words(words)) & _ASKED) - set().union(*parts)
 
 
 def _json(text: str) -> dict:
@@ -95,7 +107,7 @@ def _json(text: str) -> dict:
 
 
 _CLOSES = re.compile(r"\b(close|exit|quit)\b", re.I)
-_ON_A_WINDOW = ("pc_use", "pc_press", "pc_type_window", "pc_close_tab", "pc_scroll")
+_ON_A_WINDOW = ("pc_use", "pc_press", "pc_type_window", "pc_close_tab")  # scrolling and looking are free everywhere
 
 
 def _tokens(text) -> set:
@@ -173,10 +185,25 @@ def ask(prompt: str) -> str:
     raise RuntimeError(f"no free model answered: {str(last)[:120]}")
 
 
+_RECENT_SECONDS = 120.0
+_recent = (float("-inf"), set())  # when the job before ended, and the windows it worked in
+
+
+def forget() -> None:
+    global _recent
+    _recent = (float("-inf"), set())
+
+
+def _holders(control: str) -> list:
+    from .tools import pc
+    return pc.windows_with(control)
+
+
 class Job:
     """One request worked to the end. `run(name, args)` runs a tool; `look(window)` gives (front title, window titles, text)."""
 
-    def __init__(self, req, words: str, run, look, model=ask, gone_quiet=lambda: False, clock=time.monotonic):
+    def __init__(self, req, words: str, run, look, model=ask, gone_quiet=lambda: False, clock=time.monotonic, *, holders=_holders):
+        self.holders = holders
         self.req, self.words, self.run, self.look, self.model = req, words.strip(), run, look, model
         self.cancelled, self.clock, self.job = gone_quiet, clock, is_job(words)
         self.started, self.calls = clock(), 0
@@ -193,6 +220,8 @@ class Job:
         self.said, self.fast = _tokens(req.own_words() + " " + self.words), list(req.acts)
         ok = [(n, a) for n, a, r in self.fast if r.status in (res.OK, res.UNCONFIRMED)]
         self.worked = {str(a[k]) for n, a in ok if not _closing(n, a) for k in ("app_name", "window", "target") if a.get(k)}
+        from .tools.apps import RELATED_WINDOWS  # a game's launcher has another name than the game
+        self.worked |= {w for name in list(self.worked) for w in RELATED_WINDOWS.get(name.strip().lower(), ())}
         self.shut = [str(a.get("target") or a.get("title_contains") or "") for n, a in ok if _closing(n, a)]
         self.shut = [re.sub(r"(?i)\.exe$", "", s) for s in self.shut if s]
         self.titles, self.front, self.home, self.goal = [], "", None, None
@@ -278,6 +307,17 @@ class Job:
         if not hit or not all(hit):
             return res.refused("No open window has that name. Nothing was pressed.", "own_window", "")
         closing = _closing(name, args)
+        if name == "pc_use" and not closing and not str(args.get("text", "")).strip():  # only a press: judged by its effect
+            if time.monotonic() - _recent[0] < _RECENT_SECONDS and all(any(_matches(w, t) for w in _recent[1]) for t in hit):
+                return None  # the job just before, which you are still talking about
+            wanted = _tokens(args.get("control", ""))
+            if wanted and wanted <= self.said and not all(self.grounded(t) for t in hit):
+                having = self.holders(str(args.get("control", "")))
+                if len(having) > 1:
+                    return res.refused(f"{args.get('control')} is in {' and '.join(having[:3])}: ask the user which one. Nothing was pressed.",
+                                       "own_window", "")
+                if len(having) == 1 and all(_matches(having[0], t) or _matches(t, having[0]) for t in hit):
+                    return None
         if not all(self.grounded(t) or not closing and t == self.home for t in hit):
             return res.refused("Not theirs to touch: the user's words do not name that window and this request did not open it. "
                                "Nothing was pressed.", "own_window", "")
@@ -301,6 +341,12 @@ class Job:
                 return res.refused(f"Type into the window this request opened, {new[0]}.", "own_window", "")
         return None
 
+    def remember(self) -> None:
+        """The windows of this job, for the press you ask for right after it."""
+        global _recent
+        if self.worked:
+            _recent = (time.monotonic(), set(self.worked))
+
     def wait(self, seconds: float) -> str:
         """A wait is a goal of its own: proven by the time that has passed, counted by the clock and never by the model."""
         began = self.clock()
@@ -316,15 +362,15 @@ class Job:
         if not self.job:  # one goal: the answer
             self.goals = [{"part": self.words, "proof": {"kind": "answer"}}]
             return True
-        prompt = PLAN.format(name=config.USER_NAME, words=json.dumps(self.words), windows=titles[:20])
+        prompt = PLAN.format(name=config.USER_NAME, words=json.dumps(self.words), windows=titles[:20], before=json.dumps(self.req.before))
         for _again in range(2):
             plan = self.think(prompt)
             if self.stopped():
                 return False
-            if _covers(plan, self.words):
+            if _covers(plan, self.words, self.req.before):
                 self.goals = [g for g in plan["goals"] if isinstance(g.get("proof"), dict)]
                 return len(self.goals) == len(plan["goals"])
-            prompt += "\nThat left words out or added words. Use every word of the sentence exactly once."
+            prompt += "\nAn action the user asked for has no goal, or a goal asks for something they did not say."
         return False
 
     def proof(self, goal, titles, screen: str = ""):
@@ -395,6 +441,7 @@ class Job:
             line = " ".join([*self.proven, line])
         finally:
             self.req.guard = None
+            self.remember()
         self._write(line)
         return "" if self.stopped() else line
 
