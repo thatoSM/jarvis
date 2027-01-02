@@ -3,6 +3,7 @@
 It runs only where the fast way failed or was not proven (live._try_another), and only with SOLVER=1.
 It knows no app, site or job. The tools it calls keep every yes/no and refusal. What it says at the end is written here
 from what was proven, never from the model's own "done"."""
+import contextvars
 import json
 import re
 import threading
@@ -33,7 +34,8 @@ ACTIONS = {
 }
 _WEB = ("web_search", "web_open", "web_lookup")  # reading the web: allowed for a question, and enough to answer from
 FIND_OUT = (" If the answer is not on this PC, web_search it; if the snippets do not hold it, web_open the best result; if that fails, "
-            "try other words once (a name may be misheard). Name the source, or give_up. Never answer from a guess.")
+            "try other words once (a name may be misheard). A length, date or other figure is in the page's info box: web_lookup reads its rows. "
+            "Name the source, or give_up. Never answer from a guess.")
 _AGAIN_IS_FINE = ("pc_scroll", "pc_wait_for")  # repeating these presses nothing
 NOT_UNDERSTOOD = "I did not catch every part of that. Can you say it again, one thing at a time?"
 BUSY = "Google was busy, so I could not do it."
@@ -170,6 +172,7 @@ def ask_groq(prompt: str) -> str:
 
 
 RETRY_503 = 2.5
+LOOK_SECONDS = 20.0
 GROQ_CHARS = 9000  # Groq's free limit counts per minute: the screen's text is cut to fit
 
 
@@ -301,7 +304,22 @@ class Job:
         return _json(text)
 
     def see(self, window: str = ""):
-        front, titles, text = self.look(window)
+        out = []
+
+        def work():
+            try:
+                out.append((self.look(window), None))
+            except Exception as err:
+                out.append((None, err))
+        # WHY a thread: a hung window can hold Windows' own listing of its controls for ever, and "stop" must still work
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True, name="solver-look")
+        thread.start()
+        end = time.monotonic() + LOOK_SECONDS
+        while thread.is_alive() and time.monotonic() < end and not self.stopped():
+            thread.join(0.05)
+        if out and out[0][1] is not None:
+            raise out[0][1]
+        front, titles, text = out[0][0] if out else (self.front, self.titles, res.failed("The screen could not be read in time.", "no_screen"))
         self.front, self.titles = front, titles
         if self.home is None:
             self.home = front  # what you were looking at when the job began
@@ -566,6 +584,8 @@ class Job:
         if left:
             why = ", because you said no" if self.req.over is not None and self.req.over.reason == "user_no" else ""
             said += f" Still open: {closeothers.short(left)}{why}."
+            if self.holders("Don't save") or self.holders("Don\u2019t save"):  # its own question is part of this job
+                said += " One is asking whether to save: say save, or don't save."
         if kept:
             said += f" I left {closeothers.short(kept)} open, as you asked."
         return not left, said
