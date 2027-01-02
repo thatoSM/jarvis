@@ -53,5 +53,27 @@ class Search(ts.Base):
         self.assertEqual(said, "I searched and did not find it.")
 
 
+
+class NoContradictions(unittest.TestCase):
+    def test_no_standing_line_forbids_the_one_rule(self):
+        from jarvis.browser import lookup
+        texts = (config.WEB_PROMPT, config.PC_PROMPT, lookup.web_lookup.__doc__)
+        for forbidden in ("do not call web_search", "ONCE (site", "If a tool gives no result, say so at once", "Call it ONCE"):
+            self.assertFalse([t[:40] for t in texts if forbidden in t], forbidden)
+
+    def test_a_search_after_a_lookup_without_the_answer_is_not_swallowed(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from jarvis import live, request
+        words = "look up the Vaal River on Wikipedia and tell me how long it is"
+        session = SimpleNamespace(tools={"web_lookup": None}, _history=[])
+        req = request.Request(words)
+        req.record("web_lookup", {"site": "wikipedia"}, res.ok("A river.", "the page"))
+        with mock.patch.object(live.features, "on", lambda name: True):
+            for name in ("web_search", "web_open"):
+                call = SimpleNamespace(name=name, args={}, id="1")
+                self.assertEqual(live.LiveSession._route(session, req, call).name, name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3541,6 +3541,8 @@ class LiveSession:
         if (fc.name in (*steps, "web_task", "web_search") and "web_lookup" in self.tools and features.on("agent")
                 and (found := web_lookup.lookup_job(req.words))):  # only reading: one plain lookup, no agent
             if any(name == "web_lookup" for name, _result in req.results):
+                if fc.name in ("web_search", "web_open"):
+                    return fc  # the page did not hold the answer: he may search on (the one rule for questions)
                 return SimpleNamespace(name="web_task_done", args={}, id=fc.id)
             print(f"(live: only a lookup: web_lookup instead of {fc.name})")
             return SimpleNamespace(name="web_lookup", args={"site": found[0], "search": found[1], "question": req.words}, id=fc.id)
