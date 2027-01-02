@@ -513,11 +513,16 @@ class Job:
             wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
             if self.check:
                 kind = goal["proof"].get("kind")
-                if self.arrived and kind != "gone":
+                owed = self.job and kind in ("answer", "unchecked")  # something to say: a look alone cannot settle it
+                if self.arrived and kind != "gone" and not owed:
                     continue
                 front, titles, screen = self.see(str(goal["proof"].get("window", "")) or wanted)
-                if kind not in ("gone", "open", "shows", "page") or self.proof(goal, titles, screen) is not None \
-                        or self.closed_later(goal, number, titles) or kind == "gone" and not self.windows(wanted, titles):
+                if kind == "unchecked" and owed and any(r.status in (res.OK, res.UNCONFIRMED)
+                                                        for n, _a, r in self.fast if n not in request.LOOKS):
+                    self.proven.append(f"I did this, but could not confirm it: {goal['part'].strip(' .,')}.")
+                    continue
+                if not owed and (kind not in ("gone", "open", "shows", "page") or self.proof(goal, titles, screen) is not None
+                                 or self.closed_later(goal, number, titles) or kind == "gone" and not self.windows(wanted, titles)):
                     continue  # met, or nothing a look can judge: nothing is said or pressed for it
             elif wanted and not self.windows(wanted, self.see()[1]) and not self.windows(wanted, self.seen) \
                     and not self.closed_earlier(goal):
