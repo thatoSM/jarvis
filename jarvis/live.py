@@ -12,6 +12,7 @@ Privacy: the mic audio of a conversation goes to Google. On the free tier Google
 (see README). The wake word itself is still detected locally: nothing is streamed while he is idle."""
 import asyncio
 import concurrent.futures
+import difflib
 from collections import deque
 import json
 import queue
@@ -79,6 +80,7 @@ SILENT_RECONNECTS = 2  # per conversation
 ERROR_RECONNECTS = 3
 BATCH_SETTLE = 0.12  # seconds to wait for more tool calls of the same request before handing the results back together
 ACK_SECONDS = 1.6  # "On it." while the tools run: this much of his voice, once
+CUE_AFTER, CUE_LATEST = 0.7, 3.0  # the "heard you" tick comes within a second of your last word, or not at all
 ACK_AFTER = 1.5  # an answer not started this long after your words, with a job running: the saved "On it."
 ACK_QUIET = 1.2  # you asked for a lookup and have been quiet this long: no need to wait for the tool call
 # these always take longer than ACK_AFTER: "On it." as soon as they are called
@@ -271,6 +273,25 @@ def _in_front() -> str:
     return f"\nThe window in front when the user woke you: {chesspage.without_board(title)[:120]!r}. 'This', 'here' and 'the page' mean that."
 
 
+_ONE_OPEN = re.compile(r"^\W*(?:(?:hey )?jarvis\W+)?(?:(?:please|can you|could you) )*open (?:up )?(?!.*(?:\b(?:and|then|after|it|that|this|new)\b|[,;]))"
+                       r"[\w '+-]{2,40}?(?: for me| please)*\W*$", re.I)
+
+
+def _one_proven_step(req) -> str:
+    """The line for "open X" once the one thing it took is proven in code, else ""."""
+    if len(req.results) != 1 or req.spoken or not _ONE_OPEN.match(req.words):
+        return ""
+    name, result = req.results[0]
+    return result.say if name in ("open_app", "open_website") and result.status == res.OK and result.checked else ""
+
+
+def _only_my_name(words: str) -> bool:
+    """One lone word that sounds like his name ("Avis"): he is being called, not told to do anything."""
+    said = re.findall(r"[a-z]+", (words or "").lower())
+    return len(said) == 1 and any(difflib.SequenceMatcher(None, said[0], name).ratio() >= 0.75
+                                  for name in ("jarvis", identity.name().lower()))
+
+
 def _foreign(text: str) -> bool:
     """Letters from another alphabet than yours (Japanese, Arabic, Cyrillic...)."""
     return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in text or "")
@@ -441,6 +462,7 @@ class _Convo:
     def __init__(self, clock):
         self.start = clock()
         self.user_text, self.model_text = "", ""
+        self.cued_turn = -1  # the turn that has had its "heard you" tick
         self.own_words_at = float("-inf")  # when this PC's words last stood in for Google's
         self.answer_again = ""  # Google's second copy of your "no" to a question, as far as it has come
         self.cut_by_google = self.generated = self.finished_for_you = False
@@ -1252,6 +1274,7 @@ class LiveSession:
                 convo.gate.due(now)
                 self._start_early(convo, now, say)
                 self._hold_due(convo, player, now, say)
+                self._heard_you(convo, player, now)
                 self._flush_waiting(convo, player, say)
                 if convo.pc_hold and not self._maybe_pc(convo):
                     self._release(player, convo, say)
@@ -2613,6 +2636,19 @@ class LiveSession:
                 return
         self._say_on_it(convo, player, say)
 
+    def _heard_you(self, convo, player, now):
+        """Not answered shortly after you finished: one soft tick, so you know he heard you."""
+        if convo.cued_turn == convo.turn_no or not convo.user_text.strip() or convo.answer.started is not None:
+            return
+        waited = now - max(convo.last_voice_at, convo.last_user_text_at or float("-inf"))
+        if not CUE_AFTER <= waited <= CUE_LATEST:
+            return
+        if (player.busy() or self._reading or self._local_talking or convo.acked_clip or confirm.is_asking() or stopflag.is_stopped()
+                or convo.local_handled or convo.ending or quiet.muted()):
+            return
+        convo.cued_turn = convo.turn_no
+        self.soft_cue()
+
     def _say_on_it(self, convo, player, say):
         """Once per request, and only into silence: it never cuts into an answer or stands in for one."""
         if (not self.ack_clip or convo.acked_clip or convo.claimed or convo.local_handled or convo.ending
@@ -3120,7 +3156,11 @@ class LiveSession:
             line = await work
         finally:
             convo.answering_here = False
-        return "" if req.stopped or convo.request is not req else line
+        if req.stopped or convo.request is not req:
+            return ""
+        if not line and not req.spoken:  # every request ends with one spoken line
+            line = req.outcome() or "Done."
+        return line
 
     async def _answer_here(self, convo, say):
         """Google read a page's text and said nothing: it is not asked again. Ollama answers from the same text, or the best
@@ -3477,7 +3517,12 @@ class LiveSession:
             print(f"(live: could not hand the tool result back: {describe(err)})")
         if any(name not in REPEATABLE for name in convo.acting):
             convo.answered = True
-        if not req.stopped:
+        if config.SOLVER and not req.stopped and (line := _one_proven_step(req)):
+            # WHY at once: Google took 4-9 s to say what the tool had already proven, and the solver looked again before that
+            req.judged = True
+            print(f"(live: one step, proven: said at once: {line})")
+            self._have_said(convo, line)
+        elif not req.stopped:
             page = web_lookup.in_request(req) is not None  # its text is here: after this the PC starts on the answer too, and the first one is heard
             convo.answer_due = self.clock() + min(self.no_answer_seconds, 2.0 if page else self.no_answer_seconds)  # every tool result is owed one spoken answer, reads too
 
@@ -3613,6 +3658,9 @@ class LiveSession:
         fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
             return res.failed(f"There is no tool called {name}.", "no_tool", say="I cannot do that.")
+        if name not in request.LOOKS and name != conversation.NAME and _only_my_name(req.words):
+            req.final = True
+            return res.refused("Nothing was done: that was only your name, so the user is calling you. Say nothing and wait.", "only_look", "")
         if why := self._question_only(name, req):
             return why
         if name in NAMED_TOOLS:
