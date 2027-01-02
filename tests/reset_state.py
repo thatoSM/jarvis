@@ -7,6 +7,8 @@ import unittest
 def reset():
     # WHY sys.modules: only what a test has already imported is touched, so this never changes what gets imported, or when
     loaded = sys.modules.get
+    if config := loaded("jarvis.config"):
+        config.SOLVER = False  # the tests of the path without the solver; the solver's own tests switch it on
     if confirm := loaded("jarvis.confirm"):
         confirm._current = confirm.request.Request()
         confirm._asking, confirm._no_reason, confirm._correction, confirm._second_opinion, confirm._waited = False, None, None, None, 0.0

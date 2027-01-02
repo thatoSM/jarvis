@@ -400,8 +400,15 @@ class Models(unittest.TestCase):
     def test_flash_lite_is_the_model(self):
         self.assertEqual(config.SOLVER_MODELS[0], "gemini-3.5-flash-lite")
 
-    def test_it_is_off_unless_set(self):
-        self.assertFalse(config.SOLVER)
+    def test_it_is_on_unless_switched_off(self):
+        import os
+        import subprocess
+        import sys
+        ask = [sys.executable, "-c", "from jarvis import config; print(config.SOLVER)"]
+        env = {k: v for k, v in os.environ.items() if k != "SOLVER"}
+        for extra, expected in (({}, "True"), ({"SOLVER": "0"}, "False")):
+            out = subprocess.run(ask, cwd=config.ROOT, env=env | extra, capture_output=True, text=True, timeout=60).stdout
+            self.assertEqual(out.split()[-1], expected)
 
 
 class InTheLiveConversation(race.Race):
