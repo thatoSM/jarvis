@@ -211,6 +211,23 @@ def _still_there(sentence: str) -> str:
     return ""
 
 
+_IS_OPEN = re.compile(r"\b(?:is|are)\s+(?:now\s+)?(?:open|running|up)\b|\bopened\b", re.I)
+
+
+def _not_installed(req) -> set:
+    """The apps this request tried to open and could not, with no later try that did."""
+    missing = set()
+    calls, results = getattr(req, "calls", None), getattr(req, "results", None)
+    if not isinstance(calls, list) or not isinstance(results, list):
+        return missing
+    for call, (_n, result) in zip(calls, results):
+        if call[0] == "open_app":
+            app = str((call[1] or {}).get("app_name") or (call[1] or {}).get("name") or "").strip().lower()
+            if app:
+                missing.add(app) if result.status == "failed" else missing.discard(app)
+    return missing
+
+
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
@@ -219,7 +236,11 @@ def unproven(req, text: str, words: str = "") -> str:
         done.add(name) if status == "ok" else done.discard(name)
     here = {name for name, status in acts if status == "ok"}
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
+    missing = _not_installed(req)
     for sentence in _SENTENCES.split((text or "").strip()):
+        if (any(app in sentence.lower() for app in missing) and _IS_OPEN.search(sentence) and not _NOT.search(sentence)
+                and not re.search(r"\b(web ?site|site|page|browser)\b", sentence, re.I)):
+            return "act"  # 2 January: the app was not there, its website was opened, and he said the app was open
         if _later(sentence, here):
             return "later"
         if not config.SOLVER and (app := _still_there(sentence)):  # solver on: its fresh look judges "closed"

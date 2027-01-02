@@ -366,7 +366,9 @@ class Job:
         except Exception as err:
             print(f"(solver: {type(err).__name__}: {str(err)[:150]})")
             line = BUSY if agent._unusable(err) or agent._slow(err) or "no free model" in str(err) else "I could not do that."
-            shown = [res.of(r).say for n, r in self.req.results if n not in request.LOOKS and not res.bad(res.of(r))]
+            ran = [res.of(r) for n, r in self.req.results if n not in request.LOOKS]
+            # only the newest action: an older "Opened ..." may have been undone by what failed after it
+            shown = [ran[-1].say] if ran and not res.bad(ran[-1]) else []
             shown = ["" if line == res.ok("", "").say else line for line in shown]  # a bare "Done." shows nothing
             if shown:  # something was done: say what the tools showed, and never call what is not known a failure
                 line = f"I could not check the rest. {'' if self.proven else shown[-1]}".strip()

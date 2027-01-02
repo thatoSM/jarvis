@@ -2406,6 +2406,12 @@ class LiveSession:
                 if convo.held_since is None:
                     convo.held_since = self.clock()
             elif mode == "play":
+                # the rest of an agreed answer may only add to it: the same sentence again is a second answer
+                if (getattr(convo.request, "agreed", False) and convo.model_text.rstrip().endswith((".", "!", "?"))
+                        and len(text.split()) >= 3 and convo.request.already_said(text)):
+                    say(f"(live: not saying that again: {text.strip()[:60]!r})")
+                    convo.cut_claim = True
+                    return
                 pattern = _PLAN if convo.request is not None else _TOOL_NAMES
                 unproven = claims_check.unproven(convo.request, convo.model_text + text, convo.user_text)
                 if unproven and self._block_claim(player, convo, say, unproven):
@@ -2435,6 +2441,12 @@ class LiveSession:
                         convo.acked = True  # a plan instead of "On it.": no more talk until the result
                     else:
                         convo.drop_audio = True
+                if conversation.NAME in convo.model_text + text:  # its own switch is never said, nor written down
+                    player.clear()
+                    ends = list(re.finditer(r"[.!?](?=\s|$)", convo.model_text))
+                    convo.model_text = convo.model_text[:ends[-1].end()] if ends else ""
+                    convo.cut_claim = True
+                    return
                 convo.model_text += text
                 convo.answer.text = convo.model_text
                 convo.plain_due = None  # the reply we asked for is here

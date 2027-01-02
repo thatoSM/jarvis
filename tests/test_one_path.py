@@ -325,3 +325,46 @@ class AClaimWithNothingRun(unittest.TestCase):
             r, told = self.turn("All right, ", "let me know if you need anything else.")
             r.settle()
         self.assertEqual((len(r.p.queue), told), (2, []))
+
+
+class FromTheFullRun(unittest.TestCase):
+    """2 January, full run 53276957474: each case with the words from its log."""
+
+    def test_the_app_that_is_not_there_is_not_open_because_its_website_is(self):
+        req = request.Request("Open League of Legends.")
+        req.record("open_app", {"app_name": "League of Legends"}, res.failed("Nothing was opened: there is no installed app called 'League of Legends'.", "no_app"))
+        req.record("open_website", {"url": "https://www.leagueoflegends.com/"}, res.ok("Opened it.", "sent"))
+        self.assertEqual(claims.unproven(req, "League of Legends is open."), "act")
+        self.assertIn("no installed app", claims.line(req, "act"))
+        self.assertEqual(claims.unproven(req, "The League of Legends website is open."), "")
+
+    def test_the_same_sentence_again_is_not_said_after_the_look(self):
+        r = replay.Replay(self)
+        req = r.c.request = request.Request("Get rid of it.")
+        req.agreed, req.final = True, True
+        req.spoken.append("The bicycle note has been deleted.")
+        r.c.model_text = "The bicycle note has been deleted."
+        r.recv(text="The bicycle note", data=b"\x05\x05" * 100)
+        r.recv(text=" has been successfully deleted.", data=b"\x06\x06" * 100)
+        self.assertEqual((r.c.model_text, r.p.queue), ("The bicycle note has been deleted.", []))
+
+    def test_its_own_switch_is_never_written_or_said(self):
+        r = replay.Replay(self)
+        r.recv(said="Nothing else. You can go.")
+        r.recv(text="Understood. ")
+        r.recv(text="Calling `conversation_control`", data=b"\x05\x05" * 100)
+        self.assertNotIn("conversation_control", r.c.model_text)
+        self.assertEqual(r.p.queue, [])
+
+
+class BusyAfterAFailure(ts.Base):
+    def test_an_older_opened_is_not_repeated_once_a_later_action_failed(self):
+        req = request.Request("Put on their newest video.")
+        req.record("pc_open_link", {"number": "1"}, res.ok("Opened SIDEMEN AWARDS 2026.", "read"))
+        req.record("open_website", {"url": "https://www.youtube.com/@Sidemen"}, res.failed("NOT DONE: a list of videos.", "list"))
+
+        def busy():
+            raise RuntimeError("no free model answered: 503 UNAVAILABLE")
+        job = solver.Job(req, req.words, None, None)
+        job._solve = busy
+        self.assertNotIn("Opened", job.solve())
