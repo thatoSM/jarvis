@@ -2,6 +2,7 @@
 pywebview + WebView2; the page is handed over as text, so no network port is opened and it works offline."""
 import base64
 import io
+import os
 import re
 import subprocess
 import sys
@@ -25,9 +26,11 @@ def page() -> str:
     """The whole app as one piece of text: nothing is fetched, so it works offline and needs no port."""
     read = lambda name: (PAGE / name).read_text(encoding="utf-8")  # noqa: E731
     css = read("hud.css").replace("/*FONTS*/", _fonts(), 1)
-    html = identity.show(read("index.html").replace("/*HUDCSS*/", css, 1).replace("/*HUD*/", read("motion.js") + read("core.js") + read("hud.js"), 1))
-    earth = "data:image/jpeg;base64," + base64.b64encode((PAGE / "earth.jpg").read_bytes()).decode()
-    return html.replace("/*EARTH*/", earth, 1).replace("/*THREE*/", read("three.min.js"), 1)
+    code = read("motion.js") + read("core.js") + read("core3d.js") + read("hud.js")
+    html = identity.show(read("index.html").replace("/*HUDCSS*/", css, 1).replace("/*HUD*/", code, 1))
+    # HUD_CORE=old in .env keeps the flat core instead of the 3D one
+    old = 'window.HUD_CORE="old";' if os.getenv("HUD_CORE", "").strip().lower() == "old" else ""
+    return html.replace("/*THREE*/", old + read("three.min.js"), 1)
 
 
 def _fonts() -> str:
@@ -197,6 +200,22 @@ class Api:
         if self._job["state"] in ("working", "asking"):  # typed here: this window knows its own state best
             found["state"] = "waiting" if self._job["state"] == "asking" else "acting" if found.get("state") == "acting" else "thinking"
         return found
+
+    def earth_maps(self):
+        """The four 2K Earth pictures, asked for the first time the globe shows: inside the page they would make it too big
+        for the window to load (WebView2 takes about 2 MB of text)."""
+        kinds = {"day": "webp", "night": "webp", "brc": "jpg", "wat": "webp"}
+        return {name: f"data:image/{'jpeg' if kind == 'jpg' else kind};base64," +
+                base64.b64encode((PAGE / "earth" / f"{name}_2k.{kind}").read_bytes()).decode() for name, kind in kinds.items()}
+
+    def core_fallback(self, why):
+        """The page went back to the flat core: one line in the log, so you can see why."""
+        try:
+            (config.ROOT / "logs").mkdir(exist_ok=True)
+            with open(config.ROOT / "logs" / "app.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} 3D core off, old core on: {str(why)[:200]}\n")
+        except OSError:
+            pass  # a log that cannot be written must never stop the app
 
     def screen(self):
         """A small picture of your screen, only while he is acting. It goes from this PC to this window and is not kept."""
@@ -392,7 +411,7 @@ def main() -> int:
     api.first = next((a for a in sys.argv[1:] if a == "settings"), "")
     if api.first:
         appdata.use("settings")
-    window = webview.create_window(identity.name(), html=page(), js_api=api, width=1100, height=720, min_size=(420, 520), background_color="#04090f")
+    window = webview.create_window(identity.name(), html=page(), js_api=api, width=1100, height=720, min_size=(420, 520), background_color="#08090a")
     api.on_change = lambda: window.set_title(identity.name())
     webview.start()
     return 0

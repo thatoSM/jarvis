@@ -57,7 +57,8 @@ class Feed(Base):
         html = appwindow.page()
         for marker in ("/*HUD*/", "/*HUDCSS*/", "/*EARTH*/", "/*THREE*/", "<script src="):
             self.assertNotIn(marker, html)
-        self.assertIn("data:image/jpeg;base64,", html)
+        # the Earth pictures are handed over on request (they would make the page too big to load), still from this PC only
+        self.assertIn("data:image/jpeg;base64,", api.earth_maps()["brc"])
 
 
 class Privacy(Base):

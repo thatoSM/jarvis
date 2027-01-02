@@ -49,7 +49,9 @@ So Jarvis as set up by default is for personal, non-commercial use.
 | Exo 2 and Rajdhani fonts (in `jarvis/app/fonts/`, the app's text) | SIL Open Font License 1.1, see `jarvis/app/fonts/OFL.txt` |
 | three.js r128 (in `jarvis/app/`, the app's 3D view) | MIT, see `jarvis/app/three.LICENSE` |
 | mediapipe, OpenCV (optional camera, `requirements-camera.txt`), MediaPipe gesture model | Apache-2.0 |
-| Earth picture `jarvis/app/earth.jpg` (NASA imagery, via the three.js example textures, as in HoloLab) | three.js MIT; NASA imagery is public domain |
+| Earth day and night pictures `jarvis/app/earth/day_2k.webp`, `night_2k.webp` (NASA Blue Marble Next Generation and Black Marble, as built in HoloLab) | NASA imagery, free with credit |
+| Earth water map `jarvis/app/earth/wat_2k.webp` (OpenStreetMap land and water, through NASA GIBS) | ODbL, (c) OpenStreetMap contributors |
+| Earth relief and clouds `jarvis/app/earth/brc_2k.jpg` (AWS Terrain Tiles; NOAA-20 VIIRS clouds of one day, through NASA GIBS) | Attribution per tilezen/joerd; GIBS acknowledgement |
 | Stockfish (program, downloaded only if you run `-Mode chess-setup`) | GPL-3.0 |
 | piper-tts | GPL-3.0-or-later |
 | pynput, pystray | LGPL-3.0 |
