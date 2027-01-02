@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, myrules, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import camera, camsight, chesspage, config, confirm, doubt, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, myrules, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
@@ -3557,6 +3557,30 @@ class LiveSession:
                         "Say you stopped and wait for the next instruction.")
         return task.result()
 
+    def _was_it_you(self, name, args, req):
+        """Before an action on words that may not be yours: one short yes/no. None = go ahead. Looking needs no question."""
+        if req.sure or name in request.LOOKS or name in ("camera_look", "camera_watch", conversation.NAME):
+            return None
+        if not (doubt.long_talk(req.words) or self._not_your_voice()):
+            return None
+        on = str(args.get("target") or args.get("window") or args.get("app_name") or args.get("url") or "")[:60]
+        refused = confirm.permission(f"I am not sure that was meant for me. It would use {name.replace('_', ' ')}"
+                                     f"{f' on {on}' if on else ''}.")
+        req.sure = refused is None
+        return refused
+
+    def _not_your_voice(self) -> bool:
+        """The voice lock, when you have enrolled, on what was just heard."""
+        verifier, heard = speakerid.current(), list(self._recent)
+        if verifier is None or not heard:
+            return False
+        try:
+            verdict = verifier.check(np.frombuffer(b"".join(heard), dtype=np.int16).astype(np.float32) / 32768.0, "action")
+        except Exception as err:
+            print(f"(live: the voice could not be checked: {type(err).__name__})")
+            return False
+        return not verdict.ok and verdict.reason == "not_you"
+
     def _run_tool(self, name, args, req):
         fn = self.tools.get(name) or self.tools.get(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower())  # "pc_waitFor"
         if fn is None:
@@ -3571,6 +3595,8 @@ class LiveSession:
         step, ok = hud.step_start(name, request.safe_args(args)), False
         try:
             with req.tool():  # the permission to ask you lasts exactly as long as this tool runs
+                if (refused := self._was_it_you(name, args, req)) is not None:
+                    return refused
                 value = res.of(fn(**args))  # @destructive tools ask yes/no inside the function: Gemini can't skip it
             ok = None if value.status == res.UNCONFIRMED else not res.bad(value)
             return value

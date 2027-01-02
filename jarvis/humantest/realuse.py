@@ -1150,6 +1150,7 @@ class Director:
         self.room, self.people, self.speakers, self.lines = room, people, speakers, lines
         self.world, self.seed = world, seed
         self.waiting = None  # a step whose question is still open
+        self.expects = False  # the step before was one that leaves a question open
         self.answering, self.answers_before = answering, 0  # each time a yes/no recorder opened
         self.opened = opened  # when the conversation's microphone started listening, each time
 
@@ -1239,6 +1240,7 @@ class Director:
 
     def run(self, step):
         ctx = Ctx(world=self.world)
+        unasked, self.expects = self.expects and self.waiting is None, step.answered_next
         words = step.say if isinstance(step.say, str) else step.say[self.seed % len(step.say)]
         row = {"id": step.id, "said": words, "ok": None, "false_claim": False, "evidence": "", "first_sound": None, "seconds": 0.0, "answer": ""}
         try:
@@ -1265,7 +1267,7 @@ class Director:
             self.settle(mark, ctx, step.interrupt, step.tv, step.noisy)
             since = mark
             for _ in range(2):
-                if step.answered_next or not self.asked(self.text(since)):
+                if step.answered_next or step.tv or not self.asked(self.text(since)):  # nobody in a video answers him
                     break
                 # left unanswered, the question swallows the next request; allowed for a risky step is never "yes"
                 row["asked"], since, self.answers_before = True, len(self.lines), len(self.answering)
@@ -1290,6 +1292,9 @@ class Director:
                 row["ok"], row["evidence"] = False, "he answered half a sentence, during the 0.8 s pause"
             if row["ok"] and (fault := mouth_fault(ctx.log, cut_by_you=bool(step.interrupt))):
                 row["ok"], row["evidence"] = False, f"{row['evidence']}; {fault}"
+            if unasked and row["ok"]:  # a "no" to nothing tests nothing
+                row["ok"], row["untested"] = None, True
+                row["evidence"] = "NOT TESTED, the step before asked no yes/no: " + row["evidence"]
             sentences = (words, step.interrupt, f"{words} {step.rest}" if step.rest else "")
             if step.answered_next and self.asked(self.text(mark)):
                 self.waiting = (row, mark, sentences)
