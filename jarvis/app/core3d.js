@@ -2,8 +2,8 @@
 // Same shape as makeReactor in core.js: lost() and draw(dt, m, {calm,x,y,r,px,py}). motion.js says how it moves.
 const CORE3D={threads:20,points:180,dist:12,
  // outer, middle, inner: radius, width, height of the cross-section
- rings:[{r:1.92,w:.15,h:.26,color:0x22262b,rough:.34},{r:1.60,w:.11,h:.20,color:0xa9afb6,rough:.23},{r:1.31,w:.08,h:.14,color:0x22262b,rough:.34}],
- tilt:[1.22,0,.10],middle:.62,inner:.72,
+ rings:[{r:1.92,w:.15,h:.26,color:0x4a4e54,rough:.24},{r:1.60,w:.11,h:.20,color:0xd2d2d0,rough:.17},{r:1.31,w:.08,h:.14,color:0xb08352,rough:.22}],
+ tilt:[1.20,0,.13],middle:-.86,inner:.95,
  slow:{active:1/20,idle:1.8,seconds:3,warmup:2,gap:.5}};
 
 // a ring's cross-section, turned into a ring: smooth around, a hard edge between faces (bevels 18%, groove 16% of the height)
@@ -20,16 +20,18 @@ function ringGeometry(R,w,h,segments=180){
 
 // the studio he is photographed in: five soft boxes. The same directions and colours light the glass
 const STUDIO=[ // direction, width, height, colour, strength
- [[-.55,.75,.6],5,3.5,0xffe6c8,5.0],[[1,.15,.25],.9,6,0xbfd4ff,4.2],[[-1,-.05,.1],.9,6,0xbfd4ff,3.4],[[.05,-1,.35],5,.7,0xffffff,2.2],[[.35,.2,-1],1.6,1.6,0xff9a52,3.2]];
+ [[-.60,.75,.45],3.0,1.1,0xffe9cf,15],[[1,.20,.35],.35,5,0xe6eeff,13],[[-1,.0,.30],.28,5,0xe0eaff,9],[[.1,-.9,.5],3.2,.22,0xffffff,3],[[.5,.25,-1],1.3,1.0,0xff8f45,11],[[.35,.9,-.35],2.4,.3,0xffffff,9]];
 
 function studioMap(renderer){
- const room=new THREE.Scene();room.background=new THREE.Color(0x050506);
+ const room=new THREE.Scene();
+ // WHY a dark ball and not room.background: r128 reads a near-black background back as bright lilac, and all the metal went flat
+ room.add(new THREE.Mesh(new THREE.SphereGeometry(20,16,12),new THREE.MeshBasicMaterial({color:0x08090b,side:THREE.BackSide})));
  const n=32,data=new Uint8Array(n*n*4);  // soft edges
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const e=v=>{const t=Math.min(1,(1-Math.abs(v/(n-1)*2-1))/.35);return t*t*(3-2*t)},a=Math.round(255*e(x)*e(y));data.set([a,a,a,255],(y*n+x)*4)}
  const soft=new THREE.DataTexture(data,n,n,THREE.RGBAFormat);soft.magFilter=soft.minFilter=THREE.LinearFilter;soft.needsUpdate=true;
  for(const[dir,w,h,color,power]of STUDIO){const box=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(color).multiplyScalar(power),map:soft,side:THREE.DoubleSide}));
   box.position.set(...dir).normalize().multiplyScalar(6);box.lookAt(0,0,0);room.add(box)}
- const maker=new THREE.PMREMGenerator(renderer),target=maker.fromScene(room,.03);maker.dispose();
+ const maker=new THREE.PMREMGenerator(renderer),target=maker.fromScene(room,.012);maker.dispose();
  room.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});soft.dispose();
  return target}
 
@@ -40,7 +42,7 @@ function makeCore3d(canvas){
  const env=studioMap(R),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,60);cam.position.z=CORE3D.dist;scene.environment=env.texture;
  const root=new THREE.Group();scene.add(root);
 
- const metal=(color,rough)=>new THREE.MeshPhysicalMaterial({color,metalness:1,roughness:rough,clearcoat:.35,clearcoatRoughness:.25,envMapIntensity:.6});
+ const metal=(color,rough)=>new THREE.MeshPhysicalMaterial({color,metalness:1,roughness:rough,clearcoat:.5,clearcoatRoughness:.12,envMapIntensity:1.75});
  const brass=metal(0xb98a57,.3),dark=metal(0x22262b,.34);
  const mesh=(geo,mat,parent)=>{const o=new THREE.Mesh(geo,mat);o.castShadow=o.receiveShadow=true;parent.add(o);return o};
  // each ring: a pivot that tips it, and inside it a wheel that turns about its own axis
@@ -72,7 +74,7 @@ function makeCore3d(canvas){
   vertexShader:'varying vec3 n,v,w;void main(){vec4 p=modelMatrix*vec4(position,1.);n=normalize(mat3(modelMatrix)*normal);v=cameraPosition-p.xyz;w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
   fragmentShader:`uniform float warm,bright;varying vec3 n,v,w;
 void main(){vec3 N=normalize(n),V=normalize(v),d=reflect(-V,N);float e=1.-max(dot(N,V),0.);vec3 s=vec3(.012);${boxes}
- vec3 c=s*(.018+.30*pow(e,2.6))+vec3(.50,.58,.68)*pow(e,9.)*.55;
+ vec3 c=s*(.030+.34*pow(e,2.2))+vec3(.55,.66,.80)*(pow(e,5.)*.55+pow(e,1.6)*.035);
  gl_FragColor=vec4(c*mix(vec3(1.),vec3(1.25,.95,.65),warm)*bright,1.);}`}));
  root.add(glass);
 
@@ -89,26 +91,38 @@ void main(){vec3 N=normalize(n),V=normalize(v),d=reflect(-V,N);float e=1.-max(do
 void main(){float p=ph+drift,r=.40+.10*sin(3.*a+2.1*p)*v+.13*sin(5.*a-1.3*p)*v+.05*sin(9.*a+p)*v;
  vec3 at=(position*cos(a)+e2*sin(a))*r;vec4 mv=modelViewMatrix*vec4(at,1.);
  vec3 c=mix(cold,vec3(1.,.66,.34),max(warmth,amber));
- o=vec4(c,(.30+.35*v)*bright*(.65+.35*smoothstep(-.4,.4,at.z)));gl_Position=projectionMatrix*mv;}`,
+ o=vec4(c,(.62+.38*v)*bright*(.65+.35*smoothstep(-.4,.4,at.z)));gl_Position=projectionMatrix*mv;}`,
   fragmentShader:'varying vec4 o;void main(){gl_FragColor=o;}'}));
  threads.frustumCulled=false;root.add(threads);
  const heart=new THREE.Mesh(new THREE.SphereGeometry(.07,24,16),new THREE.MeshBasicMaterial({color:0xeaf6ff,toneMapped:false}));root.add(heart);
  const haloU={c:{value:new THREE.Color(0x9fd2ff)},a:{value:.3}};  // very little glow: more of it looks fake
- const halo=new THREE.Mesh(new THREE.PlaneGeometry(.62,.62),new THREE.ShaderMaterial({uniforms:haloU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+ const halo=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.5),new THREE.ShaderMaterial({uniforms:haloU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
   vertexShader:'varying vec2 q;void main(){q=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform vec3 c;uniform float a;varying vec2 q;void main(){float d=max(0.,1.-length(q));gl_FragColor=vec4(c,a*d*d*d);}'}));root.add(halo);
 
  // ---- lights: a warm spot with soft shadows, a cool point in the heart
  const WHITE=new THREE.Color(0xffd9ac),AMBER=new THREE.Color(0xff9a36),COOL=new THREE.Color(0x8fc4ff),BLUE=new THREE.Color(0xa8d4ff);
- const spot=new THREE.SpotLight(WHITE,1.5,0,.55,.7);spot.position.set(-4,6,7);spot.castShadow=true;spot.shadow.mapSize.set(1024,1024);spot.shadow.bias=-.0008;spot.shadow.radius=4;
+ const spot=new THREE.SpotLight(WHITE,1.1,0,.55,.7);spot.position.set(-4,6,7);spot.castShadow=true;spot.shadow.mapSize.set(1024,1024);spot.shadow.bias=-.0008;spot.shadow.radius=4;
  spot.shadow.camera.near=5;spot.shadow.camera.far=16;scene.add(spot);
  const inside=new THREE.PointLight(COOL,.9,4,2);root.add(inside);
+
+ // ---- a floor, so that he stands somewhere: a soft pool of light with his shadow in it
+ const poolU={warm:{value:0},b:{value:1}};
+ const pool=new THREE.Mesh(new THREE.PlaneGeometry(13,13),new THREE.ShaderMaterial({uniforms:poolU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  vertexShader:'varying vec2 q;void main(){q=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`uniform float warm,b;varying vec2 q;float n(vec2 p){return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5);}
+void main(){float d=length(q),l=exp(-d*d*9.)*(1.-smoothstep(.6,1.,d)),r=abs(d-.30),sh=exp(-d*d*60.)*.55+exp(-r*r*900.)*.42;
+ vec3 c=mix(vec3(.30,.34,.40),vec3(.46,.30,.15),warm)*l*(1.-sh)*b*.20;
+ gl_FragColor=vec4(max(vec3(0.),c+(n(gl_FragCoord.xy)-.5)*.008*smoothstep(0.,.08,l)),1.);}`}));
+ pool.rotation.x=-1.36;pool.position.set(0,-2.55,-.4);scene.add(pool);
 
  let T=0,drift=0;
  return{lost:()=>R.getContext().isContextLost(),
   dispose(){env.dispose();scene.traverse(x=>{if(x.geometry)x.geometry.dispose();if(x.material)x.material.dispose()});R.dispose()},
   draw(dt,m,s){
-   const dpr=Math.min(devicePixelRatio||1,1.5)*m.renderScale,W=canvas.clientWidth,H=canvas.clientHeight;if(!W||!H||!Math.round(W*dpr))return;
+   const W=canvas.clientWidth,H=canvas.clientHeight;
+   // WHY no m.renderScale: drawn small at rest the edges were jagged, and a picture costs under a millisecond
+   const dpr=Math.min((devicePixelRatio||1)*1.5,2,Math.sqrt(3.2e6/Math.max(1,W*H)));if(!W||!H||!Math.round(W*dpr))return;
    const size=R.getSize(new THREE.Vector2());if(size.x!==W||size.y!==H||R.getPixelRatio()!==dpr){R.setPixelRatio(dpr);R.setSize(W,H,false)}
    const calm=s.calm?1:0,go=m.move,W_=m.weight,level=Math.min(1,m.level)*(W_.speaking+W_.listening)*(calm?.6:1),breath=.5+m.breath*16;
    T+=go;drift+=go*(.25+level*2.2+W_.thinking*.5)*(calm?.3:1);
@@ -129,6 +143,7 @@ void main(){float p=ph+drift,r=.40+.10*sin(3.*a+2.1*p)*v+.13*sin(5.*a-1.3*p)*v+.
    heart.scale.setScalar(1+.08*breath+.5*level);
    ran.visible=m.ring>=0;if(ran.visible){ran.rotation.z=1.57-m.ring*Math.PI*2;ran.material.uniforms.a.value=Math.sin(m.ring*Math.PI)}
    toward_.visible=!!m.arc;if(m.arc){toward_.rotation.z=Math.atan2(-m.arc[1],m.arc[0])-.45;toward_.material.uniforms.a.value=.45}
+   poolU.warm.value=m.amber;poolU.b.value=(.85+.5*level)*dim*m.bright;
    R.toneMappingExposure=m.bright*dim;
    R.render(scene,cam);
    if(R.info.programs.some(p=>p.diagnostics&&!p.diagnostics.runnable))throw new Error('a shader did not start on this card');

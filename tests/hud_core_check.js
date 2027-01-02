@@ -28,5 +28,15 @@ const checks={
  context_lost_and_not_back(){const w=world();w.lost=true;w.first.on.webglcontextlost();w.timers.shift()();w.run(1,1/60);assert(w.oldDraws);assert(/context was lost/.test(w.logged[0]))},
  context_restored_builds_again(){const w=world();const next=w.again(w.first);assert.strictEqual(w.disposed,1);assert(!next.lost())},
 };
+// the real draw(), with a pretend three.js that takes anything and notes the size it is drawn at
+checks.at_rest_as_large_as_speaking=()=>{const ratios=[];
+ const any=()=>{const store={};const f=function(){};return new Proxy(f,{get:(t,k)=>k===Symbol.toPrimitive?()=>0:k==='programs'?[]:k in store?store[k]:store[k]=any(),set:(t,k,v)=>(store[k]=v,true),apply:()=>any(),construct:()=>any()})};
+ function Renderer(){const r=any();r.setPixelRatio=v=>ratios.push(v);r.getPixelRatio=()=>0;return r}
+ const THREE=new Proxy({WebGLRenderer:Renderer},{get:(t,k)=>k in t?t[k]:t[k]=any()});
+ const ctx={THREE,devicePixelRatio:1.25,makeReactor:()=>null,window:{},document:{}};vm.createContext(ctx);vm.runInContext(source,ctx);
+ const core=ctx.makeCore3d({clientWidth:1084,clientHeight:681});
+ const m=(renderScale,speaking)=>({renderScale,move:.016,weight:{speaking,listening:0,thinking:0,reconnecting:0},level:speaking,breath:0,scale:1,lean:[0,0],glance:[0,0],shake:0,spin:0,stepAngle:0,seg:0,amber:0,bright:1,hue:0,ring:-1,arc:null});
+ for(const[scale,speaking]of[[.6,0],[1,1]])core.draw(.016,m(scale,speaking),{calm:false,x:540,y:260,r:170,px:0,py:0});
+ assert.strictEqual(ratios.length,2);assert.strictEqual(ratios[0],ratios[1],'smaller at rest');assert(ratios[0]>1.5,'not sharp: '+ratios[0])};
 let bad=0;for(const[name,check]of Object.entries(checks)){try{check();console.log('ok   '+name)}catch(e){bad++;console.log('FAIL '+name+': '+e.message.split('\n')[0])}}
 process.exit(bad?1:0);
