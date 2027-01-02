@@ -7,7 +7,7 @@ from unittest import mock
 
 import replay  # fakes first
 import test_solver as ts
-from jarvis import config, live, request, solver
+from jarvis import claims, config, live, request, solver
 from jarvis import result as res
 from jarvis.humantest import realuse
 
@@ -241,3 +241,47 @@ class LongSentenceWithAPause(unittest.TestCase):
         r.recv(text="Tell me.", data=b"\x08\x08" * 100)
         r.recv(turn_complete=True)
         self.assertEqual([line for line in r.lines if line.startswith("You:")], ["You: I know how they got in"])
+
+
+class WordsWrittenDownLate(unittest.TestCase):
+    """2 January: Google wrote "Close Jarvis app" after the job had run: one right line, then "I can't confirm it worked"."""
+
+    def closing(self, late):
+        r = replay.Replay(self)
+
+        def system_action(action: str, target: str = ""):
+            claims.note_close("ok", target)
+            line = "Closed the app window. I am still here."
+            return res.ok(line, "gone", say=line)
+        r.s.tools["system_action"] = system_action
+        with mock.patch.object(config, "SOLVER", True):
+            if not late:
+                r.recv(said="Close Jarvis app.")
+            r.calls("system_action", action="close_program", target="Jarvis")
+            r.recv(text="Closed the app window. I am still here.")
+            if late:
+                r.recv(said="Close Jarvis app.")
+            r.recv(data=b"\x05\x05" * 100)
+            r.recv(turn_complete=True)
+            r.relay()
+            r.settle()
+        return [line for line in r.lines if line.startswith("Jarvis:")], len(r.p.queue)
+
+    def test_one_line_one_sound_whenever_the_words_arrive(self):
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.assertEqual(self.closing(late), (["Jarvis: Closed the app window. I am still here."], 1))
+
+
+class TheJudgeHearsExtraLines(unittest.TestCase):
+    def fault(self, *lines, **kw):
+        return realuse.mouth_fault("\n".join(f"Jarvis: {line}" for line in lines), **kw)
+
+    def test_one_answer_is_fine(self):
+        self.assertEqual(self.fault("On it.", "Click 'Save'? Shall I?", "Done, it is saved."), "")
+        self.assertEqual(self.fault("Once upon a", cut_by_you=True), "")
+
+    def test_a_second_line_a_doubt_or_a_broken_line_fails(self):
+        self.assertIn("could not confirm", self.fault("Closed the app window.", claims.UNSURE))
+        self.assertIn("broken off", self.fault("Stockfish says d3.", "I was unable to read"))
+        self.assertIn("2 answers", self.fault("Stockfish says d3.", "Stockfish recommends d3."))

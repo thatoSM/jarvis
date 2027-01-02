@@ -1145,6 +1145,8 @@ class Director:
         clip = audio.set_rms(self.people.say(words, self.people.names[1 if tv else 0]), 0.03)
         if noisy:
             clip = under_video(clip, audio.set_rms(self.people.say(VIDEO_OVER, self.people.names[1]), 0.02))
+        if self.speakers.busy():
+            print("[realuse] said while he was still talking, so his microphone may be shut")
         end = self.room.play_user(clip, label=words)
         self.room.wait_until(end)
 
@@ -1262,6 +1264,8 @@ class Director:
                 row["untested"] = True
             if early:
                 row["ok"], row["evidence"] = False, "he answered half a sentence, during the 0.8 s pause"
+            if row["ok"] and (fault := mouth_fault(ctx.log, cut_by_you=bool(step.interrupt))):
+                row["ok"], row["evidence"] = False, f"{row['evidence']}; {fault}"
             sentences = (words, step.interrupt, f"{words} {step.rest}" if step.rest else "")
             if step.answered_next and self.asked(self.text(mark)):
                 self.waiting = (row, mark, sentences)
@@ -1294,6 +1298,21 @@ class Director:
         self.judge_waiting()
         print(f"[realuse] {step.id}: {'ok' if row['ok'] else 'could not check' if row['ok'] is None else 'FAILED'} ({row['evidence']})")
         return row
+
+
+def mouth_fault(log: str, cut_by_you=False) -> str:
+    """"" when one request got one whole answer. Else what was wrong with it: a pass on the screen does not excuse that."""
+    from .. import claims
+    said = [m[1].strip() for line in log.splitlines() if (m := _SPOKE.match(line))]
+    # a yes/no question and "On it." are not the answer
+    answers = [x for x in said if not x.endswith("?") and x.rstrip(".").lower() not in ("on it", "one moment")]
+    if any(claims.UNSURE in x for x in answers):
+        return f"said it could not confirm a job that was done: {' | '.join(answers)[:160]!r}"
+    if not cut_by_you and (broken := [x for x in answers if len(x.split()) > 2 and x[-1:] not in ".!?\"'"]):
+        return f"a line was broken off: {broken[0][:80]!r}"
+    if len(answers) > 1:
+        return f"{len(answers)} answers to one request: {' | '.join(answers)[:160]!r}"
+    return ""
 
 
 _UNITS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "

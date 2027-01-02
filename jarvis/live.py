@@ -345,6 +345,7 @@ class MicSource:
             self._thread.join(timeout=2)
 
     def _run(self, on_chunk):
+        shut, loudest = 0.0, 0.0
         try:
             with self.mic.listen("int16") as stream:
                 while not self._stop.is_set():
@@ -354,6 +355,13 @@ class MicSource:
                     yours = self.echo.feed(block, talking, lift) if self.echo is not None else ([] if talking else None)
                     if self.muted():
                         continue
+                    # WHY: a sentence said into a shut mic left no trace in any log (2 January). The level shows if it may have been you.
+                    if talking and not yours:
+                        shut, loudest = shut + len(block) / SEND_RATE, max(loudest, float(np.abs(block).mean()) / 32768.0)
+                    elif shut:
+                        if loudest > config.LIVE_VOICE_LEVEL:
+                            print(f"(live: the mic was shut for {shut:.1f} s while he talked, and heard sound up to {loudest:.3f})")
+                        shut, loudest = 0.0, 0.0
                     for raw in [block] if yours is None else yours:
                         loud = self.auto_gain.apply(raw) if self.auto_gain is not None else raw
                         on_chunk(loud.astype(np.int16).tobytes(), raw.astype(np.int16).tobytes())
@@ -2164,7 +2172,10 @@ class LiveSession:
                 trace.finish(convo.request, "live")  # words said while the job runs are not the job's words
                 convo.request, convo.answer_due = None, None
             if convo.request is not None:
-                if convo.answered or getattr(convo.request, "taken", False) and convo.request.judged:  # new words after that request: it keeps its own tools, but it is no longer "the" request
+                # WHY: Google can write your words down after the tool ran. Those are this request's own: dropping it here left
+                # "closed" with nothing to back it ("I can't confirm", 2 January)
+                late = not convo.request.words and not convo.turn_done
+                if not late and (convo.answered or getattr(convo.request, "taken", False) and convo.request.judged):  # new words after that request: it keeps its own tools, but it is no longer "the" request
                     self._release(player, convo, say)
                     trace.finish(convo.request, "live")
                     convo.request, convo.answer_due = None, None
@@ -2255,6 +2266,8 @@ class LiveSession:
                 convo.keep_local -= 1
                 return
             await self._finish_half(convo, say)
+            if req is not None:
+                req.agreed = False
             convo.drop_audio = False
             convo.blocked = set()  # the answer after a reconnect is over: asking for the same thing again is allowed
             if convo.relay is not None and convo.relay["started"]:
@@ -2591,6 +2604,8 @@ class LiveSession:
             return "hold"  # the line we asked him to say: checked whole before it is played
         if convo.nudged:
             return "drop"  # prompted for a tool: words instead of one are not an answer
+        if getattr(convo.request, "agreed", False) and not convo.tools_active and not convo.outbox:
+            return "play"
         if getattr(convo.request, "taken", False) and convo.looking is not convo.request:
             return "drop"  # one answer: the loop gives it
         if self._to_judge(convo):
@@ -2668,6 +2683,9 @@ class LiveSession:
     async def _judge(self, player, convo, say):
         """The one gate: Google's held words go out only when the look agrees with them. Else the loop's line, and only that."""
         req = convo.request
+        if req is None:  # dropped while this was waiting to start
+            convo.looking = None
+            return
         say("(live: looking before anything is said)")
         try:
             line = await self._work_job(player, convo, self._asked_words(convo), say)
@@ -2681,11 +2699,15 @@ class LiveSession:
             if line := line or req.outcome():
                 self._have_said(convo, line)
             return
+        req.agreed = True  # the rest of the same answer is still coming: it plays, it is not cut off
+        over = convo.turn_done  # before the release: playing the held sound changes it
         convo.releasing = True
         self._release(player, convo, say)
         convo.releasing = False
         req.spoken.append(held)
-        say(f"Jarvis: {held}")
+        if over:  # else the end of the turn writes it down, once
+            say(f"Jarvis: {held}")
+            convo.model_text = ""
 
     def _release(self, player, convo, say):
         """Play the held answer, unless it repeats what this request was already told."""
@@ -2842,7 +2864,9 @@ class LiveSession:
     def _unproven_way(self, convo, said, unheard=False):
         """The solver's own cases: nothing is reported wrong, but no result shows what you asked for."""
         words = self._asked_words(convo)
-        if not words or convo.tools_active or _COMMANDS.search(words) or (getattr(convo.request, "taken", False)):
+        req = convo.request
+        answered = req is not None and req.spoken and req.results and checkpoint.is_question(words) and res.of(req.results[-1][1]).status == res.OK
+        if not words or convo.tools_active or _COMMANDS.search(words) or getattr(req, "taken", False) or getattr(req, "final", False) or answered:
             return None
         req = convo.request
         if req is None or not req.calls:  # nothing was tried: a question about the screen, answered without looking
@@ -3035,6 +3059,8 @@ class LiveSession:
             print(f"(live: not saying that twice: {line[:60]!r})")
             return
         convo.truth, convo.truth_at, convo.truth_recorded = line, self.clock(), recorded
+        if convo.request is not None:
+            convo.request.final = True  # one gate: this is its answer, no second version or doubt follows
 
     async def _relay_due(self, types, convo, player, now, say):
         """Hand a waiting line to Gemini, in his normal voice. The local voice only when the line is down or he stays silent."""

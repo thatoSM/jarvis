@@ -179,6 +179,7 @@ class Request:
         self.told_at = None  # a tool spoke its own answer: the number of results then, so the model does not say it again
         self.handed_back = False  # tool results have gone back to Google
         self.final = False  # it has had its answer
+        self.agreed = False  # a fresh look agreed with the answer now being spoken
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
