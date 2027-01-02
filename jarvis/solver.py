@@ -20,6 +20,7 @@ ACTIONS = {
     "pc_type_window": "window, text",
     "pc_close_tab": "title_contains, target",
     "pc_scroll": "direction, target",
+    "pc_beside": "left, right (two window titles). Puts them side by side",
     "pc_wait_for": "text, window, seconds. Something still loading is waiting, not failed",
     "open_app": "app_name",
     "open_website": "url",
@@ -42,6 +43,7 @@ proof is one of:
  {{"kind": "gone", "name": "<the window or app to close, as the user called it>"}}   it is closed
  {{"kind": "shows", "window": "<window or app, as the user called it>", "text": "<exactly what it will show when this is done; work out sums yourself>"}}
  {{"kind": "page", "text": "<words the title of the window in front will carry once it shows the result>"}}
+ {{"kind": "beside", "left": "<window or app>", "right": "<window or app>"}}   two windows side by side ("put X next to it")
  {{"kind": "waited", "seconds": <number>}}   the user asked to wait that long before the next goal (its own goal)
  {{"kind": "answer"}}   the user asked to be told something
  {{"kind": "unchecked"}}   nothing on a screen can show it
@@ -258,6 +260,7 @@ class Job:
         self.shut = [str(a.get("target") or a.get("title_contains") or "") for n, a in ok if _closing(n, a)]
         self.shut = [re.sub(r"(?i)\.exe$", "", s) for s in self.shut if s]
         self.titles, self.front, self.home, self.goal = [], "", None, None
+        self.first_titles = None  # every title when the job began
         self.mark = None  # when the last thing before a wait was opened or proven
         # what the fast way already did: shown to the model so that it takes another way. It proves nothing
         self.first_front = None  # the title in front when the job began
@@ -298,7 +301,7 @@ class Job:
         if self.home is None:
             self.home = front  # what you were looking at when the job began
         if self.first_front is None:
-            self.first_front = front
+            self.first_front, self.first_titles = front, set(titles)
         self.seen.update(t for t in titles if t)
         self.looked = self.looked or bool(text) and not res.bad(res.of(text))
         self.record["looks"].append({"windows": len(titles), "read": bool(text)})
@@ -421,6 +424,27 @@ class Job:
             prompt += "\nAn action the user asked for has no goal, or a goal asks for something they did not say."
         return False
 
+    def pair(self, proof, titles):
+        """(left title, right title) of two different open windows the goal names, else None."""
+        left, right = (next((t for t in titles if _matches(str(proof.get(side, "")), t)), None) for side in ("left", "right"))
+        return (left, right) if left and right and left != right else None
+
+    def place(self, args: dict):
+        """Moving a window loses nothing, so it asks for nothing. Proven by where the two windows then are."""
+        now = self.handles()
+        one, two = now.get(args["left"]), now.get(args["right"])
+        if one is None or two is None or winfocus.stays_behind(args["left"]) or winfocus.stays_behind(args["right"]):
+            return res.failed("Those windows could not be moved.", "no_window")
+        winfocus.beside(one, two)
+        if self.side_by_side(args["left"], args["right"]):
+            return res.ok("Placed side by side.", "both windows were read back")
+        return res.failed("The windows did not go side by side.", "no_change")
+
+    def side_by_side(self, left: str, right: str) -> bool:
+        now = self.handles()
+        one, two = (winfocus.frame(now[t]) if t in now else None for t in (left, right))
+        return bool(one and two and one[0] < two[0] and one[2] <= two[0] + 16)
+
     def proof(self, goal, titles, screen: str = ""):
         """The sentence that may be said for this goal, or None while it is not proven. Judged by code on a fresh look."""
         proof = goal["proof"]
@@ -431,12 +455,17 @@ class Job:
             # WHY seen or closed by this request: a name the model made up is "gone" from the start
             if self.windows(name, self.seen) or self.closed_earlier(goal):
                 return f"{name} is closed."
+        if kind == "beside" and (pair := self.pair(proof, titles)) and self.side_by_side(*pair):
+            return f"{closeothers.short([pair[0]])} and {closeothers.short([pair[1]])} are side by side."
         if kind == "page":
             text = str(proof.get("text", "")).strip().lower()
             # WHY a new title and a step of ours: what was on the screen before the job proves nothing
-            if (text and text in self.front.lower() and self.front != self.first_front
-                    and any(r.status in (res.OK, res.UNCONFIRMED) for n, _a, r in self.done[self.since:] if n not in request.LOOKS)):
-                return f"The window in front now shows {self.front}."
+            if text and any(r.status in (res.OK, res.UNCONFIRMED) for n, _a, r in self.done[self.since:] if n not in request.LOOKS):
+                if text in self.front.lower() and self.front != self.first_front:
+                    return f"The window in front now shows {self.front}."
+                # a browser page beside another window is shown without being in front
+                if page := next((t for t in titles if text in t.lower() and winfocus.is_browser(t) and t not in self.first_titles), None):
+                    return f"The page {page} is open."
         if kind == "shows" and (self.fast or self.done):
             text = _flat(proof.get("text", ""))
             wanted = str(proof.get("window", "")).strip()
@@ -457,6 +486,9 @@ class Job:
             if _closing(name, args) and args.get("target"):  # a fresh look showed it open: it may be closed again
                 self.req.once.pop(request.once_key(name, args), None)
             stop = self.req.gave_up(name, args)  # the same gate as every tool call, with this job's windows
+            if stop is None and name == "pc_beside":  # the loop's own hand: no tool places windows
+                stop = self.place(args)
+                self.req.record(name, args, stop)
             result = res.of(stop if stop is not None else self.run(name, args))
             self.looked = self.looked or name in request.LOOKS and not res.bad(result)
         self.done.append((name, args, result))
@@ -578,7 +610,7 @@ class Job:
                                                         for n, _a, r in self.fast if n not in request.LOOKS):
                     self.proven.append(f"I did this, but could not confirm it: {goal['part'].strip(' .,')}.")
                     continue
-                if not owed and (kind not in ("gone", "open", "shows", "page") or self.proof(goal, titles, screen) is not None
+                if not owed and (kind not in ("gone", "open", "shows", "page", "beside") or self.proof(goal, titles, screen) is not None
                                  or self.closed_later(goal, number, titles) or kind == "gone" and not self.windows(wanted, titles)):
                     continue  # met, or nothing a look can judge: nothing is said or pressed for it
             elif wanted and not self.windows(wanted, self.see()[1]) and not self.windows(wanted, self.seen) \
@@ -597,6 +629,11 @@ class Job:
                     break  # a part that was passed: its window has since been closed, and it is not opened again for this
                 if self.req.over is not None or self.over() or idle >= 3:
                     return self._short(number)
+                if goal["proof"].get("kind") == "beside" and (pair := self.pair(goal["proof"], titles)):
+                    args = {"left": pair[0], "right": pair[1]}
+                    if ("pc_beside", json.dumps(args, sort_keys=True).lower()) not in self.tried:
+                        self.act("pc_beside", args)  # no model call: code can do this itself
+                        continue
                 reply = self.think(STEP.format(
                     kind="This is a job." if self.job else "This is a QUESTION: you may only look and look things up.",
                     goal=goal["part"], proof=json.dumps(goal["proof"]), done=self._history(),
