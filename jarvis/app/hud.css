@@ -40,6 +40,7 @@
 .col{grid-row:1;min-height:0;display:flex;flex-direction:column;gap:12px;position:relative;pointer-events:none;
  transform:translate(calc(var(--px)*-9px),calc(var(--py)*-6px))}
 #colL{grid-column:1}#colR{grid-column:3}
+#globe{cursor:pointer}#globe em{font-style:normal;font-size:11px;color:var(--sig);border:1px solid var(--line);border-radius:8px;padding:0 6px}
 .pnl{margin:0;position:relative;flex:0 1 auto;min-height:0;padding:11px 14px 12px;pointer-events:auto;
  background:#101214;border:1px solid #23262a;border-radius:10px;
  opacity:0;visibility:hidden;max-height:0;padding-block:0;margin-bottom:-12px;overflow:hidden;

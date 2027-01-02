@@ -18,6 +18,7 @@ from . import hudpanels
 from .winproc import NO_WINDOW
 
 PAGE = Path(__file__).resolve().parent / "app"
+HOLOLAB = "https://hololab-earth-watch.tsmofokeng1118.workers.dev"  # the globe panel opens it
 QUESTION_WAIT = 60.0  # no click on yes/no for this long counts as no
 SWITCHES = [name for name in features.FEATURES]
 
@@ -182,6 +183,10 @@ class Api:
         """A headline was clicked: only a link that is in the news list is opened, in your own browser."""
         if any(row["url"] == url for row in news.latest()) and url.startswith(("http://", "https://")):
             webbrowser.open(url)
+
+    def open_hololab(self):
+        """The globe panel was clicked: your Earth Watch page, in your own browser."""
+        webbrowser.open(HOLOLAB)
 
     def hud(self):
         """Read about eight times a second while the HUD shows: two small files and nothing slow."""

@@ -130,7 +130,8 @@ _ONCE_ACTIONS = ("close_program", "stop_program", "clean_temp_files")
 
 
 def _key(name, args) -> str:
-    return name + " " + json.dumps(args or {}, sort_keys=True, default=str).lower()
+    # WHY without ".exe": "close claude" and "close claude.exe" are the same close
+    return name + " " + json.dumps(args or {}, sort_keys=True, default=str).lower().replace('.exe"', '"')
 
 
 def once_key(name, args):
@@ -323,6 +324,10 @@ class Request:
 
     def record(self, name, args, result) -> None:
         result = res.of(result)
+        if res.bad(result) and self.once.get(once_key(name, args)) == res.OK:
+            # the same close, send or delete a second time: it was done the first time, and that stays the answer
+            log_call(name, safe_args(args), "done the first time; the repeat is not counted", False)
+            return
         if claims.is_save(name, args, result):
             result.save_step = True
         if name == "stockfish":

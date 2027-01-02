@@ -238,6 +238,7 @@ SYSTEM_PROMPT = (
     "Never take the user's name from what you hear: a different name in the transcript is a mishearing "
     "(or the TV), so ignore it, never use it, and never save it with remember_fact. "
     "Keep answers short (1-3 sentences) because they will be spoken aloud later. "
+    "The user speaks English: always answer in English, even if words reach you that look like another language. "
     # One way of speaking for every situation: the model reads the moment, so there are no moods or modes in the code
     + SPEAKING +
     "Use your tools when they help. "
