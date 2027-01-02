@@ -82,13 +82,15 @@ def scene(t, now):
 
 
 def open_page(p, root_html):
+    from jarvis import appwindow
+    earth = json.dumps(appwindow.Api().earth_maps())
     exe = os.getenv("CHROMIUM_PATH") or None
     browser = p.chromium.launch(executable_path=exe, args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
     page = browser.new_page(viewport=SIZE)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-    page.add_init_script(STUB)
+    page.add_init_script(STUB + "window.pywebview.api.earth_maps=async()=>(%s);" % earth)
     page.route("**/*", lambda route: route.fulfill(body=root_html, content_type="text/html") if route.request.url == "http://hud.test/"
                else route.abort() if route.request.url.startswith("http") else route.continue_())
     page.goto("http://hud.test/")
