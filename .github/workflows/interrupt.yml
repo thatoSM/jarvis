@@ -7,12 +7,14 @@ on:
     paths:
       - ".github/workflows/interrupt.yml"
       - "tests/audio_interrupt.py"
+      - "tests/noisy_stop.py"
       - "jarvis/answer.py"
       - "jarvis/echo.py"
       - "jarvis/bargein.py"
       - "jarvis/stt.py"
       - "jarvis/confirm.py"
       - "jarvis/gain.py"
+      - "jarvis/wordstop.py"
   workflow_dispatch:
 
 concurrency:
@@ -38,3 +40,9 @@ jobs:
       - run: pip install -r requirements-ci.txt faster-whisper piper-tts silero-vad-lite
       - run: python -m piper.download_voices en_GB-alan-medium en_US-ryan-medium --download-dir voices
       - run: python tests/audio_interrupt.py
+      - name: noisy talk_over replay (wake scores)
+        run: |
+          pip install --no-deps openwakeword==0.6.0  # its tflite dependency has no wheel for 3.12
+          pip install onnxruntime tqdm requests scipy scikit-learn
+          python -m piper.download_voices en_US-lessac-medium --download-dir voices
+          python tests/noisy_stop.py

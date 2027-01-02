@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from .. import config, confirm, stopflag, winfocus
+from .. import config, confirm, rate, stopflag, winfocus
 from .. import result as res
 from . import engine, guard, lookup, scripts, tools, why
 
@@ -75,7 +75,7 @@ def client():
 def chain() -> list:
     """Strongest free model first. One that refused your key, is overloaded or ran out of quota is skipped for a while."""
     live = [m for m in config.AGENT_MODELS if _dead.get(m, 0) <= time.monotonic()]
-    return live  # WHY nothing when all failed: a model that just said 429 or 503 is not asked again
+    return rate.free(live)  # WHY nothing when all failed: a model that just said 429 or 503 is not asked again
 
 
 def _unusable(err) -> bool:
@@ -89,7 +89,7 @@ def generate(contents):
     last = None
     for model in chain():
         try:
-            return client().models.generate_content(model=model, contents=contents).text or "", model
+            return rate.generate(client(), model, contents=contents).text or "", model
         except Exception as err:
             if not _unusable(err):
                 raise

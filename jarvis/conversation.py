@@ -13,7 +13,7 @@ import time
 from . import checkpoint, config, confirm, request, stopflag
 
 NAME = "conversation_control"
-ACTIONS = ("end", "hold", "stay", "shorter_answers")
+ACTIONS = ("end", "hold", "stay", "shorter_answers", "not_for_me")
 AFTER_TALK = 30.0  # seconds the line stays open in silence
 PROMPT = (
     " You also decide how the conversation goes, with conversation_control. Judge by what the user means, in any words, slang or "
@@ -25,13 +25,15 @@ PROMPT = (
     "hold: they ask you to wait. stay: only to change how long you keep listening (normally 30 seconds). "
     "shorter_answers: they want you to say less. Never call end because a job or an answer is "
     "finished, and never for a request or a question, even one that has a goodbye word in it (how to say goodbye in another "
-    "language is a question). A complaint about you, or about how things keep going wrong, is not an end either.")
+    "language is a question). A complaint about you, or about how things keep going wrong, is not an end either. "
+    "not_for_me: what you hear is clearly not said to you, such as a video, a programme, or people talking to each other, also right "
+    "after you were woken. Call it and say nothing at all. If it could be meant for you, answer it.")
 
 def conversation_control(action: str, seconds: int = 0) -> str:
     """Steer this conversation. Call it when the user means to end it, asks you to wait, or wants shorter answers.
 
     Args:
-        action: end, hold, stay or shorter_answers
+        action: end, hold, stay, shorter_answers or not_for_me
         seconds: How long to keep listening (hold and stay only); 0 = the usual time
     """
     return action  # handled by the Live session itself (jarvis/live.py)

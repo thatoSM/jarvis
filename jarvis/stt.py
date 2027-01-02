@@ -30,6 +30,7 @@ class Transcriber:
     model_name = ""
     beam = None  # None = WHISPER_BEAM
     _cpu_model = None  # the CPU safety-net model, loaded the first time it is needed
+    _spotter = None  # the small model that only listens for a stop
     _gpu_model = None  # kept while the GPU is too hot, so it can come back without reloading
     _checked_at = 0.0
     HEAT_CHECK_SECONDS = 20  # nvidia-smi takes ~50 ms: ask at most this often, not on every sentence
@@ -168,6 +169,18 @@ class Transcriber:
         others = ", ".join(w.strip() for w in config.WHISPER_HOTWORDS.split(",") if w.strip().lower() not in ("jarvis", identity.name().lower()))
         heard = self._hear(audio, others, quiet=True)  # not yet meant for him: never printed or logged
         return heard.text if heard.ok else ""
+
+    def transcribe_told(self, audio: np.ndarray) -> str:
+        """Only for "<name>, stop" under other talk (jarvis/wordstop.py): the caller still needs both words to act.
+        WHY its own small model and one guess: the big one took 3.7 s a look on a GTX 1660 SUPER, too late to stop him."""
+        if self._spotter is None:
+            gpu = self.device == "GPU"
+            self._spotter = self._WhisperModel("small.en", device="cuda" if gpu else "cpu",
+                                               compute_type=config.WHISPER_COMPUTE if gpu else "int8")
+        segments, _info = self._spotter.transcribe(audio, language="en", beam_size=1, vad_filter=True, without_timestamps=True,
+                                                   condition_on_previous_text=False, hotwords=f"Hey {identity.name()}, stop.",
+                                                   temperature=0.0)  # no second tries: on doubtful sound they cost seconds, and the next look is due anyway
+        return " ".join(s.text.strip() for s in segments)
 
     def transcribe_checked(self, audio: np.ndarray) -> guard.Heard:
         """Whisper plus the trust rules in guard.py. vad_filter drops silence; the no_speech / log-probability /

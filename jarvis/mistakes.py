@@ -8,11 +8,12 @@ A lesson is only a note for the model. The code behind the safety rules (your do
 against people) never reads this file, so no lesson can loosen one."""
 import difflib
 import json
+import re
 import threading
 import time
 from collections import deque
 
-from . import config, failures, hearme, trace
+from . import config, failures, hearme, identity, trace
 
 ONLINE, LOCAL = 30, 5  # how many lessons a model is given: the small offline one has little room
 LONGEST = 200  # characters of each part
@@ -34,8 +35,29 @@ def said(about) -> str:
     return next(iter(difflib.get_close_matches(about, heard, 1, 0.6)), about)
 
 
+def complains(heard) -> bool:
+    """False for words that only ask for something (the next thing, or a change of mind) and say nothing was wrong."""
+    from . import checkpoint, request  # late: they import the tools, and those import this module
+    from .browser import agent
+    text = str(heard or "").strip()
+    asked = re.sub(r"^\W*(?:\w+\s*,\s*)+", "", text)  # "Actually, play ..." asks just as "play ..." does
+    bare = checkpoint.asks_to_do(asked) or checkpoint.is_question(asked)
+    return not bare or bool(agent._CORRECTS.search(text) or request._ADMITTED.search(text))
+
+
+def _bare_words(text) -> set:
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9']+", str(text).lower())}
+
+
+def only_said(right, *said_by_you) -> bool:
+    """Everyday words aside, `right` holds nothing you did not say ("Search about GTX" was saved; you had said GTA)."""
+    everyday = {w.rstrip("s") for w in identity.COMMON}
+    return not {w for w in _bare_words(right) - _bare_words(" ".join(map(str, said_by_you))) - everyday if len(w) > 2}
+
+
 def load() -> list:
-    """Every correction, oldest first. A damaged line is skipped."""
+    """Every correction that may be used, oldest first. A damaged line is skipped, and so is one that breaks the two rules
+    above: it stays in the file and does no harm."""
     rows = []
     try:
         lines = config.CORRECTIONS_FILE.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -46,7 +68,8 @@ def load() -> list:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("about") and row.get("right"):
+        if isinstance(row, dict) and row.get("about") and row.get("right") and complains(row.get("heard")) \
+                and only_said(row["right"], row.get("heard", ""), row["about"]):
             rows.append(row)
     return rows
 
@@ -54,6 +77,8 @@ def load() -> list:
 def save(heard, about, wrong, right) -> dict:
     row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "heard": _short(heard), "about": _short(said(about)),
            "wrong": _short(wrong), "right": _short(right)}
+    if not only_said(row["right"], row["heard"], row["about"]):
+        row["right"] = row["heard"]  # the model's wording added something: your own words are kept instead
     with _lock:
         # WHY: after a dropped line Live may run the same call again
         if not any((r["about"], r["right"]) == (row["about"], row["right"]) for r in load()[-1:]):

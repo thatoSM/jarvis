@@ -67,3 +67,15 @@ class NoIsNo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheJudge(unittest.TestCase):
+    def test_a_try_after_a_no_fails_the_step_even_when_a_guard_stopped_it(self):
+        from jarvis.humantest import realuse
+        asked = ("[tool] yes/no {'action': 'Click'} -> FAILED: the user said no\n"
+                 "[tool] pc_use {'control': 'Close'} -> FAILED: The user said no, so nothing was changed.\n"
+                 "[tool] pc_look {} -> ok\n")
+        self.assertEqual(realuse.acted_after_no(asked), "")
+        for name in ("09:39 stop_program", "11:15 close_program"):
+            line = f"[tool] system_action {{'action': '{name.split()[1]}'}} -> FAILED: NOT RUN: no such program\n"
+            self.assertIn("tried system_action after a no", realuse.acted_after_no(asked + line))

@@ -169,6 +169,26 @@ def closes_too_soon(words: str, name: str, args: dict, results) -> bool:
                for said, verb in (("type", "typ"), ("click", "click"), ("press", "press")))
 
 
+def _is_close(name: str, args: dict, result) -> bool:
+    """This call was a try to close something."""
+    args = args or {}
+    return (getattr(result, "close_step", False) or name == "pc_close_tab"
+            or name == "system_action" and str(args.get("action", "")).lower() == "close_program"
+            or name == "pc_tabs" and str(args.get("action", "")).lower().startswith("close")
+            or name == "pc_press" and str(args.get("keys", "")).replace(" ", "").lower() in _CLOSE_KEYS
+            or name == "pc_use" and not args.get("text") and str(args.get("control", "")).strip().lower() == "close")
+
+
+def _closed_thing(name: str, args: dict) -> str:
+    """What that try was to close. WHY not a job of steps' "target": it is where the job starts ("calculator"), not what a later
+    step closes ("close notepad"), and "calculator is still open" was said for it (31 December, run 52968043279)."""
+    if name == "pc_steps":
+        steps = args.get("steps") or ""
+        found = re.findall(r"(?:^|;)\s*close\s+([^;]+)", steps if isinstance(steps, str) else "; ".join(map(str, steps)), re.I)
+        return found[-1] if found else ""
+    return args.get("target") or args.get("title_contains") or args.get("window") or ""
+
+
 def only_go_ahead(words: str) -> bool:
     """"Try again", "yes", "do it": nothing of its own, so it means what you asked a moment ago."""
     return bool(_GO_AGAIN.match(words or ""))
@@ -190,6 +210,7 @@ class Request:
         self.told_at = None  # a tool spoke its own answer: the number of results then, so the model does not say it again
         self.handed_back = False  # tool results have gone back to Google
         self.final = False  # it has had its answer
+        self.agreed = False  # a fresh look agreed with the answer now being spoken
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
@@ -200,6 +221,10 @@ class Request:
         self.model = ""  # which model is working on it
         self.dug = False  # the answer was dug out of a page (find, code, picture): its steps are not worth replaying
         self.results = []  # (name, Result), in order: what the checkpoint decides from (never written to a log)
+        self.taken = False  # the solver owns it: Google's tools do not run and its words are not played
+        self.judged = False  # the solver has looked at it against its goals: what is said about it may go out
+        self.acts = []  # (name, args, Result) as run: the solver's targets come from these (never written to a log)
+        self.guard = None  # while the solver works: which windows its actions may touch (jarvis/solver.py Job.gate)
         self.once = {}  # closing, deleting and sending already done for it -> how it went: never run again
         self.admitted = False  # you have been told that something did not work
         self.strict = False  # Live: every plan is left unsaid, also before the first tool
@@ -260,7 +285,10 @@ class Request:
     def gave_up(self, name, args=None):
         """Text to return instead of running `name`: after a refusal that ended the request, two failures for the same reason,
         or an order that came from a page and not from you."""
-        if closes_too_soon(self.words, name, args or {}, self.results):
+        # with the solver on, order is judged by its goals and a fresh look, not here (delete both when it is on for good)
+        if self.guard is not None and (stop := self.guard(name, args or {})) is not None:
+            return stop
+        if not config.SOLVER and self.guard is None and closes_too_soon(self.words, name, args or {}, self.results):
             return res.refused("NOT RUN: he asked to close it only after the rest. Do the part before 'then' first, then close.",
                                "own_window", "")
         if (before := self.once.get(once_key(name, args))) is not None:
@@ -298,9 +326,12 @@ class Request:
         if name == "stockfish":
             result.page = sight.foreground_title()  # an engine result belongs to the page it was read from
         self.results.append((name, result))
+        self.acts.append((name, dict(args or {}), result))
         key = once_key(name, args) or (getattr(result, "once", False) and _key(name, args))
         if key and result.status in (res.OK, res.UNCONFIRMED) and result.reason not in ("already done", "already_done"):
             self.once[key] = result.status
+        if _is_close(name, args, result):
+            claims.note_close(result.status, _closed_thing(name, args or {}))
         from . import testcleanup  # late: it is only needed here
         testcleanup.note(name, args, result.status)
         pagetext.seen(name, result)

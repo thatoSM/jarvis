@@ -44,7 +44,7 @@ def _search_page_in_front() -> bool:
 
 
 _DID = re.compile(r"\bI(?:'ve| have)?(?:\s+(?:just|already|now|also|successfully|gone ahead and))*\s+(?:opened|closed|clicked|pressed|typed|"
-                  r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
+                  r"started|launched|switched|minimi[sz]ed|maximi[sz]ed|initiated|created|scrolled|restarted|paused|played|turned|set)\b|\bI did(?:\s+(?:just|already|actually|indeed))*\s+(?:open|close|click|press|type|start|launch)\b|^\W*(?:all )?done\b(?=\W*$)", re.I)
 _LOOKING = {"get_time", "web_search", "recall_facts", "list_notes", "search_notes", "search_studystash", "system_check", "system_details",
             "list_timers", "offline_help", "pc_look", "pc_read_screen", "pc_wait", "pc_wait_for", "find_file", "list_jobs", "research_report", "learn_correction"}  # request.LOOKS (which imports this)
 _BUT_FAILED = re.compile(r"\bbut\b.*(?:\bcould not\b|\bcouldn't\b|\bdid not\b|\bdidn't\b|\bfailed\b)", re.I)
@@ -84,6 +84,23 @@ def _later(sentence: str, ran: set) -> bool:
 
 
 done = set()  # tools that have worked in this conversation (cleared when a new one starts)
+last_close = None  # (status, target) of the newest try to close anything in this conversation, whatever request it was in
+
+
+def note_close(status: str, target: str) -> None:
+    global last_close
+    last_close = (status, re.sub(r"(?i)\.exe$", "", str(target or "").strip()))
+
+
+def forget() -> None:
+    """A new conversation: nothing done in an earlier one backs what he says in it."""
+    global last_close
+    done.clear()
+    last_close = None
+
+
+def _open_window(name: str) -> bool:
+    return len(name) > 2 and any(name.lower() in title.replace("\u200b", "").lower() for _handle, title in winfocus.windows())
 # what each thing he says he did can have been done with
 _HOW = {"clos": {"pc_close_tab", "pc_tabs", "pc_press", "pc_click", "pc_use", "close_step", "system_action"},
         "open": {"open_app", "open_file", "open_website", "windows_search", "web_open", "pc_open_link", "pc_tabs", "pc_press", "pc_steps", "pc_click", "pc_use"},
@@ -194,6 +211,23 @@ def _still_there(sentence: str) -> str:
     return ""
 
 
+_IS_OPEN = re.compile(r"\b(?:is|are)\s+(?:now\s+)?(?:open|running|up)\b|\bopened\b", re.I)
+
+
+def _not_installed(req) -> set:
+    """The apps this request tried to open and could not, with no later try that did."""
+    missing = set()
+    calls, results = getattr(req, "calls", None), getattr(req, "results", None)
+    if not isinstance(calls, list) or not isinstance(results, list):
+        return missing
+    for call, (_n, result) in zip(calls, results):
+        if call[0] == "open_app":
+            app = str((call[1] or {}).get("app_name") or (call[1] or {}).get("name") or "").strip().lower()
+            if app:
+                missing.add(app) if result.status == "failed" else missing.discard(app)
+    return missing
+
+
 def unproven(req, text: str, words: str = "") -> str:
     """"" when the record backs every claim in `text`, else the kind of the first one it does not back.
     `words`: what you said, when there is no request to take it from."""
@@ -202,10 +236,14 @@ def unproven(req, text: str, words: str = "") -> str:
         done.add(name) if status == "ok" else done.discard(name)
     here = {name for name, status in acts if status == "ok"}
     asked_past = bool(_ASKS_PAST.search(words or (req.words if req is not None else "")))
+    missing = _not_installed(req)
     for sentence in _SENTENCES.split((text or "").strip()):
+        if (any(app in sentence.lower() for app in missing) and _IS_OPEN.search(sentence) and not _NOT.search(sentence)
+                and not re.search(r"\b(web ?site|site|page|browser)\b", sentence, re.I)):
+            return "act"  # 2 January: the app was not there, its website was opened, and he said the app was open
         if _later(sentence, here):
             return "later"
-        if app := _still_there(sentence):
+        if not config.SOLVER and (app := _still_there(sentence)):  # solver on: its fresh look judges "closed"
             if req is not None:
                 req.still_open = app
             return "there"
@@ -231,6 +269,18 @@ def unproven(req, text: str, words: str = "") -> str:
         if not kind or sentence.rstrip().endswith("?") or _NOT.search(sentence[:match.end()]):
             continue
         past = (asked_past or bool(_PAST.search(sentence))) and not re.search(r"\bagain\b|\bjust now\b", sentence, re.I)
+        closing = kind == "shut" or kind == "act" and "clos" in match[0].lower()
+        if closing and last_close is not None:  # the record of the conversation and a fresh look, not only this request
+            status, target = last_close
+            if status != "ok":
+                return "shut"
+            if _open_window(target):
+                if req is not None:
+                    req.still_open = target
+                return "there"
+            if (words or (req.words if req is not None else "")).rstrip().endswith("?") \
+                    and not any(name in _HOW["clos"] for name, _status in acts):
+                continue  # asked about an earlier close: the record says it worked and the window is gone
         if kind == "shut":
             backed = _backed(_HOW["clos"], acts, past, asked_past)
         elif kind != "act":
@@ -250,6 +300,8 @@ def unproven(req, text: str, words: str = "") -> str:
 
 def line(req, kind: str) -> str:
     """What is said instead of an unbacked claim: what failed, when something did."""
+    if kind == "shut" and last_close is not None and last_close[0] != "ok" and _open_window(last_close[1]):
+        return f"{last_close[1].capitalize()} is still open."
     if kind == "there":
         return f"{req.still_open} is still open." if req is not None and req.still_open else UNSURE
     if kind not in ("later", "play") and req is not None:

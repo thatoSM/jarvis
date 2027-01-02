@@ -13,11 +13,17 @@ on:
       set:
         description: "short, full, group names, or picture-check (one request)"
         default: "full"
+      steps:
+        description: "Only these step ids, commas between (empty = every step of the groups)"
+        default: ""
       ref:
         description: "Take Jarvis itself from this commit (empty = this branch)"
         default: ""
       seed:
         description: "Which wording of each request is spoken (0, 1, 2...)"
+        default: "0"
+      solver:
+        description: "1 = the one solver loop takes over failed or unproven jobs"
         default: "0"
 
 concurrency:
@@ -82,8 +88,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # the free Gemini allowance does not stretch to more conversations at once: two lanes
-      max-parallel: 2
+      # one key, one limit a minute: two groups side by side filled it (2 January), so one at a time
+      max-parallel: 1
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -144,8 +150,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONIOENCODING: "utf-8"
           SEED: ${{ github.event.inputs.seed || github.run_number }}
+          SOLVER: ${{ github.event.inputs.solver || '0' }}
+          STEPS: ${{ github.event.inputs.steps }}
         run: |
-          .\venv\Scripts\python.exe -u -m jarvis.humantest.realuse --group ${{ matrix.group }} --seed $env:SEED
+          .\venv\Scripts\python.exe -u -m jarvis.humantest.realuse --group ${{ matrix.group }} --seed $env:SEED "--steps=$env:STEPS"
           $code = $LASTEXITCODE
           if ($code -eq 4) { Write-Host "::error::Google busy: not a pass and not a Jarvis failure. Re-run this job later." }
           exit $code
@@ -153,6 +161,8 @@ jobs:
         if: always()
         shell: powershell
         run: |
+          if (Test-Path "data\solver-jobs.jsonl") { Write-Host "SOLVER JOBS:"; Get-Content "data\solver-jobs.jsonl" -Encoding utf8 }
+          if (Test-Path "logs\jarvis.log") { Select-String -Path "logs\jarvis.log" -Pattern "solver|not proven|working it here|the job looks undone" -Encoding utf8 | ForEach-Object { $_.Line } }
           $report = "data\realuse\${{ matrix.group }}.md"
           if (Test-Path $report) { Get-Content $report -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Get-Content $report -Encoding utf8 }
       - uses: actions/upload-artifact@v4
@@ -162,3 +172,4 @@ jobs:
           path: |
             data/realuse/
             logs/jarvis.log
+            data/solver-jobs.jsonl

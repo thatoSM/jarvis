@@ -19,6 +19,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 # for pictures only, and only while the main model is out of free quota: every model has its own free limit. Off unless set:
 # gemini-3.8-flash did not answer a picture on 30 December (nothing in 24 s, then 504 after 90 s)
+SCREEN_SPARE_MODEL = os.getenv("SCREEN_SPARE_MODEL", "gemini-helium")  # free, reads pictures; empty = no spare
 GEMINI_SECOND_MODEL = os.getenv("GEMINI_SECOND_MODEL", "")
 GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "0"))  # extra tries on the SAME model after a 503/429 (waiting 1 s, 2 s). 0 = the first 503 goes straight to the lighter model
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "10"))  # seconds Gemini (text) may be silent before the next brain answers; twice that when it thinks hard. Google refuses less than 10
@@ -304,6 +305,13 @@ BROWSER_REHEARSE = os.getenv("BROWSER_REHEARSE", "0").strip() == "1"  # 1 = try 
 AGENT_MODELS = [m.strip() for m in os.getenv("AGENT_MODELS", "gemini-helium,gemini-3.8-flash,gemini-3.5-flash").split(",") if m.strip()]
 PROACTIVE = os.getenv("PROACTIVE", "1").strip() != "0"  # one quiet notification offering help with what is on screen (never during games)
 AGENT_SECONDS = float(os.getenv("AGENT_SECONDS", "180"))  # one job may take this long
+# The one-loop solver (jarvis/solver.py, issue 209): on. SOLVER=0 in .env switches it off
+SOLVER = os.getenv("SOLVER", "1").strip() != "0"
+SOLVER_MODELS = [m.strip() for m in os.getenv("SOLVER_MODELS", "gemini-3.5-flash-lite").split(",") if m.strip()]  # then Groq
+SOLVER_STEPS = int(os.getenv("SOLVER_STEPS", "12"))  # most actions, model calls and seconds for one job: first guesses, not measured
+SOLVER_CALLS = int(os.getenv("SOLVER_CALLS", "15"))
+SOLVER_SECONDS = float(os.getenv("SOLVER_SECONDS", "90"))
+SOLVER_ACK = float(os.getenv("SOLVER_ACK", "8"))  # after this long it says once that it is on it
 TRY_SECONDS = float(os.getenv("TRY_SECONDS", "90"))  # after this long since you asked, no further way is tried
 TRY_WAYS = int(os.getenv("TRY_WAYS", "2"))  # other ways he tries by himself when one fails (0 = off)
 AGENT_STEPS = int(os.getenv("AGENT_STEPS", "30"))  # and this many browser steps

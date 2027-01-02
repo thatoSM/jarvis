@@ -132,7 +132,7 @@ NOT_CHECKED = "I could not check that move, so I give no verdict on it."
 
 
 def asks_move(words: str) -> bool:
-    return bool(_ASKS_MOVE.search(words or ""))
+    return bool(_ASKS_MOVE.search(words or "")) or chesstalk.names_a_move(words or "")
 
 
 def unproven_verdict(req, words: str, text: str) -> bool:

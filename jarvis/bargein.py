@@ -93,6 +93,7 @@ class WakeInterrupt:
         self.streak = 0
         self.best = 0.0
         self.maybe = False  # a partial score: worth asking Whisper (set by feed, read and cleared by the caller)
+        self.maybe_score = 0.0  # the best such score since the caller last asked
 
     def feed(self, frame) -> bool:
         np = self._np
@@ -105,7 +106,8 @@ class WakeInterrupt:
             score = float(self.predict(chunk))
             self.best = max(self.best, score)
             self.streak = self.streak + 1 if score >= self.threshold else 0
-            self.maybe = self.maybe or bool(config.INTERRUPT_CHECK) and score >= config.INTERRUPT_CHECK
+            if config.INTERRUPT_CHECK and score >= config.INTERRUPT_CHECK:
+                self.maybe, self.maybe_score = True, max(self.maybe_score, score)
             fired = fired or self.streak >= self.frames
         return fired
 

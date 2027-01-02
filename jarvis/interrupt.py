@@ -8,8 +8,10 @@
 The decision logic (EscTwice, MouseGuard) has no hardware in it, so the tests feed it fake key presses and mouse moves."""
 import threading
 import time
+from collections import deque
 
 from . import config, stopflag
+from .bargein import CHECK_AFTER_FRAMES, CHECK_FRAMES
 
 
 class EscTwice:
@@ -94,8 +96,9 @@ class VoiceStopWatcher:
     (about 0.2-0.4 s after "hey jarvis" ends), then ignores the mic for COOLDOWN so one phrase fires once."""
     COOLDOWN = 1.0
 
-    def __init__(self, mic, detector, on_stop, clock=time.monotonic):
+    def __init__(self, mic, detector, on_stop, clock=time.monotonic, words=None):
         self.mic, self.detector, self.on_stop, self.clock = mic, detector, on_stop, clock
+        self.words = words  # the WordStopWatcher asked when the score is only a "maybe" (one strong block, or weak ones)
         self._stop = threading.Event()
         self._thread = None
         self.fired = 0
@@ -113,13 +116,32 @@ class VoiceStopWatcher:
 
     def _run(self):
         quiet_until = 0.0
+        heard, check_in, score = deque(maxlen=CHECK_FRAMES), None, 0.0
         try:
             with self.mic.listen("float32") as stream:
                 while not self._stop.is_set():
                     block, _ = stream.read(512)
                     if self.clock() < quiet_until:
                         continue
-                    if self.detector.feed(block.reshape(-1)):
+                    frame = block.reshape(-1).copy()
+                    heard.append(frame)
+                    fired = self.detector.feed(frame)
+                    if getattr(self.detector, "maybe", False):
+                        self.detector.maybe = False
+                        score = max(score, self.detector.maybe_score)
+                        self.detector.maybe_score = 0.0
+                        if check_in is None:
+                            check_in = CHECK_AFTER_FRAMES  # let "stop" finish before Whisper listens
+                    if check_in is not None and not fired:
+                        check_in -= 1
+                        if check_in <= 0:
+                            if self.words is not None:
+                                self.words.check_async(list(heard), score)
+                            else:
+                                print(f"[stop] near miss: wake score {score:.2f}, not a stop: no Whisper check (WORD_STOP=0)")
+                            check_in, score = None, 0.0
+                    if fired:
+                        check_in, score = None, 0.0
                         self.fired += 1
                         self.on_stop("voice: hey jarvis")
                         self.detector.reset()

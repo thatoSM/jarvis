@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-from . import config, confirm, figures, intent, look, request, sight
+from . import config, confirm, figures, intent, look, rate, request, sight
 from . import result as res
 
 MAX_LONG_SIDE = 2560  # pixels: sharp enough for small print, small enough to upload in about a second
@@ -131,7 +131,7 @@ def first_answer(call, models, slow_after, limit=None):
         return _Later(work, "screen-model")
 
     def usable(model):
-        return not (is_out(model) or (model == second and not is_out(main)))
+        return not (is_out(model) or rate.full(model) or (model == second and not is_out(main) and not rate.full(main)))
     rest = list(models)
     head = next((m for m in rest if usable(m)), rest[-1])
     rest = rest[rest.index(head) + 1:]
@@ -461,15 +461,17 @@ def _model_call(images, prompt):
     def call(model):
         # WHY: Google says to send no temperature to 3.8
         cool = {} if model == config.GEMINI_SECOND_MODEL else {"temperature": 0.1}
-        reply = client.models.generate_content(
-            model=model, contents=parts,
+        reply = rate.generate(
+            client, model, contents=parts,
             config=types.GenerateContentConfig(response_mime_type="application/json", **cool,
                                                # WHY high: reading a screen and checking maths by substitution is a hard task (jarvis/thinking.py)
                                                thinking_config=types.ThinkingConfig(thinking_level=level)))
         print(f"[google] picture read by {model}")
         return reply.text or ""
     try:
-        return first_answer(call, picture_models(level == "high" or getattr(_think, "strong", False)),
+        models = picture_models(level == "high" or getattr(_think, "strong", False))
+        spare = [config.SCREEN_SPARE_MODEL] if config.SCREEN_SPARE_MODEL and config.SCREEN_SPARE_MODEL not in models else []
+        return first_answer(call, models + spare,  # the spare reads it when the others are full, down or slow
                             SLOW_AFTER_HARD if level == "high" else SLOW_AFTER)
     except Exception as err:
         last = err
@@ -625,6 +627,7 @@ def _model_stream(images, prompt):
     from google.genai import types
     client = genai.Client(api_key=config.GEMINI_API_KEY)
     parts = [types.Part.from_bytes(data=i, mime_type="image/jpeg") for i in images] + [prompt]
+    rate.sent(config.GEMINI_MODEL)
     for chunk in client.models.generate_content_stream(model=config.GEMINI_MODEL, contents=parts,
                                                        config=types.GenerateContentConfig(temperature=0.1, thinking_config=types.ThinkingConfig(thinking_level="low"))):
         yield chunk.text or ""
@@ -689,7 +692,7 @@ def _ask_text(prompt):
     if not config.GEMINI_API_KEY:
         return ""
     client = genai.Client(api_key=config.GEMINI_API_KEY)
-    return client.models.generate_content(model=config.GEMINI_FALLBACK_MODEL, contents=prompt).text or ""
+    return rate.generate(client, config.GEMINI_FALLBACK_MODEL, contents=prompt).text or ""
 
 
 def from_text(question: str, text=None, ask=_ask_text):
