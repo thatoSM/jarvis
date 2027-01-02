@@ -64,6 +64,54 @@ def _plain(text):
     return [NUMBER_WORDS.get(w, w) for w in words if w not in ("jarvis", "hey", "please")]
 
 
+_REPLY = {"yes", "yeah", "yep", "no", "nope", "please", "jarvis", "go", "ahead", "do", "it", "ok", "okay", "thanks"}
+OWN_RUN = 3  # this many of his own words in a row prove the microphone hears him; two can be you repeating him
+
+
+def _spread(text):
+    """Words with the short forms written out, so that "didn't" is read as "did not"."""
+    text = (text or "").lower().replace("\u2019", "'").replace("can't", "can not").replace("won't", "will not")
+    text = re.sub(r"n't\b", " not", text).replace("'m", " am").replace("'re", " are").replace("'ll", " will").replace("'ve", " have")
+    return re.findall(r"[a-z0-9]+", text)
+
+
+def _in_line(words, line) -> bool:
+    """These words, in this order or very nearly, are the beginning or a part of `line`."""
+    said, heard = _spread(line), " ".join(words)
+    return any(difflib.SequenceMatcher(None, heard, " ".join(said[i:i + n])).ratio() >= 0.9
+               for n in (len(words) - 1, len(words), len(words) + 1) if n > 0 for i in range(len(said) - n + 1))
+
+
+def without_own(heard: str, lines) -> str:
+    """What was heard, less the words he himself has just spoken. Empty: nothing of it was you.
+
+    WHY (2 January 20:03): "I am not." and "I didn't..." were his own question coming back, and they became your "no"."""
+    pieces = [p for p in re.findall(r"[^.!?,;]+[.!?,;]*", heard or "") if _spread(p)]
+    own = []
+    for piece in pieces:
+        words = _spread(piece)
+        # a plain reply is yours although his question holds the same words ('Say "yes, go ahead please"')
+        own.append(not set(words) <= _REPLY and any(_in_line(words, line) for line in lines))
+    if not any(own):
+        return heard or ""
+    # some of it is his: then a lone "yes" out of "Yes or no?" is his too. A "no" always stays
+    kept = [p.strip() for p, his in zip(pieces, own)
+            if not his and (set(_spread(p)) & NO or not any(_in_line(_spread(p), line) for line in lines))]
+    return " ".join(kept)
+
+
+def longest_own(heard: str, lines) -> int:
+    """The most words in a row that came back to the microphone from what he said."""
+    return max((len(_spread(p)) for p in re.findall(r"[^.!?,;]+", heard or "")
+                if _spread(p) and not set(_spread(p)) <= _REPLY and any(_in_line(_spread(p), line) for line in lines)), default=0)
+
+
+def plain_yes(text: str) -> bool:
+    """A yes with nothing else in it."""
+    words = set(_plain(text))
+    return bool(words) and words <= _PLAIN and is_yes(text)
+
+
 def disagree(one, two) -> bool:
     """True when two transcripts of the same words differ in a number, or differ a lot."""
     a, b = _plain(one), _plain(two)

@@ -17,6 +17,8 @@ def reset():
     if request := loaded("jarvis.request"):
         request._refused.clear()
         request.new_words()
+    if echo := loaded("jarvis.echo"):
+        echo.heard_himself(False)
     if stopflag := loaded("jarvis.stopflag"):
         stopflag.clear()
     if offline := loaded("jarvis.offline"):

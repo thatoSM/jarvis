@@ -130,9 +130,20 @@ class TalkOver:
         return []
 
 
+_heard_himself = False  # the microphone has picked up his own words, whatever the playing device calls itself
+
+
+def heard_himself(yes: bool = True) -> None:
+    global _heard_himself
+    _heard_himself = yes
+
+
 def headphones() -> bool:
     """With headphones his voice never reaches the microphone, and the canceller would only thin yours (about 3 dB, measured with no
-    echo at all). Judged by the name of the playing device; many gaming headsets call themselves "Speakers", so HEADSET=1 in .env."""
+    echo at all). Judged by the name of the playing device; many gaming headsets call themselves "Speakers", so HEADSET=1 in .env.
+    What the microphone has actually heard counts for more than either."""
+    if _heard_himself:
+        return False
     if config.HEADSET:
         return config.HEADSET != "0"
     try:
