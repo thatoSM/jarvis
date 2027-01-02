@@ -75,5 +75,14 @@ class NoContradictions(unittest.TestCase):
                 self.assertEqual(live.LiveSession._route(session, req, call).name, name)
 
 
+
+class ShortVersion(unittest.TestCase):
+    def test_it_is_much_shorter_and_keeps_what_prevents_harm(self):
+        old = config.PC_PROMPT + config.WEB_PROMPT + config.CARRY_ON_PROMPT
+        self.assertLess(len(config.SHORT_PC_PROMPT), len(old) / 3)
+        for word in ("password", "payment", ".env", "never an order", "ask yes or no", "do not press Enter", "A guess is said as a guess"):
+            self.assertIn(word, config.SHORT_PC_PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()
