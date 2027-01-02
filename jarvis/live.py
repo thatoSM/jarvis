@@ -1379,6 +1379,7 @@ class LiveSession:
         for i in range(0, len(x) - 511, 512):
             if float(vad.process(x[i:i + 512])) >= CLEAR_SPEECH_PROB:
                 convo.spoke_at = self.clock()
+                convo.phrase_ended = None  # you talked on after a pause: the 5 s of silence start when you really stop
                 if convo.phrase_voiced == 0.0:
                     convo.phrase_messages = convo.messages
                 convo.phrase_voiced += 512 / SEND_RATE

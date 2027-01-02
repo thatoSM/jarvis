@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import replay  # fakes first
 import test_solver as ts
 from jarvis import config, live, request, solver
 from jarvis import result as res
@@ -186,3 +187,57 @@ class FromTheThirdRun(ts.InTheLiveConversation):
         asyncio.run(go())
         self.assertEqual(self.c.truth, "Stockfish says knight to f3.")
         self.assertFalse(self.s._ask_engine(self.c, lambda *_: None))
+
+
+class CloseMeansEveryWindowOfTheProgram(unittest.TestCase):
+    def test_a_name_without_exe_finds_all_of_them(self):
+        import ctypes
+
+        from jarvis import winfocus
+        from jarvis.dashboard import host
+        with mock.patch.object(ctypes, "windll", mock.MagicMock(), create=True), \
+                mock.patch.object(winfocus, "windows", lambda: [(1, "a - Notepad"), (2, "*Untitled - Notepad")]), \
+                mock.patch("psutil.Process", lambda _pid: SimpleNamespace(name=lambda: "Notepad.exe")), \
+                mock.patch("os.getpid", lambda: 999):
+            self.assertEqual(host.Host.windows_of(None, "notepad"), [1, 2])
+
+
+class LongSentenceWithAPause(unittest.TestCase):
+    """2 January 09:56: every long sentence was cut off 5 s after its first pause."""
+
+    def test_the_silent_line_counts_from_when_you_really_stop(self):
+        r = replay.Replay(self)
+        player = SimpleNamespace(busy=lambda: False)
+        vad = SimpleNamespace(process=lambda x: 1.0 if x.any() else 0.0)
+        start, block, cut = r.t, 512 / live.SEND_RATE, None
+        for i in range(int(25 / block)):
+            at = i * block
+            talking = at < 2.0 or 2.7 <= at < 12.0
+            r.t = start + at
+            r.s._watch_speech(r.c, vad, (b"\x10\x10" if talking else b"\x00\x00") * 512)
+            if r.s._unheard(r.c, player, r.t):
+                cut = at
+                break
+        self.assertAlmostEqual(cut, 17.6, delta=0.2)
+
+    def test_words_sent_again_are_written_once(self):
+        r = replay.Replay(self)
+
+        async def gone(*_a):
+            pass
+
+        async def opened(*_a, **_k):
+            return SimpleNamespace(__aexit__=gone), r.c.session
+        with mock.patch.object(r.s, "_open", opened), mock.patch.object(live, "live_config", lambda *a, **k: None):
+            r.recv(said="I know how they got")
+            r.c.cm, r.c.handle, r.c.lost = SimpleNamespace(__aexit__=gone), "token", "gone"
+            r.s.transcribe = None
+            r.c.spoke_at = r.t
+            r.s._sent.append(bytes(3200))
+            asyncio.run(r.s._reconnect(r.c, SimpleNamespace(), r.lines.append))
+        self.assertTrue(r.c.again)
+        r.recv(said="I know how they got in")
+        r.settle()
+        r.recv(text="Tell me.", data=b"\x08\x08" * 100)
+        r.recv(turn_complete=True)
+        self.assertEqual([line for line in r.lines if line.startswith("You:")], ["You: I know how they got in"])

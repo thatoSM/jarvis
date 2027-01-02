@@ -113,7 +113,8 @@ class Host:
             pid = wintypes.DWORD()
             ctypes.windll.user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
             try:
-                if pid.value != os.getpid() and psutil.Process(pid.value).name().lower() == name.lower():
+                # WHY without ".exe": "close notepad" matched no program, and only one of two Notepad windows was then closed
+                if pid.value != os.getpid() and psutil.Process(pid.value).name().lower().removesuffix(".exe") == name.lower().removesuffix(".exe"):
                     out.append(handle)
             except psutil.Error:
                 pass

@@ -99,12 +99,14 @@ def run_close(host, target):
     name = _named(target)
     if why := windowcmd._blocked():
         return res.failed(why, "not_now", say=why)
-    shut = [windowcmd.shut(handle) for handle in _windows(host, name)]
+    asked = _windows(host, name)
+    shut = [windowcmd.shut(handle) for handle in asked]
     threading.Thread(target=CACHE.get, kwargs={"refresh": True}, daemon=True).start()  # a full scan took 11 s: nobody waits for it
     name = name.removesuffix(".exe")
     if _own_app(name):
         name = "the app window. I am still here"
-    if shut and all(shut):
+    # WHY look again: "closed" means no window of it is there now, not only the ones asked to close
+    if shut and all(shut) and not set(host.windows_of(_named(target))) - set(asked):
         return res.ok(f"Closed {name}.", "the window is gone", say=f"Closed {name}.")
     line = f"I asked {name} to close, but it is still open. It may be asking you to save."
     return res.unconfirmed(line, "still open", say=line)
