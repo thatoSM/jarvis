@@ -78,6 +78,8 @@ def _words(text) -> Counter:
     return Counter(re.findall(r"\w+", str(text).lower()))
 
 
+_WAITS = re.compile(r"\bwait\b[^.,;]{0,20}?\b(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|second|minute)s?\b|"
+                    r"\b(?:after|in) (?:\d+|\w+) (?:seconds?|minutes?)\b", re.I)
 # verbs that ask for something to be done: each one you said must be in some goal. "wait" and "make" are left out, because
 # "no wait, make it Tuesday" is a correction and not two more jobs
 _ASKED = {"open", "close", "type", "write", "press", "click", "play", "search", "delete", "send", "save", "put"}
@@ -160,6 +162,18 @@ def ask_groq(prompt: str) -> str:
     return GroqBrain()._call([{"role": "user", "content": prompt}], tools=False).get("content") or ""
 
 
+RETRY_503 = 2.5
+GROQ_CHARS = 9000  # Groq's free limit counts per minute: the screen's text is cut to fit
+
+
+def _shorter(prompt: str) -> str:
+    over = len(prompt) - GROQ_CHARS
+    start, end = prompt.find("What you see now"), prompt.find("\nActions:")
+    if over <= 0 or start < 0 or end < start:
+        return prompt
+    return prompt[:max(start + 200, end - over)] + " ..." + prompt[end:]
+
+
 def ask(prompt: str) -> str:
     """One text step from the first free model that answers: Gemini, then Groq. Raises when none does."""
     last = None
@@ -174,14 +188,26 @@ def ask(prompt: str) -> str:
             continue
         began = time.monotonic()
         try:
-            return ask_gemini(model, prompt)
+            try:
+                return ask_gemini(model, prompt)
+            except Exception as err:
+                if "503" not in str(err):
+                    raise
+                time.sleep(RETRY_503)  # Google overloaded for a moment: once more before the model is put away
+                return ask_gemini(model, prompt)
         except Exception as err:
             if not (agent._slow(err) or agent._unusable(err)):
                 raise
             last, agent._dead[model] = err, time.monotonic() + (60 if agent._slow(err) else 600)
             agent.log_model(model, time.monotonic() - began, f"not used: {str(err)[:120]}")
     if config.GROQ_API_KEY:
-        return ask_groq(prompt)
+        try:
+            return ask_groq(_shorter(prompt))
+        except Exception as err:
+            if not config.SCREEN_SPARE_MODEL or not (agent._slow(err) or agent._unusable(err)):
+                raise
+            agent.log_model("groq", 0.0, f"not used: {str(err)[:120]}")
+            return ask_gemini(config.SCREEN_SPARE_MODEL, prompt)
     raise RuntimeError(f"no free model answered: {str(last)[:120]}")
 
 
@@ -199,11 +225,17 @@ def _holders(control: str) -> list:
     return pc.windows_with(control)
 
 
+def _handles() -> dict:
+    """title -> handle of the windows now."""
+    return {title: handle for handle, title in winfocus.windows()}
+
+
 class Job:
     """One request worked to the end. `run(name, args)` runs a tool; `look(window)` gives (front title, window titles, text)."""
 
-    def __init__(self, req, words: str, run, look, model=ask, gone_quiet=lambda: False, clock=time.monotonic, *, holders=_holders):
-        self.holders = holders
+    def __init__(self, req, words: str, run, look, model=ask, gone_quiet=lambda: False, clock=time.monotonic, *, holders=_holders, handles=None):
+        self.holders, self.handles, self.held = holders, handles or _handles, {}
+        self.at = 0  # the goal in hand
         self.req, self.words, self.run, self.look, self.model = req, words.strip(), run, look, model
         self.cancelled, self.clock, self.job = gone_quiet, clock, is_job(words)
         self.started, self.calls = clock(), 0
@@ -276,7 +308,14 @@ class Job:
 
     def windows(self, name: str, titles) -> list:
         """The open windows a goal means: the model's name for it, narrowed to windows that are yours to touch."""
-        return [t for t in titles if _matches(name, t) and self.grounded(t)]
+        found = [t for t in titles if _matches(name, t) and self.grounded(t)]
+        now = self.handles()
+        if found:
+            if found[0] in now:
+                self.held[name] = now[found[0]]
+        elif name in self.held:  # WHY: Notepad's title becomes its first line once you type, and it is still that window
+            found = [t for t in titles if now.get(t) == self.held[name]]
+        return found
 
     def closed_earlier(self, goal) -> str:
         """What this request already closed for this goal, else ""."""
@@ -318,7 +357,7 @@ class Job:
                                        "own_window", "")
                 if len(having) == 1 and all(_matches(having[0], t) or _matches(t, having[0]) for t in hit):
                     return None
-        if not all(self.grounded(t) or not closing and t == self.home for t in hit):
+        if not all(self.grounded(t) or not closing and not (self.check and self.worked) and t == self.home for t in hit):
             return res.refused("Not theirs to touch: the user's words do not name that window and this request did not open it. "
                                "Nothing was pressed.", "own_window", "")
         proof = (self.goal or {}).get("proof", {})
@@ -369,7 +408,10 @@ class Job:
                 return False
             if _covers(plan, self.words, self.req.before):
                 self.goals = [g for g in plan["goals"] if isinstance(g.get("proof"), dict)]
-                return len(self.goals) == len(plan["goals"])
+                whole = len(self.goals) == len(plan["goals"])
+                if not _WAITS.search(self.words):
+                    self.goals = [g for g in self.goals if g["proof"].get("kind") != "waited"]
+                return whole and bool(self.goals)
             prompt += "\nAn action the user asked for has no goal, or a goal asks for something they did not say."
         return False
 
@@ -432,7 +474,7 @@ class Job:
             shown = ["" if line == res.ok("", "").say else line for line in shown]  # a bare "Done." shows nothing
             if shown:  # something was done: say what the tools showed, and never call what is not known a failure
                 # a job that worked must not sound like a failure: what was seen, and only a part of yours that is still open
-                open_part = self.goals[len(self.proven)].get("part", "") if len(self.goals) > max(len(self.proven), 1) else ""
+                open_part = self.goals[self.at].get("part", "") if len(self.goals) > max(self.at, 1) else ""
                 line = "" if self.proven else shown[-1]
                 if open_part:
                     line = f"{line} I could not check: {open_part.rstrip('.')}.".strip()
@@ -456,7 +498,7 @@ class Job:
         self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind"), "text": str(g["proof"].get("text", ""))[:40]}
                                 for g in self.goals]  # what was looked for: a real run says why it was not found
         for number, goal in enumerate(self.goals):
-            self.since, self.goal = len(self.done), goal
+            self.since, self.goal, self.at = len(self.done), goal, number
             if goal["proof"].get("kind") == "waited":
                 if self.check:
                     continue

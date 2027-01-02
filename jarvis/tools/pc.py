@@ -1521,6 +1521,22 @@ def calculator_keys(text: str):
     return keys if keys.endswith("=") else keys + "="
 
 
+def decimal_sign() -> str:
+    """The sign Windows puts before decimals: a comma on a South African PC."""
+    if sys.platform != "win32":
+        return "."
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(8)
+    got = ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x000E, buffer, len(buffer))  # LOCALE_SDECIMAL
+    return buffer.value if got else "."
+
+
+def _plain_display(shown: str, sign: str) -> str:
+    """"Display is 2 450,5" -> "Display is 2450.5"."""
+    text = re.sub(r"(?<=\d)[\s\u00a0\u202f](?=\d{3}(?!\d))", "", shown or "")
+    return re.sub(rf"(?<=\d){re.escape(sign)}(?=\d)", ".", text) if sign != "." else text
+
+
 def _work_out(keys: str):
     """The sum itself, for when the Calculator cannot be read. Plain + - * / only; None for anything else."""
     text = keys.rstrip("=")
@@ -1690,9 +1706,16 @@ def pc_type_window(window: str, text: str) -> str:
                 return res.failed("Nothing is showing to add to, so call again with the whole sum, like '42+8='.", "bad_arguments")
         else:
             winsearch.press("esc")  # clear an old sum, or it would be added to
-        winsearch.type_text(keys)
+        sign = decimal_sign()
+        winsearch.type_text(keys.replace(".", sign))  # a "." typed on a comma PC is dropped: 0.18 became 18
         time.sleep(0.4)
         shown = uia.display(winfocus.front())
+        if shown is not None:
+            shown = _plain_display(shown, sign)
+            value, got = _work_out(keys), figures.numbers(shown)
+            if value is not None and got and abs(got[-1] - float(value)) > max(1e-6, abs(float(value)) * 1e-6):
+                return res.failed(f"The Calculator shows {shown} for {keys}, but that sum is {value}. Do not tell the user the Calculator's figure.",
+                                  "wrong_sum", say=f"The Calculator got it wrong: the answer is {value}.")
         if shown is None and (value := _work_out(keys)) is not None:
             return res.unconfirmed(f"I typed {keys} but could not read the Calculator's display. Worked out here, the answer is {value}: tell the user that number.",
                                    "not_read_back", say=f"The answer is {value}, though I could not read the Calculator's screen.")

@@ -282,6 +282,8 @@ def _one_proven_step(req) -> str:
     if len(req.results) != 1 or req.spoken or not _ONE_OPEN.match(req.words):
         return ""
     name, result = req.results[0]
+    if name == "open_app" and result.reason == "not_found":
+        return result.say  # there is no such app: that is the answer
     return result.say if name in ("open_app", "open_website") and result.status == res.OK and result.checked else ""
 
 
@@ -2958,6 +2960,7 @@ class LiveSession:
                     or any(res.of(r).status == res.REFUSED and res.of(r).reason in _ENDS_A_JOB for _n, r in req.results)
                     # WHY: something was pressed and no result seen; "nothing was done" would be wrong and invites a second press
                     or any(n in _PRESSES and res.of(r).reason == "no_change" for n, r in req.results)
+                    or any(n == "open_app" and res.of(r).reason == "not_found" for n, r in req.results)  # there is no such app
                     or _ONLY_YOURS.search(said) or _ONLY_YOURS.search(req.words))
 
     def _try_another(self, convo, said):
