@@ -97,6 +97,10 @@ SPEAKING_GRACE, SPEAKING_HOLD_MAX = 4.0, 20.0  # seconds of quiet before closing
 PAUSE_HOLD_MAX = 2.0  # seconds his answer waits at most for you to go quiet (a TV must not hold it for ever)
 CHECK_AFTER, CHECK_ANYWAY = 0.5, 3.0  # words are checked on this PC once they stop, or after this long if they do not
 _RELAY = 'This is a message from the PC, not from the user. Say exactly this to the user in your normal voice, and nothing else: "{line}"'
+# a claim with nothing run behind it: asked once more, for the job itself or for a reply that claims nothing
+_NO_CLAIM = ("This is a message from the PC, not from the user. Your last reply said something was done, but no tool ran, so it was "
+             "not said. If the user asked for something to be done, call the tool now. If they only made a remark, answer it in one "
+             "short sentence that claims nothing.")
 # Google sometimes stops in the middle of a sentence. He is then told, once, to finish it.
 _FINISH = ('This is a message from the PC, not from the user. Your last answer stopped half way, after: "{tail}". Say only the rest of '
            'that sentence, now, and nothing else. Do not start again and do not mention this message.')
@@ -459,6 +463,9 @@ class _Convo:
         self.gate = _AckGate()  # half an "On it." waits here for its other half
         self.promise_due = None  # "On it." was said with no tool call: when to act on that
         self.nudged = False  # Gemini has been prompted for the missing tool call
+        self.cut_claim = False  # a sentence was blocked: its later pieces are dropped too
+        self.ask_plain = False  # at the end of this turn, ask once for a reply with no claim
+        self.plain_due = None  # that was asked: when the plain line is said instead
         self.owed = None  # (prompt, honest line, why) when it answered without the tool your words needed
         self.looking = None  # the request the solver is looking at now, its words held until it has
         self.asked_himself = False  # the turn ending now asked you for permission in words, with no action tool called
@@ -1244,6 +1251,9 @@ class LiveSession:
                 if convo.held_since is not None and now - convo.held_since >= (HOLD_MAX if whole else HOLD_FAILED):
                     self._release(player, convo, say)
                     convo.turn_done = True  # Google may never close this turn: without this the line would stay open
+                if convo.plain_due is not None and now >= convo.plain_due and not player.busy() and not convo.tools_active:
+                    convo.plain_due = None
+                    self._have_said(convo, claims_check.NOT_DONE)
                 if convo.answer_due is not None and now >= convo.answer_due:
                     self._say_outcome(player, convo, say)
                 if self._no_answer_yet(convo, player, now):
@@ -2246,7 +2256,14 @@ class LiveSession:
             if convo.end_asked == convo.turn_no and not convo.ending and self._may_end(convo):
                 say(f"[live] ending, because you said: {convo.user_text.strip()[:120]!r}")
                 convo.ending, convo.ending_at, convo.decision, convo.control_turn = True, self.clock(), "end", convo.turn_no
-            convo.releasing = convo.repeat = False
+            convo.releasing = convo.repeat = convo.cut_claim = False
+            if convo.ask_plain:
+                convo.ask_plain = False
+                try:
+                    await convo.session.send_realtime_input(text=_NO_CLAIM)
+                    convo.plain_due = self.clock() + self.no_answer_seconds
+                except Exception:
+                    self._have_said(convo, claims_check.NOT_DONE)
             req = convo.request
             if req is not None:
                 if req.handed_back and not convo.tools_active and not convo.outbox and not _PREAMBLE.match(convo.model_text):
@@ -2347,9 +2364,28 @@ class LiveSession:
         except Exception as err:
             say(f"(live: could not ask him to finish it: {describe(err)})")
 
+    def _block_claim(self, player, convo, say, kind) -> bool:
+        """A "done" with nothing run behind it: True when handled here. Never "I tried": nothing was."""
+        req = convo.request
+        if (kind not in ("act", "shut", "save", "remove", "send", "note") or convo.tools_active
+                or req is not None and any(name not in claims_check._LOOKING for name, _r in req.results)):
+            return False
+        say("(live: not saying a claim with nothing run behind it)")
+        player.clear()
+        convo.held, convo.held_text, convo.held_since = [], "", None
+        convo.cut_claim = True
+        ends = list(re.finditer(r"[.!?](?=\s|$)", convo.model_text))  # the sentences already finished stay
+        convo.model_text = convo.model_text[:ends[-1].end()] if ends else ""
+        if convo.plain_due is None:
+            convo.ask_plain = True
+        else:
+            convo.plain_due = None
+            self._have_said(convo, claims_check.NOT_DONE)
+        return True
+
     def _on_voice(self, text, audio, player, convo, say):
         """His words and sound, as they may go on: play them, hold them to be checked whole, or drop them."""
-        if (not text and not audio) or (convo.claimed and convo.relay is None):
+        if (not text and not audio) or (convo.claimed and convo.relay is None) or (convo.cut_claim and convo.relay is None):
             return
         if text and convo.relay is None and _said_again(convo.model_text + text, convo.told):
             say(f"(live: not saying our last line a second time: {convo.told[:60]!r})")
@@ -2372,6 +2408,8 @@ class LiveSession:
             elif mode == "play":
                 pattern = _PLAN if convo.request is not None else _TOOL_NAMES
                 unproven = claims_check.unproven(convo.request, convo.model_text + text, convo.user_text)
+                if unproven and self._block_claim(player, convo, say, unproven):
+                    return
                 if unproven and not claims_check.unproven(convo.request, convo.model_text, convo.user_text):
                     say(f"(live: not saying {(convo.model_text + text).strip()[-60:]!r}: nothing was run)")
                     player.clear()
@@ -2399,6 +2437,7 @@ class LiveSession:
                         convo.drop_audio = True
                 convo.model_text += text
                 convo.answer.text = convo.model_text
+                convo.plain_due = None  # the reply we asked for is here
                 if convo.relay is None and not claims and not _PREAMBLE.match(convo.model_text):
                     convo.truth = None  # his own answer got there first: the waiting line is not said as well
                 new_words = True
@@ -2753,6 +2792,8 @@ class LiveSession:
             self._have_said(convo, convo.request.problem())
             return
         unproven = claims_check.unproven(convo.request, text, convo.user_text) if convo.relay is None else ""
+        if unproven and self._block_claim(player, convo, say, unproven):
+            return
         if unproven:
             say(f"(live: not saying {text.strip()[:60]!r}: nothing was run)")
             convo.repeat = True
@@ -3125,6 +3166,8 @@ class LiveSession:
         convo.held, convo.held_text, convo.held_since = [], "", None  # another action: what was held was not the final answer
         convo.releasing = convo.repeat = False
         req.final, convo.truth, convo.relay = False, None, None
+        convo.cut_claim = convo.ask_plain = False
+        convo.plain_due = None
         convo.promise_due, convo.nudged = None, False
         convo.owed = None
         convo.answer_due = None

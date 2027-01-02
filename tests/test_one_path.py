@@ -285,3 +285,43 @@ class TheJudgeHearsExtraLines(unittest.TestCase):
         self.assertIn("could not confirm", self.fault("Closed the app window.", claims.UNSURE))
         self.assertIn("broken off", self.fault("Stockfish says d3.", "I was unable to read"))
         self.assertIn("2 answers", self.fault("Stockfish says d3.", "Stockfish recommends d3."))
+
+
+class AClaimWithNothingRun(unittest.TestCase):
+    """2 January, run 53273737030: "I already closed it for you" got "I tried, but I can't confirm it worked" and "anything else."."""
+
+    REMARK = "All right, I will close it myself."
+
+    def turn(self, *pieces):
+        r = replay.Replay(self)
+        told = []
+        r.c.session.send_realtime_input = lambda **kw: told.append(kw.get("text")) or asyncio.sleep(0)
+        r.recv(said=self.REMARK)
+        for i, piece in enumerate(pieces):
+            r.recv(text=piece, data=bytes([i + 1, i + 1]) * 100)
+        r.recv(turn_complete=True)
+        return r, told
+
+    def test_the_claim_is_dropped_to_its_end_and_google_is_asked_once(self):
+        with mock.patch.object(config, "SOLVER", True):
+            r, told = self.turn("I already closed it for you, ", "but let me know if you need ", "anything else.")
+            self.assertEqual((r.p.queue, told), ([], [live._NO_CLAIM]))
+            r.recv(text="All right, let me know.", data=b"\x09\x09" * 100)
+            r.recv(turn_complete=True)
+            r.relay()
+            r.settle()
+        self.assertEqual(len(r.p.queue), 1)
+        self.assertEqual([x for x in r.lines if x.startswith("Jarvis:")], ["Jarvis: All right, let me know."])
+
+    def test_a_second_claim_gets_one_plain_line_that_says_nothing_was_tried(self):
+        with mock.patch.object(config, "SOLVER", True):
+            r, told = self.turn("I already closed it for you.")
+            r.recv(text="I closed it.", data=b"\x09\x09" * 100)
+            r.recv(turn_complete=True)
+        self.assertEqual((r.p.queue, told, r.c.truth), ([], [live._NO_CLAIM], claims.NOT_DONE))
+
+    def test_an_ordinary_good_reply_is_spoken(self):
+        with mock.patch.object(config, "SOLVER", True):
+            r, told = self.turn("All right, ", "let me know if you need anything else.")
+            r.settle()
+        self.assertEqual((len(r.p.queue), told), (2, []))

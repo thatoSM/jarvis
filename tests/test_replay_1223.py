@@ -441,9 +441,12 @@ class ClaimedWithNoTool(unittest.TestCase):
         r = replay.Replay(self)
         r.hears("Yes, bro, I said yes three times.")
         self.assertFalse(r.says(self.SAID))
+        # 2 January (Thato): with nothing run he never says he tried. Google is asked once; a second claim gets one plain line
+        self.assertFalse(r.says(self.SAID))
         r.relay()
-        self.assertIn("can't confirm it worked", r.heard_by_you())
+        self.assertIn("I did not do that", r.heard_by_you())
         self.assertNotIn("initiated", r.heard_by_you())
+        self.assertNotIn("confirm", r.heard_by_you())
 
     def test_17_25_a_tab_that_was_never_opened(self):
         r = replay.Replay(self)
