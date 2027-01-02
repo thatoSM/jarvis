@@ -683,6 +683,8 @@ def _click_risk(x, y, button="left", double=False):
         return "that may be the send button" if myrules.talk_window(front_window()) and not _searching() else None
     if button == "right":
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
+    if re.fullmatch(r"(?i)\s*(?:yes|allow|accept)\s*", el[3] or ""):  # the button of a "are you sure?" box
+        return f"that is the '{el[3]}' button, which would confirm something"
     if category := myrules.asks_for(el[3]):
         return f"that is the '{el[3]}' button, which would {category}"
     if re.fullmatch(r"(?i)\s*(?:close|close tab|exit)(?:\s*\(.*\))?\s*", el[3] or ""):  # the X does what alt+f4 does
@@ -2273,6 +2275,12 @@ def _find_control(wanted: str, typing: bool, sure: bool = False):
         if best is None or score > best[0]:
             best = (score, el)
     return best[1] if best else None
+
+
+def windows_with(control: str) -> list:
+    """The visible windows that have a control of this name, from the newest screen list."""
+    want = re.compile(r"(?<![a-z0-9])" + re.escape(" ".join(control.lower().split())) + r"(?![a-z0-9])")
+    return sorted({el[5] for el in _elements if len(el) > 5 and el[5] and want.search(el[3].lower())})
 
 
 def pc_use(control: str, text: str = "") -> str:
