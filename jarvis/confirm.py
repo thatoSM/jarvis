@@ -189,6 +189,7 @@ def begin_turn(heard: str = "") -> None:
     """Called when a new user utterance starts. Nothing carries over from earlier ones.
     `heard` is the words as the computer understood them: it is read back with every action question."""
     global _current
+    request.new_words()
     _current = request.Request(heard)
     _current.turn_open = True
     new_request_reset()

@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, quiet, runtime, speakerid, stages, status, stopflag, trace
+from . import camera, cancel, checkpoint, config, confirm, correction, health, hearing, hud, identity, interruptlog, latency, localcmd, mistakes, quiet, request, runtime, speakerid, stages, status, stopflag, trace
 from . import hudpanels
 from .brain import Brain
 from .streaming import Interrupted
@@ -395,6 +395,7 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
                     continue
                 break
             if confirm.says_no(text):
+                request.said_no(text)
                 return False
             if attempt == 2:
                 print("You: (could not check that answer, counts as no)")
@@ -403,6 +404,8 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
             # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
             once_more('I could not check that. Say "yes, go ahead please", or "no".')
         print(f"You: {text or '(heard nothing)'}")
+        if verdict is False and not correction.parse(text):
+            request.said_no(text)
         if correction.parse(text):
             confirm.set_correction(text)  # "no, I said X": this question is a no, and X is handled next
             return False

@@ -12,6 +12,7 @@ def reset():
         confirm._asking, confirm._no_reason, confirm._correction, confirm._second_opinion, confirm._waited = False, None, None, None, 0.0
     if request := loaded("jarvis.request"):
         request._refused.clear()
+        request.new_words()
     if stopflag := loaded("jarvis.stopflag"):
         stopflag.clear()
     if offline := loaded("jarvis.offline"):

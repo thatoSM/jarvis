@@ -435,6 +435,7 @@ class _Convo:
     def __init__(self, clock):
         self.start = clock()
         self.user_text, self.model_text = "", ""
+        self.answer_again = ""  # Google's second copy of your "no" to a question, as far as it has come
         self.cut_by_google = self.generated = self.finished_for_you = False
         self.request = None  # what you asked for: words, permission, tool calls, results, what was said (jarvis/request.py)
         self.acting = set()  # names of the tools called for it
@@ -2134,6 +2135,14 @@ class LiveSession:
             self._leaked(player, convo, say)
             it = None
         if it is not None and it.text:
+            again = convo.answer_again + it.text
+            if request.same_answer(again):  # your "no" again: it belongs to the request that asked, and starts nothing
+                say(f"(live: {it.text.strip()!r} is your answer, written down again)")
+                convo.answer_again, it = again, None
+            else:
+                it.text, convo.answer_again = again, ""
+                request.new_words()
+        if it is not None and it.text:
             convo.mute = False
             convo.bye_due = convo.bye_said = convo.bye_heard = False  # new words from you
             if identity.is_custom():
@@ -2866,7 +2875,7 @@ class LiveSession:
         req = convo.request
         words = convo.user_text.strip() or (req.words if req is not None else "") or convo.last_words
         if (convo.asked_himself or not text or convo.drop_audio or convo.local_handled or convo.tools_active or convo.outbox
-                or (req is not None and (req.acted() or req.stopped or req.over))
+                or (req is not None and (req.acted() or req.stopped or req.over)) or request.no_stands()
                 or not (checkpoint.asks_permission(text) and checkpoint.wants_action(words))):
             return
         convo.asked_himself = True
@@ -2891,7 +2900,7 @@ class LiveSession:
         """The limits on another try: never after a refusal or your "no", never a password or payment step, at most TRY_WAYS
         times and only within TRY_SECONDS."""
         req = convo.request
-        return not (req is None or not req.calls or req.stopped or req.over or convo.tools_active or confirm.is_asking()
+        return not (req is None or not req.calls or req.stopped or req.over or request.no_stands() or convo.tools_active or confirm.is_asking()
                     or req.tries >= config.TRY_WAYS or self.clock() - convo.job_started > config.TRY_SECONDS
                     or any(res.of(r).status == res.REFUSED and res.of(r).reason != "own_window" for _n, r in req.results)
                     # WHY: something was pressed and no result seen; "nothing was done" would be wrong and invites a second press
