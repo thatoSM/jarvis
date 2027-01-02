@@ -368,3 +368,40 @@ class BusyAfterAFailure(ts.Base):
         job = solver.Job(req, req.words, None, None)
         job._solve = busy
         self.assertNotIn("Opened", job.solve())
+
+
+class SlowAnswerAndADeadPage(ts.InTheLiveConversation):
+    def test_our_line_does_not_wait_for_an_answer_that_is_dropped(self):
+        """2 January 09:30: written at :08, heard at :17, because it waited for Google's turn to end."""
+        req = self.turn("Close Jarvis app.")
+        req.final = True
+        self.c.turn_done, self.c.answer.started = False, 1.0
+        read = []
+
+        class Reader:
+            async def read(self, text, play, say):
+                read.append(text)
+        self.s._reader, self.s._player = Reader(), SimpleNamespace(busy=lambda: False)
+
+        async def go():
+            self.s._line_lock = asyncio.Lock()
+            await asyncio.wait_for(self.s._line(self.c, "Closed the app window.", lambda *_a: None), 1.0)
+        asyncio.run(go())
+        self.assertEqual(read, ["Closed the app window."])
+
+
+class PagesAndBusy(ts.Base):
+    def test_a_bad_title_page_is_a_failed_way(self):
+        from jarvis.tools import apps
+        with mock.patch.object(apps.sight, "foreground_title", lambda: "Bad title - Wikipedia - Microsoft Edge"):
+            self.assertTrue(apps._error_page("before"))
+
+    def test_a_job_that_worked_does_not_sound_like_a_failure_when_google_is_busy(self):
+        req = request.Request("Take me to python.org.")
+        req.record("open_website", {"url": "https://www.python.org"}, res.ok("Opened it.", "sent", say="Opened it in the browser."))
+
+        def busy():
+            raise RuntimeError("no free model answered: 503 UNAVAILABLE")
+        job = solver.Job(req, req.words, None, None)
+        job._solve = busy
+        self.assertEqual(job.solve(), "Opened it in the browser.")

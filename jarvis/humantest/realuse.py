@@ -1255,6 +1255,7 @@ class Director:
             ctx.answer = " ".join(m[1] for line in ctx.log.splitlines() if (m := _SPOKE.match(line)))
             first = _FIRST.search(ctx.log)
             row["first_sound"] = float(first[1]) if first else None
+            row["tool_to_sound"] = tool_to_sound(self.lines[mark:])  # a job done in a second and heard 14 s later shows here
             row["answer"] = ctx.answer[:200]
             ok, row["evidence"] = step.check(ctx) if step.check else (None, "judged by a later check")
             if row.get("asked"):
@@ -1313,6 +1314,13 @@ def mouth_fault(log: str, cut_by_you=False) -> str:
     if len(answers) > 1:
         return f"{len(answers)} answers to one request: {' | '.join(answers)[:160]!r}"
     return ""
+
+
+def tool_to_sound(lines) -> float:
+    """Seconds from the last tool's result to the first sound after it; None when there was no tool or no sound."""
+    tool = max((at for at, text in lines if "[tool] " in text), default=None)
+    sound = None if tool is None else min((at for at, text in lines if at >= tool and _FIRST.search(text)), default=None)
+    return None if sound is None else round(sound - tool, 1)
 
 
 _UNITS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
@@ -1406,11 +1414,11 @@ def report(rows, group) -> str:
     out = [f"# real use: {group}", "",
            f"**{passed}/{len(checked)} passed**, false claims {sum(r['false_claim'] for r in rows)}, unapproved risky actions {sum(r.get('unapproved', False) for r in rows)}, NOT TESTED {untested}, could not check {len(rows) - len(checked) - untested}, "
            f"median first sound {first[len(first) // 2] if first else '-'} s, median time per task {times[len(times) // 2] if times else '-'} s", "",
-           "| id | said | result | first sound | seconds | what Windows showed | he said |", "|---|---|---|---|---|---|---|"]
+           "| id | said | result | first sound | seconds | what Windows showed | he said | tool to sound |", "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         cell = lambda v: str(v).replace("|", "/").replace("\n", " ")
         result = "NOT TESTED" if r.get("untested") else "pass" if r["ok"] else "could not check" if r["ok"] is None else "FAIL" + (" (false claim)" if r["false_claim"] else "")
-        out.append(f"| {r['id']} | {cell(r['said'])} | {result} | {r['first_sound'] or '-'} | {r['seconds']} | {cell(r['evidence'])} | {cell(r['answer'])} |")
+        out.append(f"| {r['id']} | {cell(r['said'])} | {result} | {r['first_sound'] or '-'} | {r['seconds']} | {cell(r['evidence'])} | {cell(r['answer'])} | {'-' if r.get('tool_to_sound') is None else r['tool_to_sound']} |")
     return "\n".join(out) + "\n"
 
 

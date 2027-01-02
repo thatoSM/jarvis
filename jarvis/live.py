@@ -877,8 +877,12 @@ class LiveSession:
                 player = self._player
                 # his own answer is finished first (a yes/no comes while a tool runs, when he is not answering)
                 until = self.clock() + 20
-                while player.busy() or (not convo.tools_active and not convo.turn_done and convo.answer.started is not None
-                                        and not convo.drop_audio):
+                req = convo.request
+                # WHY: a request that has had its answer drops Google's words, so there is no answer of Google's to wait for. This
+                # waited for its turn to end, and "Closed the app window" was heard 9 s after it was written (2 January)
+                muted = req is not None and req.final and not req.agreed
+                while player.busy() or (not muted and not convo.tools_active and not convo.turn_done
+                                        and convo.answer.started is not None and not convo.drop_audio):
                     if self.clock() > until:
                         break
                     await asyncio.sleep(0.05)

@@ -371,7 +371,13 @@ class Job:
             shown = [ran[-1].say] if ran and not res.bad(ran[-1]) else []
             shown = ["" if line == res.ok("", "").say else line for line in shown]  # a bare "Done." shows nothing
             if shown:  # something was done: say what the tools showed, and never call what is not known a failure
-                line = f"I could not check the rest. {'' if self.proven else shown[-1]}".strip()
+                # a job that worked must not sound like a failure: what was seen, and only a part of yours that is still open
+                open_part = self.goals[len(self.proven)].get("part", "") if len(self.goals) > max(len(self.proven), 1) else ""
+                line = "" if self.proven else shown[-1]
+                if open_part:
+                    line = f"{line} I could not check: {open_part.rstrip('.')}.".strip()
+                elif not line and not self.proven:
+                    line = "I could not check the rest."
             line = " ".join([*self.proven, line])
         finally:
             self.req.guard = None
