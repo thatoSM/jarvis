@@ -1,0 +1,57 @@
+"""Looking things up: every action the loop offers must fit its function, and a search is followed to an answer or a plain no."""
+import inspect
+import re
+import unittest
+
+import test_solver as ts
+from jarvis import config, solver
+from jarvis import result as res
+from jarvis.tools import ALL_TOOLS, pc as pc_tools
+
+_OWN = {"pc_beside"}  # the loop's own hand: no tool of that name
+
+
+def arguments(description: str) -> list:
+    head = re.sub(r"\([^)]*\)", "", description).split(".")[0]
+    return [a.strip() for a in head.split(",") if re.fullmatch(r"\s*[a-z_]+\s*", a)]
+
+
+class EveryAction(unittest.TestCase):
+    def test_described_arguments_fit_the_real_function(self):
+        tools = {f.__name__: f for f in [*ALL_TOOLS, *pc_tools.PC_TOOLS]}
+        for name, description in solver.ACTIONS.items():
+            if name in _OWN:
+                continue
+            with self.subTest(name):
+                self.assertIn(name, tools)
+                inspect.signature(tools[name]).bind(**{a: "x" for a in arguments(description)})
+
+    def test_one_rule_for_questions_replaces_the_two_lines(self):
+        self.assertNotIn("For FACTS", config.PC_PROMPT)
+        self.assertNotIn("finds nothing for a name", config.PC_PROMPT)
+        self.assertIn("A guess is said as a guess", config.PC_PROMPT)
+
+
+class Search(ts.Base):
+    WORDS = "look up how long the Vaal River is and tell me"
+    PLAN = ts.goals(("look up how long the Vaal River is and tell me", ts.ANSWER))
+
+    def test_a_snippet_without_the_answer_is_opened(self):
+        pc = ts.PC("Chrome")
+        pc.on["web_search", "*"] = lambda a: res.ok("- Vaal River: a river in South Africa. (https://en.wikipedia.org/wiki/Vaal_River)", "search")
+        pc.on["web_open", "*"] = lambda a: res.ok("x" * 900 + " Length 1,120 km", "page")
+        said = self.solve(self.WORDS, pc, self.PLAN, ts.act("web_search", query="Vaal River length"),
+                          ts.act("web_open", address="https://en.wikipedia.org/wiki/Vaal_River"),
+                          {"answer": "About 1,120 kilometres, from Wikipedia."})
+        self.assertEqual(said, "About 1,120 kilometres, from Wikipedia.")
+        self.assertIn("Length 1,120 km", self.prompts[-1])  # the model was shown the part it opened
+
+    def test_nothing_found_is_said_plainly(self):
+        pc = ts.PC("Chrome")
+        pc.on["web_search", "*"] = lambda a: res.ok("No results found.", "search")
+        said = self.solve("what is a Zorblat Nine", pc, ts.act("web_search", query="Zorblat Nine"), {"give_up": "nothing"})
+        self.assertEqual(said, "I searched and did not find it.")
+
+
+if __name__ == "__main__":
+    unittest.main()

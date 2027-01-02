@@ -24,11 +24,16 @@ ACTIONS = {
     "pc_wait_for": "text, window, seconds. Something still loading is waiting, not failed",
     "open_app": "app_name",
     "open_website": "url",
-    "web_lookup": "question",
+    "web_search": "query. Top results with a snippet and a link: the first way to find anything on the web",
+    "web_open": "address. Reads one page: open the best result when the snippets do not hold the answer",
+    "web_lookup": "site, search, question. Searches one website that is named",
     "pc_read_screen": "question. A PICTURE of the front window: only when the names are not enough",
     "camera_look": "question",
     "stockfish": "move, side. The only way to judge a chess position",
 }
+_WEB = ("web_search", "web_open", "web_lookup")  # reading the web: allowed for a question, and enough to answer from
+FIND_OUT = (" If the answer is not on this PC, web_search it; if the snippets do not hold it, web_open the best result; if that fails, "
+            "try other words once (a name may be misheard). Name the source, or give_up. Never answer from a guess.")
 _AGAIN_IS_FINE = ("pc_scroll", "pc_wait_for")  # repeating these presses nothing
 NOT_UNDERSTOOD = "I did not catch every part of that. Can you say it again, one thing at a time?"
 BUSY = "Google was busy, so I could not do it."
@@ -477,7 +482,7 @@ class Job:
         key = (name, json.dumps(args, sort_keys=True, default=str).lower())
         if name not in ACTIONS:
             result = res.failed(f"There is no action called {name}.", "no_tool")
-        elif not self.job and name not in request.LOOKS and name != "camera_look":
+        elif not self.job and name not in request.LOOKS and name not in _WEB and name != "camera_look":
             result = res.refused("The user asked a question: only look.", "only_look")
         elif key in self.tried and name not in request.READS and name not in _AGAIN_IS_FINE:
             result = res.refused("Already tried exactly this. Take another way.", "tried")
@@ -490,12 +495,14 @@ class Job:
                 stop = self.place(args)
                 self.req.record(name, args, stop)
             result = res.of(stop if stop is not None else self.run(name, args))
-            self.looked = self.looked or name in request.LOOKS and not res.bad(result)
+            self.looked = self.looked or (name in request.LOOKS or name in _WEB) and not res.bad(result)
         self.done.append((name, args, result))
         self.record["steps"].append({"action": name, "args": request.safe_args(args), "status": result.status, "why": result.reason})
 
     def _history(self) -> str:
-        now = [f"- {n} {json.dumps(a, ensure_ascii=False)}: {r.status}: {str(r)[:500]}" for n, a, r in self.done[-8:]]
+        # the newest page or search is read in full enough: 500 letters cut the answer off
+        now = [f"- {n} {json.dumps(a, ensure_ascii=False)}: {r.status}: {str(r)[:2500 if n in _WEB and i == len(self.done[-8:]) - 1 else 500]}"
+               for i, (n, a, r) in enumerate(self.done[-8:])]
         return "\n".join(self.before + now) or "- nothing yet"
 
     def solve(self) -> str:
@@ -635,10 +642,12 @@ class Job:
                         self.act("pc_beside", args)  # no model call: code can do this itself
                         continue
                 reply = self.think(STEP.format(
-                    kind="This is a job." if self.job else "This is a QUESTION: you may only look and look things up.",
+                    kind=("This is a job." if self.job else "This is a QUESTION: you may only look and look things up.")
+                    + (FIND_OUT if goal["proof"]["kind"] == "answer" else ""),
                     goal=goal["part"], proof=json.dumps(goal["proof"]), done=self._history(),
                     screen=f"Front window: {front}\nOpen windows: {titles[:20]}\n{screen}",
-                    actions="\n".join(f"- {n}({a})" for n, a in ACTIONS.items() if self.job or n in request.LOOKS or n == "camera_look")))
+                    actions="\n".join(f"- {n}({a})" for n, a in ACTIONS.items()
+                                      if self.job or n in request.LOOKS or n in _WEB or n == "camera_look")))
                 if self.stopped():
                     return ""
                 idle += 1  # until an action changes something
@@ -663,7 +672,7 @@ class Job:
     def _short(self, number: int, why: str = "") -> str:
         """What was proven, then what was not. The model's reason is never said as a fact of success."""
         if not self.job:
-            return NO_PICTURE
+            return "I searched and did not find it." if any(n in _WEB for n, _a, _r in self.done) else NO_PICTURE
         missing = self.goals[number]["part"].strip(" .,")
         if self.req.over is not None:
             return " ".join([*self.proven, self.req.over.say])
