@@ -907,13 +907,15 @@ class LiveSession:
                 except reader.NotSaid as err:
                     if heard:
                         say(f"(live: reading stopped: {err})")
-                    elif identity.voice() or await asyncio.to_thread(connectivity.reachable):
+                    elif not confirm.is_asking() and (identity.voice() or await asyncio.to_thread(connectivity.reachable)):
                         say(f"(live: subtitles only: {err})")  # one voice: Piper is for when Google is out of reach
                         if self.captions is not None:
                             self._show(text)
                     else:
-                        say(f"(live: no internet, the local voice reads it: {err})")
+                        say(f"(live: the local voice reads it: {err})")
                         self._reading = False
+                        if confirm.is_asking() and self.local_speak is None:
+                            confirm.unheard()  # subtitles are not a question
                         await asyncio.to_thread(self.say_local, text)
                 while player.busy() and not stopped():
                     await asyncio.sleep(0.05)
@@ -2143,6 +2145,8 @@ class LiveSession:
                 it.text, convo.answer_again = again, ""
                 request.new_words()
         if it is not None and it.text:
+            if convo.tools_active or confirm.is_asking():
+                confirm.heard_no(it.text)
             convo.mute = False
             convo.bye_due = convo.bye_said = convo.bye_heard = False  # new words from you
             if identity.is_custom():

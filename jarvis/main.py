@@ -3,6 +3,7 @@ import os
 import re
 import json
 import sys
+import threading
 import time
 
 import numpy as np
@@ -311,6 +312,37 @@ def answer_tape(listener, barge=None):
             return np.zeros(0, dtype=np.float32), over
         print(f"[answer] {len(frames) * answer.STEP:.1f} s recorded" + (", you spoke over the question" if over else ""))
         return np.concatenate([lifted(f) for f in frames]), over
+
+    def watch():
+        """Keep listening after the answer. Returns a function that stops and hands over the speech heard since."""
+        import numpy as np
+
+        from . import answer
+        from .gain import AutoGain
+        done, heard = threading.Event(), []
+
+        lift = AutoGain(block_seconds=answer.STEP)  # a quiet "no" counts as much as a quiet "yes"
+        if getattr(listener, "gain", None) is not None:
+            lift.level = listener.gain.level
+
+        def lifted(frame):
+            return lift.apply(np.clip(frame * 32768.0, -32768, 32767).astype(np.int16)).astype(np.float32) / 32768.0
+
+        def run():
+            try:
+                with listener._listen("float32") as stream:
+                    heard.extend(lifted(f) for f in answer.until(stream, listener.vad, done))
+            except Exception as err:
+                print(f"(could not keep listening: {err})")
+        thread = threading.Thread(target=run, daemon=True, name="answer-watch")
+        thread.start()
+
+        def stop():
+            done.set()
+            thread.join(2.0)
+            return np.concatenate(heard) if heard else np.zeros(0, dtype=np.float32)
+        return stop
+    tape.watch = watch
     return tape
 
 
@@ -332,7 +364,7 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
             time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))  # his last words still ring in the room
         return prefix
 
-    def ask(question):
+    def ask(question, watching):
         # WHY "Shall I?" and not "yes or no": the words he says can then never be mistaken for your answer
         prompt = f"{question} Shall I?"
         print(f"Jarvis: {prompt}")
@@ -363,12 +395,29 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
                 speaker.wait()
                 time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
 
+        def later_no():
+            after = watching.pop()() if watching else []
+            if not len(after):
+                return False
+            words = hear(after)
+            if words and (confirm.says_no(words) or stopflag.is_stop_phrase(words)):
+                print(f"You: {words}")
+                request.said_no(words)
+                return True
+            return False
+
         for attempt in (1, 2):
             status.publish("listening")  # tray goes green: your yes/no is wanted now
             if use_tape:
                 from . import echo
                 audio, over = tape(speaker, line)
                 said = None
+                if confirm.question_unheard():
+                    confirm.no_answer("you could not have heard the question")
+                    return False
+                watch = getattr(tape, "watch", None)
+                if watch and len(audio):
+                    watching.append(watch())
                 # WHY: on loudspeakers his own words may be in what was recorded over him; only a plain yes or no counts there
                 if over and len(audio) and not echo.headphones() and not early_answer(hear(audio), line):
                     audio = audio[:0]
@@ -390,6 +439,8 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
             text = hear(audio) if said is None else said  # an answer over the question is already written down
             if who is None or (who.ok and text):
                 verdict = None if correction.parse(text) else confirm.meaning(question, text)
+                if later_no():
+                    return False
                 if attempt == 1 and verdict is None and not correction.parse(text):
                     once_more("I did not get that. Yes or no?")
                     continue
@@ -400,6 +451,8 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
             if attempt == 2:
                 print("You: (could not check that answer, counts as no)")
                 confirm.no_answer("I could not check that the answer was you")
+                return False
+            if later_no():
                 return False
             # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
             once_more('I could not check that. Say "yes, go ahead please", or "no".')
@@ -412,7 +465,15 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
         if verdict is None and text:
             confirm.no_answer("I did not understand the answer")
         return verdict is True
-    return ask
+
+    def ask_and_listen_on(question):
+        watching = []
+        try:
+            return ask(question, watching)
+        finally:
+            for stop in watching:
+                stop()
+    return ask_and_listen_on
 
 
 def make_stop_handler(speaker):
@@ -532,7 +593,7 @@ def wake_loop(brain, speaker, barge=None, backchannel=None, dashboard=None, capt
             from . import connectivity
             live.net_check = lambda: connectivity.reachable(timeout=0.8)
         live.transcribe = stt.transcribe  # second hearing of the same words, checked before a risky action
-        live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait())) if speaker else None
+        live.local_speak = (lambda a: (speaker.speak(a, local=True), speaker.wait_local())) if speaker else None
         # WHY not only with a local voice: with Piper off, Google Live still has to read the exact line
         live.one_voice = True  # timers, warnings and yes/no questions too: his Live voice reads them
         if speaker:

@@ -213,6 +213,7 @@ class Request:
         self.agreed = False  # a fresh look agreed with the answer now being spoken
         self.asked = False  # a yes/no question was asked for this request
         self.declined = set()  # questions already answered with no
+        self.born = time.monotonic()
         self.sure = False  # you said yes to "was that meant for me": not asked again for this request
         self.over = None  # the safety refusal or "no" that ended it: no further action tool runs
         self.tries = 0  # other ways he has been sent to try by himself
