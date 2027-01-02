@@ -11,7 +11,7 @@ import threading
 import time
 from collections import deque
 
-from . import claims, config, sight, verify
+from . import claims, config, identity, sight, verify, winfocus
 from . import pagetext
 from . import result as res
 
@@ -395,6 +395,9 @@ class Request:
     def false_claim(self, text: str) -> bool:
         """True when `text` sounds like it worked although the record says it did not."""
         text = (text or "").strip()
+        if still := _still_open(text):  # "only the browsers are running" is said from a fresh list of windows, or not at all
+            self.problems["windows"] = still
+            return True
         return bool(self.problem() and text) and not (self.admitted or self.admits(text) or text.endswith("?"))
 
     @staticmethod
@@ -427,6 +430,25 @@ def _read_outcome(name, result) -> str:
 
 def _plain(text) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+_ONLY_OPEN = re.compile(r"\bonly (?:the )?(.{2,80}?) (?:is|are) (?:still )?(?:running|open|left)\b", re.I)
+_BROWSERS = ("chrome", "edge", "firefox", "brave", "opera")
+
+
+def _still_open(text: str) -> str:
+    """"" unless `text` says only some things are open and another window is. Then: what is really there."""
+    if not (said := _ONLY_OPEN.search(text or "")):
+        return ""
+    named = set(re.findall(r"[a-z]{3,}", said[1].lower())) - {"and", "the", "app", "apps"}
+    if named & {"browser", "browsers"}:
+        named |= set(_BROWSERS)
+    mine = {"jarvis", identity.name().lower(), "program manager"}
+    others = [title for _handle, title in winfocus.windows()
+              if title.strip() and title.strip().lower() not in mine and not named & set(re.findall(r"[a-z]{3,}", title.lower()))]
+    if not others:
+        return ""
+    return "That is not right: still open are " + ", ".join(t.rsplit(" - ", 1)[-1] for t in others[:4]) + "."
 
 
 def bound():
