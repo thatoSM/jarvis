@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter
 
-from . import checkpoint, config, confirm, rate, request, stopflag, winfocus
+from . import checkpoint, closeothers, config, confirm, rate, request, stopflag, winfocus
 from . import result as res
 from .browser import agent
 
@@ -236,6 +236,7 @@ class Job:
     def __init__(self, req, words: str, run, look, model=ask, gone_quiet=lambda: False, clock=time.monotonic, *, holders=_holders, handles=None):
         self.holders, self.handles, self.held = holders, handles or _handles, {}
         self.at = 0  # the goal in hand
+        self.others = ""  # the window "close everything except ..." is closing now
         self.req, self.words, self.run, self.look, self.model = req, words.strip(), run, look, model
         self.cancelled, self.clock, self.job = gone_quiet, clock, is_job(words)
         self.started, self.calls = clock(), 0
@@ -331,6 +332,11 @@ class Job:
     def gate(self, name: str, args: dict):
         """Refusal for an action on a window that is not yours to touch, else None. Asked through Request.gave_up."""
         if name not in _ON_A_WINDOW:
+            return None
+        if self.others and _closing(name, args) and args.get("target") == self.others:  # listed by code from his "except"
+            if winfocus.is_browser(self.others):
+                with self.req.tool():
+                    return confirm.permission(f"Close all of {self.others}, with every tab?")
             return None
         tab = str(args.get("title_contains", "")) if name == "pc_close_tab" else ""
         target = str(args.get("window") or args.get("target") or "")
@@ -487,9 +493,48 @@ class Job:
         self._write(line)
         return "" if self.stopped() else line
 
+    def close_others(self, keep: list):
+        """(all of it done, what to say). Every window but the kept ones is closed by its own window, and looked at again."""
+        def now():
+            titles, handles = self.see()[1], self.handles()
+            mine = [t for t in titles if t and not closeothers.protected(t, handles.get(t))]
+            kept = [t for t in mine if any(closeothers.is_kept(n, t) for n in keep)]
+            return mine, kept, [t for t in mine if t not in kept], handles
+        mine, kept, todo, handles = now()
+        unseen = [n for n in keep if not any(closeothers.is_kept(n, t) for t in mine)]
+        if unseen and todo:
+            with self.req.tool():
+                if confirm.permission(f"I see no window for {' or '.join(unseen)}. Close {closeothers.short(todo)} anyway?") is not None:
+                    return False, f"I found no window for {' or '.join(unseen)}, so I closed nothing."
+        asks = {t: closeothers.must_ask(t, handles.get(t)) for t in todo}
+        for title in sorted(todo, key=lambda t: bool(asks[t]) or winfocus.is_browser(t)):  # what needs a yes goes last
+            if self.stopped() or self.req.over is not None:
+                break
+            if asks[title]:
+                with self.req.tool():
+                    if confirm.permission(asks[title]) is not None:
+                        break
+            args = {"keys": "alt+f4", "target": title}
+            self.tried.discard(("pc_press", json.dumps(args, sort_keys=True).lower()))  # two windows may share a title
+            self.others = title
+            try:
+                self.act("pc_press", args)
+            finally:
+                self.others = ""
+        left = now()[2]
+        gone = [t for t in todo if t not in left]
+        said = f"I closed {closeothers.short(gone)}." if gone else "I closed nothing."
+        if left:
+            why = ", because you said no" if self.req.over is not None and self.req.over.reason == "user_no" else ""
+            said += f" Still open: {closeothers.short(left)}{why}."
+        if kept:
+            said += f" I left {closeothers.short(kept)} open, as you asked."
+        return not left, said
+
     def _solve(self) -> str:
         front, titles, screen = self.see()
-        if self.check and self.shut and all(n in request.LOOKS or n in ("open_app", "open_website") or _closing(n, a)
+        keep = closeothers.kept_names(self.words)
+        if self.check and self.shut and not keep and all(n in request.LOOKS or n in ("open_app", "open_website") or _closing(n, a)
                               for n, a, _r in self.fast) and self.fast and not [t for t in titles if _named(self.said, t) and (
                 any(_matches(s, t) for s in self.shut) or not any(_matches(w, t) for w in self.worked))]:
             return ""  # everything closed is closed, and every other window you named was worked in: no model, no press
@@ -497,6 +542,10 @@ class Job:
             return NOT_UNDERSTOOD
         self.record["goals"] = [{"part": g["part"], "proof": g["proof"].get("kind"), "text": str(g["proof"].get("text", ""))[:40]}
                                 for g in self.goals]  # what was looked for: a real run says why it was not found
+        if keep and self.job:  # whatever goals the model made of it, his "except" says what stays
+            rest = [g for g in self.goals if g["proof"].get("kind") != "gone"]
+            where = next((i for i, g in enumerate(self.goals) if g["proof"].get("kind") == "gone"), 0)
+            self.goals = rest[:where] + [{"part": self.words, "proof": {"kind": "only"}}] + rest[where:]
         for number, goal in enumerate(self.goals):
             self.since, self.goal, self.at = len(self.done), goal, number
             if goal["proof"].get("kind") == "waited":
@@ -509,6 +558,14 @@ class Job:
                 if not line:
                     return ""
                 self.proven.append(line)
+                continue
+            if goal["proof"].get("kind") == "only":
+                done, line = self.close_others(keep)
+                if self.stopped():
+                    return ""
+                self.proven.append(line)
+                if not done:
+                    return " ".join(self.proven)
                 continue
             wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
             if self.check:
