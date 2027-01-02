@@ -15,6 +15,18 @@ SPEECH = 0.5  # the voice detector's score that counts
 NOT_STARTED = 3.0  # a question that has not begun to play by now is not going to
 
 
+def until(stream, vad, done):
+    """Frames from `stream` until `done` is set, if anybody spoke in them; else nothing."""
+    frames, spoken, voiced = [], 0, False
+    while not done.is_set():
+        block, _ = stream.read(bargein.BLOCK)
+        frame = block.reshape(-1).copy()
+        frames.append(frame)
+        spoken = spoken + 1 if float(vad.process(frame)) >= SPEECH else 0
+        voiced = voiced or spoken >= 3
+    return frames if voiced else []
+
+
 def record(stream, speaker, vad, say_it, headphones=False, wait=10.0, lift=None, detector=None):
     """Say the question (`say_it`) with `stream` already open. Returns (frames of your answer, "" none; you spoke over him).
     With loudspeakers only what beats his own echo counts while he talks; with headphones his voice never reaches the mic."""
@@ -23,6 +35,7 @@ def record(stream, speaker, vad, say_it, headphones=False, wait=10.0, lift=None,
     say_it()
     ring = deque(maxlen=LEAD + detector.window)  # the newest frames, so the start of your word is never lost
     kept, over, started, elapsed, after, quiet, spoken, gaps = [], False, False, 0.0, 0.0, 0.0, 0, 0
+    sounded, early = False, 0
     while True:
         block, _ = stream.read(bargein.BLOCK)
         frame = block.reshape(-1)
@@ -34,6 +47,14 @@ def record(stream, speaker, vad, say_it, headphones=False, wait=10.0, lift=None,
         voiced = prob >= SPEECH
         if not kept:
             ring.append(frame)
+            # WHY: while the voice is still being fetched there is no echo to mistake, and a "no" said then must count
+            sounded = sounded or (talking and speaker.playback_rms() > 0.005)
+            if talking and not sounded:
+                early = early + 1 if voiced else 0
+                if early >= 3:
+                    speaker.interrupt()
+                    over, kept, spoken = True, list(ring), early
+                    continue
             if talking:
                 if detector.feed(bargein.rms(frame), prob, 0.0 if headphones else speaker.playback_rms()):
                     speaker.interrupt()

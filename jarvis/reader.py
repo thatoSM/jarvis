@@ -121,5 +121,5 @@ class LineReader:
         if held and playing:
             say(f"(live: reading stopped before the end, at {heard.strip()[-60:]!r})")
         if not playing:
-            say(f"(live: not playing his reading {heard.strip()[:80]!r}: the line is {line[:80]!r})")
+            say(f"(live: not playing his reading {heard.strip()[:200]!r}: the line is {line[:200]!r})")
         return playing

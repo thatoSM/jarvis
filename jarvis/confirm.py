@@ -137,6 +137,30 @@ ANSWER_QUESTION = (
     "word: yes, no or unclear. yes = they want it done, in any words, slang or language. no = they do not want it done, or want "
     "something else done instead. unclear = the reply is not about the question, is talk between other people, or you cannot tell. "
     "When in doubt, answer unclear.")
+_THANKS_ONLY = {"thank", "thanks", "you", "very", "much", "so"}
+_BARE_NO = NO | {"do", "not", "it", "that", "wait", "jarvis", "please"}
+_no_at = float("-inf")  # when a "no" was last heard outside the recorded answer
+_unheard = False  # the question being asked never became sound
+
+
+def heard_no(text: str) -> None:
+    """Words heard while a job is running: a bare "no" wins over any yes until the action has started."""
+    global _no_at
+    words = re.findall(r"[a-z']+", _whole(text).lower().replace("’", "'"))
+    if words and set(words) <= _BARE_NO and says_no(text):
+        _no_at = time.monotonic()
+
+
+def unheard() -> None:
+    """The question could not be made into sound: a question nobody heard has no yes."""
+    global _unheard
+    _unheard = True
+
+
+def question_unheard() -> bool:
+    return _unheard
+
+
 _judge = None  # main.py sets it: (question, reply) -> True, False or None
 
 
@@ -152,8 +176,8 @@ def answer_input(question: str, words: str) -> str:
 def meaning(question: str, text: str):
     """True = yes, False = no, None = neither. Any wording counts: a reply that is more than a plain yes or no is judged by the model."""
     words = _plain(text)
-    if not words:
-        return None
+    if not words or _THANKS_ONLY.issuperset(words):
+        return None  # thanks alone is never a yes, whatever a model makes of it
     if insists(text):
         return True
     if not set(words) & (YES | NO) and set(words) <= set(_plain(question)):
@@ -223,7 +247,7 @@ COULD_NOT_ASK = ("I could not ask you, so nothing was changed. This is NOT a ref
 
 def permission(question: str):
     """None = yes, go ahead. Otherwise the honest sentence about why not (and it is logged)."""
-    global _waited, _asking, _no_reason
+    global _waited, _asking, _no_reason, _unheard
     req = current()
 
     def refuse(why, text, reason="could_not_ask", say="I could not ask you, so I changed nothing."):
@@ -242,7 +266,7 @@ def permission(question: str):
                       "You did not ask me to do that.")
     if question in req.declined:
         return refuse("already answered no in this request", SAID_NO, "user_no", "You said no, so I changed nothing.")  # don't nag
-    req.asked, _no_reason = True, None
+    req.asked, _no_reason, _unheard = True, None, False
     start = time.perf_counter()
     _asking = True
     look.waiting(True)
@@ -262,8 +286,11 @@ def permission(question: str):
         yes = _confirmer(spoken)
         if _given_up():
             return refuse("the tool was given up while asking", COULD_NOT_ASK)
-        if yes:
+        if yes and _no_at < req.born:
             return None
+        if yes:  # said before or beside the answer: it wins
+            request.said_no("no")
+            _no_reason = None
         req.declined.add(question)
         if _no_reason:
             return refuse(_no_reason, f"I did not get a yes ({_no_reason}), so nothing was changed. The user did not say no.", "no_yes",
@@ -310,12 +337,23 @@ def destructive(question, precheck=None, ask_if=None):
                 return problem if isinstance(problem, result.Result) else result.refused(problem, "not_allowed")
             if ask_if and not ask_if(**bound.arguments):
                 return fn(*args, **kwargs)
-            text = question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
-            if (refused := permission(text)) is not None:
-                return refused
-            if (stopped := stopflag.refusal()) is not None:  # stopped while the yes/no question was open
-                return stopped
-            return fn(*args, **kwargs)
+            def put():
+                return question(**bound.arguments) if callable(question) else question.format(**bound.arguments)
+            text = put()
+            for _ in range(2):
+                if (refused := permission(text)) is not None:
+                    return refused
+                if (stopped := stopflag.refusal()) is not None:  # stopped while the yes/no question was open
+                    return stopped
+                now = put()
+                if now == text:
+                    return fn(*args, **kwargs)
+                print(f"(what I asked about has changed: {text!r} is now {now!r}, so that yes does not count)")
+                if ask_if and not ask_if(**bound.arguments):
+                    break
+                text = now
+            return result.refused("What you were asked about changed before I could do it, so that yes does not count and nothing "
+                                  "was done. Look again.", "no_yes", "That changed while I was asking, so I changed nothing.")
 
         guarded.destructive = True
         return guarded

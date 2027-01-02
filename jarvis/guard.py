@@ -52,6 +52,11 @@ def is_hallucination(text):
         return False
     if plain in HALLUCINATION_PHRASES:
         return True
+    said = plain.split()
+    for phrase in HALLUCINATION_PHRASES:  # "Thank you. Thank you. Thank you." is the same phantom three times
+        once = _norm(phrase).split()
+        if len(said) % len(once) == 0 and said == once * (len(said) // len(once)):
+            return True
     low = (text or "").lower()
     return any(f in low for f in HALLUCINATION_FRAGMENTS)
 

@@ -91,6 +91,11 @@ class Speaker:
         self._audio_q.join()
         self._streaming = False
 
+    def wait_local(self):
+        """Only this voice's own queue. wait() would also wait for the line Google is reading, which may be waiting for us."""
+        self._text_q.join()
+        self._audio_q.join()
+
     def is_speaking(self):
         self._diverted = [f for f in self._diverted if not f.done()]
         return bool(self._diverted) or self._text_q.unfinished_tasks > 0 or self._audio_q.unfinished_tasks > 0
@@ -101,7 +106,7 @@ class Speaker:
 
     def playback_rms(self):
         """Loudness (0-1) of the sound coming out of the speakers right now, for echo handling."""
-        if self._diverted and self.divert_level:
+        if self._diverted and self.divert_level and self._playing is None:
             return self.divert_level()  # the Live voice is reading: its loudness, so his echo is not taken for you
         playing = self._playing
         if playing is None:
