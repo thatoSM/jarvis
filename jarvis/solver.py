@@ -106,7 +106,7 @@ def _named(said: set, title: str) -> bool:
     """The words name this window: a whole part of its title ("x - Notepad"), or the last word of a part ("Google Chrome")."""
     for part in re.split(r"\s+[-\u2013\u2014]\s+", title.replace("\u200b", "")):
         words = [w for w in re.findall(r"[a-z0-9]+", part.lower()) if len(w) > 2 and not w.isdigit()]
-        if words and (words[-1] in said or set(words) <= said):
+        if words and (words[-1] in said or set(words) <= said or words[-1] in {a + b for a in said for b in said}):
             return True
     return False
 
@@ -129,7 +129,10 @@ def _flat(text) -> str:
 
 def _matches(name: str, title: str) -> bool:
     name, title = name.lower().strip(), title.lower().replace("\u200b", "").strip()
-    return bool(name and title) and (name in title or title in name)
+    if not name or not title:
+        return False
+    # "Side Men" as it was written down, "Sidemen" in the title: the same name
+    return name in title or title in name or len(closed := name.replace(" ", "")) > 5 and closed in title
 
 
 def ask_gemini(model: str, prompt: str) -> str:
@@ -180,7 +183,12 @@ class Job:
         self.goals, self.done, self.tried, self.seen = [], [], set(), set()
         self.proven, self.looked, self.since = [], False, 0  # since: the first step that may prove the goal in hand
         # the fast way reported nothing wrong: look whether every goal is there, and say nothing when it is
-        self.check = bool(req.results) and not any(res.bad(res.of(r)) for _n, r in req.results)
+        acted = [(n, res.of(r)) for n, r in req.results if n not in request.LOOKS]
+        newest_worked = bool(acted) and not res.bad(acted[-1][1])  # what failed before it was got past
+        self.check = bool(req.results) and (newest_worked or not any(res.bad(res.of(r)) for _n, r in req.results))
+        # a tool said a list was open and nothing playing, and the link on it was then opened: the job is where it was going.
+        # Going back to prove the list would take that away, so only what must be closed is still looked at
+        self.arrived = newest_worked and acted[-1][0] == "pc_open_link" and any(r.reason == "not_playing_yet" for _n, r in acted[:-1])
         # targets are grounded in code, never by the model: your words name the window, or this request worked in it
         self.said, self.fast = _tokens(req.own_words() + " " + self.words), list(req.acts)
         ok = [(n, a) for n, a, r in self.fast if r.status in (res.OK, res.UNCONFIRMED)]
@@ -416,6 +424,8 @@ class Job:
             wanted = str(goal["proof"].get("name", "")) if goal["proof"].get("kind") == "gone" else ""
             if self.check:
                 kind = goal["proof"].get("kind")
+                if self.arrived and kind != "gone":
+                    continue
                 front, titles, screen = self.see(str(goal["proof"].get("window", "")) or wanted)
                 if kind not in ("gone", "open", "shows", "page") or self.proof(goal, titles, screen) is not None \
                         or self.closed_later(goal, number, titles) or kind == "gone" and not self.windows(wanted, titles):
@@ -423,6 +433,7 @@ class Job:
             elif wanted and not self.windows(wanted, self.see()[1]) and not self.windows(wanted, self.seen) \
                     and not self.closed_earlier(goal):
                 return self._short(number)  # you named no open window: nothing is pressed
+            idle = 0  # answers in a row that changed nothing
             while True:
                 if self.stopped():
                     return ""
@@ -431,7 +442,9 @@ class Job:
                     self.proven.append(line)
                     self.mark = self.clock()
                     break
-                if self.req.over is not None or self.over():
+                if self.closed_later(goal, number, titles) and self.shut:
+                    break  # a part that was passed: its window has since been closed, and it is not opened again for this
+                if self.req.over is not None or self.over() or idle >= 3:
                     return self._short(number)
                 reply = self.think(STEP.format(
                     kind="This is a job." if self.job else "This is a QUESTION: you may only look and look things up.",
@@ -440,6 +453,7 @@ class Job:
                     actions="\n".join(f"- {n}({a})" for n, a in ACTIONS.items() if self.job or n in request.LOOKS or n == "camera_look")))
                 if self.stopped():
                     return ""
+                idle += 1  # until an action changes something
                 if answer := str(reply.get("answer", "")).strip():
                     if goal["proof"]["kind"] == "answer" and self.looked:
                         self.proven.append(answer)
@@ -452,6 +466,8 @@ class Job:
                     return self._short(number, str(reply["give_up"]))
                 elif isinstance(reply.get("args"), dict):
                     self.act(str(reply.get("action", "")), reply["args"])
+                    if self.done[-1][2].status in (res.OK, res.UNCONFIRMED):
+                        idle = 0
                 else:
                     self.done.append(("reply", {}, res.failed("Reply with JSON only, as described.", "bad_arguments")))
         return " ".join(self.proven)

@@ -432,3 +432,82 @@ class BoardAndPictureFromTheFullRun(ts.Base):
             return "read"
         self.assertEqual(screenread.first_answer(call, ["gemini-3.5-flash-lite", "gemini-helium"], 1.0), "read")
         self.assertEqual(calls, ["gemini-helium"])
+
+
+class TheNewestVideoStays(ts.Base):
+    WORDS = "Go to the Side Men channel on YouTube and put on their newest video."
+
+    def test_the_video_is_not_left_to_prove_the_channel(self):
+        """2 January 11:19: the link opened the newest video, and the loop then opened the channel page over it."""
+        req = request.Request(self.WORDS)
+        req.record("open_website", {"url": "https://www.youtube.com/@Sidemen/videos"},
+                   res.partial("Opened it. NOT DONE: a list.", "not_playing_yet", say="The video is not playing yet."))
+        req.record("pc_open_link", {"number": "1", "address_has": "watch"}, res.ok("ok", "opened"))
+        pressed, asked = [], []
+
+        def model(prompt):
+            asked.append(prompt)
+            return json.dumps({"goals": [{"part": "Go to the Side Men channel on YouTube", "proof": {"kind": "open", "name": "Side Men"}},
+                                         {"part": "and put on their newest video.", "proof": {"kind": "shows", "text": "Sidemen - YouTube"}}]})
+        job = solver.Job(req, self.WORDS, lambda n, a: pressed.append(n),
+                         lambda w="": ("BIGGEST NIGHT - YouTube - Microsoft Edge", ["BIGGEST NIGHT - YouTube - Microsoft Edge"],
+                                       res.ok("SIDEMEN 22M subscribers", "read")), model=model)
+        self.assertEqual(job.solve(), "")
+        self.assertEqual((pressed, len(asked)), ([], 1))
+
+    def test_a_name_written_as_two_words_finds_its_window(self):
+        self.assertTrue(solver._matches("Side Men", "Sidemen - YouTube - Microsoft Edge"))
+        self.assertTrue(solver._named({"side", "men"}, "Sidemen - YouTube - Microsoft Edge"))
+        self.assertFalse(solver._matches("Notepad", "Calculator"))
+
+    def test_three_answers_that_change_nothing_end_it(self):
+        """The same run asked the model eleven more times."""
+        req, steps = request.Request("open their main channel"), []
+
+        def model(prompt):
+            if '"goals"' in prompt:
+                return json.dumps({"goals": [{"part": "open their main channel", "proof": {"kind": "open", "name": "Main"}}]})
+            steps.append(1)
+            return json.dumps({"action": "pc_scroll", "args": {"direction": "down", "target": "Elsewhere"}})
+        job = solver.Job(req, req.words, lambda n, a: res.refused("no", "own_window"),
+                         lambda w="": ("Edge", ["Edge"], res.ok("text", "read")), model=model)
+        self.assertIn("could not finish", job.solve())
+        self.assertEqual(len(steps), 3)
+
+    def test_notepad_closed_by_the_fast_way_is_not_opened_again(self):
+        words = "Open Notepad and type my name, then close Notepad."
+        req = request.Request(words)
+        req.record("open_app", {"app_name": "notepad"}, res.ok("Opened.", "window"))
+        req.record("pc_type_window", {"window": "Notepad", "text": "Thato"}, res.ok("Typed.", "shown"))
+        req.record("system_action", {"action": "close_program", "target": "notepad"}, res.ok("Closed.", "gone"))
+        pressed = []
+
+        def model(prompt):
+            return json.dumps({"goals": [{"part": "Open Notepad", "proof": {"kind": "open", "name": "Notepad"}},
+                                         {"part": "and type my name,", "proof": {"kind": "shows", "window": "Notepad", "text": "Thato"}},
+                                         {"part": "then close Notepad.", "proof": {"kind": "gone", "name": "Notepad"}}]})
+        job = solver.Job(req, words, lambda n, a: pressed.append(n), lambda w="": ("Desktop", ["Desktop"], res.ok("", "read")), model=model)
+        job.solve()
+        self.assertEqual(pressed, [])
+
+
+class TheLoopWaitsForGooglesTool(ts.InTheLiveConversation):
+    def test_it_does_not_look_while_a_tool_of_googles_is_running(self):
+        req = self.turn("Put on their newest video.")
+        self.c.tools_active, made = 1, []
+
+        class Job:
+            def __init__(j, *a, **k):
+                made.append(self.c.tools_active)
+
+            def solve(j):
+                return ""
+
+        async def go():
+            async def finish():
+                await asyncio.sleep(0.2)
+                self.c.tools_active = 0
+            with mock.patch.object(solver, "Job", Job):
+                await asyncio.gather(self.s._work_job(SimpleNamespace(), self.c, req.words, lambda *_: None), finish())
+        asyncio.run(go())
+        self.assertEqual(made, [0])

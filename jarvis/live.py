@@ -3080,6 +3080,11 @@ class LiveSession:
 
     async def _work_job(self, player, convo, words, say) -> str:
         """The loop itself: its one line, "" when there is nothing to add."""
+        # WHY first: a tool of Google's that is still running changes the screen. Looking beside it, the loop opened the channel
+        # again over the video that tool had just put on (2 January)
+        until = time.monotonic() + config.SOLVER_SECONDS
+        while convo.tools_active and not stopflag.is_stopped() and time.monotonic() < until:
+            await asyncio.sleep(0.05)
         req = convo.request if convo.request is not None else self._request_for_call(convo)
         req.sent_on, req.tries, req.final = True, req.tries + 1, True  # one request, one try; Google says nothing more about it
         req.taken = True
