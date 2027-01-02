@@ -58,6 +58,47 @@ def on_screen():
     return out
 
 
+def frame(hwnd):
+    """(left, top, right, bottom) as seen, or None when it is minimised or cannot be read."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user32, box = ctypes.windll.user32, wintypes.RECT()
+    if user32.IsIconic(wintypes.HWND(hwnd)):
+        return None
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(box), ctypes.sizeof(box)):
+        if not user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(box)):
+            return None
+    return (box.left, box.top, box.right, box.bottom)
+
+
+def beside(left_hwnd, right_hwnd) -> bool:
+    """Put one window on the left half and one on the right half of the screen the first is on (the taskbar stays free)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("screen", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+    user32 = ctypes.windll.user32
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    info = Info(size=ctypes.sizeof(Info))
+    if not user32.GetMonitorInfoW(wintypes.HANDLE(user32.MonitorFromWindow(wintypes.HWND(left_hwnd), 2)), ctypes.byref(info)):
+        return False
+    area, middle = info.work, (info.work.left + info.work.right) // 2
+    for hwnd, x, end in ((left_hwnd, area.left, middle), (right_hwnd, middle, area.right)):
+        user32.ShowWindow(wintypes.HWND(hwnd), 9)  # a maximised or minimised window cannot be placed
+        seen, real = frame(hwnd), wintypes.RECT()
+        user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(real))
+        # WHY: Windows 10 has invisible borders, so the asked-for size is not the seen size
+        edge = (seen[0] - real.left, real.right - seen[2], real.bottom - seen[3]) if seen else (0, 0, 0)
+        user32.SetWindowPos(wintypes.HWND(hwnd), wintypes.HWND(0), x - edge[0], area.top, end - x + edge[0] + edge[1],
+                            area.bottom - area.top + edge[2], 0x0040)  # show, and on top of the others
+    return True
+
+
 def _raise(hwnd):
     import ctypes
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
@@ -86,6 +127,10 @@ def _stays_behind(title) -> bool:
     if any(re.search(rf"\b{re.escape(w)}\b", words) for w in re.findall(r"[a-z0-9]{3,}", (title or "").lower()) if w not in _DULL):
         return False
     return not (checkpoint.asks_to_do(words) and is_browser(title or "") and re.search(r"\b(?:tab|page|website|site|video|browser)\b", words))
+
+
+def stays_behind(title) -> bool:
+    return _stays_behind(title)
 
 
 def focus(match, wait=0.3) -> bool:

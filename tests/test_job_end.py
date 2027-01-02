@@ -117,3 +117,44 @@ class Except(ts.Base):
         self.assertEqual(len(pc.windows), 4)
         self.assertIn("spotify", self.asked[0])
         self.assertIn("closed nothing", said)
+
+
+EDGE = "Wikipedia - Microsoft\u200b Edge"
+
+
+class Beside(ts.Base):
+    WORDS = "Open Edge, go to Wikipedia, and then put Notepad next to it"
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from jarvis import winfocus
+        self.frames = {1: (0, 0, 1920, 1040), 2: (0, 0, 1920, 1040)}
+
+        def beside(a, b):
+            self.frames[a], self.frames[b] = (0, 0, 960, 1040), (960, 0, 1920, 1040)
+            return True
+        for name, fake in (("beside", beside), ("frame", self.frames.get), ("windows", lambda: [(1, EDGE), (2, "Untitled - Notepad")])):
+            patcher = mock.patch.object(winfocus, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_two_windows_are_placed_and_proven(self):
+        pc = ts.PC(EDGE, "Untitled - Notepad")
+        said = self.solve("put Notepad next to Edge", pc,
+                          ts.goals(("put Notepad next to Edge", {"kind": "beside", "left": "Edge", "right": "Notepad"})))
+        self.assertEqual(said, "Microsoft Edge and Notepad are side by side.")
+        self.assertEqual(len(self.prompts), 1)  # the plan only
+
+    def test_a_page_stays_proven_with_notepad_in_front(self):
+        pc = ts.PC("Start")
+        pc.on["open_website", "*"] = pc.opens(EDGE)
+
+        def note(args):
+            pc.windows["Untitled - Notepad"], pc.front = [], "Untitled - Notepad"
+            return res.ok("Opened.", "checked")
+        pc.on["open_app", "*"] = note
+        said = self.solve("open Notepad, then go to Wikipedia", pc,
+                          ts.goals(("open Notepad", ts.opened("Notepad")), ("then go to Wikipedia", {"kind": "page", "text": "Wikipedia"})),
+                          ts.act("open_app", app_name="notepad"), ts.act("open_website", url="wikipedia.org"))
+        self.assertIn("Wikipedia", said)
