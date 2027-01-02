@@ -49,7 +49,9 @@ def prompt() -> str:
              for name, (label, _, _) in FEATURES.items()]
     return ("\nYour features. Never say you cannot do one of these or that it does not exist: use your tools, and if it is off and the "
             "user asks for it, turn it on with jarvis_feature. To open the camera in your app: jarvis_feature camera, then open_app Jarvis.\n"
-            + "\n".join(lines))
+            + "\n".join(lines)
+            + "\nYour app's System panel shows CPU, graphics card, memory, temperature and fan gauges, and 'Internet: down, up', which "
+            "is the download and upload speed. Asked about anything on your own screen, read it with pc_read_screen first; never guess.")
 
 
 def _file():

@@ -18,6 +18,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -270,6 +271,11 @@ def _in_front() -> str:
     return f"\nThe window in front when the user woke you: {chesspage.without_board(title)[:120]!r}. 'This', 'here' and 'the page' mean that."
 
 
+def _foreign(text: str) -> bool:
+    """Letters from another alphabet than yours (Japanese, Arabic, Cyrillic...)."""
+    return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in text or "")
+
+
 def live_config(types, tools=None, handle=None, recap="", language=None):
     """The session setup. Audio out, transcripts both ways (for the log, the chat history and the yes/no read-back).
     Sessions with video are limited to 2 minutes unless context-window compression is on, and the connection itself is reset
@@ -435,6 +441,7 @@ class _Convo:
     def __init__(self, clock):
         self.start = clock()
         self.user_text, self.model_text = "", ""
+        self.own_words_at = float("-inf")  # when this PC's words last stood in for Google's
         self.answer_again = ""  # Google's second copy of your "no" to a question, as far as it has come
         self.cut_by_google = self.generated = self.finished_for_you = False
         self.request = None  # what you asked for: words, permission, tool calls, results, what was said (jarvis/request.py)
@@ -2145,6 +2152,8 @@ class LiveSession:
                 it.text, convo.answer_again = again, ""
                 request.new_words()
         if it is not None and it.text:
+            if _foreign(it.text):
+                it.text = await self._in_your_alphabet(it.text, convo, say)
             if convo.tools_active or confirm.is_asking():
                 confirm.heard_no(it.text)
             convo.mute = False
@@ -3509,6 +3518,21 @@ class LiveSession:
             print(f"(live: Google heard {req.words!r}, this PC heard {other!r})")
             if not req.words.isascii() and other.isascii():  # Google wrote another language than was spoken
                 req.words = other
+
+    async def _in_your_alphabet(self, text, convo, say) -> str:
+        """Google wrote another alphabet (2 January: Japanese for English): this PC's own words are used, once."""
+        if self.clock() - convo.own_words_at < 5.0:
+            return ""  # a later piece of the same sentence: this PC's words already hold all of it
+        try:
+            mine = (await asyncio.to_thread(self._local_hearing) or "").strip()
+        except Exception as err:
+            print(f"(second hearing check failed: {err})")
+            return text
+        if not mine or _foreign(mine):
+            return text
+        say(f"(live: Google wrote {text.strip()!r}, this PC heard {mine!r}: using what this PC heard)")
+        convo.own_words_at = self.clock()
+        return mine
 
     async def _run_one(self, fc, req, job=None):
         """Run one tool call in a thread, but stop WAITING for it the moment a stop is requested: the answer goes back to

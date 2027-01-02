@@ -231,6 +231,8 @@ SPEAKING = (
 # the small offline model has little room: the same rules in fewer words
 SPEAKING_SHORT = ("Say the outcome, not the process, and never joke about bad news. Say something was done only if a tool did it and its "
                   "reply says so. ")
+# not for the small local model: it has no room to spare
+ENGLISH_PROMPT = " The user speaks English: always answer in English, even if words reach you that look like another language."
 SYSTEM_PROMPT = (
     "You are Jarvis, a calm, capable British voice assistant with one personality: quick, warm, dry, never servile. "
     f"{who(USER_NAME)}"
@@ -365,7 +367,7 @@ def _system_prompt(local: bool = False, asked: str = "") -> str:
     local=True is for the Ollama model, which gets no pc_* tools (a 3B model made up screen contents)."""
     from . import memory, mistakes, offline, watchme, words  # imported here to avoid loading sqlite until needed
     pc = LOCAL_PC_PROMPT if local else (PC_PROMPT if PC_CONTROL else "")
-    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT + CARRY_ON_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
+    base = (SYSTEM_PROMPT.replace(SPEAKING, SPEAKING_SHORT) if local else SYSTEM_PROMPT) + pc + ("" if local else WEB_PROMPT + CARRY_ON_PROMPT) + ("" if local else ENGLISH_PROMPT) + offline.prompt_extra() + CHESS_PROMPT  # tells the small local model what it cannot do without internet
     if not local:  # the small local model has no room for it, and no jarvis_feature tool
         from . import features
         base += features.prompt()

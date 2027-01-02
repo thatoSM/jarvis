@@ -96,11 +96,14 @@ const svg=(tag,at)=>{const n=document.createElementNS(SVG,tag);for(const k in at
 const ARC='M 14.1 49.9 A 30 30 0 1 1 56.5 49.9';  // 270 degrees
 for(const[id,label]of GAUGES){const d=el('div',null,'g'),s=svg('svg',{viewBox:'0 0 70 62','aria-hidden':'true'});d.id='g-'+id;
  s.append(svg('path',{d:ARC,class:'track',pathLength:100}),svg('path',{d:ARC,class:'val',pathLength:100}));d.append(s,el('b','-'),el('span',label));$('gauges').append(d)}
+// MB/s, and kB/s below 0.1 so that a slow line does not read 0.0
+const rate=mb=>mb<.1?Math.round(mb*1000)+' kB/s':mb.toFixed(1)+' MB/s';
+$('globe').onclick=()=>api().open_hololab&&api().open_hololab();
 function gauges(v){let hot=false;for(const[id,,unit,get,max,warn]of GAUGES){const d=$('g-'+id),n=get(v),top=typeof max==='function'?max(v):max,limit=typeof warn==='function'?warn(v):warn;
   const none=n==null||!isFinite(n),over=!none&&n>=limit;hot=hot||over;
   d.querySelector('.val').style.strokeDashoffset=none?100:100-Math.min(100,n/top*100);d.classList.toggle('warm',over);d.classList.toggle('off',none);
   const isFanPct=id==='fan'&&!(v.fans&&v.fans.length);d.querySelector('b').textContent=none?'-':id==='ram'?n.toFixed(1):Math.round(n)+(unit==='%'||isFanPct?'%':unit==='°'?'°':'')}
- const net=v.net;$('down').textContent=net?net[0].toFixed(1):'-';$('up').textContent=net?net[1].toFixed(1):'-';return hot}
+ const net=v.net;$('down').textContent=net?rate(net[0]):'-';$('up').textContent=net?rate(net[1]):'-';return hot}
 const PC=/\b(pc|computer|processor|cpu|gpu|graphics|ram|memory|fans?|temperatures?|temps?|network|internet speed|system (stats|status))\b/i,WORLD=/\b(earth|globe|world|planet|satellites?|hololab|hollow lab|holo lab)\b/i;
 let hotSince=0,busySince=0;
 function system(f){const hot=LIVE.ram_total?gauges(LIVE):false;if(!hot)hotSince=0;else if(!hotSince)hotSince=clockNow();
