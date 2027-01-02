@@ -2,7 +2,7 @@
 import re
 import time
 
-from .. import camera, camsight, config, confirm, screenread
+from .. import camera, camsight, config, confirm, rate, screenread
 from .. import result as res
 
 PROMPT = ("This is ONE picture from the user's webcam. Answer their question in one or two short spoken sentences: \"{question}\"\n"
@@ -16,7 +16,8 @@ def _ask(jpeg: bytes, question: str, model: str = "") -> str:
     # WHY a limit: two looks on 27 Dec hung until the 25 s tool limit. 10 s is the shortest Google accepts.
     client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=10_000))
     parts = [types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"), PROMPT.format(question=question.replace('"', "'")[:300])]
-    return client.models.generate_content(model=model or config.GEMINI_MODEL, contents=parts).text or ""
+    wanted = model or config.GEMINI_MODEL
+    return rate.generate(client, rate.free([wanted, config.GEMINI_FALLBACK_MODEL])[0], contents=parts).text or ""
 
 
 def _first_picture(wait: float = 4.0) -> bytes:

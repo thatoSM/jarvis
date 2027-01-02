@@ -13,6 +13,9 @@ on:
       set:
         description: "short, full, group names, or picture-check (one request)"
         default: "full"
+      steps:
+        description: "Only these step ids, commas between (empty = every step of the groups)"
+        default: ""
       ref:
         description: "Take Jarvis itself from this commit (empty = this branch)"
         default: ""
@@ -85,8 +88,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # the free Gemini allowance does not stretch to more conversations at once: two lanes
-      max-parallel: 2
+      # one key, one limit a minute: two groups side by side filled it (2 January), so one at a time
+      max-parallel: 1
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -148,8 +151,9 @@ jobs:
           PYTHONIOENCODING: "utf-8"
           SEED: ${{ github.event.inputs.seed || github.run_number }}
           SOLVER: ${{ github.event.inputs.solver || '0' }}
+          STEPS: ${{ github.event.inputs.steps }}
         run: |
-          .\venv\Scripts\python.exe -u -m jarvis.humantest.realuse --group ${{ matrix.group }} --seed $env:SEED
+          .\venv\Scripts\python.exe -u -m jarvis.humantest.realuse --group ${{ matrix.group }} --seed $env:SEED "--steps=$env:STEPS"
           $code = $LASTEXITCODE
           if ($code -eq 4) { Write-Host "::error::Google busy: not a pass and not a Jarvis failure. Re-run this job later." }
           exit $code

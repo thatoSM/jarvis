@@ -2928,7 +2928,7 @@ class LiveSession:
         req = convo.request
         if req is None or not req.calls:  # nothing was tried: a question about the screen, answered without looking
             if not (unheard and checkpoint.is_question(words)  # heard already: the loop adds no second answer
-                    and (checkpoint._ASKS_MOVE.search(words) or _THE_SCREEN.search(words))):
+                    and (checkpoint.asks_move(words) or _THE_SCREEN.search(words))):
                 return None
         elif not (self._may_send_on(convo, said) and solver.not_proven(req, words, said, False)):
             if req.calls:  # so a real run says why the solver did not start

@@ -22,6 +22,8 @@ def reset():
         chesspage._person_page = ("", None)
     if screenread := loaded("jarvis.screenread"):
         screenread._out_until.clear()
+    if rate := loaded("jarvis.rate"):
+        rate.reset()
     if pc := loaded("jarvis.tools.pc"):
         pc._read = None
     if verify := loaded("jarvis.verify"):

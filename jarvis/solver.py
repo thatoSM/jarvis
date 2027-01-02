@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter
 
-from . import checkpoint, config, confirm, request, stopflag, winfocus
+from . import checkpoint, config, confirm, rate, request, stopflag, winfocus
 from . import result as res
 from .browser import agent
 
@@ -134,7 +134,7 @@ def _matches(name: str, title: str) -> bool:
 
 def ask_gemini(model: str, prompt: str) -> str:
     from google.genai import types
-    reply = agent.client().models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(
+    reply = rate.generate(agent.client(), model, contents=prompt, config=types.GenerateContentConfig(
         response_mime_type="application/json", http_options=types.HttpOptions(timeout=int(config.AGENT_MODEL_TIMEOUT * 1000))))
     print(f"[google] solver step by {model}")
     return reply.text or ""
@@ -148,8 +148,14 @@ def ask_groq(prompt: str) -> str:
 def ask(prompt: str) -> str:
     """One text step from the first free model that answers: Gemini, then Groq. Raises when none does."""
     last = None
-    for model in config.SOLVER_MODELS:
-        if agent._dead.get(model, 0) > time.monotonic() and (len(config.SOLVER_MODELS) > 1 or config.GROQ_API_KEY):
+    spare = [] if config.GROQ_API_KEY or not config.SCREEN_SPARE_MODEL else [config.SCREEN_SPARE_MODEL]  # with no Groq key
+    models = [*config.SOLVER_MODELS, *spare]
+    for model in models:
+        if model in spare and last is None and any(not rate.full(m) for m in config.SOLVER_MODELS):
+            continue  # kept for a minute that is full, or a model that just failed
+        if rate.full(model) and (config.GROQ_API_KEY or any(not rate.full(m) for m in models)):
+            continue
+        if agent._dead.get(model, 0) > time.monotonic() and (len(models) > 1 or config.GROQ_API_KEY):
             continue
         began = time.monotonic()
         try:

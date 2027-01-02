@@ -405,3 +405,30 @@ class PagesAndBusy(ts.Base):
         job = solver.Job(req, req.words, None, None)
         job._solve = busy
         self.assertEqual(job.solve(), "Opened it in the browser.")
+
+
+class BoardAndPictureFromTheFullRun(ts.Base):
+    def test_a_list_of_moves_is_not_the_move_asked_about(self):
+        from jarvis.tools import chess_tool
+        for said in ("e4 e5 Nf3 Nc6 Bc4 Nf6", "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6"):
+            self.assertGreater(len(chess_tool._MOVES.findall(said)), 2, said)
+        for said in ("Nf3", "g1 f3", "e2 to e4", "O-O", "exd5"):
+            self.assertLessEqual(len(chess_tool._MOVES.findall(said)), 2, said)
+
+    def test_a_named_move_asks_for_the_engine(self):
+        from jarvis import checkpoint
+        self.assertTrue(checkpoint.asks_move("What about d4?"))
+        self.assertFalse(checkpoint.asks_move("What is six times nine?"))
+
+    def test_a_model_full_for_this_minute_is_passed_over(self):
+        from jarvis import rate, screenread
+        for _ in range(15):
+            rate.sent("gemini-3.5-flash-lite")
+        self.assertEqual(rate.free(["gemini-3.5-flash-lite", "gemini-helium"]), ["gemini-helium"])
+        calls = []
+
+        def call(model):
+            calls.append(model)
+            return "read"
+        self.assertEqual(screenread.first_answer(call, ["gemini-3.5-flash-lite", "gemini-helium"], 1.0), "read")
+        self.assertEqual(calls, ["gemini-helium"])

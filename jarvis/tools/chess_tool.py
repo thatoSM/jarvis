@@ -23,6 +23,9 @@ _CHESS_WORDS = re.compile(r"\b(?:chess|stockfish|checkmate|castl\w+|knight|bisho
 _MAY_BE_A_BOARD = re.compile(r"\b(?:move|moves|board|position|mate)\b|\bwhat (?:should|do|can) i play\b|\bplay here\b", re.I)
 
 
+_MOVES = re.compile(r"\b(?:[NBRQK][a-h1-8]?x?|[a-h]x)?[a-h][1-8]\b|\bO-O(?:-O)?\b")
+
+
 class NoChess(Exception):
     """There is no chess board in front."""
 
@@ -153,6 +156,8 @@ def stockfish(move: str = "", side: str = "") -> str:
         move: A move the user asks about, in chess notation like 'Nf3', 'exd5' or 'g1f3'. Empty = the best move.
         side: 'white' or 'black', only when the user says whose turn it is.
     """
+    if len(_MOVES.findall(move or "")) > 2:
+        move = ""  # WHY: a list of the moves so far is not the move asked about; the position comes from the board in front
     handle, title = _front()
     note, url, words = "", "", intent.heard() or confirm.current().words or ""
     try:

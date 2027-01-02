@@ -2043,6 +2043,7 @@ def _closing_left(done, parsed):
                           f"'close_program' and target '{name}' now; do not say it is closed until that works.")
 
 
+pc_read_screen.give_up_seconds = 32  # 25 abandoned it at 24 s of Google, before the PC's own reader could answer
 pc_steps.give_up_seconds = 120  # a long job, yes/no questions included
 
 
