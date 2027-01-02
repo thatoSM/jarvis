@@ -129,6 +129,35 @@ def _stays_behind(title) -> bool:
     return not (checkpoint.asks_to_do(words) and is_browser(title or "") and re.search(r"\b(?:tab|page|website|site|video|browser)\b", words))
 
 
+def cloaked(hwnd) -> bool:
+    """Listed as visible and not there to see: a sleeping Settings app, or a window on another virtual desktop."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    value = wintypes.DWORD()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(value), ctypes.sizeof(value))
+    return bool(value.value)
+
+
+def texts(hwnd) -> list:
+    """The words written in a plain Windows box (what "Are you sure?" says). Empty for programs that draw their own."""
+    if sys.platform != "win32" or not hwnd:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    user32, out = ctypes.windll.user32, []
+
+    def each(child, _):
+        buf = ctypes.create_unicode_buffer(512)
+        user32.GetWindowTextW(child, buf, 512)
+        if buf.value and user32.IsWindowVisible(child):
+            out.append(buf.value)
+        return len(out) < 40
+    user32.EnumChildWindows(wintypes.HWND(hwnd), ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+    return out
+
+
 def stays_behind(title) -> bool:
     return _stays_behind(title)
 

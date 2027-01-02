@@ -158,3 +158,23 @@ class Beside(ts.Base):
                           ts.goals(("open Notepad", ts.opened("Notepad")), ("then go to Wikipedia", {"kind": "page", "text": "Wikipedia"})),
                           ts.act("open_app", app_name="notepad"), ts.act("open_website", url="wikipedia.org"))
         self.assertIn("Wikipedia", said)
+
+
+class Gaps(ts.Base):
+    def test_a_hung_look_does_not_hang_the_job(self):
+        import time
+        from unittest import mock
+        from jarvis import request, solver
+        with mock.patch.object(solver, "LOOK_SECONDS", 0.1):
+            job = solver.Job(request.Request("open Notepad"), "open Notepad", None, lambda window="": time.sleep(5))
+            began = time.monotonic()
+            _front, _titles, text = job.see()
+        self.assertLess(time.monotonic() - began, 1.0)
+        self.assertIn("in time", text)
+
+    def test_ok_asks_only_where_the_box_would_do_harm(self):
+        from unittest import mock
+        from jarvis.tools import pc
+        for box, asks in (("Delete File", True), ("Confirm send", True), ("Settings saved", False)):
+            with mock.patch.object(pc, "_elements", [(5, 5, "button", "OK", "", box)]):
+                self.assertEqual(pc._click_risk(5, 5) is not None, asks, box)

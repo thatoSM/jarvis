@@ -675,6 +675,18 @@ def _searching() -> bool:
     return "search" in said and not myrules.asks_for(said)
 
 
+_HARM = re.compile(r"\b(delete|remove|erase|discard|uninstall|send|buy|purchase|pay|install)(?:s|d|ed|ing|ment)?\b", re.I)
+
+
+def _box_asks(window: str) -> str:
+    """What saying OK in this box would do, "" when nothing that needs a yes."""
+    names = [e[3] for e in _elements if len(e) > 5 and e[5] == window]
+    handle = next((h for h, t in winfocus.windows() if t == window), 0)
+    # WHY a small window only: a big program with an OK button somewhere also has words like "Send" that are not a question
+    said = " ".join([window, *(names if len(names) <= 12 else []), *winfocus.texts(handle)])
+    return found[1].lower() if (found := _HARM.search(said)) else ""
+
+
 def _click_risk(x, y, button="left", double=False):
     """None = just click. Otherwise why we ask: only what is on the ASK FIRST list."""
     el = element_at(x, y)
@@ -685,6 +697,8 @@ def _click_risk(x, y, button="left", double=False):
         return None  # a context menu only opens; the item chosen inside it is judged on its own click
     if re.fullmatch(r"(?i)\s*(?:yes|allow|accept)\s*", el[3] or ""):  # the button of a "are you sure?" box
         return f"that is the '{el[3]}' button, which would confirm something"
+    if (el[3] or "").strip().lower() == "ok" and (what := _box_asks(el[5] if len(el) > 5 else "")):
+        return f"that is the 'OK' button, and the window asks to {what}"
     if category := myrules.asks_for(el[3]):
         return f"that is the '{el[3]}' button, which would {category}"
     if re.fullmatch(r"(?i)\s*(?:close|close tab|exit)(?:\s*\(.*\))?\s*", el[3] or ""):  # the X does what alt+f4 does

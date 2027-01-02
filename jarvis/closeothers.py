@@ -37,6 +37,8 @@ def protected(title: str, handle) -> bool:
         return True
     if sys.platform != "win32" or handle is None:
         return False
+    if winfocus.cloaked(handle):
+        return True
     import ctypes
     return handle == ctypes.windll.kernel32.GetConsoleWindow()
 
