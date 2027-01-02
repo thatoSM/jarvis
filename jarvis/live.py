@@ -25,7 +25,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import camera, camsight, chesspage, config, confirm, doubt, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, myrules, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
+from . import camera, camsight, chesspage, config, confirm, figures, geminilog, hud, intent, interruptlog, look, memory, mistakes, myrules, quiet, reader, sight, speakerid, status, stopflag, thinking, trace
 from . import echo as echomod
 from . import ack, checkpoint, connectivity, conversation, features, request, screenread, stages, turnlog
 from . import claims as claims_check
@@ -3643,7 +3643,7 @@ class LiveSession:
         """Before an action on words that may not be yours: one short yes/no. None = go ahead. Looking needs no question."""
         if req.sure or name in request.LOOKS or name in ("camera_look", "camera_watch", conversation.NAME):
             return None
-        if not (doubt.long_talk(req.words) or self._not_your_voice()):
+        if not self._not_your_voice():  # only a voice your lock says is not yours; how much you said is no reason
             return None
         on = str(args.get("target") or args.get("window") or args.get("app_name") or args.get("url") or "")[:60]
         refused = confirm.permission(f"I am not sure that was meant for me. It would use {name.replace('_', ' ')}"

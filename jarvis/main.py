@@ -385,26 +385,45 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
             confirm.no_answer("I could not check that the answer was you")
             return False  # you have enrolled: an unchecked voice never approves a delete or a send
         line, text, verdict = prompt, "", None
+        spoken_lines, raw = [prompt], [""]
+
+        def yours(audio, written=None):
+            """What you said in `audio`: his own words, coming back through the microphone, are taken out first."""
+            from . import echo
+            raw[0] = hear(audio) if written is None else written
+            if confirm.longest_own(raw[0], spoken_lines) >= confirm.OWN_RUN:
+                echo.heard_himself()  # measured, not guessed from the device's name: cancel the echo from now on
+            mine = confirm.without_own(raw[0], spoken_lines)
+            if mine != raw[0]:
+                print(f"(that was my own voice: {raw[0]!r})")
+            return mine
 
         def once_more(words):
             nonlocal line
             print(f"Jarvis: {words}")
             line = words
+            spoken_lines.append(words)
             if speaker and not use_tape:
                 speaker.speak(words)
                 speaker.wait()
                 time.sleep(max(config.FOLLOWUP_SETTLE, config.SPEAK_COOLDOWN))
 
-        def later_no():
+        def later():
+            """What came after the answer: False a "no", True a clear yes in your voice, None nothing that settles it."""
             after = watching.pop()() if watching else []
             if not len(after):
-                return False
-            words = hear(after)
+                return None
+            words = yours(after)
             if words and (confirm.says_no(words) or stopflag.is_stop_phrase(words)):
                 print(f"You: {words}")
                 request.said_no(words)
-                return True
-            return False
+                return False
+            if confirm.plain_yes(words):
+                who = verifier.check(after, "confirm") if verifier is not None else None
+                if who is None or who.ok:
+                    print(f"You: {words}")
+                    return True
+            return None
 
         for attempt in (1, 2):
             status.publish("listening")  # tray goes green: your yes/no is wanted now
@@ -419,8 +438,12 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
                 if watch and len(audio):
                     watching.append(watch())
                 # WHY: on loudspeakers his own words may be in what was recorded over him; only a plain yes or no counts there
-                if over and len(audio) and not echo.headphones() and not early_answer(hear(audio), line):
-                    audio = audio[:0]
+                mine = yours(audio) if len(audio) else ""
+                shared = set(re.findall(r"[a-z']+", mine.lower())) & set(re.findall(r"[a-z']+", line.lower()))
+                if over and len(audio) and (shared or not echo.headphones()) and not early_answer(mine, line):
+                    audio = audio[:0] if mine else audio  # nothing of yours in it: handled below
+                    mine = ""
+                said = mine if len(audio) else None
             else:
                 (audio, said), early = (early or (listen(), None)), None
             status.publish("thinking")
@@ -436,13 +459,18 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
                 print("You: (not your voice, counts as no)")
                 confirm.no_answer("the answer was not in your voice")
                 return False  # a TV saying "yes" must never approve opening an app or deleting a note
-            text = hear(audio) if said is None else said  # an answer over the question is already written down
+            text = said if use_tape else yours(audio, said)  # an answer over the question is already written down
+            cut = bool(raw[0]) and not text
             if who is None or (who.ok and text):
                 verdict = None if correction.parse(text) else confirm.meaning(question, text)
-                if later_no():
+                afterwards = later()
+                if afterwards is False:
                     return False
+                if afterwards and verdict is None and not correction.parse(text):
+                    verdict, text = True, "yes"
                 if attempt == 1 and verdict is None and not correction.parse(text):
-                    once_more("I did not get that. Yes or no?")
+                    # WHY the same question again: if all that came back was his own voice, you may never have heard it
+                    once_more(prompt if cut else "I did not get that. Yes or no?")
                     continue
                 break
             if confirm.says_no(text):
@@ -452,7 +480,7 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
                 print("You: (could not check that answer, counts as no)")
                 confirm.no_answer("I could not check that the answer was you")
                 return False
-            if later_no():
+            if later() is False:
                 return False
             # WHY ask again: a lone "yes" is too short for a voiceprint; a longer answer can be checked. The check stays.
             once_more('I could not check that. Say "yes, go ahead please", or "no".')
@@ -462,8 +490,8 @@ def voice_confirmer(listen, stt, speaker, barge=None, tape=None):
         if correction.parse(text):
             confirm.set_correction(text)  # "no, I said X": this question is a no, and X is handled next
             return False
-        if verdict is None and text:
-            confirm.no_answer("I did not understand the answer")
+        if verdict is None:  # nothing you said is never your "no"
+            confirm.no_answer("I did not understand the answer" if text else "I heard no answer")
         return verdict is True
 
     def ask_and_listen_on(question):
