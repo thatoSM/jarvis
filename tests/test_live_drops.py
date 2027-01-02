@@ -176,6 +176,8 @@ class Speech:
 class Talking:
     """A microphone that hears a short sentence, then quiet, again and again."""
 
+    loud_blocks, quiet_blocks = 6, 6
+
     def __init__(self, mic, muted):
         self.stopped = False
 
@@ -184,7 +186,7 @@ class Talking:
 
         async def speak():
             while not self.stopped:
-                for block in [loud] * 6 + [quiet] * 6:
+                for block in [loud] * self.loud_blocks + [quiet] * self.quiet_blocks:
                     on_chunk(block)
                     await asyncio.sleep(0.02)
         self.task = asyncio.get_running_loop().create_task(speak())
@@ -193,10 +195,15 @@ class Talking:
         self.stopped = True
 
 
+class Pausing(Talking):
+    """Speaks, then really stops for longer than the line is given, again and again."""
+    loud_blocks, quiet_blocks = 6, 60
+
+
 class SilentLine(Base):
     def talk(self, *sessions):
         connect = Connect(*sessions)
-        s = self.session(connect, source=Talking)
+        s = self.session(connect, source=Pausing)
         s.vad_factory, s.unheard_seconds = Speech, 0.3
         with mock.patch.object(config, "LIVE_VOICE_LEVEL", 0.02), mock.patch.object(config, "LIVE_MAX_SECONDS", 3.0), \
                 mock.patch.object(config, "LIVE_NO_SPEECH_SECONDS", 2.0):
