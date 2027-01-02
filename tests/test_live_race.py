@@ -68,14 +68,7 @@ class Race(unittest.TestCase):
         asyncio.run(self.s._on_content(content, self.p, self.c, lambda *_: None))
 
     def call(self, name="open_app", **args):
-        """Makes the call and returns how long the code asked to wait, on the test's own clock: real time on a Windows
-        runner rounds every short sleep up to 15.6 ms (four misses of 0.313 s against 0.3 s, 2 January)."""
         call = NS(function_calls=[NS(name=name, id="1", args=args)])
-        real_sleep, waited = asyncio.sleep, []
-
-        async def counted(seconds, *more):
-            waited.append(seconds)
-            return await real_sleep(seconds, *more)
 
         async def go():
             ticking = asyncio.create_task(tick())
@@ -86,11 +79,11 @@ class Race(unittest.TestCase):
 
         async def tick():
             while True:
-                await real_sleep(0.01)
+                await asyncio.sleep(0.01)
                 self.t += 0.05
-        with mock.patch.object(asyncio, "sleep", counted):
-            asyncio.run(go())
-        return sum(waited)
+        began = time.monotonic()
+        asyncio.run(go())
+        return time.monotonic() - began
 
     def test_tool_call_first_is_held_then_dropped(self):
         self.hear("Open Notepad.")
